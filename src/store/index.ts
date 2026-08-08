@@ -179,7 +179,7 @@ export const useStore = create<StoreState>((set) => ({
   loadTransactions: async () => {
     try {
       const transactions = await getUserTransactions();
-      set({ transactions: transactions });
+      set({ transactions });
     } catch (error) {
       console.error("Error al cargar las transacciones:", error);
     }

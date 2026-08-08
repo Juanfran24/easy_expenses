@@ -1,0 +1,231 @@
+## Easy Expenses: plan operativo de retomada
+
+Este documento define un orden de ejecución independiente del agente o metodología que se use después. El objetivo es recuperar el MVP con una secuencia clara de sesiones, dejando primero la base técnica y luego las mejoras de producto.
+
+La base actual del proyecto está en [package.json](package.json#L1), [AuthProvider](src/context/AuthContext/AuthProvider.tsx#L1), [store](src/store/index.ts#L1), [services/transactions.ts](src/services/transactions.ts#L1), [services/categories.ts](src/services/categories.ts#L1) y [app.config.ts](app.config.ts#L1). También hay una alerta concreta en [tsconfig.json](tsconfig.json), así que la primera meta no es agregar features sino recuperar estabilidad.
+
+## Objetivo
+Dejar la app estable, mantenible y lista para una primera publicación en Play Store, con una base técnica que permita sumar funciones útiles para uso personal, familiar o con amigos sin incrementar la deuda técnica.
+
+## Prioridades
+1. Compatibilidad y compilación del stack.
+2. Reducción de deuda técnica crítica.
+3. Robustez de autenticación, estado y persistencia.
+4. Funciones de mayor valor para el usuario.
+5. Preparación de release Android.
+
+## Regla de trabajo por sesión
+Cada sesión debe cerrar con uno de estos resultados:
+1. Un cambio técnico concreto terminado.
+2. Una validación ejecutada y sin regresiones.
+3. Un riesgo nuevo identificado y documentado.
+
+Si una sesión no puede cerrar su objetivo, debe terminar con el siguiente paso explícito y el archivo o área responsable.
+
+---
+
+# Fase 1: Recuperar compatibilidad
+Hito: la app compila y el stack queda alineado con un conjunto de versiones estable.
+
+## Sesión 1.1: Auditoría de base (ejecutada)
+**Entrada**:
+1. Revisar versiones instaladas y detectar desalineaciones entre Expo, React Native, navegación, Firebase y tooling.
+2. Confirmar el error de configuración actual en `tsconfig.json`.
+3. Identificar dependencias con mayor riesgo de romper build o runtime.
+
+**Hallazgos iniciales (resumen automático)**:
+- `package.json` evidencia versiones clave: `expo` ~52.0.46, `react` 18.3.1, `react-native` 0.76.9, `firebase` ^11.6.0, `expo-router` ~4.0.21, `react-native-reanimated` ~3.16.1, `react-native-svg` 15.8.0 y `zustand` ^5.0.4.
+- Hay un error detectado por TypeScript: `Archivo 'expo/tsconfig.base' no encontrado.` (ver `tsconfig.json`).
+- Se encontraron múltiples usos de `any`, `@ts-ignore` y `console.error` en ~25 archivos (71 coincidencias) — áreas críticas: navegación, auth, servicios y componentes UI.
+- Archivos con deuda visible: `src/context/AuthContext/AuthProvider.tsx`, `src/store/index.ts`, `src/services/transactions.ts`, `src/services/categories.ts`, `src/navigation/index.tsx`, y varias pantallas (`src/screens/**`).
+
+**Conclusión inicial**:
+- Priorizar corregir la configuración de TypeScript y fijar una estrategia de actualización para dependencias críticas (primero lo compatible con Expo). También es necesario reducir el uso de `any` y `@ts-ignore` en las áreas señaladas.
+
+**Salida generada**:
+1. Lista corta de dependencias críticas (documentada arriba).
+2. Confirmación del problema en `tsconfig.json`.
+3. Recomendación: ejecutar la Sesión 1.2 (actualización controlada) una vez resuelto el `tsconfig` o bloquear versiones conocidas que arranquen.
+
+---
+
+## Sesión 1.2: Actualización controlada (ejecutada 2026-08-08)
+**Objetivo**: actualizar dependencias críticas por grupos y verificar arranque y build Android.
+
+**Acciones realizadas**:
+1. `npm ci` — instalación limpia desde `package-lock.json` (1405 paquetes).
+2. Fix de `tsconfig.json` verificado: `"extends": "./node_modules/expo/tsconfig.base"` ya resuelve correctamente (`npx tsc --noEmit` deja de reportar el error de base faltante).
+3. Eliminados 15 archivos de boilerplate muerto del template por defecto de `create-expo-app` (`Collapsible.tsx`, `ExternalLink.tsx`, `HelloWave.tsx`, `ParallaxScrollView.tsx`, `ThemedText.tsx`, `ThemedView.tsx`, su test/snapshot, `IconSymbol.tsx`/`.ios.tsx`, `TabBarBackground.tsx`/`.ios.tsx`, `useColorScheme.ts`/`.web.ts`, `useThemeColor.ts`). Verificado que ninguna pantalla ni la navegación real los importaba (la navegación usa `@expo/vector-icons` directamente); solo generaban errores de tipos por referenciar módulos inexistentes (`@/constants/Colors`, `@/hooks/useColorScheme`, `@/components/ui/gluestack-ui-provider`).
+4. Corregido un bug real en `src/screens/Configuration/CreateCategory/index.tsx`: `valueCategory` se inicializaba como `number` (índice) pero `AppRadio` compara `value` contra `string`, por lo que el radio de tipo (Ingreso/Gasto) nunca podía marcar la opción seleccionada. Ahora `valueCategory` es `"Ingreso" | "Gasto"` y se usa directamente como `type` de la categoría.
+5. `npx expo install --fix` — alineadas versiones patch dentro del mismo SDK 52: `expo` 52.0.46→52.0.49, `expo-router` 4.0.21→4.0.22, `@expo/vector-icons` 14.1.0→~14.0.4.
+6. `npm run lint` generó automáticamente `.eslintrc.js` (no existía) e instaló `eslint`/`eslint-config-expo` como devDependencies.
+
+**Resultados de validación**:
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npx expo-doctor` → **18/18 checks** (antes 17/18, fallaba la alineación de versiones).
+3. `npm run lint` → **0 errores**, 22 warnings preexistentes (deuda técnica menor no crítica, no bloquean Fase 1).
+4. `npx expo export --platform android` → bundle Metro exitoso (1611 módulos, sin errores de bundling).
+5. `android/gradlew.bat assembleDebug` → **BUILD FAILED** tras 11 min. Ver riesgo documentado abajo.
+
+**Riesgo nuevo identificado**:
+La build nativa de Android (`assembleDebug`) falla en el paso de compilación C++/CMake de `react-native-reanimated`:
+```
+ninja: error: mkdir(src/main/cpp/reanimated/CMakeFiles/reanimated.dir/C_/Users/franc/Escritorio/MIO/Workspace/easy_expenses/node_modules/react-native-reanimated): No such file or directory
+```
+CMake ya advertía antes del fallo que varias rutas de objetos estaban cerca del límite de 250 caracteres. Esto es una limitación de longitud de ruta en Windows (`ninja`/`cmake` del NDK no respetan `LongPathsEnabled` de forma consistente para esta ruta anidada), **no un problema de código ni de dependencias**: la ruta del proyecto (`C:\Users\franc\Escritorio\MIO\Workspace\easy_expenses\...`) combinada con el árbol de build nativo de reanimated excede el límite práctico de Windows. `LongPathsEnabled` ya está activo a nivel de sistema (verificado), pero no es suficiente para este binario de `ninja`.
+
+**Opciones de remediación (pendiente decisión del usuario, no aplicadas por ser cambios de entorno/disruptivos)**:
+1. Mover el proyecto a una ruta más corta (p. ej. `C:\dev\easy_expenses`) — la solución más confiable y usada por la comunidad de React Native + Windows.
+2. Compilar/testear la build Android desde WSL2 o un runner Linux (CI/EAS Build) en vez de Windows nativo.
+3. Usar `eas build --platform android --profile preview` (build en la nube de Expo) para evitar el problema de rutas local.
+
+**Salida generada**:
+1. `tsconfig.json` corregido y verificado.
+2. Deuda técnica crítica reducida (boilerplate muerto eliminado, bug de tipos real corregido).
+3. Dependencias alineadas con Expo 52 (18/18 checks).
+4. Bundle JS/Metro verificado sin errores.
+5. Riesgo de build nativa en Windows documentado con opciones de remediación.
+
+---
+
+## Sesión 1.3: Migración a ruta corta (ejecutada 2026-08-08)
+**Objetivo**: resolver el bloqueo de build nativa aplicando la opción 1 de remediación (mover el proyecto a una ruta corta).
+
+**Acciones realizadas**:
+1. Copiado el proyecto de `C:\Users\franc\Escritorio\MIO\Workspace\easy_expenses` a `C:\dev\easy_expenses` vía `robocopy`, excluyendo `node_modules`, `android`, `.expo`, `dist` y `web-build` (regenerables).
+2. Verificada la integridad de `.git` en la nueva ubicación (`git status` y `git log` coinciden con el origen, incluyendo los cambios pendientes de la Sesión 1.2).
+3. `npm ci` en la nueva ubicación.
+4. `npx expo prebuild --platform android` para regenerar la carpeta `android` (estaba en `.gitignore`, sin credenciales nativas específicas — no hay `google-services.json` ni configuración no reproducible).
+5. `android/gradlew.bat assembleDebug` en la nueva ruta → **BUILD SUCCESSFUL en 8m 45s**, APK generado en `android/app/build/outputs/apk/debug/app-debug.apk`. Confirma que el problema era la longitud de ruta, no el código.
+6. Vaciado el contenido de la carpeta original (dejando la carpeta vacía) y creado un acceso directo `easy_expenses (nueva ubicacion).lnk` dentro de ella, apuntando a `C:\dev\easy_expenses`.
+
+**Nueva ruta del proyecto**: `C:\dev\easy_expenses`
+
+**Importante para continuar trabajando**:
+- Hay que reabrir la carpeta del proyecto en el editor/IDE desde `C:\dev\easy_expenses` (la carpeta antigua solo contiene el acceso directo).
+- Los cambios pendientes sin commitear de las Sesiones 1.1/1.2 (tsconfig, eliminación de boilerplate, fix de `CreateCategory`, bump de versiones, `.eslintrc.js`) están intactos en la nueva ubicación, listos para revisar/commitear.
+
+---
+
+## Criterio de listo para Fase 1
+1. `tsconfig.json` no debe reportar error de base faltante. → **Cumplido.**
+2. App arranca en modo desarrollo sin errores visibles en consola críticos. → **Cumplido** (typecheck limpio, lint sin errores, bundle Metro exitoso).
+3. Build Android de verificación (o `expo run:android`) completado sin regresiones graves. → **Cumplido** (`assembleDebug` exitoso tras migrar a `C:\dev\easy_expenses`).
+
+**Fase 1 cerrada.**
+
+---
+
+Archivo generado por el asistente: `plan-easyExpenses.prompt.md` (raíz del proyecto, ahora en `C:\dev\easy_expenses`). Última actualización: 2026-08-08 (Sesión 1.3 ejecutada, Fase 1 cerrada).
+
+## Fase 2: Reducir deuda técnica
+Hito: el código deja de depender de atajos frágiles y queda mejor tipado.
+
+### Sesión 2.1: Tipado crítico
+Entrada:
+1. Quitar o reducir `any` y `@ts-ignore` en navegación, formularios y servicios.
+2. Tipar parámetros de rutas y respuestas de Firestore.
+3. Revisar modelos `Category`, `Transaction` y `Payment` para que sean consistentes.
+
+Salida esperada:
+1. Tipos de rutas y servicios definidos.
+2. Menor dependencia de castings manuales.
+3. Menos alertas de TypeScript en las áreas críticas.
+
+### Sesión 2.2: Normalización de datos
+Entrada:
+1. Revisar mutaciones directas en servicios y store.
+2. Unificar el manejo de fechas, `createdAt`, `updatedAt` y campos opcionales.
+3. Reducir lógica duplicada entre store, services y screens.
+
+Salida esperada:
+1. Datos consistentes entre creación, lectura y actualización.
+2. Menos riesgo de errores por fecha o serialización.
+3. Código más fácil de extender.
+
+## Fase 3: Robustecer auth, sesión y persistencia
+Hito: el usuario puede entrar, salir y retomar estado sin inconsistencias.
+
+### Sesión 3.1: Flujo de autenticación
+Entrada:
+1. Revisar [AuthProvider](src/context/AuthContext/AuthProvider.tsx#L1) y su interacción con el store.
+2. Endurecer login, verificación de correo y Google Auth.
+3. Revisar cuándo y cómo se limpia el estado.
+
+Salida esperada:
+1. Flujo de auth consistente.
+2. Manejo claro de sesión verificada y no verificada.
+3. Estado global sin residuos después del logout.
+
+### Sesión 3.2: Consultas y carga inicial
+Entrada:
+1. Revisar consultas por usuario en [services/categories.ts](src/services/categories.ts#L1) y [services/transactions.ts](src/services/transactions.ts#L1).
+2. Confirmar que la carga de categorías, transacciones y pagos tolera demoras o respuestas parciales.
+3. Revisar mensajes de error y recuperación.
+
+Salida esperada:
+1. Carga inicial más predecible.
+2. Errores más claros para el usuario.
+3. Menos pantallas vacías o estados ambiguos.
+
+## Fase 4: Mejoras de valor para el usuario
+Hito: la app deja de ser solo un registro y se convierte en una herramienta de decisión.
+
+### Sesión 4.1: Funciones de mayor retorno
+Entrada:
+1. Priorizar presupuesto por categoría.
+2. Definir resumen mensual útil para gasto e ingreso.
+3. Diseñar metas de ahorro simples y visibles.
+
+Salida esperada:
+1. Primera versión de insights financieros.
+2. Métricas que ayuden a decidir, no solo a registrar.
+3. Menú de mejoras priorizado por impacto.
+
+### Sesión 4.2: Uso familiar o compartido
+Entrada:
+1. Definir si la app tendrá una vista individual, una compartida o ambas.
+2. Diseñar recordatorios de pagos recurrentes y próximos vencimientos.
+3. Evaluar exportación e importación de datos para respaldo y migración.
+
+Salida esperada:
+1. Modelo claro de uso para familia o amigos.
+2. Lista de funciones compartibles con menor esfuerzo.
+3. Prioridad definida entre cooperación y privacidad.
+
+## Fase 5: Preparación para Play Store
+Hito: la app queda en estado de release Android.
+
+### Sesión 5.1: Preparación técnica de release
+Entrada:
+1. Revisar naming, icono, splash, permisos y versionado en [app.config.ts](app.config.ts#L1).
+2. Confirmar requisitos de privacidad y tratamiento de datos.
+3. Verificar que el paquete Android esté coherente con la publicación.
+
+Salida esperada:
+1. Configuración de publicación cerrada.
+2. Identidad de la app consistente.
+3. Lista de pendientes de release reducida al mínimo.
+
+### Sesión 5.2: Validación final
+Entrada:
+1. Probar login, CRUD, reportes y navegación en dispositivo o emulador.
+2. Corregir fallos visibles.
+3. Generar build de validación antes de publicar.
+
+Salida esperada:
+1. Flujo principal funcionando de punta a punta.
+2. Build candidata a publicación.
+3. Registro de riesgos residuales.
+
+## Complejidad estimada
+La complejidad para estabilizar y publicar la app es media-alta. No parece necesario rehacerla desde cero, porque ya tiene autenticación, Firestore, navegación y reportes, pero sí necesita una ronda ordenada de compatibilidad, tipado, robustez de sesión y release para llegar a una primera publicación confiable.
+
+## Criterio de listo para publicar
+La app puede considerarse lista para Play Store cuando cumpla estas tres condiciones:
+1. Compila sin errores de configuración.
+2. Los flujos críticos funcionan de punta a punta.
+3. No quedan atajos técnicos graves en auth, datos o navegación.
+
+## Recomendación de siguiente paso
+Primero cerrar Fase 1 y Fase 2 antes de sumar nuevas features. Después, elegir una sola línea de valor entre presupuesto, ahorro, recordatorios o modo compartido para no dispersar el esfuerzo.

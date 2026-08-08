@@ -29,7 +29,7 @@ const AVAILABLE_ICONS = [
 
 const CreateCategory = () => {
   const navigation = Navigation();
-  const [valueCategory, setValueCategory] = useState(0);
+  const [valueCategory, setValueCategory] = useState<"Ingreso" | "Gasto">("Ingreso");
   const [categoryName, setCategoryName] = useState("");
   const [selectedIcon, setSelectedIcon] = useState("");
   const [selectedColor, setSelectedColor] = useState("#FAFAFA");
@@ -49,7 +49,7 @@ const CreateCategory = () => {
     try {
       const newCategory: Category = {
         name: categoryName,
-        type: categories[valueCategory] as "Ingreso" | "Gasto",
+        type: valueCategory,
         icon: selectedIcon,
         color: selectedColor,
         createdAt: new Date(),
@@ -88,7 +88,7 @@ const CreateCategory = () => {
       <AppRadio
         label="Seleccionar tipo"
         value={valueCategory}
-        onValueChange={setValueCategory}
+        onValueChange={(value) => setValueCategory(value as "Ingreso" | "Gasto")}
         items={categories.map((category) => ({
           label: category,
           value: category,

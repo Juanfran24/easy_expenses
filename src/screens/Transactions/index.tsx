@@ -62,8 +62,6 @@ const Transactions = () => {
 
   const fetchTransactions = async () => {
     await store.loadTransactions();
-    await store.loadCategories();
-    await store.loadPayments();
     setIsLoading(false);
   };
 
@@ -138,8 +136,16 @@ const Transactions = () => {
   };
 
   useEffect(() => {
-    fetchTransactions();
-  }, []);
+    setIsLoading(true);
+
+    const unsubscribe = useStore.subscribe((state) => {
+      setIsLoading(false);
+    });
+    setTimeout(() => {
+      setIsLoading(false);
+    }, 500);
+    return () => unsubscribe();
+  }, [refreshing, transactions]);
 
   return (
     <>

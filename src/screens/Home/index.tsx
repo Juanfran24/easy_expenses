@@ -38,15 +38,21 @@ const Home = () => {
   const store = useStore((state) => state);
 
   useEffect(() => {
+    const unsubscribe = useStore.subscribe((state) => {
+      const userTransactions = state.transactions;
+      calculateBalanceAndChartData(userTransactions);
+      getRecentTransactions(userTransactions);
+    });
+
     fetchTransactions();
+
+    return () => unsubscribe();
   }, []);
 
   const fetchTransactions = async () => {
     try {
       setLoading(true);
-      await store.loadCategories();
       await store.loadTransactions();
-      await store.loadPayments();
       const userTransactions = transactions;
       calculateBalanceAndChartData(userTransactions);
       getRecentTransactions(userTransactions);
@@ -117,10 +123,10 @@ const Home = () => {
     const today = new Date();
     const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
     const currentMonthTransactions = transactions.filter(
-      (transaction) => transaction.date >= firstDayOfMonth
+      (transaction) => new Date(transaction.date) >= firstDayOfMonth
     );
     const sortedTransactions = currentMonthTransactions.sort(
-      (a, b) => b.date.getTime() - a.date.getTime()
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
     setRecentTransactions(sortedTransactions.slice(0, 3));
   };
