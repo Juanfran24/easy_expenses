@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { AuthContext } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
+import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -14,6 +15,9 @@ import {
   sendPasswordResetEmail,
   updatePassword,
 } from "firebase/auth";
+
+const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "Ha ocurrido un error inesperado";
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isLoading, setIsLoading] = useState(false);
@@ -66,10 +70,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const signInMethods = await fetchSignInMethodsForEmail(auth, email);
 
       if (signInMethods.length > 0) {
-        const error = new Error("Este correo ya está registrado");
-        // @ts-ignore
-        error.code = "auth/email-already-in-use";
-        throw error;
+        throw new FirebaseError(
+          "auth/email-already-in-use",
+          "Este correo ya está registrado"
+        );
       }
 
       const userCredential = await createUserWithEmailAndPassword(
@@ -86,17 +90,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         await signOut(auth);
         setUnverifiedEmail(email);
       }
-    } catch (error: any) {
-      if (error.code === "auth/email-already-in-use") {
+    } catch (error) {
+      const code = error instanceof FirebaseError ? error.code : undefined;
+      if (code === "auth/email-already-in-use") {
         setError("Este correo ya está registrado");
-      } else if (error.code === "auth/weak-password") {
+      } else if (code === "auth/weak-password") {
         setError(
           "La contraseña es demasiado débil. Debe tener al menos 6 caracteres."
         );
-      } else if (error.code === "auth/invalid-email") {
+      } else if (code === "auth/invalid-email") {
         setError("El formato del correo electrónico es inválido.");
       } else {
-        setError(error.message);
+        setError(getErrorMessage(error));
       }
       throw error;
     }
@@ -117,33 +122,30 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (!user.emailVerified) {
         await signOut(auth);
         setUnverifiedEmail(email);
-        const error = new Error(
+        throw new FirebaseError(
+          "auth/email-not-verified",
           "Por favor, verifica tu correo electrónico antes de iniciar sesión. Se ha enviado un nuevo correo de verificación."
         );
-        // @ts-ignore
-        error.code = "auth/email-not-verified";
-        throw error;
       }
 
       setUser(user);
       setError(null);
-    } catch (error: any) {
-      if (error.code === "auth/email-not-verified") {
+    } catch (error) {
+      const code = error instanceof FirebaseError ? error.code : undefined;
+      if (code === "auth/email-not-verified") {
         setError(
           "Por favor, verifica tu correo electrónico antes de iniciar sesión. Se ha enviado un nuevo correo de verificación."
         );
-      } else if (error.code === "auth/user-not-found") {
+      } else if (code === "auth/user-not-found") {
         setError("Usuario no encontrado. Verifica el correo electrónico.");
-      } else if (error.code === "auth/wrong-password") {
+      } else if (code === "auth/wrong-password") {
         setError("Contraseña incorrecta. Inténtalo de nuevo.");
-      } else if (error.code === "auth/invalid-email") {
+      } else if (code === "auth/invalid-email") {
         setError("Formato de correo electrónico inválido.");
-      } else if (error.code === "auth/user-disabled") {
+      } else if (code === "auth/user-disabled") {
         setError("Esta cuenta ha sido deshabilitada. Contacta a soporte.");
       } else {
-        setError(
-          error.message || "Error al iniciar sesión. Inténtalo de nuevo."
-        );
+        setError(getErrorMessage(error));
       }
       throw error;
     }
@@ -155,16 +157,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setUser(null);
       setUnverifiedEmail(null);
       store.reset();
-    } catch (error: any) {
-      setError(error.message);
+    } catch (error) {
+      setError(getErrorMessage(error));
     }
   };
 
   const handleGoogleLogin = async () => {
     // try {
     //   handleGoogleAuth();
-    // } catch (error: any) {
-    //   setError(error.message);
+    // } catch (error) {
+    //   setError(getErrorMessage(error));
     // }
   };
 
@@ -172,10 +174,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       setError(null);
       await sendPasswordResetEmail(auth, email);
-    } catch (error: any) {
-      if (error.code === "auth/user-not-found") {
+    } catch (error) {
+      const code = error instanceof FirebaseError ? error.code : undefined;
+      if (code === "auth/user-not-found") {
         setError("No existe una cuenta con este correo electrónico");
-      } else if (error.code === "auth/invalid-email") {
+      } else if (code === "auth/invalid-email") {
         setError("Formato de correo electrónico inválido");
       } else {
         setError("Error al enviar el correo de recuperación");
@@ -192,8 +195,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       } else {
         throw new Error("No hay usuario autenticado");
       }
-    } catch (error: any) {
-      if (error.code === "auth/weak-password") {
+    } catch (error) {
+      const code = error instanceof FirebaseError ? error.code : undefined;
+      if (code === "auth/weak-password") {
         setError(
           "La contraseña es demasiado débil. Debe tener al menos 6 caracteres"
         );

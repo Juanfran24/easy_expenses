@@ -1,12 +1,23 @@
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { Timestamp } from "firebase/firestore";
 import { RootStackParamList } from "../navigation";
+import { Category } from "../models/Category";
 
 export const Navigation = () => {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return navigation;
 };
+
+// Firestore devuelve Timestamp en vez de Date al leer los documentos.
+export const toDate = (value: Timestamp | Date): Date =>
+  value instanceof Timestamp ? value.toDate() : value;
+
+export const toOptionalDate = (
+  value: Timestamp | Date | null | undefined
+): Date | null | undefined =>
+  value instanceof Timestamp ? value.toDate() : value;
 
 export const transformToCurrency = (value: string) => {
   // Elimina todo lo que no sea dígito
@@ -27,7 +38,7 @@ export const transformToCurrency = (value: string) => {
 
 export const getCategoryTransaction = (
   idCategory: string,
-  categories: any[]
+  categories: Category[]
 ) => {
   if (!Array.isArray(categories)) {
     return "Sin categoría";

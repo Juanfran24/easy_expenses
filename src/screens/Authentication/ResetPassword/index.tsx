@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { View, StyleSheet } from "react-native";
-import { useNavigation } from "@react-navigation/native";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
@@ -8,9 +7,10 @@ import colors from "@/src/constants/colors";
 import { FlexBox } from "@/src/components/FlexBox";
 import AlertModal from "@/src/components/AlertModal";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
+import { useAuthNavigation } from "@/src/navigation/auth";
 
 const ResetPassword = () => {
-  const navigation = useNavigation();
+  const navigation = useAuthNavigation();
   const { handleResetPassword } = useAuth();
   const [email, setEmail] = useState("");
   const [showAlert, setShowAlert] = useState(false);
@@ -71,7 +71,6 @@ const ResetPassword = () => {
         textMessage="Ingresa a tu correo para crear tu nueva contraseña"
         onDismiss={() => {
           setShowAlert(false);
-          //@ts-ignore
           navigation.navigate("Login");
         }}
       />

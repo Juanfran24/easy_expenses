@@ -40,7 +40,7 @@ const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {
             gap: 10,
           }}
         >
-          {legend.map((item: any, index) => (
+          {legend.map((item, index) => (
             <View
               key={index}
               style={{ flexDirection: "row", alignItems: "center", gap: 5 }}

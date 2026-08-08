@@ -6,7 +6,7 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
-import { transformToCurrency } from "@/src/utils";
+import { transformToCurrency, Navigation } from "@/src/utils";
 import { createPayment, updatePayment } from "@/src/services/payments";
 import {
   ScrollView,
@@ -16,15 +16,23 @@ import {
   RefreshControl,
 } from "react-native";
 import { useStore } from "@/src/store";
-import { useNavigation } from "@react-navigation/native";
 import { FlexBox } from "@/src/components/FlexBox";
 import PaymentCard from "@/src/components/PaymentCard";
 import { Payment } from "@/src/models/Payment";
-import { Formik } from "formik";
+import { Formik, FormikHelpers, FormikProps } from "formik";
 import * as Yup from "yup";
 
+interface PaymentFormValues {
+  paymentName: string;
+  valuePayment: string;
+  expirationDate: Date;
+  paymentSources: string[];
+  paymentCategories: string[];
+  alertDaysBefore: string | null;
+}
+
 const Payments = () => {
-  const navigation = useNavigation();
+  const navigation = Navigation();
   const [isEditing, setIsEditing] = useState(false);
   const [currentPaymentId, setCurrentPaymentId] = useState<string | undefined>(
     undefined
@@ -33,10 +41,13 @@ const Payments = () => {
   const categories = useStore((state) => state.categories);
   const payments = useStore((state) => state.payments);
   const store = useStore((state) => state);
-  const formikRef = useRef<any>(null);
+  const formikRef = useRef<FormikProps<PaymentFormValues>>(null);
 
   // Corregir el método handleSavePayment para que edite correctamente un pago existente
-  const handleSavePayment = async (values: any, formikHelpers: any) => {
+  const handleSavePayment = async (
+    values: PaymentFormValues,
+    formikHelpers: FormikHelpers<PaymentFormValues>
+  ) => {
     try {
       // Limpieza del valor del pago
       const cleanAmount = values.valuePayment
@@ -84,8 +95,7 @@ const Payments = () => {
       setCurrentPaymentId(undefined);
 
       // Navegación de regreso
-      // @ts-ignore
-      navigation.navigate("Home");
+      navigation.navigate("Home", { screen: "Pagos" });
     } catch (error) {
       console.error("Error al guardar el pago:", error);
       Alert.alert("Error", "No se pudo guardar el pago");
@@ -145,7 +155,7 @@ const Payments = () => {
       }
     >
       <Typography.H5.SemiBold>Pagos no recurrentes</Typography.H5.SemiBold>
-      <Formik
+      <Formik<PaymentFormValues>
         innerRef={formikRef}
         initialValues={{
           paymentName: "",

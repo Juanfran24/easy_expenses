@@ -11,6 +11,7 @@ import Divider from "@/src/components/Divider";
 import ProviderButton from "@/src/components/AppButton/ProviderButton";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "@/src/navigation/auth";
+import { FirebaseError } from "firebase/app";
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<AuthStackParamList>;
 
@@ -52,7 +53,6 @@ const Register = () => {
           { 
             text: "Entendido", 
             onPress: () => {
-              // Eliminamos el @ts-ignore ya que ahora tenemos tipado correcto
               navigation.reset({
                 index: 0,
                 routes: [{ name: "Login" }],
@@ -63,16 +63,18 @@ const Register = () => {
         { cancelable: false } // Previene que se cierre sin presionar el botón
       );
       
-    } catch (err: any) {
-      if (err.code === "auth/email-already-in-use" || 
-          (err.message && err.message.includes("ya está registrado"))) {
+    } catch (err) {
+      const code = err instanceof FirebaseError ? err.code : undefined;
+      const message = err instanceof Error ? err.message : undefined;
+      if (code === "auth/email-already-in-use" ||
+          (message && message.includes("ya está registrado"))) {
         setError("Este correo ya está registrado");
-      } else if (err.code === "auth/weak-password") {
+      } else if (code === "auth/weak-password") {
         setError("La contraseña es demasiado débil. Debe tener al menos 6 caracteres.");
-      } else if (err.code === "auth/invalid-email") {
+      } else if (code === "auth/invalid-email") {
         setError("El formato del correo electrónico es inválido.");
       } else {
-        setError("Error al registrar el usuario: " + (err.message || "Error desconocido"));
+        setError("Error al registrar el usuario: " + (message || "Error desconocido"));
       }
     }
   };

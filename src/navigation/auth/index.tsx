@@ -1,4 +1,8 @@
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { useNavigation } from "@react-navigation/native";
+import {
+  createNativeStackNavigator,
+  NativeStackNavigationProp,
+} from "@react-navigation/native-stack";
 import Landing from "../../screens/Authentication/Landing";
 import Register from "../../screens/Authentication/Register";
 import Login from "../../screens/Authentication/Login";
@@ -14,6 +18,9 @@ export type AuthStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
+
+export const useAuthNavigation = () =>
+  useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
 
 interface AuthStackProps {
   initialRouteName?: keyof AuthStackParamList;

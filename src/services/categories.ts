@@ -1,6 +1,21 @@
 import { database, auth } from "../database";
-import { collection, addDoc, query, where, getDocs, orderBy } from "firebase/firestore";
+import { collection, addDoc, query, where, getDocs, orderBy, QueryDocumentSnapshot, DocumentData } from "firebase/firestore";
 import { Category } from "../models/Category";
+import { toDate } from "../utils";
+
+const mapCategory = (snapshot: QueryDocumentSnapshot<DocumentData>): Category => {
+    const data = snapshot.data();
+    return {
+        id: snapshot.id,
+        name: data.name,
+        type: data.type,
+        icon: data.icon,
+        color: data.color,
+        userId: data.userId,
+        createdAt: toDate(data.createdAt),
+        updatedAt: toDate(data.updatedAt),
+    };
+};
 
 export const createCategory = async (category: Omit<Category, "id">) => {
     try {
@@ -37,16 +52,8 @@ export const getUserCategories = async (): Promise<Category[]> => {
         );
         
         const querySnapshot = await getDocs(q);
-        const categories: Category[] = querySnapshot.docs.map((doc) => {
-            const data = doc.data() as Category;
-            return { 
-                id: doc.id, 
-                ...data,
-                createdAt: doc.data().createdAt.toDate(),
-                updatedAt: doc.data().updatedAt.toDate(),
-            };
-        });
-        
+        const categories: Category[] = querySnapshot.docs.map(mapCategory);
+
         return categories;
     } catch (error) {
         console.error("Error al obtener las categorías:", error);

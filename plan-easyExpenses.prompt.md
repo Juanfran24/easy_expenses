@@ -121,16 +121,36 @@ Archivo generado por el asistente: `plan-easyExpenses.prompt.md` (raíz del proy
 ## Fase 2: Reducir deuda técnica
 Hito: el código deja de depender de atajos frágiles y queda mejor tipado.
 
-### Sesión 2.1: Tipado crítico
+### Sesión 2.1: Tipado crítico (ejecutada 2026-08-08)
 Entrada:
 1. Quitar o reducir `any` y `@ts-ignore` en navegación, formularios y servicios.
 2. Tipar parámetros de rutas y respuestas de Firestore.
 3. Revisar modelos `Category`, `Transaction` y `Payment` para que sean consistentes.
 
+**Acciones realizadas**:
+1. Auditoría inicial: 17 archivos con `any`/`@ts-ignore` (71 coincidencias reportadas en la Sesión 1.1).
+2. Navegación: `RootStackParamList.CreateAndEditTransactions.transaction` pasó de `any` a `SerializedTransaction` (ver punto 5); `type` pasó de `string` a `"ingreso" | "gasto"`. Los 4 `@ts-ignore` de `headerStyle.borderBottomWidth` se reemplazaron por la opción tipada `headerShadowVisible: false` de `@react-navigation/native-stack`. Se añadió `useAuthNavigation()` en [navigation/auth/index.tsx](src/navigation/auth/index.tsx#L1) (mismo patrón que el `Navigation()` ya existente en `utils`) y se usó en Login, Landing, ResetPassword y NewPassword, eliminando 8 `@ts-ignore` sobre `navigation.navigate(...)`.
+3. Firestore: se añadieron helpers `toDate`/`toOptionalDate` en [utils/index.ts](src/utils/index.ts#L1) para convertir `Timestamp → Date` sin `as any`, y un mapeo explícito campo a campo (`mapTransaction`, `mapPayment`, `mapCategory`) en los tres servicios en vez de `doc.data() as Transaction/Category/Payment` + casts. Se simplificó en [store/index.ts](src/store/index.ts#L1) un `map` + `as Category[]` sobre `DEFAULT_CATEGORIES` que era una copia idéntica sin efecto.
+4. Errores de Firebase Auth: se reemplazaron los `catch (error: any)` y los hacks `error.code = "..."` con `@ts-ignore` en [AuthProvider.tsx](src/context/AuthContext/AuthProvider.tsx#L1), `Login/index.tsx` y `Register/index.tsx` por el tipo `FirebaseError` de `firebase/app` (`error instanceof FirebaseError`).
+5. `getReactNativePersistence` en [database/index.ts](src/database/index.ts#L1) tenía `@ts-ignore` porque el tipo solo existe en el build `.rn.d.ts` de `@firebase/auth`, que `tsc` no resuelve. Se agregó una declaración de aumento de módulo en `src/types/firebase-auth.d.ts` (usa los tipos públicos `Persistence`/`ReactNativeAsyncStorage` que sí exporta `firebase/auth`) en vez de suprimir el chequeo.
+6. Formularios: `CreateAndEditTransactions` ahora usa `useRoute<RouteProp<RootStackParamList, "CreateAndEditTransactions">>()` y un `Formik<TransactionFormValues>` tipado (se eliminó el hack `delete transactionData.dayOfMonth`, ahora el campo simplemente no se incluye en el objeto tipado como `Omit<Transaction, "id" | "userId" | "createdAt">`). `Payments` usa `Formik<PaymentFormValues>`, `FormikHelpers<PaymentFormValues>` y `useRef<FormikProps<PaymentFormValues>>`.
+7. Se detectó que `transaction` viaja por parámetros de navegación con fechas ya serializadas a string (`Transactions/index.tsx` las convierte con `.toISOString()` para evitar el warning de React Navigation sobre valores no serializables). Se documentó esto como tipo real con `SerializedTransaction` en [models/Transaction.ts](src/models/Transaction.ts#L1) en vez de tipar `transaction` como `Transaction` (que hubiera sido incorrecto).
+8. Props de componentes internos tipadas: `FabButton`, `CardIcon`/`CircleColor` (con `MaterialIconName` derivado de `React.ComponentProps<typeof MaterialIcons>["name"]`), `DonutChartHome`/`Legend` (interfaz `PieChartDatum`, reutilizada también en `Home` y `Reports`), y el callback de `legend.map` en `StackedBarChart` (ya tenía tipo declarado en las props, solo sobraba el `: any`).
+9. `utils/index.ts`: `getCategoryTransaction` tipa `categories: Category[]` en vez de `any[]`.
+
+**Resultados de validación**:
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint` → **0 errores**, 22 warnings preexistentes (mismas de la Sesión 1.2, no relacionadas con `any`/`@ts-ignore`; quedan para una futura limpieza de lint, no era el objetivo de esta sesión).
+3. `npx expo export --platform android` → bundle Metro exitoso (1611 módulos, sin errores).
+4. `grep` de `: any`, `as any`, `@ts-ignore`, `@ts-expect-error` en `src/` → **0 coincidencias** (antes: 17 archivos).
+
 Salida esperada:
-1. Tipos de rutas y servicios definidos.
-2. Menor dependencia de castings manuales.
-3. Menos alertas de TypeScript en las áreas críticas.
+1. Tipos de rutas y servicios definidos. → **Cumplido.**
+2. Menor dependencia de castings manuales. → **Cumplido** (se documenta un caso pendiente abajo).
+3. Menos alertas de TypeScript en las áreas críticas. → **Cumplido.**
+
+**Riesgo/pendiente menor identificado**:
+Los 22 warnings de lint preexistentes (hooks con dependencias faltantes, variables sin usar) no se tocaron por estar fuera del alcance de tipado de esta sesión.
 
 ### Sesión 2.2: Normalización de datos
 Entrada:

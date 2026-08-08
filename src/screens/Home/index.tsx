@@ -1,5 +1,7 @@
 import { AppButton } from "@/src/components/AppButton";
-import DonutChartHome from "@/src/components/DonutChartHome";
+import DonutChartHome, {
+  PieChartDatum,
+} from "@/src/components/DonutChartHome";
 import SpeedFabView from "@/src/components/FABButtom";
 import { FlexBox } from "@/src/components/FlexBox";
 import TransactionCard from "@/src/components/TransactionCard";
@@ -27,7 +29,7 @@ const Home = () => {
   const navigation = Navigation();
   const [loading, setLoading] = useState<boolean>(false);
   const [balance, setBalance] = useState<number>(0);
-  const [pieData, setPieData] = useState<any[]>([]);
+  const [pieData, setPieData] = useState<PieChartDatum[]>([]);
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>(
     []
   );
@@ -77,7 +79,7 @@ const Home = () => {
     setBalance(availableBalance);
 
     if (totalIncome === 0 && totalExpenses === 0) {
-      const chartData = [
+      const chartData: PieChartDatum[] = [
         {
           value: 100,
           type: "nodata",
@@ -96,7 +98,7 @@ const Home = () => {
       total > 0 ? Math.round((totalIncome / total) * 100) : 0;
     const expensePercentage = total > 0 ? 100 - incomePercentage : 0;
 
-    const chartData = [
+    const chartData: PieChartDatum[] = [
       {
         value: expensePercentage,
         type: "expense",

@@ -20,6 +20,7 @@ import { Navigation, getCategoryTransaction } from "@/src/utils";
 import { AppButton } from "@/src/components/AppButton";
 import NoData from "@/src/components/NoData";
 import { useStore } from "@/src/store";
+import { SerializedTransaction } from "@/src/models/Transaction";
 
 const TRANSACTION_TABS = [
   { id: "income", title: "Ingresos" },
@@ -210,7 +211,7 @@ const Transactions = () => {
                     categories
                   )}
                   onEdit={(tx) => {
-                    const serializedTx = {
+                    const serializedTx: SerializedTransaction = {
                       ...tx,
                       date:
                         tx.date instanceof Date

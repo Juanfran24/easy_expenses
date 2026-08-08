@@ -76,7 +76,12 @@ const SpeedFabView = () => {
   );
 };
 
-const FabButton = ({ onPress, showSpeedDial }: any) => {
+interface FabButtonProps {
+  onPress: () => void;
+  showSpeedDial: boolean;
+}
+
+const FabButton = ({ onPress, showSpeedDial }: FabButtonProps) => {
   return (
     <TouchableOpacity
       onPress={onPress}

@@ -14,3 +14,16 @@ export interface Transaction {
   localTypeTransaction?: "fijo" | "variable";
   dayOfMonth?: number | null;
 }
+
+// Versión de Transaction con fechas como string ISO, usada al pasar una
+// transacción por parámetros de navegación (React Navigation solo admite
+// datos serializables).
+export type SerializedTransaction = Omit<
+  Transaction,
+  "date" | "createdAt" | "updatedAt" | "endDate"
+> & {
+  date: string;
+  createdAt?: string;
+  updatedAt?: string;
+  endDate?: string | null;
+};

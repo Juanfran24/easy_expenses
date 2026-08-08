@@ -1,6 +1,25 @@
 import { database, auth } from "../database";
-import { collection, addDoc, query, where, orderBy, getDocs, doc, updateDoc, deleteDoc} from "firebase/firestore";
+import { collection, addDoc, query, where, orderBy, getDocs, doc, updateDoc, deleteDoc, QueryDocumentSnapshot, DocumentData } from "firebase/firestore";
 import { Payment } from "../models/Payment";
+import { toDate, toOptionalDate } from "../utils";
+
+const mapPayment = (snapshot: QueryDocumentSnapshot<DocumentData>): Payment => {
+    const data = snapshot.data();
+    return {
+        id: snapshot.id,
+        name: data.name,
+        amount: data.amount,
+        expirationDate: toDate(data.expirationDate),
+        paymentSources: data.paymentSources,
+        categories: data.categories,
+        alertDaysBefore: data.alertDaysBefore,
+        userId: data.userId,
+        createdAt: toDate(data.createdAt),
+        updatedAt: toDate(data.updatedAt),
+        isPaid: data.isPaid,
+        paidDate: toOptionalDate(data.paidDate),
+    };
+};
 
 export const createPayment = async (payment: Omit<Payment, "id">) => {
     try{
@@ -27,17 +46,7 @@ export const getUserPayments = async (): Promise<Payment[]> => {
 
         const q = query(collection(database, "payments"), where("userId", "==", user.uid), orderBy("expirationDate", "asc"));
         const querySnapshot = await getDocs(q);
-        const payments: Payment[] = querySnapshot.docs.map((doc) => {
-            const data = doc.data() as Payment;
-            return { 
-                id: doc.id, 
-                ...data,
-                expirationDate: (data.expirationDate as any)?.toDate ? (data.expirationDate as any).toDate() : data.expirationDate,
-                paidDate: (data.paidDate as any)?.toDate ? (data.paidDate as any).toDate() : data.paidDate,
-                createdAt: doc.data().createdAt.toDate(),
-                updatedAt: doc.data().updatedAt.toDate(),
-            };
-        });
+        const payments: Payment[] = querySnapshot.docs.map(mapPayment);
         return payments;
 
     } catch (error) {

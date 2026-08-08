@@ -12,7 +12,9 @@ import React, { useState } from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View, Alert } from "react-native";
 import { useStore } from "../../../store";
 
-const AVAILABLE_ICONS = [
+type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
+
+const AVAILABLE_ICONS: MaterialIconName[] = [
   "home",
   "work",
   "restaurant",
@@ -154,7 +156,7 @@ const CreateCategory = () => {
 
 export default CreateCategory;
 
-const CardIcon = ({ icon }: any) => {
+const CardIcon = ({ icon }: { icon: MaterialIconName }) => {
   return (
     <View style={styles.cardIcon}>
       {icon && (
@@ -164,7 +166,13 @@ const CardIcon = ({ icon }: any) => {
   );
 };
 
-const CircleColor = ({ color, icon }: any) => {
+const CircleColor = ({
+  color,
+  icon,
+}: {
+  color: string;
+  icon: MaterialIconName | null;
+}) => {
   return (
     <View
       style={{

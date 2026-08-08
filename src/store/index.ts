@@ -155,11 +155,7 @@ export const useStore = create<StoreState>((set) => ({
   loadCategories: async () => {
     try {
       const userCategories = await getUserCategories();
-      const defaultCategories = DEFAULT_CATEGORIES.map((cat, index) => ({
-        ...cat,
-        createdAt: cat.createdAt,
-        updatedAt: cat.updatedAt,
-      })) as Category[];
+      const defaultCategories = DEFAULT_CATEGORIES;
 
       const filteredUserCategories = userCategories.filter(
         (userCat) =>

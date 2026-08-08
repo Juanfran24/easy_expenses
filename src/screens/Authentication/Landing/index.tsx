@@ -1,16 +1,16 @@
 import React from "react";
 import { View, StyleSheet, Image, Dimensions } from "react-native";
-import { useNavigation } from "@react-navigation/native";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import colors from "@/src/constants/colors";
 import { FlexBox } from "@/src/components/FlexBox";
 import IconApp from "../../../../assets/images/icon.svg";
+import { useAuthNavigation } from "@/src/navigation/auth";
 
 const { width } = Dimensions.get("window");
 
 const Landing = () => {
-  const navigation = useNavigation();
+  const navigation = useAuthNavigation();
 
   return (
     <View style={styles.container}>
@@ -32,7 +32,6 @@ const Landing = () => {
           title="Registrarse"
           variant="contained"
           onPress={() => {
-            // @ts-ignore
             navigation.navigate("Register");
           }}
         />
@@ -40,7 +39,6 @@ const Landing = () => {
           title="Ya tengo cuenta"
           variant="outlined"
           onPress={() => {
-            // @ts-ignore
             navigation.navigate("Login");
           }}
         />

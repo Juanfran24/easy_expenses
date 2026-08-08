@@ -4,14 +4,15 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
 import { AppButton } from "@/src/components/AppButton";
-import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import Divider from "@/src/components/Divider";
 import ProviderButton from "@/src/components/AppButton/ProviderButton";
 import { TouchableOpacity } from "react-native";
+import { useAuthNavigation } from "@/src/navigation/auth";
+import { FirebaseError } from "firebase/app";
 
 const Login = () => {
-  const navigation = useNavigation();
+  const navigation = useAuthNavigation();
   const { handleLogin, handleGoogleLogin, error: contextError } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,14 +25,18 @@ const Login = () => {
         return;
       }      
       await handleLogin(email, password);
-    } catch (err) {      if (err instanceof Error) {
-        if ((err as any).code === "auth/email-not-verified" || 
-            err.message.includes("email-not-verified") || 
-            err.message.includes("verifica tu correo")) {
+    } catch (err) {
+      if (err instanceof Error) {
+        const code = err instanceof FirebaseError ? err.code : undefined;
+        if (
+          code === "auth/email-not-verified" ||
+          err.message.includes("email-not-verified") ||
+          err.message.includes("verifica tu correo")
+        ) {
           setError("Por favor, verifica tu correo electrónico antes de iniciar sesión");
-        } else if (err.message.includes("auth/invalid-email") || (err as any).code === "auth/invalid-email") {
+        } else if (code === "auth/invalid-email" || err.message.includes("auth/invalid-email")) {
           setError("Correo electrónico inválido");
-                } else if (err.message.includes("auth/user-not-found") || (err as any).code === "auth/user-not-found") {
+        } else if (code === "auth/user-not-found" || err.message.includes("auth/user-not-found")) {
           setError("Usuario no encontrado");
         } else {
           setError("Error al iniciar sesión. Por favor, intente nuevamente");
@@ -85,7 +90,6 @@ const Login = () => {
           )}
         </FlexBox>
         <TouchableOpacity onPress={() => {
-          //@ts-ignore
           navigation.navigate("ResetPassword");
         }}>
           <Typography.P3.Underline
@@ -115,7 +119,6 @@ const Login = () => {
           <AppButton
             title="Registrarse"
             variant="outlined"
-            //@ts-ignore
             onPress={() => navigation.navigate("Register")}
           />
         </FlexBox>

@@ -10,15 +10,36 @@ import {
   createTransaction,
   updateTransaction,
 } from "@/src/services/transactions";
-import { useNavigation } from "@react-navigation/native";
+import { RouteProp, useRoute } from "@react-navigation/native";
 import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import { useStore } from "../../../store";
+import { Navigation } from "@/src/utils";
+import { RootStackParamList } from "@/src/navigation";
+import { Transaction } from "@/src/models/Transaction";
 import { Formik } from "formik";
 import * as Yup from "yup";
 
-const CreateAndEditTransactions = ({ route }: any) => {
-  const navigation = useNavigation();
+type CreateAndEditTransactionsRouteProp = RouteProp<
+  RootStackParamList,
+  "CreateAndEditTransactions"
+>;
+
+interface TransactionFormValues {
+  nameTransaction: string;
+  valueTransaction: string;
+  category: string;
+  dateTransaction: Date;
+  descriptionTransaction: string;
+  paymentMethod: "cash" | "electronic";
+  endDate: Date | null;
+  localTypeTransaction: "fijo" | "variable";
+  dayOfMonth: number;
+}
+
+const CreateAndEditTransactions = () => {
+  const navigation = Navigation();
+  const route = useRoute<CreateAndEditTransactionsRouteProp>();
   const {
     type: typeTransaction,
     isEditing,
@@ -56,7 +77,7 @@ const CreateAndEditTransactions = ({ route }: any) => {
 
   const categoriesWithDefault = [...categoryItems];
 
-  const onSaveTransaction = async (values: any) => {
+  const onSaveTransaction = async (values: TransactionFormValues) => {
     try {
       const now = new Date();
 
@@ -64,28 +85,20 @@ const CreateAndEditTransactions = ({ route }: any) => {
         .replace(/[$.]/g, "")
         .replace(/,/g, "");
 
-      const transactionData = {
+      // se descarta atributo dia del mes por el momento
+      const transactionData: Omit<Transaction, "id" | "userId" | "createdAt"> = {
         name: values.nameTransaction,
         amount: parseInt(cleanAmount, 10),
         description: values.descriptionTransaction,
         date: new Date(values.dateTransaction),
         category: values.category || "none",
         type: typeTransaction,
-        paymentMethod: values.paymentMethod as "cash" | "electronic",
+        paymentMethod: values.paymentMethod,
         updatedAt: now,
-        localTypeTransaction: values.localTypeTransaction as
-          | "fijo"
-          | "variable",
-        dayOfMonth:
-          values.localTypeTransaction === "fijo"
-            ? values.dayOfMonth
-            : undefined,
+        localTypeTransaction: values.localTypeTransaction,
         endDate:
           values.localTypeTransaction === "fijo" ? values.endDate : undefined,
       };
-
-      // se descarta atributo dia del mes por el momento
-      delete transactionData.dayOfMonth;
 
       const store = useStore.getState();
       if (isEditing && editingTransaction?.id) {
@@ -110,7 +123,6 @@ const CreateAndEditTransactions = ({ route }: any) => {
         Alert.alert("Éxito", "Transacción registrada correctamente");
       }
 
-      //@ts-ignore
       navigation.navigate("Home", {
         screen: "Transacciones",
       });
@@ -138,7 +150,7 @@ const CreateAndEditTransactions = ({ route }: any) => {
       style={styles.container}
       contentContainerStyle={{ paddingBottom: 50 }}
     >
-      <Formik
+      <Formik<TransactionFormValues>
         initialValues={{
           nameTransaction: editingTransaction?.name || "",
           valueTransaction: transformToCurrency(
@@ -150,8 +162,9 @@ const CreateAndEditTransactions = ({ route }: any) => {
             : new Date(),
           descriptionTransaction: editingTransaction?.description || "",
           paymentMethod: editingTransaction?.paymentMethod || "cash",
-          endDate:
-            editingTransaction?.endDate && new Date(editingTransaction.endDate),
+          endDate: editingTransaction?.endDate
+            ? new Date(editingTransaction.endDate)
+            : null,
           localTypeTransaction:
             editingTransaction?.localTypeTransaction || "fijo",
           dayOfMonth: 0,

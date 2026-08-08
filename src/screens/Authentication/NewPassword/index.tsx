@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { View, StyleSheet } from "react-native";
-import { useNavigation } from "@react-navigation/native";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
@@ -9,9 +8,10 @@ import { FlexBox } from "@/src/components/FlexBox";
 import AlertModal from "@/src/components/AlertModal";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
+import { useAuthNavigation } from "@/src/navigation/auth";
 
 const NewPassword = () => {
-  const navigation = useNavigation();
+  const navigation = useAuthNavigation();
   const { handleUpdatePassword, user } = useAuth();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -24,7 +24,6 @@ const NewPassword = () => {
       // Si no hay usuario autenticado, redirigir a inicio de sesión
       setError("Debe iniciar sesión para restablecer su contraseña");
       setTimeout(() => {
-        //@ts-ignore
         navigation.navigate("Login");
       }, 2000);
     }
@@ -98,7 +97,6 @@ const NewPassword = () => {
         textMessage="Tu contraseña ha sido actualizada exitosamente"
         onDismiss={() => {
           setShowAlert(false);
-          //@ts-ignore
           navigation.navigate("Login");
         }}
       />

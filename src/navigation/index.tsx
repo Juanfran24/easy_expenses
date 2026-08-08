@@ -12,17 +12,18 @@ import CreateCategory from "../screens/Configuration/CreateCategory";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
+import { SerializedTransaction } from "../models/Transaction";
 
 // Definimos los tipos de las rutas
 export type RootStackParamList = {
   Home: NavigatorScreenParams<BottomTabParamList>;
   Configuration: undefined;
   CreateCategory: undefined;
-  CreateAndEditTransactions: { 
-    type: string; 
+  CreateAndEditTransactions: {
+    type: "ingreso" | "gasto";
     id?: string;
     isEditing?: boolean;
-    transaction?: any;
+    transaction?: SerializedTransaction;
   };
 };
 
@@ -37,9 +38,8 @@ const RootStack = () => {
         options={{
           headerStyle: {
             backgroundColor: colors.backgrounds.light,
-            // @ts-ignore
-            borderBottomWidth: 0,
           },
+          headerShadowVisible: false,
           headerRight: () => <AppBarMenu />,
           headerLeft: () => (
             <FlexBetween style={{ gap: 11, marginLeft: 10 }}>
@@ -56,9 +56,8 @@ const RootStack = () => {
         options={{
           headerStyle: {
             backgroundColor: colors.backgrounds.light,
-            // @ts-ignore
-            borderBottomWidth: 0,
           },
+          headerShadowVisible: false,
           headerTitle: () => (
             <Typography.H5.Regular>Configuración</Typography.H5.Regular>
           ),
@@ -73,9 +72,8 @@ const RootStack = () => {
         options={{
           headerStyle: {
             backgroundColor: colors.backgrounds.light,
-            // @ts-ignore
-            borderBottomWidth: 0,
           },
+          headerShadowVisible: false,
           headerTitle: () => (
             <Typography.H5.Regular>Configuración</Typography.H5.Regular>
           ),
@@ -93,9 +91,8 @@ const RootStack = () => {
           return {
             headerStyle: {
               backgroundColor: colors.backgrounds.light,
-              // @ts-ignore
-              borderBottomWidth: 0,
             },
+            headerShadowVisible: false,
             headerTitle: () => (
               <Typography.H5.Regular>{`Agregar ${type}`}</Typography.H5.Regular>
             ),

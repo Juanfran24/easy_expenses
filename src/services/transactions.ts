@@ -9,8 +9,33 @@ import {
   doc,
   updateDoc,
   deleteDoc,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from "firebase/firestore";
 import { Transaction } from "../models/Transaction";
+import { toDate, toOptionalDate } from "../utils";
+
+const mapTransaction = (
+  snapshot: QueryDocumentSnapshot<DocumentData>
+): Transaction => {
+  const data = snapshot.data();
+  return {
+    id: snapshot.id,
+    name: data.name,
+    amount: data.amount,
+    description: data.description,
+    date: toDate(data.date),
+    category: data.category,
+    type: data.type,
+    paymentMethod: data.paymentMethod,
+    userId: data.userId,
+    createdAt: toDate(data.createdAt),
+    updatedAt: toDate(data.updatedAt),
+    endDate: toOptionalDate(data.endDate),
+    localTypeTransaction: data.localTypeTransaction,
+    dayOfMonth: data.dayOfMonth,
+  };
+};
 
 export const createTransaction = async (
   transaction: Omit<Transaction, "id">
@@ -50,21 +75,7 @@ export const getUserTransactions = async (): Promise<Transaction[]> => {
       orderBy("date", "desc")
     );
     const querySnapshot = await getDocs(q);
-    const transactions: Transaction[] = querySnapshot.docs.map((doc) => {
-      const data = doc.data() as Transaction;
-      return {
-        id: doc.id,
-        ...data,
-        date: (data.date as any)?.toDate
-          ? (data.date as any).toDate()
-          : data.date,
-        endDate: (data.endDate as any)?.toDate
-          ? (data.endDate as any).toDate()
-          : data.endDate,
-        createdAt: doc.data().createdAt.toDate(),
-        updatedAt: doc.data().updatedAt.toDate(),
-      };
-    });
+    const transactions: Transaction[] = querySnapshot.docs.map(mapTransaction);
     return transactions;
   } catch (error) {
     throw error;
