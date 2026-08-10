@@ -300,10 +300,56 @@ Salida esperada:
 
 Objetivo: salir del grafo obsoleto **antes** de agregar módulos nativos (notificaciones en PR-07). Un SDK por sesión, un commit verificable por salto.
 
-### S-01.1 — Preparación del upgrade · `M`
+### S-01.1 — Preparación del upgrade · `M` (ejecutada 2026-08-10)
 - **Entrada**: snapshot del estado actual (`expo` ~52.0.49, RN 0.76.9, React 18.3.1, `expo-doctor` 18/18); inventario de librerías de riesgo (`react-native-gifted-charts`, `react-native-reanimated`, `react-native-svg`, `firebase`, `async-storage`, `react-native-linear-gradient`, `react-native-vector-icons`) con su compatibilidad declarada por SDK; verificar que existe un development build funcional como línea base; definir procedimiento de rollback por salto y guion de smoke test (auth email, CRUD de transacción, CRUD de pago, reportes con gráficos, navegación completa).
 - **Salida**: matriz de compatibilidad, guion de smoke y punto de retorno seguro.
 - **Cierre**: development build de SDK 52 instalado y smoke test pasando **antes** de tocar nada.
+
+**Acciones realizadas**:
+
+1. **Snapshot confirmado hoy, no solo heredado**: `expo` ~52.0.49, RN 0.76.9, React 18.3.1; `npx expo install --check` → "Dependencies are up to date"; `npm run doctor` → 18/18 (exigido en esta sesión por ser PR-01, a diferencia de PR-00). Repo local: `android/` existe (gitignorado, generado por builds previas), no hay `ios/` (sin entorno macOS — coincide con el criterio de PR-01 "iOS cuando haya entorno"); `eas.json` con perfiles `development`/`preview`/`production` ya configurados.
+2. **Matriz de compatibilidad** de los cinco saltos (52→53 … 56→57), investigada contra changelogs oficiales de Expo e issues de GitHub de cada librería de riesgo, en [docs/qa/COMPATIBILIDAD_UPGRADE_SDK52-57.md](docs/qa/COMPATIBILIDAD_UPGRADE_SDK52-57.md). Resumen de riesgos:
+   - **52→53**: riesgo real y documentado en `firebase` JS SDK — `initializeAuth()` puede crashear con Hermes ([firebase-js-sdk#9020](https://github.com/firebase/firebase-js-sdk/issues/9020), sin fix confirmado), exactamente el patrón que usa `src/database/index.ts` (`getReactNativePersistence`). Probar auth de inmediato en S-01.2.
+   - **53→54**: fijar `@react-native-async-storage/async-storage@2.2.0` explícitamente (1.24.x y 3.x reportados incompatibles); Reanimated 3→4 exige el paquete nuevo `react-native-worklets` y cambiar el plugin de Babel.
+   - **54→55**: `newArchEnabled` se vuelve obsoleto en `app.config.ts` (New Architecture ya es la única).
+   - **55→56 — el salto de mayor riesgo**: posible eliminación de la interop layer sin red de seguridad para módulos no-Fabric (`react-native-linear-gradient` es sospechoso #1, sin soporte Fabric estable confirmado) y **desacople confirmado y documentado por Expo** de `expo-router` respecto a `@react-navigation/*` — afecta directamente a `src/navigation/index.tsx` y exige releer `ADR-0001` en esa sesión, no solo actualizar versiones.
+   - **56→57**: el de menor riesgo, "explícitamente sin breaking changes" según Expo.
+   - Deuda recomendada resolver *antes* del salto 55→56, no durante: redundancia `react-native-linear-gradient` vs `expo-linear-gradient` (ya instalada) y `react-native-vector-icons` vs `@expo/vector-icons` (ya instalada) — candidato a evaluar en S-01.4/S-01.5, decisión que queda para esa sesión, no tomada aquí.
+   - El documento deja explícito qué puntos **no** tienen fuente primaria confirmada (ej. si la eliminación del Bridge en RN 0.85 es oficial o solo de comunidad), para que S-01.5/S-01.6 los re-verifiquen en su momento en vez de asumir que siguen igual.
+3. **Guion de smoke test** en [docs/qa/SMOKE_TEST_UPGRADE.md](docs/qa/SMOKE_TEST_UPGRADE.md): arranque y navegación completa, autenticación por correo, CRUD de transacción, CRUD de pago, reportes con gráficos — con los cuatro tabs reales del proyecto (`Inicio`, `Transacciones`, `Pagos`, `Reportes`) y puntos de atención específicos por librería de riesgo.
+4. **Procedimiento de rollback** en [docs/qa/ROLLBACK_UPGRADE.md](docs/qa/ROLLBACK_UPGRADE.md): un commit por salto + `package-lock.json` versionado hacen innecesario un tag por salto; procedimiento paso a paso para abandonar un salto roto (checkout al commit anterior, limpiar `node_modules`/carpeta nativa, `npm ci`, regenerar build, re-correr el smoke test) y tabla de puntos de retorno verificados para que cada sesión de salto la complete al cerrar.
+5. **Línea base verificada de verdad, en dispositivo, no solo en teoría**: se arrancó el emulador `Pixel_4a` (AVD ya existente en el entorno), se construyó e instaló un development build real con `npx expo run:android` (build Gradle exitoso, `BUILD SUCCESSFUL in 1m 40s`), y se condujo el smoke test por `adb` (screenshots + `uiautomator dump` para coordenadas exactas — método documentado en el propio guion para reutilizar en S-01.2 … S-01.6). Con autorización explícita del usuario en dos puntos: (a) construir el build localmente en vez de por EAS o diferir la verificación, y (b) confirmado que la sesión ya autenticada (`xxxestebanfrancoxxx+20@gmail.com`) es una cuenta de prueba desechable, apta para CRUD real.
+   - **Arranque y navegación completa**: OK. Cold start limpio, sesión persistida cargó directo a Home, las cuatro tabs navegaron sin crash, `Configuration` abrió y volvió sin problema.
+   - **Reportes con gráficos**: OK — el punto de mayor riesgo conocido (`react-native-gifted-charts`, que U-00.1 documentó como no renderizable bajo `react-test-renderer` en Jest) **sí renderiza correctamente en dispositivo real** en SDK 52: donut de Inicio y barras apiladas de Reportes, ambos visibles y sin crash.
+   - **CRUD de transacción**: OK — se creó un gasto de prueba (`SMOKE_TEST_S-01.1`, categoría "Otros", $1.000) vía el formulario real, con confirmación "Éxito · Transacción registrada correctamente", y se eliminó al final con el diálogo de confirmación real (`Confirmar eliminación`). Auth por correo (login/registro/recuperación) **no se probó**: la sesión ya estaba autenticada y no se quiso interrumpirla; queda como pendiente explícito para quien corra este guion contra una sesión desautenticada.
+   - **CRUD de pago**: parcial — se confirmó que el formulario "Agregar pago" renderiza sin crash (lectura), pero no se creó/eliminó un pago de prueba: el plan (ficha de S-06.5) ya documenta que el borrado de Payments está "muerto" (existe en servicio y tarjeta pero `Payments` no pasa `onDelete`), así que crear un pago de prueba ahora podría dejar basura no removible por UI en la cuenta de prueba. Se prefirió no arriesgar eso en una sesión de documentación. **Pendiente explícito** para quien ejecute S-02.5 (que sí corrige ese borrado) o para quien quiera correr el guion completo con una vía de limpieza alternativa confirmada primero.
+6. **Hallazgos nuevos, no documentados antes, encontrados durante la corrida real**:
+   - **Crear una transacción no refresca la lista/caché ya cargada en memoria**: tras guardar el gasto de prueba, la pestaña `Transacciones` (y el saldo de `Inicio`) siguieron mostrando el estado anterior — cambiar de tab, incluso reabrir la app sin matar el proceso, no lo corrigió. Solo un *cold start* completo (forzar cierre del proceso y reabrir) mostró el dato nuevo (el saldo bajó de $3.145.000 a $3.144.000, confirmando que la escritura en Firestore sí ocurrió; es la lectura local la que quedó obsoleta). Consistente con el patrón ya descrito en S-00.2/S-00.3 (el efecto de carga inicial de `Transactions`/`Reports` solo recarga si `transactions.length === 0`), pero esta es la primera vez que se confirma el síntoma exacto: **crear no invalida, solo eliminar sí** (el borrado del mismo gasto de prueba sí actualizó la lista al instante). Relevante para S-02.2 (loading/error/reintento) y, sobre todo, para S-04.2 (política de invalidación de React Query) — anotado en ambas ADR-0002 y aquí para que no se repita el descubrimiento.
+   - Dos bugs **ya documentados** se confirmaron visualmente en vivo, sin sorpresas: el modal de selección de categoría con fondo blanco en tema oscuro (`AppSelect`, anexo §6.4 / U-00.2) y la etiqueta "Tipo de ingreso" mostrada también en el formulario de gasto (plan §5, S-02.5).
+   - **Gotcha operativo de Windows, documentado en el guion**: los procesos `node.exe` de Metro lanzados vía `npx expo start`/`npx expo run:android` no siempre mueren al detener la tarea en segundo plano — quedan huérfanos escuchando el puerto 8081. Diagnosticado y resuelto dos veces con `netstat -ano` + `Get-Process`/`Stop-Process` (verificando `StartTime` antes de matar, para no tocar por error la consola del propio usuario). Procedimiento documentado en el guion de smoke para no volver a perder tiempo en S-01.2 … S-01.6.
+   - Estado final del entorno: se detuvo el Metro iniciado por esta sesión (puerto 8081 confirmado libre); el emulador `Pixel_4a` se dejó **corriendo** por si se reutiliza en la próxima sesión — a decisión del usuario si prefiere cerrarlo.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, 18 suites / 75 pruebas (sesión de documentación + verificación en dispositivo, sin cambios de código de producción).
+4. `npx expo export --platform android` → bundle sin errores.
+5. `npm run doctor` → **18/18 checks passed** (exigido en PR-01).
+6. Smoke test en development build SDK 52 → **ver tabla del punto 5 de acciones realizadas**: arranque/navegación OK, reportes con gráficos OK, CRUD de transacción OK, CRUD de pago parcial (solo lectura), auth por correo no probado (sesión ya autenticada).
+
+Salida esperada:
+
+1. Matriz de compatibilidad. → **Cumplida**, con fuentes citadas y puntos sin confirmar marcados explícitamente.
+2. Guion de smoke. → **Cumplido y ejecutado de verdad**, no solo redactado.
+3. Punto de retorno seguro. → **Cumplido**: procedimiento documentado; no aplicable todavía un punto de retorno "roto" porque no se ha tocado ninguna dependencia.
+
+**Riesgos y pendientes identificados**:
+
+1. **CRUD de pago y auth por correo quedan sin probar en esta línea base** (puntos 5 arriba) — quien cierre S-01.2 debe decidir si los corre por primera vez ahí o acepta que la cobertura de esos dos flujos empieza más tarde.
+2. **Los puntos de la matriz marcados "no confirmado con fuente oficial"** (ver `docs/qa/COMPATIBILIDAD_UPGRADE_SDK52-57.md`, sección final) deben re-verificarse en el momento de cada salto, no darse por ciertos.
+3. **Redundancia `linear-gradient`/`vector-icons`** (dos paquetes cada uno) sigue sin resolver; recomendado evaluarla antes de S-01.6 (salto 55→56), no obligatorio para S-01.2.
+4. **El hallazgo de "crear no invalida la lista"** no se corrige aquí (fuera de alcance de una sesión de preparación); queda anotado para S-02.2 y S-04.2.
 
 ### S-01.2 — Salto SDK 52 → 53 · `M`
 ### S-01.3 — Salto SDK 53 → 54 · `M`
@@ -769,4 +815,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** Siguiente sesión: S-01.1 — Preparación del upgrade Expo 52→57, primera sesión de PR-01).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** S-01.1 ejecutada: matriz de compatibilidad, guion de smoke y rollback listos en `docs/qa/`, línea base SDK 52 verificada en dispositivo real. Siguiente sesión: S-01.2 — Salto SDK 52 → 53).
