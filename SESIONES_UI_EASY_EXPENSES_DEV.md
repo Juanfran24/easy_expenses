@@ -141,10 +141,68 @@ Regla del anexo §11 para PR-00: **tests y snapshots, sin rediseño**.
 3. **La cobertura de interacción vía medición de layout queda fuera** en `AppComboBox` (abrir dropdown) y `PaymentCard`/`TransactionCard` (abrir menú contextual): ambos dependen de `ref.current.measure(...)`/`measureInWindow(...)`, que no disparan su callback en `react-test-renderer` al no haber layout real. Documentado inline en cada archivo afectado; no es un olvido.
 4. El patrón de `Animated.timing` + `tree.unmount()` (punto 4 arriba) debería quedar como convención escrita para el resto del track UI, no solo repetido por archivo — candidato a nota en U-04.2 cuando se migren estos componentes a Pressable/estados reales, momento en el que la causa raíz desaparece y estos workarounds se pueden borrar.
 
-### U-00.2 — Auditoría de deuda visual en código · `M`
+### U-00.2 — Auditoría de deuda visual en código · `M` (ejecutada 2026-08-10)
 - **Entrada**: el anexo audita el Figma; esta sesión audita el **código**. Inventariar en `src/`: anchos fijos `430` y posiciones absolutas derivadas del mockup; qué familias tipográficas se importan realmente y dónde (Sora, Work Sans, Inter, Rubik, Poppins); colores crudos escritos a mano fuera de una capa de tema; emojis usados como icono de categoría; y el detalle concreto de cada problema del anexo §6.4 con su ubicación exacta.
 - **Salida**: backlog priorizado y cuantificado que consumen U-04.1, U-04.2, U-04.3 y U-13.2. Sustituye a la S-00.6 original.
 - **Cierre**: cada ítem del inventario tiene archivo, línea y sesión asignada. Cero cambios de código en esta sesión.
+
+**Método**: búsqueda exhaustiva en `src/` (grep de patrones + un script Node.js para el barrido Unicode de emojis, que no es fiable con `grep -P` en este entorno) más lectura directa de cada archivo señalado por el anexo §6.4 para confirmar el problema línea por línea. Cero archivos de producción modificados; solo esta ficha.
+
+**1. Anchos fijos `430` y posiciones absolutas derivadas del mockup**
+
+- **`width: 430` literal: cero coincidencias.** El código no copió el ancho de frame del Figma en ningún lugar — no es un ítem de backlog, es una confirmación de que este riesgo específico no está presente hoy. (Sí puede aparecer si alguien porta un layout del Figma sin adaptarlo; U-04.5 en adelante debe seguir vigilándolo, no hace falta backlog previo.)
+- **13 archivos usan `position: "absolute"`.** La mayoría son overlays legítimos (tab bar, FAB, modal overlay a pantalla completa, indicador de tab activo con `left/right: "0%"`) que no dependen de una medida de mockup y no son deuda. Los que sí son relevantes:
+
+  | Archivo:línea | Qué hace | Consumidor sugerido |
+  | --- | --- | --- |
+  | `AppComboBox/index.tsx:127-154` (`renderDropdown`) | Posiciona el dropdown con `buttonPosition.x/y` obtenido de `measure()` en vez de un sheet/menú anclado por layout | U-04.3 (ya listado en el anexo §6.4 para este archivo) |
+  | `TransactionCard/index.tsx:179-183` y `PaymentCard/index.tsx:166-170` | Mismo patrón: menú contextual posicionado con `measureInWindow()` | U-05.4 (TransactionCard) y U-06.1 (PaymentCard → BillCard) |
+  | `PaymentCard/styles.tsx:59-64` (`noteModal`) | Centra un modal con `top: "50%", left: "30%"` en vez de `justifyContent`/`alignItems: "center"` en el overlay — no escala con el tamaño de pantalla | U-06.1 |
+  | `AppBarMenu/index.tsx:89-91`, `FABButtom/index.tsx:110-113`, `NotificationCard/index.tsx:69-71` | Offsets en píxeles sueltos (`top: 50`, `right: 20, bottom: 95`, `right: 5, top: "40%"`) que no usan la escala de espaciado | U-04.1 (una vez exista `spacing.ts`, revisar si estos valores caen en la escala `4,8,12,16,20,24,32,40,48` o quedan como excepción justificada) |
+  | `FABButtom/index.tsx:58` | `width: 181` fijo para un divisor entre "Nuevo Ingreso"/"Nuevo Gasto" | U-04.2 (baja prioridad) |
+
+**2. Familias tipográficas realmente importadas**
+
+**Hallazgo favorable, no backlog**: el código ya usa **solo Sora**. `package.json` solo declara `@expo-google-fonts/sora`; `src/app/index.tsx:22-28` registra exactamente cinco pesos (`Sora_ExtraBold`, `Sora_Bold`, `Sora_SemiBold`, `Sora_Regular`, `Sora_Light`) y **todas** las 24 referencias a `fontFamily` en `src/` (`Typography/styles.tsx`, `AppTextInput`, `AppSelect`, `StackedBarChart`) usan exactamente esos cinco nombres — cero huérfanas, cero coincidencia de Work Sans/Poppins/Rubik/Inter fuera del Figma. La mezcla de cinco familias que documenta el anexo §2.2 es un problema del archivo de diseño, no del código: **no hay nada que migrar aquí**, solo mantener la disciplina cuando lleguen pantallas nuevas.
+
+**3. Colores crudos fuera de la capa de tema**
+
+`constants/colors.ts` es la única capa de tema hoy (sin variantes claro/oscuro, ver anexo §5.1). Coincidencias de `#RRGGBB`/`#RGB` fuera de ese archivo:
+
+| Patrón | Archivos | Detalle | Consumidor sugerido |
+| --- | --- | --- | --- |
+| `shadowColor: "#000"` | `AppBarMenu`, `FABButtom`, `AppComboBox`, `MultiSelect`, `PaymentCard/styles.tsx`, `TransactionCard/styles.tsx`, `Transactions/index.tsx` (7 archivos) | Sombra iOS/Android, siempre negra independientemente del tema | U-04.1 — token `shadow.color` o política explícita de "las sombras no se tokenizan, quedan en negro a propósito" |
+| Modal con fondo claro | `AppSelect/index.tsx:154` (`backgroundColor: "#fff"`) | Es el literal detrás del hallazgo del anexo §6.4 "modal blanco dentro del tema dark" — confirmado con línea exacta | U-04.3 |
+| Botones de proveedor | `AppButton/ProviderButton/index.tsx:25,47,50` (`#334155`, `#fff`, `#000`) | Colores de marca de Google/Apple, no del tema de la app | Baja prioridad: **S-02.3/U-02.1 oculta estos botones** hasta que Google/Apple funcionen; si se reactivan, entran a U-04.1 en ese momento, no antes |
+| Paleta de colores de categoría duplicada | `screens/Configuration/CreateCategory/index.tsx:122-130` (8 colores hardcodeados: `#FAFAFA`, `#37CAA0`, `#7667F9`, `#FD5EED`, `#FDA23B`, `#FD523B`, `#3BC3FD`, `#74DB6B`) vs. `store/index.ts:9-109` (`DEFAULT_CATEGORIES`, mismos tonos salvo `#74DB6B`) | Dos fuentes de verdad para "colores de categoría disponibles", parcialmente desincronizadas | U-02.3 (Configuración y categorías) — unificar en un solo catálogo antes de que PR-04/PR-05 dependan de él |
+
+**4. Emojis como ícono de categoría**
+
+**Cero coincidencias** (barrido Unicode completo de `src/`, no solo grep de ASCII). `AVAILABLE_ICONS` en `CreateCategory/index.tsx:17-30` y `DEFAULT_CATEGORIES` en `store/index.ts` usan nombres de Material Icons (`"work"`, `"trending-up"`, `"card-giftcard"`, etc.), no emojis. El hallazgo del anexo §6.4 ("uso de emojis para categorías junto con Material Icons") tampoco aplica al código actual — mismo caso que la tipografía: **no hay nada que migrar**, solo mantener el catálogo controlado cuando se amplíe (U-02.3).
+
+**5. Detalle exacto de los diez problemas del anexo §6.4**
+
+| Archivo | Hallazgo del anexo | Ubicación exacta confirmada | Consumidor |
+| --- | --- | --- | --- |
+| `Typography/index.tsx` | Fusiona estilos por spread, no arrays | Las 24 variantes (líneas 11-41) usan `{ ...styles.x, ...(StyleSheet.flatten(props.styles) \|\| {}) }` | U-04.1 |
+| `AppButton/index.tsx` | `Animated.Value` en render; falta loading/disabled visual | Línea 17: `new Animated.Value(0)` dentro del cuerpo del componente (no `useRef`), recreado en cada render; `disabled` solo bloquea `onPress`, no cambia estilo | U-04.2 |
+| `AppTextInput/index.tsx` | Color de texto = muted; ícono password sin label | Línea 65: `color: colors.textsAndIcons.dark` para el valor tecleado, mismo tono que el placeholder; ícono de mostrar/ocultar contraseña (líneas 83-87) sin `accessibilityLabel` | U-04.3 |
+| `AppSelect/index.tsx` | Modal blanco en tema dark; sin búsqueda ni estado seleccionado robusto | Línea 154: `backgroundColor: "#fff"`; sin `TextInput` de búsqueda; el `FlatList` (líneas 105-119) no marca visualmente `item.value === value` | U-04.3 |
+| `AppComboBox/index.tsx` | Posicionamiento manual por coordenadas | Líneas 46-67 (`measure`) y 127-154 (`Dimensions.get` + `buttonPosition`) | U-04.3 |
+| `AppDateField/index.tsx` | Locale fijo `es-ES`; solo fecha; sin error/helper | Línea 38: `toLocaleDateString("es-ES", ...)` hardcodeado; `AppDateFieldProps` no declara `error` ni `helperText` | U-04.3 |
+| `TransactionCard/index.tsx` | Trunca por longitud; modal y acciones compiten con el tap | Línea 117: `name.length > 15 ? slice(0,12)+"..." : name`; el `TouchableOpacity` de toda la tarjeta (línea 103) envuelve al `TouchableOpacity` del menú (línea 140) — táctiles anidados | U-05.4 |
+| `PaymentCard/index.tsx` | Muestra `createdAt`, no vencimiento/estado | Línea 32: `const { amount, createdAt: date, name } = payment;` — nunca lee `expirationDate` | U-06.1 (BillCard) |
+| `NoData/index.tsx` | No distingue vacío/carga/error/offline | Componente único con `icon`+`title`, sin prop de tono ni de acción (14 líneas de props, confirmado en `NoDataProps`) | U-02.2 |
+| `NotificationCard/index.tsx` | Solo urgencia roja, sin acción | `styles.container` fija `colors.error.*` (línea 55/62); sin prop `onPress` ni variante de tono | U-06.1 (AttentionCard) |
+
+**6. Hallazgo transversal no listado en el anexo (encontrado durante S-00.1/U-00.1, verificado aquí con grep dirigido)**: cinco componentes animan con `Animated.timing(...).start()` usando temporizadores reales — no solo `AppButton`. `MultiSelect` (`dropdownAnim`), `PaymentCard` y `TransactionCard` (`fadeAnim` del menú) y `AppComboBox` (`fadeAnim`) usan correctamente `useRef(new Animated.Value(0)).current` (no recrean el valor en cada render, a diferencia de `AppButton`), pero **`AppComboBox` y `MultiSelect` disparan la animación desde un `useEffect` que corre en el primer montaje**, no solo al interactuar — el mismo patrón que provocó los crashes de proceso worker documentados en el commit de U-00.1. Backlog: U-04.2 (AppButton, patrón general de `Animated`) y U-04.3 (AppComboBox); `MultiSelect` no tiene sesión propia todavía porque no está en la lista de diez del anexo — queda para cuando alguna sesión lo toque (Payments/Obligaciones, PR-06).
+
+**Resultados de validación**: sesión de auditoría pura. `git status` confirma cero archivos de `src/` modificados; solo esta ficha y el índice de memoria. No aplica `tsc`/`lint`/`test`/`export` porque no hay cambio de código — se comparte igualmente al cierre para dejar constancia de que el árbol de trabajo sigue limpio.
+
+**Riesgos y pendientes identificados**:
+
+1. La tabla del punto 1 y el punto 6 son la referencia que U-04.1/U-04.2/U-04.3 deben releer antes de estimar alcance — evita que esas sesiones tengan que re-descubrir esto por su cuenta.
+2. El hallazgo de colores de categoría duplicados (punto 3) es el único ítem de esta auditoría con riesgo de **divergencia de datos** (no solo visual): si se agrega un color a un lado y no al otro, el picker de `CreateCategory` y el catálogo por defecto del store dejan de coincidir. Vale la pena resolverlo en U-02.3 y no aplazarlo a PR-04.
 
 ## PR-01 · Sin sesión UI propia
 
@@ -435,4 +493,4 @@ Esto aplica igual a las sesiones `S-` que toquen pantalla, no solo a las `U-`.
 
 ---
 
-Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; siguiente sesión del track UI: U-00.2).
+Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, o esperar a S-00.4/S-00.5 según el arranque del documento de sesiones de dominio).
