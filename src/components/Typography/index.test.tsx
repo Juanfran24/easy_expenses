@@ -10,13 +10,19 @@ import Typography from "./index";
 
 describe("Typography", () => {
   it("renderiza el texto de cada variante", () => {
-    const tree = renderer.create(<Typography.H1>Título</Typography.H1>);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Typography.H1>Título</Typography.H1>);
+    });
     const text = tree.root.findByType(Text);
     expect(text.props.children).toBe("Título");
   });
 
   it("aplica el estilo base de la variante", () => {
-    const tree = renderer.create(<Typography.H6.SemiBold>Hola</Typography.H6.SemiBold>);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Typography.H6.SemiBold>Hola</Typography.H6.SemiBold>);
+    });
     const text = tree.root.findByType(Text);
     expect(text.props.style).toMatchObject({ fontFamily: "Sora_SemiBold", fontSize: 16 });
   });

@@ -10,9 +10,12 @@ import NotificationCard from "./index";
 
 describe("NotificationCard", () => {
   it("muestra título y descripción", () => {
-    const tree = renderer.create(
-      <NotificationCard title="¡Vence pronto!" description="Pago cuota deuda 1 - 10 Jul" />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <NotificationCard title="¡Vence pronto!" description="Pago cuota deuda 1 - 10 Jul" />
+      );
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("¡Vence pronto!");
     expect(texts).toContain("Pago cuota deuda 1 - 10 Jul");
@@ -20,9 +23,12 @@ describe("NotificationCard", () => {
   });
 
   it("es un TouchableOpacity sin onPress: no tiene acción todavía (deuda documentada, no corregida aquí)", () => {
-    const tree = renderer.create(
-      <NotificationCard title="¡Vence pronto!" description="Detalle" />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <NotificationCard title="¡Vence pronto!" description="Detalle" />
+      );
+    });
     const touchable = tree.root.findByType(TouchableOpacity);
     expect(touchable.props.onPress).toBeUndefined();
     act(() => tree.unmount());

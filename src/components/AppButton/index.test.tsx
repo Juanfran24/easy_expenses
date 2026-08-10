@@ -4,7 +4,7 @@
 // migrar a Pressable con estados (U-04.2); no corrige la deuda todavía.
 
 import React from "react";
-import { Animated, Text, TouchableOpacity } from "react-native";
+import { Animated, Pressable, Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "./index";
 
@@ -29,7 +29,10 @@ afterAll(() => {
 
 describe("AppButton", () => {
   it("renderiza el título", () => {
-    const tree = renderer.create(<AppButton title="Guardar" />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<AppButton title="Guardar" />);
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Guardar")).toBe(true);
     act(() => tree.unmount());
@@ -37,8 +40,11 @@ describe("AppButton", () => {
 
   it("llama a onPress al presionar", () => {
     const onPress = jest.fn();
-    const tree = renderer.create(<AppButton title="Guardar" onPress={onPress} />);
-    const pressable = tree.root.findAllByType(require("react-native").Pressable)[0];
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<AppButton title="Guardar" onPress={onPress} />);
+    });
+    const pressable = tree.root.findAllByType(Pressable)[0];
 
     act(() => {
       pressable.props.onPress({});
@@ -50,19 +56,25 @@ describe("AppButton", () => {
 
   it("no llama a onPress cuando disabled es true", () => {
     const onPress = jest.fn();
-    const tree = renderer.create(
-      <AppButton title="Guardar" onPress={onPress} disabled />
-    );
-    const pressable = tree.root.findAllByType(require("react-native").Pressable)[0];
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppButton title="Guardar" onPress={onPress} disabled />
+      );
+    });
+    const pressable = tree.root.findAllByType(Pressable)[0];
 
     expect(pressable.props.disabled).toBe(true);
     act(() => tree.unmount());
   });
 
   it("variante text-icon renderiza título e ícono en vez del botón contenedor", () => {
-    const tree = renderer.create(
-      <AppButton title="Ver más" variant="text-icon" nameIcon="chevron-right" />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppButton title="Ver más" variant="text-icon" nameIcon="chevron-right" />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Ver más")).toBe(true);
     expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);

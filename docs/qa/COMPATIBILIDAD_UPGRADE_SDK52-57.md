@@ -12,6 +12,20 @@ re-verificarlo contra la documentación vigente en el momento de ejecutarse, no
 asumir que sigue igual que en esta investigación. Esta matriz es un punto de
 partida informado, no un oráculo.
 
+**Actualización S-01.2 (2026-08-10) — salto 52→53 ejecutado, ambos hallazgos
+confirmados en dispositivo real**: el riesgo de `firebase`/`initializeAuth()`
+predicho abajo ocurrió exactamente como se documentó (`Component auth has not
+been registered yet`), y se resolvió con `unstable_enablePackageExports:
+false` en `metro.config.js`. Además apareció un **segundo problema no
+predicho por esta investigación**: `expo-font@13.3.2` ahora resuelve fuentes a
+través de `expo-asset`, cuyo módulo nativo `ExpoAsset.downloadAsync` depende
+de `expo.modules.interfaces.filesystem.AppDirectories` — provisto por
+`expo-file-system`, que este proyecto nunca había instalado como dependencia
+directa. Sin él, la carga de fuentes queda colgada indefinidamente (sin
+crashear, sin loguear error) y la app no sale nunca del splash. Se resolvió
+instalando `expo-file-system` y reconstruyendo el development build. Detalle
+completo en la ficha de S-01.2 del documento de sesiones.
+
 ## Panorama de versiones por SDK
 
 | SDK | React Native | React | Node.js mínimo | New Architecture |

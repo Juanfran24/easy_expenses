@@ -36,7 +36,10 @@ const basePayment: Payment = {
 
 describe("PaymentCard", () => {
   it("muestra el nombre y el monto con signo negativo", () => {
-    const tree = renderer.create(<PaymentCard payment={basePayment} />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<PaymentCard payment={basePayment} />);
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
 
     expect(texts).toContain("Arriendo");
@@ -45,7 +48,10 @@ describe("PaymentCard", () => {
   });
 
   it("muestra 'Fecha no disponible' si el pago no tiene createdAt (bug documentado: usa createdAt, no expirationDate)", () => {
-    const tree = renderer.create(<PaymentCard payment={basePayment} />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<PaymentCard payment={basePayment} />);
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     // No es un bug de esta prueba: PaymentCard muestra `createdAt`, que
     // aquí no viene en el fixture. El hallazgo del plan §6.2 es justamente
@@ -56,7 +62,10 @@ describe("PaymentCard", () => {
   });
 
   it("oculta el botón de menú cuando withoutActions es true", () => {
-    const tree = renderer.create(<PaymentCard payment={basePayment} withoutActions />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<PaymentCard payment={basePayment} withoutActions />);
+    });
     expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
     act(() => tree.unmount());
   });

@@ -14,15 +14,18 @@ const items = [
 
 describe("AppSelect", () => {
   it("muestra el placeholder cuando no hay valor seleccionado", () => {
-    const tree = renderer.create(
-      <AppSelect
-        label="Tipo de pago"
-        value={null}
-        onValueChange={jest.fn()}
-        items={items}
-        placeholder="Selecciona una opción"
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppSelect
+          label="Tipo de pago"
+          value={null}
+          onValueChange={jest.fn()}
+          items={items}
+          placeholder="Selecciona una opción"
+        />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Selecciona una opción")).toBe(
       true
@@ -30,27 +33,33 @@ describe("AppSelect", () => {
   });
 
   it("muestra el label del item seleccionado", () => {
-    const tree = renderer.create(
-      <AppSelect
-        label="Tipo de pago"
-        value="cash"
-        onValueChange={jest.fn()}
-        items={items}
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppSelect
+          label="Tipo de pago"
+          value="cash"
+          onValueChange={jest.fn()}
+          items={items}
+        />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Efectivo")).toBe(true);
   });
 
   it("el modal está cerrado por defecto y abre al presionar", () => {
-    const tree = renderer.create(
-      <AppSelect
-        label="Tipo de pago"
-        value={null}
-        onValueChange={jest.fn()}
-        items={items}
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppSelect
+          label="Tipo de pago"
+          value={null}
+          onValueChange={jest.fn()}
+          items={items}
+        />
+      );
+    });
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
 
     act(() => {
@@ -62,14 +71,17 @@ describe("AppSelect", () => {
 
   it("llama a onValueChange con el value del item elegido", () => {
     const onValueChange = jest.fn();
-    const tree = renderer.create(
-      <AppSelect
-        label="Tipo de pago"
-        value={null}
-        onValueChange={onValueChange}
-        items={items}
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppSelect
+          label="Tipo de pago"
+          value={null}
+          onValueChange={onValueChange}
+          items={items}
+        />
+      );
+    });
 
     act(() => {
       tree.root.findByType(TouchableOpacity).props.onPress();

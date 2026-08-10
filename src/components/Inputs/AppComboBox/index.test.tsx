@@ -37,23 +37,29 @@ afterAll(() => {
 
 describe("AppComboBox", () => {
   it("muestra el label cuando no hay valor seleccionado", () => {
-    const tree = renderer.create(
-      <AppComboBox label="Categoría" items={items} onSelect={jest.fn()} />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppComboBox label="Categoría" items={items} onSelect={jest.fn()} />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Categoría")).toBe(true);
     act(() => tree.unmount());
   });
 
   it("muestra el label del item seleccionado en vez del label del campo", () => {
-    const tree = renderer.create(
-      <AppComboBox
-        label="Categoría"
-        value="regalo"
-        items={items}
-        onSelect={jest.fn()}
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppComboBox
+          label="Categoría"
+          value="regalo"
+          items={items}
+          onSelect={jest.fn()}
+        />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Regalo")).toBe(true);
     act(() => tree.unmount());
@@ -62,15 +68,18 @@ describe("AppComboBox", () => {
   it("ejecuta onCustomAction en vez de abrir el dropdown cuando está habilitado", () => {
     const onCustomAction = jest.fn();
     const onSelect = jest.fn();
-    const tree = renderer.create(
-      <AppComboBox
-        label="Categoría"
-        items={items}
-        onSelect={onSelect}
-        onCustomAction={onCustomAction}
-        customActionEnabled
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppComboBox
+          label="Categoría"
+          items={items}
+          onSelect={onSelect}
+          onCustomAction={onCustomAction}
+          customActionEnabled
+        />
+      );
+    });
 
     act(() => {
       tree.root.findAllByType(TouchableOpacity)[0].props.onPress();

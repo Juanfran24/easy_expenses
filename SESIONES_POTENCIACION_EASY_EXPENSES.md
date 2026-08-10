@@ -351,13 +351,50 @@ Salida esperada:
 3. **Redundancia `linear-gradient`/`vector-icons`** (dos paquetes cada uno) sigue sin resolver; recomendado evaluarla antes de S-01.6 (salto 55→56), no obligatorio para S-01.2.
 4. **El hallazgo de "crear no invalida la lista"** no se corrige aquí (fuera de alcance de una sesión de preparación); queda anotado para S-02.2 y S-04.2.
 
-### S-01.2 — Salto SDK 52 → 53 · `M`
+### S-01.2 — Salto SDK 52 → 53 · `M` (ejecutada 2026-08-10)
+
+Procedimiento compartido con S-01.3 … S-01.6 (ver bloque al final de esta sección):
+- **Entrada**: leer las release notes y la guía de upgrade del SDK destino; actualizar; `npx expo install --fix`; `npx expo-doctor`; resolver breaking changes; revisar específicamente Reanimated, gifted-charts, svg y Firebase.
+- **Salida**: un commit verificable por salto, con las incompatibilidades encontradas anotadas.
+- **Cierre**: `expo-doctor` sin fallos, `tsc` en 0, lint en 0/0, `expo export --platform android` OK, development build Android instalable y smoke test completo pasando.
+
+**Acciones realizadas**:
+
+1. `npx expo install expo@^53.0.0` seguido de `npx expo install --fix`. El segundo comando reescribió `package.json` con las 27 versiones objetivo (React 19.0.0, RN 0.79.6, `expo-router` ~5.1.11, etc.) pero su `npm install` interno falló con `ERESOLVE` — conflicto de peer dependencies entre `react-native@0.79.6` (exige `react@^19`) y paquetes que aún no habían actualizado su propio `peerDependencies`. Resuelto con `npm install --legacy-peer-deps` (esperable a mitad de una migración mayor de React; no es un problema del proyecto).
+2. **`devDependencies` actualizadas a mano** (`expo install --fix` no las toca): `eslint-config-expo` 8.0.1→9.2.0, `jest-expo` 52.0.6→53.0.14, `@types/react` 18.3.12→19.0.10, `@types/react-test-renderer` 18.3.0→19.0.0, `react-test-renderer` 18.3.1→19.0.0.
+3. **Warning nuevo de lint tras el bump de `eslint-config-expo`**: dos `require()` inline en `src/components/AppButton/index.test.tsx` (regla `@typescript-eslint/no-require-imports`, antes no activa). Corregido con un import normal de `Pressable` en vez de `require("react-native").Pressable` — cero cambio de comportamiento.
+4. **Ruptura generalizada de la suite de componentes por React 19** (11 de 13 suites que usan `react-test-renderer`): React 19 exige que `renderer.create(...)` (y cualquier actualización de estado) esté envuelto en `act(...)` para commitear sincrónicamente; sin eso, `.toJSON()`/`.root` devuelven `null`/"unmounted". Corregido en los 11 archivos con el patrón `let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(...); });` — el mismo patrón que ya usaban `Transactions/index.test.tsx` y un caso de `Typography/index.test.tsx` desde S-00.1/U-00.1, ahora generalizado a todo el proyecto. Cero cambio de comportamiento de producto; solo disciplina de test.
+5. **Bug real de Metro/Firebase, confirmado en dispositivo, no solo en la matriz de S-01.1**: `expo export` reveló primero `Unable to resolve module expo-asset` (dependencia nueva de `expo-font@13.3.2`, resuelta instalando `expo-asset` y añadiéndolo a `plugins` en `app.config.ts` — el propio `expo install` pidió ese paso). Con el build instalado en el emulador `Pixel_4a`, la app crasheaba con `Error: Component auth has not been registered yet` exactamente donde la matriz de S-01.1 lo predijo ([firebase-js-sdk#9020](https://github.com/firebase/firebase-js-sdk/issues/9020)) — Metro 0.82 resuelve `firebase` por su condición `package.json#exports` por defecto, y `firebase` no publica una condición `react-native`. **Corregido** con `unstable_enablePackageExports: false` en `metro.config.js` (documentado inline en el propio archivo).
+6. **Segundo bug real, no predicho por la matriz de S-01.1**: tras arreglar el crash de Firebase, la app dejaba de crashear pero se quedaba en pantalla blanca indefinidamente (sin log, sin error) — el splash se ocultaba pero nada se renderizaba. Diagnosticado con logging temporal en tres capas (`src/database/index.ts`, `AuthProvider.tsx`, `src/app/index.tsx`, todo revertido después) hasta aislar que `useFonts` nunca resolvía `loaded=true` ni `error`. Una prueba directa de `Asset.fromModule(...).downloadAsync()` reveló la causa real: `expo-asset`'s `ExpoAsset.downloadAsync` depende del módulo nativo `expo.modules.interfaces.filesystem.AppDirectories`, provisto por `expo-file-system` — paquete que este proyecto **nunca había instalado** como dependencia directa (funcionaba antes porque `expo-font@13.0.4` en SDK 52 no pasaba por `expo-asset` para resolver fuentes). **Corregido** instalando `expo-file-system` y reconstruyendo el development build. Sin este fix, cualquier sesión futura que solo mirara `expo-doctor` (18/18, no lo detecta) o `expo export` (bundlea bien, el fallo es en runtime nativo) habría dado por buena una app que en realidad no arranca nunca.
+7. **Línea base verificada en dispositivo real tras ambos fixes**, no solo en teoría: build reconstruido con `npx expo run:android` (`BUILD SUCCESSFUL in 1m 51s`), instalado sobre el mismo emulador `Pixel_4a` y la misma sesión de prueba (`xxxestebanfrancoxxx+20@gmail.com`) que S-01.1. Smoke test repetido: arranque limpio con fuentes y sesión cargando correctamente, las cuatro tabs (`Inicio`, `Transacciones`, `Pagos`, `Reportes`) navegan sin crash, el gráfico de barras de Reportes (`react-native-gifted-charts`, el riesgo #1 según U-00.1) renderiza igual que en SDK 52, y un ciclo completo de CRUD de transacción (crear `SMOKE_TEST_S-01.2` por $1.000, confirmar "Éxito", eliminarlo con el diálogo de confirmación real) funcionó de punta a punta. A diferencia de S-01.1, esta vez la lista se refrescó sola tras crear sin necesitar reiniciar la app — confirma que el hallazgo "crear no invalida la lista" de S-01.1 es intermitente, no determinista (consistente con una condición de carrera en la suscripción de Zustand, no con un código que nunca invalida). Auth por correo y CRUD de pago **no se re-probaron** (misma limitación que S-01.1, ver riesgos).
+8. **Gotcha operativo de Windows, reencontrado varias veces**: cada `TaskStop` sobre una tarea `npx expo start`/`npx expo run:android` dejó un `node.exe` huérfano escuchando el puerto 8081 (diagnosticado y resuelto con `netstat` + `Get-Process`/`Stop-Process`, verificando `StartTime` antes de matar cada uno). Ya documentado en el guion de smoke desde S-01.1; se reafirma aquí como patrón esperado, no un hallazgo nuevo.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas (mismo total que antes del salto; el fix fue de mecánica de test, no de cobertura).
+4. `npx expo export --platform android` → bundle sin errores.
+5. `npm run doctor` → **18/18 checks passed**.
+6. Smoke test en development build SDK 53 real → arranque/navegación OK, reportes con gráficos OK, CRUD de transacción OK (crear + eliminar). Auth por correo y CRUD de pago no re-probados (heredado de S-01.1).
+
+Salida esperada:
+
+1. Commit verificable por salto, con incompatibilidades anotadas. → **Cumplido**: dos incompatibilidades reales encontradas, diagnosticadas y corregidas (Firebase/Metro exports; expo-asset/expo-file-system), ambas documentadas aquí y en `docs/qa/COMPATIBILIDAD_UPGRADE_SDK52-57.md`.
+
+**Riesgos y pendientes identificados**:
+
+1. **`expo-file-system` quedó instalado sin uso directo en el código de la app** — es una dependencia nativa silenciosa que `expo-asset` requiere pero que ningún archivo de `src/` importa explícitamente. Si `expo-doctor` o un linter de dependencias no usadas se añade más adelante, no debe marcarse para eliminar sin releer esta ficha.
+2. **Auth por correo y CRUD de pago siguen sin probarse en un salto de SDK real** (heredado de S-01.1) — el primer salto que los ejerza de verdad debe hacerlo con cuidado extra, ya que sería la primera confirmación de que el flujo completo de autenticación sobrevive al SDK 53.
+3. **Deuda de `react-native-linear-gradient`/`react-native-vector-icons` (paquetes duplicados) sigue sin resolver**, tal como se documentó en S-01.1 — recomendado antes de S-01.6.
+4. **`unstable_enablePackageExports: false` es un flag global de Metro**, no específico de `firebase` — si algún paquete nuevo empieza a depender de resolución por `exports` en saltos futuros, este flag podría interferir. Revisar si sigue siendo necesario en cada salto siguiente (la matriz ya lo marca como riesgo conocido de SDK 53; no confirmado si sigue haciendo falta en 54+).
+
 ### S-01.3 — Salto SDK 53 → 54 · `M`
 ### S-01.4 — Salto SDK 54 → 55 · `M`
 ### S-01.5 — Salto SDK 55 → 56 · `M`
 ### S-01.6 — Salto SDK 56 → 57 · `M`
 
-Las cinco sesiones comparten el mismo procedimiento:
+Las cuatro sesiones restantes comparten el mismo procedimiento:
 - **Entrada**: leer las release notes y la guía de upgrade del SDK destino; actualizar; `npx expo install --fix`; `npx expo-doctor`; resolver breaking changes; revisar específicamente Reanimated, gifted-charts, svg y Firebase.
 - **Salida**: un commit verificable por salto, con las incompatibilidades encontradas anotadas.
 - **Cierre**: `expo-doctor` sin fallos, `tsc` en 0, lint en 0/0, `expo export --platform android` OK, development build Android instalable y smoke test completo pasando. iOS cuando haya entorno; export web solo si se mantiene soporte web.
@@ -815,4 +852,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** S-01.1 ejecutada: matriz de compatibilidad, guion de smoke y rollback listos en `docs/qa/`, línea base SDK 52 verificada en dispositivo real. Siguiente sesión: S-01.2 — Salto SDK 52 → 53).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** S-01.1 ejecutada: matriz de compatibilidad, guion de smoke y rollback listos en `docs/qa/`, línea base SDK 52 verificada en dispositivo real. S-01.2 ejecutada: salto a SDK 53 con dos bugs reales encontrados y corregidos — Firebase/Metro `package.json#exports` y `expo-asset` sin `expo-file-system` linkeado —, smoke test repetido y verde en dispositivo. Siguiente sesión: S-01.3 — Salto SDK 53 → 54).
