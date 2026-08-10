@@ -198,10 +198,27 @@ Salida esperada:
 2. **Actualizar la ficha de S-10.1** para no listar la eliminación de `selectedYear` como pendiente (ver punto 7 arriba) — hecho en este mismo commit, ver más abajo.
 3. Sin riesgo de datos ni cambios de UI visible: todos los cambios son de tipo "misma salida, código más limpio o dependencias correctamente declaradas".
 
-### S-00.3 — Primeras pruebas puras y reproducción de bugs · `M`
+### S-00.3 — Primeras pruebas puras y reproducción de bugs · `M` (ejecutada 2026-08-10)
 - **Entrada**: pruebas unitarias de las utilidades ya existentes (`transformToCurrency`, `currencyStringToNumber`, `toDate`, `toOptionalDate`, `asDate`, `serializeTransaction`, `getCategoryTransaction`); además, pruebas que **fallan a propósito** reproduciendo los bugs vigentes documentados en §6: saldo disponible histórico, gráfico mensual sin filtro de periodo, donut `income/(income+expense)`, "Recientes" ordenado ascendente, `selectedYear` sin consumidores y "Presupuesto del mes" mostrando ingresos.
 - **Salida**: red de seguridad mínima y evidencia ejecutable de cada bug antes de tocarlo.
 - **Cierre**: suite verde salvo las pruebas de bug, marcadas explícitamente con la sesión que las va a poner en verde (S-02.5, S-09.1, S-10.1).
+- **Se ejecutó junto a**: U-00.1 (así lo marca su propia ficha: "Se ejecuta junto a: S-00.3"); ambas sesiones se cierran en el mismo commit y con la misma validación.
+
+**Acciones realizadas**:
+
+1. **Pruebas puras de utilidades** en [src/utils/index.test.ts](src/utils/index.test.ts) (19 casos: `transformToCurrency`, `currencyStringToNumber`, `toDate`, `toOptionalDate`, `asDate`, `getCategoryTransaction`, incluida la conversión real de `Timestamp` de Firestore) y [src/models/Transaction.test.ts](src/models/Transaction.test.ts) (5 casos de `serializeTransaction`, incluido el caso `endDate: null` explícito vs. `undefined`).
+2. **`selectedYear` ya no es reproducible como bug**: se eliminó como código muerto en **S-00.2**, antes de esta sesión. No se escribió una prueba `test.failing` para eso; queda documentado aquí para no reabrirlo. Los otros cinco hallazgos de la entrada sí se reprodujeron, agrupados en 4 bloques porque dos de ellos ("saldo histórico" y "gráfico mensual sin filtro") comparten exactamente la misma función y por tanto la misma causa raíz:
+   - [src/\_\_tests\_\_/bugs/home.test.ts](src/__tests__/bugs/home.test.ts): saldo + gráfico mensual sin filtro de periodo, donut `income/(income+expense)` en vez de tasa de ahorro, "Recientes" ordenado ascendente (muestra las 3 más antiguas del mes, no las más recientes).
+   - [src/\_\_tests\_\_/bugs/reports.test.ts](src/__tests__/bugs/reports.test.ts): "Presupuesto del mes" muestra ingresos. **Corrección de coordinación**: la entrada de esta ficha y el mapa de riesgos del plan (§6, cerrado por "S-10.1") no coincide con el dueño real del fix — la ficha de **S-10.2** ("PR-10 · Bloques de reporte") es la que dice explícitamente "sustituir el falso 'Presupuesto del mes' ... por el presupuesto real de PR-08". La prueba queda anotada con S-10.2, no S-10.1.
+3. **Mecanismo de "falla a propósito" real, no solo documental**: se usó `test.failing(...)` (Jest ≥29) en vez de un comentario o un `it.skip`. Cada bloque copia literalmente (con referencia a archivo y líneas) la aritmética que hoy vive dentro de los componentes — no exportable todavía porque son closures sobre `setState`, no funciones puras; extraerla es alcance de PR-09 (`buildDashboard`, S-09.1) — y afirma el valor correcto según el plan. Se verificó el comportamiento en ambas direcciones: si la prueba falla (bug presente), la suite se reporta en verde; si alguna sesión futura arregla el bug y la prueba empieza a pasar sin que nadie quite `.failing`, Jest la reporta como **error** ("Failing test passed even though it was supposed to fail"), forzando a retirar la marca en vez de dejarla obsoleta en silencio.
+4. **Auditoría de dependencias verificada, no asumida**: antes de decidir cómo estructurar cada prueba se leyó el código real de `Home/index.tsx` y `Reports/index.tsx` tal como quedaron tras S-00.2, para copiar la aritmética vigente y no una versión desactualizada.
+
+**Resultados de validación**: ver la sesión combinada con U-00.1 más abajo (misma corrida de `npm run test:ci`, `typecheck`, `lint:ci` y `expo export`, un solo commit).
+
+**Riesgos y pendientes identificados**:
+
+1. Las pruebas de bug de Home dependen de que **nadie más** extraiga esa lógica a un módulo compartido antes de S-09.1 sin actualizar la copia de estas pruebas — si eso pasa, seguirán "funcionando" (siguen comparando contra la misma aritmética que copiaron) pero dejarán de ser representativas del código real. Mitigación ya prevista: S-09.1 las reemplaza por pruebas del selector real `buildDashboard`.
+2. Corrección aplicada al mapa de riesgos del plan: la sesión que cierra el bug de "Presupuesto del mes" es **S-10.2**, no S-10.1 (S-10.1 es "Periodo y filtros compartidos", no toca el bloque de resumen). Ver el ajuste en la tabla del §5 de este documento si se retoma esa sección.
 
 ### S-00.4 — CI en GitHub Actions · `S`
 - **Entrada**: workflow con `npm ci` (instalación limpia), `typecheck`, `lint:ci`, `test:ci`; cache de dependencias; `test:rules` añadido como paso condicional que se activa en S-03.2. Hoy `.github/` solo contiene hooks de modernización, no hay workflows.
@@ -493,12 +510,12 @@ No se inicia hasta que Accounts, Bills y Budget existan (§21).
 ### S-10.1 — Periodo y filtros compartidos · `M`
 - **Entrada**: estado compartido de espacio, periodo (mes/trimestre/año/personalizado), cuenta, categoría, miembro y estado publicado/pendiente, reutilizado por Home, Transacciones, Presupuestos y Reportes. ~~Elimina el `selectedYear` fantasma que hoy no tiene consumidores~~ — ya retirado en **S-00.2** (lint) por ser código muerto; el trabajo real de esta sesión sigue siendo construir el selector de periodo compartido de verdad.
 - **Salida**: una sola noción de "periodo actual" en toda la app.
-- **Cierre**: cambiar el periodo en una pantalla se refleja de forma consistente en las demás; las pruebas de bug de S-00.3 relativas a Reportes quedan en verde.
+- **Cierre**: cambiar el periodo en una pantalla se refleja de forma consistente en las demás.
 
 ### S-10.2 — Bloques de reporte 🎨 · `L`
 - **Entrada**: sustituir el falso "Presupuesto del mes" (que muestra ingresos) por el presupuesto real de PR-08; resumen con ingreso, gasto, neto, tasa de ahorro y comparación con el periodo anterior cuidando la división por cero; tendencia mensual con barras **agrupadas o líneas separadas**, nunca ingreso y gasto apilados en la misma barra; gasto por categoría con lista textual y drill-down; compromisos fijos/recurrentes contra gasto variable; presupuesto planeado contra real.
 - **Salida**: gráficos que explican en vez de decorar.
-- **Cierre**: tablas y gráficos muestran los mismos totales; cada gráfico tiene resumen textual accesible y estado sin datos; el drill-down abre el conjunto exacto.
+- **Cierre**: tablas y gráficos muestran los mismos totales; cada gráfico tiene resumen textual accesible y estado sin datos; el drill-down abre el conjunto exacto; la prueba de bug de S-00.3 sobre "Presupuesto del mes" (`src/__tests__/bugs/reports.test.ts`) queda en verde y se le retira `.failing`.
 
 ### S-10.3 — Metas de ahorro · `M`
 - **Entrada**: `SavingsGoal` con nombre, monto objetivo, fecha objetivo opcional, cuenta vinculada opcional y color/icono; los aportes se vinculan a una transferencia hacia la cuenta de ahorro o a una contribución explícita auditable en `goalContributions`, nunca como contador independiente; eliminar una meta no elimina transacciones; pausar y archivar.
@@ -694,4 +711,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 y S-00.2 ejecutadas; siguiente sesión: S-00.3).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1, S-00.2 y S-00.3 ejecutadas, S-00.3 junto con U-00.1; siguiente sesión: S-00.4, o U-00.2 si se prioriza cerrar primero el track UI de PR-00).

@@ -1,0 +1,133 @@
+// U-00.1 — baseline visual de una de las "pantallas actuales tal como están
+// hoy". Congela el comportamiento presente antes de que PR-06 (S-06.3,
+// S-06.4, U-06.1 ... U-06.3) reemplace Pagos por Obligaciones y separe
+// formulario de listado. No es snapshot de imagen: verifica estructura y
+// datos mediante react-test-renderer.
+
+import React from "react";
+import { Animated, Text } from "react-native";
+import renderer, { act } from "react-test-renderer";
+import { createNavigationMock } from "@/src/test/navigationMock";
+import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { Payment } from "@/src/models/Payment";
+import { Category } from "@/src/models/Category";
+import Payments from "./index";
+
+// La pantalla renderiza MultiSelectWithChips (fuente de pago y categoría),
+// que anima dropdownAnim desde su propio montaje igual que AppComboBox. Sin
+// este stub síncrono, el Animated.timing real queda pendiente y dispara ya
+// con el entorno de Jest de este archivo desmontado.
+let timingSpy: jest.SpyInstance;
+
+beforeAll(() => {
+  timingSpy = jest.spyOn(Animated, "timing").mockReturnValue({
+    start: (callback?: Animated.EndCallback) => callback?.({ finished: true }),
+    stop: () => {},
+    reset: () => {},
+  } as unknown as Animated.CompositeAnimation);
+});
+
+afterAll(() => {
+  timingSpy.mockRestore();
+});
+
+const mockNavigation = createNavigationMock();
+
+jest.mock("@/src/utils", () => ({
+  ...jest.requireActual("@/src/utils"),
+  Navigation: () => mockNavigation,
+}));
+
+// Ver el mismo comentario en screens/Transactions/index.test.tsx: el store
+// importa los tres servicios a nivel de módulo y arrastraría src/database
+// (Firebase + AsyncStorage) sin una factory explícita para cada uno. Jest
+// hoista jest.mock por encima de todos los imports sin importar su posición
+// textual, así que este orden es solo para que import/first no proteste.
+jest.mock("@/src/services/transactions", () => ({
+  getUserTransactions: jest.fn(),
+  deleteTransaction: jest.fn(),
+  createTransaction: jest.fn(),
+  updateTransaction: jest.fn(),
+}));
+jest.mock("@/src/services/categories", () => ({
+  getUserCategories: jest.fn(),
+  createCategory: jest.fn(),
+}));
+jest.mock("@/src/services/payments", () => ({
+  getUserPayments: jest.fn(),
+  createPayment: jest.fn(),
+  updatePayment: jest.fn(),
+  deletePayment: jest.fn(),
+  markAsPaid: jest.fn(),
+}));
+
+const categories: Category[] = [
+  { id: "cat-income-1", name: "Salario", type: "Ingreso", icon: "work", color: "#000" },
+  { id: "cat-expense-1", name: "Arriendo", type: "Gasto", icon: "home", color: "#000" },
+];
+
+const payments: Payment[] = [
+  {
+    id: "pay-1",
+    name: "Arriendo",
+    amount: 800000,
+    expirationDate: new Date("2026-03-01T00:00:00.000Z"),
+    paymentSources: ["cat-income-1"],
+    categories: ["cat-expense-1"],
+    alertDaysBefore: 3,
+  },
+];
+
+beforeEach(() => {
+  act(() => {
+    resetStore();
+  });
+});
+
+describe("Payments", () => {
+  it("renderiza los pagos existentes del store (Payments no carga datos por sí sola al montar)", () => {
+    seedStore({ categories, payments });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain("Arriendo");
+    act(() => tree.unmount());
+  });
+
+  it("muestra el estado vacío cuando no hay pagos", () => {
+    seedStore({ categories, payments: [] });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain("Agrega tu primer pago.");
+    act(() => tree.unmount());
+  });
+
+  it("muestra errores de campos requeridos al enviar el formulario vacío", async () => {
+    seedStore({ categories, payments: [] });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const submitButton = tree.root
+      .findAllByProps({ title: "Agregar pago" })[0];
+
+    await act(async () => {
+      submitButton.props.onPress();
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts.filter((t) => t === "Campo requerido").length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+});
