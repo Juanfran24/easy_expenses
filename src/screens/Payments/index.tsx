@@ -6,7 +6,7 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
-import { transformToCurrency, Navigation } from "@/src/utils";
+import { transformToCurrency, currencyStringToNumber, Navigation } from "@/src/utils";
 import { createPayment, updatePayment } from "@/src/services/payments";
 import {
   ScrollView,
@@ -49,15 +49,10 @@ const Payments = () => {
     formikHelpers: FormikHelpers<PaymentFormValues>
   ) => {
     try {
-      // Limpieza del valor del pago
-      const cleanAmount = values.valuePayment
-        .replace(/[$.]/g, "")
-        .replace(/,/g, "");
-
       // Preparación de datos del pago
       const paymentData = {
         name: values.paymentName,
-        amount: parseInt(cleanAmount, 10),
+        amount: currencyStringToNumber(values.valuePayment),
         expirationDate: values.expirationDate,
         paymentSources: values.paymentSources,
         categories: values.paymentCategories,
@@ -72,11 +67,11 @@ const Payments = () => {
 
       if (isEditing && currentPaymentId) {
         // Actualizar pago existente
-        await updatePayment(currentPaymentId, paymentData);
+        const updatedPayment = await updatePayment(currentPaymentId, paymentData);
 
         // Actualizar la lista de pagos en el store
         const updatedPayments = store.payments.map((p) =>
-          p.id === currentPaymentId ? { ...p, ...paymentData } : p
+          p.id === currentPaymentId ? { ...p, ...updatedPayment } : p
         );
         store.setPayments(updatedPayments);
 

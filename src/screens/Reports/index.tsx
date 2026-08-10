@@ -11,7 +11,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { useStore } from "@/src/store";
-import { transformToCurrency } from "@/src/utils";
+import { transformToCurrency, asDate } from "@/src/utils";
 import DonutChartHome from "@/src/components/DonutChartHome";
 
 const Reports = () => {
@@ -77,7 +77,7 @@ const Reports = () => {
   const currentMonthStats = useMemo(() => {
     const now = new Date();
     const currentMonthTransactions = transactions.filter((tx) => {
-      const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+      const txDate = asDate(tx.date);
       return (
         txDate.getMonth() === now.getMonth() &&
         txDate.getFullYear() === now.getFullYear()
@@ -120,7 +120,7 @@ const Reports = () => {
       }
 
       const monthTransactions = transactions.filter((tx) => {
-        const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+        const txDate = asDate(tx.date);
         return (
           txDate.getMonth() === targetMonth &&
           txDate.getFullYear() === targetYear
@@ -170,7 +170,7 @@ const Reports = () => {
     // Obtener transacciones del mes actual
     const now = new Date();
     const currentMonthExpenses = transactions.filter((tx) => {
-      const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+      const txDate = asDate(tx.date);
       return (
         txDate.getMonth() === now.getMonth() &&
         txDate.getFullYear() === now.getFullYear() &&

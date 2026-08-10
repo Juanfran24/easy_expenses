@@ -20,7 +20,7 @@ import { Navigation, getCategoryTransaction } from "@/src/utils";
 import { AppButton } from "@/src/components/AppButton";
 import NoData from "@/src/components/NoData";
 import { useStore } from "@/src/store";
-import { SerializedTransaction } from "@/src/models/Transaction";
+import { serializeTransaction } from "@/src/models/Transaction";
 
 const TRANSACTION_TABS = [
   { id: "income", title: "Ingresos" },
@@ -132,21 +132,13 @@ const Transactions = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchTransactions();
+    await store.loadTransactions();
     setRefreshing(false);
   };
 
   useEffect(() => {
-    setIsLoading(true);
-
-    const unsubscribe = useStore.subscribe((state) => {
-      setIsLoading(false);
-    });
-    setTimeout(() => {
-      setIsLoading(false);
-    }, 500);
-    return () => unsubscribe();
-  }, [refreshing, transactions]);
+    fetchTransactions();
+  }, []);
 
   return (
     <>
@@ -211,30 +203,10 @@ const Transactions = () => {
                     categories
                   )}
                   onEdit={(tx) => {
-                    const serializedTx: SerializedTransaction = {
-                      ...tx,
-                      date:
-                        tx.date instanceof Date
-                          ? tx.date.toISOString()
-                          : tx.date,
-                      createdAt:
-                        tx.createdAt instanceof Date
-                          ? tx.createdAt.toISOString()
-                          : tx.createdAt,
-                      updatedAt:
-                        tx.updatedAt instanceof Date
-                          ? tx.updatedAt.toISOString()
-                          : tx.updatedAt,
-                      endDate:
-                        tx.endDate instanceof Date
-                          ? tx.endDate.toISOString()
-                          : tx.endDate,
-                    };
-
                     navigation.navigate("CreateAndEditTransactions", {
                       type: tx.type,
                       isEditing: true,
-                      transaction: serializedTx,
+                      transaction: serializeTransaction(tx),
                     });
                   }}
                   onDelete={(id) => confirmDeleteTransaction(id)}

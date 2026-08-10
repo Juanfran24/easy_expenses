@@ -5,7 +5,7 @@ import { AppButton } from "@/src/components/AppButton";
 import colors from "@/src/constants/colors";
 import { FlexBox } from "@/src/components/FlexBox";
 import IconApp from "../../../../assets/images/icon.svg";
-import { useAuthNavigation } from "@/src/navigation/auth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 
 const { width } = Dimensions.get("window");
 

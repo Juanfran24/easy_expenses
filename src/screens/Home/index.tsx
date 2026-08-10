@@ -27,7 +27,7 @@ const Home = () => {
   const { user } = useAuth();
   const { displayName } = user as User;
   const navigation = Navigation();
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
   const [balance, setBalance] = useState<number>(0);
   const [pieData, setPieData] = useState<PieChartDatum[]>([]);
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>(

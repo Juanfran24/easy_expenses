@@ -7,7 +7,7 @@ import colors from "@/src/constants/colors";
 import { FlexBox } from "@/src/components/FlexBox";
 import AlertModal from "@/src/components/AlertModal";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
-import { useAuthNavigation } from "@/src/navigation/auth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 
 const ResetPassword = () => {
   const navigation = useAuthNavigation();

@@ -3,7 +3,7 @@ import { StyleSheet, ScrollView, Alert } from "react-native";
 import { FlexBox } from "@/src/components/FlexBox";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import colors from "@/src/constants/colors";
-import { transformToCurrency } from "@/src/utils";
+import { transformToCurrency, currencyStringToNumber } from "@/src/utils";
 import AppSelect from "@/src/components/Inputs/AppSelect";
 import { AppButton } from "@/src/components/AppButton";
 import {
@@ -79,22 +79,18 @@ const CreateAndEditTransactions = () => {
 
   const onSaveTransaction = async (values: TransactionFormValues) => {
     try {
-      const now = new Date();
-
-      const cleanAmount = values.valueTransaction
-        .replace(/[$.]/g, "")
-        .replace(/,/g, "");
-
       // se descarta atributo dia del mes por el momento
-      const transactionData: Omit<Transaction, "id" | "userId" | "createdAt"> = {
+      const transactionData: Omit<
+        Transaction,
+        "id" | "userId" | "createdAt" | "updatedAt"
+      > = {
         name: values.nameTransaction,
-        amount: parseInt(cleanAmount, 10),
+        amount: currencyStringToNumber(values.valueTransaction),
         description: values.descriptionTransaction,
         date: new Date(values.dateTransaction),
         category: values.category || "none",
         type: typeTransaction,
         paymentMethod: values.paymentMethod,
-        updatedAt: now,
         localTypeTransaction: values.localTypeTransaction,
         endDate:
           values.localTypeTransaction === "fijo" ? values.endDate : undefined,
@@ -114,11 +110,7 @@ const CreateAndEditTransactions = () => {
         store.setTransactionList(updatedTransactions);
         Alert.alert("Éxito", "Transacción actualizada correctamente");
       } else {
-        const newTransaction = await createTransaction({
-          ...transactionData,
-          userId: "",
-          createdAt: now,
-        });
+        const newTransaction = await createTransaction(transactionData);
         store.setTransactionList([newTransaction, ...store.transactions]);
         Alert.alert("Éxito", "Transacción registrada correctamente");
       }

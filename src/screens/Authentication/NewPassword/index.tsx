@@ -8,7 +8,7 @@ import { FlexBox } from "@/src/components/FlexBox";
 import AlertModal from "@/src/components/AlertModal";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
-import { useAuthNavigation } from "@/src/navigation/auth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 
 const NewPassword = () => {
   const navigation = useAuthNavigation();

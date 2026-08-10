@@ -8,7 +8,7 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import Divider from "@/src/components/Divider";
 import ProviderButton from "@/src/components/AppButton/ProviderButton";
 import { TouchableOpacity } from "react-native";
-import { useAuthNavigation } from "@/src/navigation/auth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 import { FirebaseError } from "firebase/app";
 
 const Login = () => {

@@ -155,18 +155,19 @@ export const useStore = create<StoreState>((set) => ({
   loadCategories: async () => {
     try {
       const userCategories = await getUserCategories();
-      const defaultCategories = DEFAULT_CATEGORIES;
 
-      const filteredUserCategories = userCategories.filter(
-        (userCat) =>
-          !defaultCategories.some(
-            (defCat) =>
-              defCat.name === userCat.name && defCat.type === userCat.type
+      // Solo se agregan las categorías por defecto que el usuario no tenga
+      // ya creadas (mismo nombre+tipo); las categorías reales del usuario
+      // siempre se conservan con su id verdadero de Firestore.
+      const missingDefaults = DEFAULT_CATEGORIES.filter(
+        (defCat) =>
+          !userCategories.some(
+            (userCat) =>
+              userCat.name === defCat.name && userCat.type === defCat.type
           )
       );
 
-      const allCategories = [...defaultCategories, ...filteredUserCategories];
-      set({ categories: allCategories });
+      set({ categories: [...missingDefaults, ...userCategories] });
     } catch (error) {
       console.error("Error al cargar las categorías:", error);
     }

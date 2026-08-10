@@ -152,16 +152,35 @@ Salida esperada:
 **Riesgo/pendiente menor identificado**:
 Los 22 warnings de lint preexistentes (hooks con dependencias faltantes, variables sin usar) no se tocaron por estar fuera del alcance de tipado de esta sesión.
 
-### Sesión 2.2: Normalización de datos
+### Sesión 2.2: Normalización de datos (ejecutada 2026-08-09)
 Entrada:
 1. Revisar mutaciones directas en servicios y store.
 2. Unificar el manejo de fechas, `createdAt`, `updatedAt` y campos opcionales.
 3. Reducir lógica duplicada entre store, services y screens.
 
+**Acciones realizadas**:
+1. Auditoría previa (agentes de exploración + agente de planeación) sobre `services/*.ts`, `store/index.ts`, `models/*.ts` y las pantallas que los consumen. Encontró, además de la deuda ya conocida, dos bugs reales reproducibles: `createPayment` nunca capturaba el `id` del documento creado (si se editaba un pago justo después de crearlo, sin recargar, se duplicaba en vez de actualizarse) y la mezcla de `DEFAULT_CATEGORIES` con las categorías del usuario en `loadCategories` tenía la precedencia invertida (descartaba la categoría real del usuario y dejaba el id falso `default-*`, con riesgo de que transacciones/pagos ya guardados referenciaran ese id falso).
+2. Nuevo [services/helpers.ts](src/services/helpers.ts#L1): `requireAuthUser()` (reemplaza el guard `const user = auth.currentUser; if (!user) throw ...` repetido 11 veces en los tres servicios) y `stripUndefined()` (quita claves `undefined` antes de escribir a Firestore, aplicado **después** de resolver los `?? null` de negocio como `endDate`/`dayOfMonth`/`paidDate`, nunca en su lugar, porque omitir una clave y escribirla como `null` tienen efectos distintos en `updateDoc`).
+3. Los tres servicios (`transactions.ts`, `payments.ts`, `categories.ts`) dejaron de mutar sus parámetros de entrada; ahora construyen un objeto nuevo, usan `requireAuthUser()`/`stripUndefined()`, y el servicio pasa a ser el único dueño de `createdAt`/`updatedAt` (antes: `payments` los ponía siempre, `categories` solo si faltaban, `transactions` nunca — dependía de la pantalla). `updateTransaction`/`updatePayment` corrigen el bug de valor de retorno obsoleto (antes devolvían el input sin el `updatedAt` real escrito). `createPayment` ahora captura `docRef.id`. `markAsPaid` se simplificó para delegar en `updatePayment` (no lo llamaba ninguna pantalla, cambio de riesgo cero).
+4. [store/index.ts](src/store/index.ts#L1): `loadCategories` invierte la precedencia del merge — ahora se filtran las categorías por defecto que el usuario ya tiene (por nombre+tipo), en vez de filtrar las categorías reales del usuario.
+5. [utils/index.ts](src/utils/index.ts#L1): `toDate` ahora lanza error si no recibe `Timestamp`/`Date` en vez de devolver `undefined` silenciosamente con el tipo mentido; los mappers de Firestore usan `toOptionalDate` (con `?? undefined`) para `createdAt`/`updatedAt`, que sí son opcionales. Nuevo `currencyStringToNumber` (inverso de `transformToCurrency`, reemplaza el `replace(/[$.]/g,"").replace(/,/g,"")` duplicado en `CreateAndEdit` y `Payments`) y `asDate` (coerción `Date | string → Date` a nivel de pantalla, reemplaza 3 ocurrencias duplicadas en `Reports`). Nuevo `serializeTransaction` en [models/Transaction.ts](src/models/Transaction.ts#L1), co-ubicado con `SerializedTransaction`, reemplaza el bloque de 4 ternarias que `Transactions/index.tsx` repetía para serializar fechas al navegar.
+6. Pantallas actualizadas para no duplicar lo que el servicio ya resuelve: `CreateAndEdit` y `CreateCategory` dejaron de mandar `createdAt`/`updatedAt`/`userId` manualmente; `Payments` usa el valor de retorno real de `updatePayment` en vez de reconstruirlo localmente.
+7. **Bugs adicionales encontrados durante las pruebas manuales** (no estaban en el alcance original, pero bloqueaban la validación de esta sesión): en [Transactions/index.tsx](src/screens/Transactions/index.tsx#L1), el `useEffect` que controlaba `isLoading` se suscribía a *cualquier* cambio del store y además dependía de `[refreshing, transactions]`, re-disparándose en cascada en cada pull-to-refresh — los datos llegaban bien al store (confirmado con logout/login) pero la pantalla podía quedar mostrando el spinner en vez de la lista ya actualizada. Se simplificó a un `useEffect` de carga inicial único más `onRefresh` sin tocar `isLoading`. En [Home/index.tsx](src/screens/Home/index.tsx#L1), `loading` arrancaba en `false` en vez de `true`, así que el primer render siempre mostraba el saldo en $0 antes de que el `useEffect` alcanzara a poner `loading` en `true`.
+8. De paso (Sesión 2.1 residual): `navigation/auth/index.tsx` tenía un require-cycle real con las pantallas de Landing/Login/ResetPassword/NewPassword porque `useAuthNavigation` vivía en el mismo archivo que las importaba. Se movió a [navigation/auth/useAuthNavigation.ts](src/navigation/auth/useAuthNavigation.ts#L1) con un `import type` para `AuthStackParamList`, rompiendo el ciclo en tiempo de ejecución.
+
+**Resultados de validación**:
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint` → **0 errores**, 23 warnings preexistentes + 1 nuevo (`Transactions/index.tsx`: `useEffect` sin `fetchTransactions` en deps — mismo patrón ya aceptado en `Home/index.tsx`).
+3. `npx expo export --platform android` → bundle Metro exitoso.
+4. Pruebas manuales en dispositivo/emulador real con cuenta y datos reales del usuario (crear/editar transacciones y pagos, pull-to-refresh, logout/login), verificando además directamente en la consola de Firebase que los documentos se escriben con los campos correctos. Confirmado por el usuario: el fallo de transacciones/pagos que no se reflejaban al registrar quedó resuelto.
+
 Salida esperada:
-1. Datos consistentes entre creación, lectura y actualización.
-2. Menos riesgo de errores por fecha o serialización.
-3. Código más fácil de extender.
+1. Datos consistentes entre creación, lectura y actualización. → **Cumplido** (timestamps con dueño único, valores de retorno correctos, bug de categorías por defecto corregido).
+2. Menos riesgo de errores por fecha o serialización. → **Cumplido** (`toDate`/`toOptionalDate`/`asDate` con contratos claros, `serializeTransaction` centralizado).
+3. Código más fácil de extender. → **Cumplido** (`requireAuthUser`/`stripUndefined` eliminan la duplicación entre los tres servicios).
+
+**Riesgo/pendiente identificado**:
+Si en algún momento existió una categoría del usuario con el mismo nombre+tipo que una de las 11 categorías por defecto (antes de este fix), es posible que haya transacciones o pagos guardados con el id falso `default-*` en vez del id real de esa categoría — quedarían mostrando "Sin categoría" hasta que se vuelvan a guardar manualmente. No se hizo una migración de datos para esto; queda como pendiente para revisar caso a caso si aparece.
 
 ## Fase 3: Robustecer auth, sesión y persistencia
 Hito: el usuario puede entrar, salir y retomar estado sin inconsistencias.

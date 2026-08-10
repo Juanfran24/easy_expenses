@@ -27,3 +27,11 @@ export type SerializedTransaction = Omit<
   updatedAt?: string;
   endDate?: string | null;
 };
+
+export const serializeTransaction = (tx: Transaction): SerializedTransaction => ({
+  ...tx,
+  date: tx.date instanceof Date ? tx.date.toISOString() : tx.date,
+  createdAt: tx.createdAt instanceof Date ? tx.createdAt.toISOString() : tx.createdAt,
+  updatedAt: tx.updatedAt instanceof Date ? tx.updatedAt.toISOString() : tx.updatedAt,
+  endDate: tx.endDate instanceof Date ? tx.endDate.toISOString() : tx.endDate,
+});

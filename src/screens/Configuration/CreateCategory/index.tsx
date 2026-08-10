@@ -49,13 +49,11 @@ const CreateCategory = () => {
     }
 
     try {
-      const newCategory: Category = {
+      const newCategory: Omit<Category, "createdAt" | "updatedAt"> = {
         name: categoryName,
         type: valueCategory,
         icon: selectedIcon,
         color: selectedColor,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       };
 
       const createdCategory = await createCategory(newCategory);

@@ -1,7 +1,8 @@
-import { database, auth } from "../database";
+import { database } from "../database";
 import { collection, addDoc, query, where, getDocs, orderBy, QueryDocumentSnapshot, DocumentData } from "firebase/firestore";
 import { Category } from "../models/Category";
-import { toDate } from "../utils";
+import { toOptionalDate } from "../utils";
+import { requireAuthUser, stripUndefined } from "./helpers";
 
 const mapCategory = (snapshot: QueryDocumentSnapshot<DocumentData>): Category => {
     const data = snapshot.data();
@@ -12,29 +13,26 @@ const mapCategory = (snapshot: QueryDocumentSnapshot<DocumentData>): Category =>
         icon: data.icon,
         color: data.color,
         userId: data.userId,
-        createdAt: toDate(data.createdAt),
-        updatedAt: toDate(data.updatedAt),
+        createdAt: toOptionalDate(data.createdAt) ?? undefined,
+        updatedAt: toOptionalDate(data.updatedAt) ?? undefined,
     };
 };
 
 export const createCategory = async (category: Omit<Category, "id">) => {
     try {
-        const user = auth.currentUser;
-        if (!user) throw new Error("Usuario no autenticado");
+        const user = requireAuthUser();
+        const now = new Date();
 
-        category.userId = user.uid;
-        
-        if (!category.createdAt) category.createdAt = new Date();
-        if (!category.updatedAt) category.updatedAt = new Date();
+        const payload = stripUndefined({
+            ...category,
+            userId: user.uid,
+            createdAt: now,
+            updatedAt: now,
+        });
 
-        const docRef = await addDoc(collection(database, "categories"), category);
-        
-        const newCategory = {
-            id: docRef.id,
-            ...category
-        };
+        const docRef = await addDoc(collection(database, "categories"), payload);
 
-        return newCategory;
+        return { id: docRef.id, ...payload };
     } catch (error) {
         console.error("Error al crear la categoría:", error);
         throw error;
@@ -43,14 +41,13 @@ export const createCategory = async (category: Omit<Category, "id">) => {
 
 export const getUserCategories = async (): Promise<Category[]> => {
     try {
-        const user = auth.currentUser;
-        if (!user) throw new Error("Usuario no autenticado");
+        const user = requireAuthUser();
         const q = query(
-            collection(database, "categories"), 
+            collection(database, "categories"),
             where("userId", "==", user.uid),
             orderBy("name", "asc")
         );
-        
+
         const querySnapshot = await getDocs(q);
         const categories: Category[] = querySnapshot.docs.map(mapCategory);
 
