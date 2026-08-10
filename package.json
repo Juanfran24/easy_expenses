@@ -9,10 +9,12 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "jest --watchAll",
-    "lint": "expo lint"
-  },
-  "jest": {
-    "preset": "jest-expo"
+    "test:ci": "jest --ci --passWithNoTests",
+    "test:rules": "node ./scripts/test-rules.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "lint:ci": "eslint .",
+    "doctor": "npx --yes expo-doctor"
   },
   "dependencies": {
     "@expo-google-fonts/sora": "^0.3.0",

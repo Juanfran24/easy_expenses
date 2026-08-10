@@ -118,10 +118,45 @@ Objetivo: que ningún cambio posterior pueda romper datos o exponer información
 
 Objetivo: crear red de seguridad **sin cambiar producto**. Cero cambios funcionales visibles.
 
-### S-00.1 — Scripts de calidad y configuración de tests · `S`
+### S-00.1 — Scripts de calidad y configuración de tests · `S` (ejecutada 2026-08-10)
 - **Entrada**: añadir a `package.json` los scripts `typecheck` (`tsc --noEmit`), `lint:ci`, `test:ci` (jest sin `--watchAll`), `test:rules` (placeholder hasta S-03.2) y `doctor`; el script `test` actual usa `jest --watchAll`, que no sirve en CI. Configurar `jest-expo` con separación de proyectos: pruebas puras de dominio (node) frente a componentes (jsdom/react-native).
 - **Salida**: comandos únicos y reproducibles para typecheck, lint, tests y doctor.
 - **Cierre**: los cinco scripts corren en local sin colgarse y `test:ci` sale con código 0 aunque aún no haya pruebas relevantes.
+
+**Acciones realizadas**:
+
+1. Cinco scripts nuevos en [package.json](package.json): `typecheck` (`tsc --noEmit`), `lint:ci`, `test:ci` (`jest --ci --passWithNoTests`), `test:rules` y `doctor` (`npx --yes expo-doctor`). El `test` local se deja como estaba (`jest --watchAll`): el problema no era ese script sino que no existía una variante no interactiva.
+2. `lint:ci` quedó como `eslint .` en vez de `expo lint`. Se verificó que ambos producen exactamente la misma salida (0 errores, 23 warnings), y `eslint` directo es el que admite `--max-warnings=0` sin depender de cómo `expo lint` reenvía argumentos. **S-00.2 añade ese flag**, no esta sesión: hoy fallaría por los 23 warnings preexistentes.
+3. Nuevo [jest.config.js](jest.config.js) con dos proyectos, y se retiró el bloque `"jest"` de `package.json` (dos configuraciones simultáneas hacen fallar a Jest):
+   - `domain` → preset `jest-expo/node`, entorno node, sin renderizado, para lógica pura (moneda, fechas, selectores, migraciones).
+   - `components` → preset `jest-expo` (React Native + `react-test-renderer`). No se usó `jest-expo/web`/jsdom porque la app es nativa; si alguna vez se prueba la salida web se añade un tercer proyecto.
+   - El enrutado es por extensión: `.test.ts` → dominio, `.test.tsx` → componentes. Una prueba de dominio no puede llevar JSX y una de componente sí, así que la regla no necesita mantenimiento manual.
+4. Nuevo [babel.config.js](babel.config.js) con `babel-preset-expo`. **No existía**, y sin él el proyecto `domain` no arrancaba: los presets `jest-expo/node`, `/ios` y `/android` sobrescriben el `configFile` que el preset raíz de jest-expo inyecta, así que sin config de Babel en el proyecto no transforman TypeScript (`SyntaxError: Cannot use import statement outside a module`). Se verificó en `@expo/metro-config/build/loadBabelConfig.js` que el default implícito de Metro cuando no hay config es exactamente `presets: [babel-preset-expo]`, de modo que el archivo hace explícito lo que ya ocurría y **no cambia el bundle** (confirmado por `expo export`).
+5. Nuevo [scripts/test-rules.js](scripts/test-rules.js): placeholder que imprime a qué sesión pertenece la implementación real (S-03.2, con `firestore.rules` de S-03.1 y el emulador) y sale con código 0. Sale en verde a propósito para no bloquear sesiones ajenas a seguridad; el propio script advierte que no verifica nada.
+6. Dos pruebas de smoke **de configuración, no de dominio**, una por proyecto, para demostrar que la separación funciona de verdad: [src/\_\_tests\_\_/jest-domain-project.test.ts](src/__tests__/jest-domain-project.test.ts) (importa y ejecuta código real de `src/utils` en entorno node y comprueba que no hay `document`) y [src/\_\_tests\_\_/jest-components-project.test.tsx](src/__tests__/jest-components-project.test.tsx) (renderiza un componente de React Native). Las pruebas reales de utilidades son S-00.3 y la baseline de componentes es U-00.1.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint` → **0 errores**, 23 warnings preexistentes (coincide con la línea base del §5 del plan; ningún warning nuevo introducido por esta sesión).
+3. `npm run lint:ci` → salida idéntica a `npm run lint`.
+4. `npm run test:ci` → **verde**: 2 suites, 3 pruebas, ambos proyectos ejecutados (`Ran all test suites in 2 projects`).
+5. `npm run test:rules` → código de salida 0 con el mensaje del placeholder.
+6. `npm run doctor` → **18/18 checks passed**.
+7. `npx expo export --platform android` → bundle sin errores (`entry-*.hbc`, 5.94 MB).
+
+Salida esperada:
+
+1. Comandos únicos y reproducibles para typecheck, lint, tests y doctor. → **Cumplido.**
+2. `test:ci` sale con código 0 sin colgarse. → **Cumplido** (`--passWithNoTests` cubre además el caso sin pruebas).
+3. Separación de proyectos de dominio y componentes. → **Cumplido y verificado en ejecución**, no solo declarado.
+
+**Riesgos y pendientes identificados**:
+
+1. **Metro debe reiniciarse una vez con caché limpia** (`npx expo start --clear`) para tomar el nuevo `babel.config.js`. No se hizo desde la sesión porque la consola de Metro la maneja el usuario. El resultado de la transformación es el mismo que el default implícito, así que no debería haber cambios visibles.
+2. **`test:rules` en verde es un falso positivo por diseño** hasta S-03.2. Cuando S-00.4 lo conecte a CI, debe quedar como paso condicional (ya está previsto en su ficha) para que nadie lea ese verde como "las reglas están probadas".
+3. **Los `.svg` no se transforman en Jest.** Verificado: un `import Icon from "...svg"` resuelve a `{ testUri: ... }` (el `assetFileTransformer` de jest-expo), no al componente que produce `react-native-svg-transformer` en Metro. Afecta a `ProviderButton`, `navigation/index.tsx` y `Landing`, que renderizan SVG. **Bloqueará U-00.1** (baseline visual) hasta añadir un `moduleNameMapper` o un transformer de SVG para pruebas. No se resolvió aquí por no adelantar configuración sin una prueba real que la justifique.
+4. **Bug menor fuera de alcance, documentado y no corregido**: el script `reset-project` de `package.json` apunta a `./scripts/reset-project.js`, pero el archivo está en `src/scripts/reset-project.js`, así que hoy falla. No bloquea nada; ahora que existe una carpeta `scripts/` en la raíz conviene decidir en S-00.5 si el script se mueve o se corrige la ruta.
 
 ### S-00.2 — Lint a cero warnings · `S`
 - **Entrada**: corregir las 23 advertencias de ESLint (dependencias faltantes en hooks, variables sin uso); para cada `useEffect` con dependencias incompletas decidir explícitamente entre añadir la dependencia, memoizar la función o extraerla, sin silenciar con comentarios. Activar `--max-warnings=0` en `lint:ci`.
@@ -624,4 +659,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-09 (creación del desglose, ninguna sesión ejecutada).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 ejecutada; siguiente sesión: S-00.2).
