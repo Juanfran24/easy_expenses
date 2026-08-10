@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main, DEV]
+  pull_request:
+    branches: [main, DEV]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint:ci
+
+      - name: Test
+        run: npm run test:ci
+
+      - name: Check Firestore rules are versioned
+        id: rules
+        run: echo "present=$(test -f firestore.rules && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # Placeholder hasta S-03.1/S-03.2 (ver scripts/test-rules.js): sin
+      # `firestore.rules` versionado este paso no se ejecuta. En cuanto
+      # S-03.1 añada el archivo y S-03.2 reemplace el script por la suite
+      # real, se activa solo, sin tocar este workflow.
+      - name: Firestore Security Rules tests
+        if: steps.rules.outputs.present == 'true'
+        run: npm run test:rules

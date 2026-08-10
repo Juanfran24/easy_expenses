@@ -493,4 +493,4 @@ Esto aplica igual a las sesiones `S-` que toquen pantalla, no solo a las `U-`.
 
 ---
 
-Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, o esperar a S-00.4/S-00.5 según el arranque del documento de sesiones de dominio).
+Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, tras cerrar S-00.5 y todo PR-01/PR-02/PR-03 de dominio).

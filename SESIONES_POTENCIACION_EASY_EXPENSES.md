@@ -220,10 +220,38 @@ Salida esperada:
 1. Las pruebas de bug de Home dependen de que **nadie más** extraiga esa lógica a un módulo compartido antes de S-09.1 sin actualizar la copia de estas pruebas — si eso pasa, seguirán "funcionando" (siguen comparando contra la misma aritmética que copiaron) pero dejarán de ser representativas del código real. Mitigación ya prevista: S-09.1 las reemplaza por pruebas del selector real `buildDashboard`.
 2. Corrección aplicada al mapa de riesgos del plan: la sesión que cierra el bug de "Presupuesto del mes" es **S-10.2**, no S-10.1 (S-10.1 es "Periodo y filtros compartidos", no toca el bloque de resumen). Ver el ajuste en la tabla del §5 de este documento si se retoma esa sección.
 
-### S-00.4 — CI en GitHub Actions · `S`
+### S-00.4 — CI en GitHub Actions · `S` (ejecutada 2026-08-10)
 - **Entrada**: workflow con `npm ci` (instalación limpia), `typecheck`, `lint:ci`, `test:ci`; cache de dependencias; `test:rules` añadido como paso condicional que se activa en S-03.2. Hoy `.github/` solo contiene hooks de modernización, no hay workflows.
 - **Salida**: pipeline que bloquea merge ante fallo.
 - **Cierre**: un PR de prueba con un test roto queda bloqueado; con el test arreglado, pasa.
+
+**Acciones realizadas**:
+
+1. Nuevo [.github/workflows/ci.yml](.github/workflows/ci.yml): job único `quality` en `ubuntu-latest` con `actions/checkout@v4` y `actions/setup-node@v4` (Node 22, igual a la versión local usada en esta sesión — no hay `engines` en `package.json` ni `.nvmrc` que fijen una versión, así que se documenta aquí la elección), `cache: npm` para cachear `~/.npm` según el hash de `package-lock.json`.
+2. Cuatro pasos secuenciales que hacen fallar el job ante cualquier error: `npm ci`, `npm run typecheck`, `npm run lint:ci`, `npm run test:ci`.
+3. **Paso condicional de `test:rules` resuelto sin lógica manual que alguien tenga que recordar activar**: un paso previo (`id: rules`) escribe `present=true`/`false` en `GITHUB_OUTPUT` según `test -f firestore.rules`; el paso siguiente lleva `if: steps.rules.outputs.present == 'true'`. Hoy `firestore.rules` no existe (confirmado con el mismo comando en local, ver validación), así que el paso se salta sin fallar el job. Cuando **S-03.1** añada el archivo y **S-03.2** reemplace [scripts/test-rules.js](scripts/test-rules.js) por la suite real, el paso se activa solo — el workflow no necesita otro cambio, que es exactamente lo que pedía la entrada de esta ficha ("paso condicional que se activa en S-03.2").
+4. Disparadores: `push` y `pull_request` sobre `main` y `DEV` — las dos ramas de integración reales del repo (`git branch -a` confirma `ajustes-auth`, `Juanfran-branch`, `arme_branch` como ramas de feature que no necesitan gate propio; un PR desde cualquiera de ellas hacia `main` o `DEV` sí dispara el workflow).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas (mismo estado que U-00.1/S-00.3, esta sesión no tocó pruebas de producto).
+4. `test -f firestore.rules` → `present=false`, confirmando que el paso condicional del workflow se saltaría hoy tal como se diseñó.
+5. `npx expo export --platform android` → bundle sin errores (`dist/`, ya cubierto por `.gitignore`, confirmado con `git status` antes y después).
+6. **Simulación local del criterio de cierre** (no se pudo ejecutar el workflow real en GitHub Actions sin hacer push, prohibido por defecto en esta sesión): se creó un archivo temporal `src/__tests__/ci-broken-smoke.test.ts` con una aserción que falla a propósito, se corrió `npm run test:ci` capturando el código de salida real del comando (no el de un pipe posterior) → **exit code 1**, con el resumen de Jest mostrando `1 failed, 18 passed, 19 total`. Se borró el archivo temporal y se repitió `npm run test:ci` → **exit code 0**, `18 passed, 18 total`. `git status --short` confirma que no quedó ningún archivo temporal sin borrar. Esto demuestra que el job fallaría en GitHub Actions con un test roto y pasaría en verde con el test arreglado — el mecanismo exacto que pide el criterio de cierre — aunque la ejecución real en la plataforma de GitHub queda pendiente de la primera vez que se haga push de esta rama.
+
+Salida esperada:
+
+1. Pipeline que bloquea merge ante fallo. → **Cumplido en diseño y verificado localmente** (punto 6); verificación en vivo en GitHub Actions pendiente del primer push de `DEV`/una PR.
+2. Cache de dependencias. → **Cumplido** (`cache: npm` en `actions/setup-node`).
+3. `test:rules` como paso condicional que se activa en S-03.2. → **Cumplido**, con activación automática por presencia de archivo en vez de un flag manual.
+
+**Riesgos y pendientes identificados**:
+
+1. **No hay verificación en GitHub Actions real todavía**: este repo no ha hecho push de esta sesión a `origin`. La primera vez que `DEV` se sincronice (o se abra una PR), conviene revisar una corrida real del workflow — la simulación local cubre la lógica de los scripts, no problemas específicos del runner de GitHub (permisos, límites de red al `npm ci`, versión exacta de `ubuntu-latest`). No es una sesión bloqueada: es el siguiente paso natural en cuanto se autorice el push.
+2. **Node 22 fijado en el workflow sin `engines` en `package.json`**: si alguien instala con una versión de Node distinta en local y algo depende de comportamiento específico de Node 22, el CI no lo detectaría como discrepancia. Fuera de alcance de esta sesión (no se pidió fijar `engines`); queda como candidato menor para S-00.5 (documentación de entornos) si se decide formalizar.
+3. **Sin badge de estado ni protección de rama configurada**: el workflow bloquea el *check* de una PR si GitHub Actions lo reporta en rojo, pero que ese check sea *obligatorio* para poder mezclar depende de una regla de protección de rama en la configuración del repositorio de GitHub, que esta sesión no toca (no es un archivo versionado en el repo, y cambiar configuración del repositorio remoto excede el alcance de un cambio de código). Si se quiere que "falla el test → PR bloqueada" sea un hecho y no solo una posibilidad, hay que activar esa regla en GitHub para `main` y `DEV`.
 
 ### S-00.5 — ADRs y documentación de entornos · `S`
 - **Entrada**: crear `docs/adr/` con plantilla y las ADR iniciales de contexto (estrategia de navegación Expo Router vs React Navigation, y adopción de React Query junto a Zustand); documentar variables de entorno y entornos (dev/staging/prod) sin commitear secretos, revisando qué hay hoy en `.env`.
@@ -711,4 +739,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1, S-00.2 y S-00.3 ejecutadas, S-00.3 junto con U-00.1; siguiente sesión: S-00.4, o U-00.2 si se prioriza cerrar primero el track UI de PR-00).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1, S-00.2, S-00.3 y S-00.4 ejecutadas, S-00.3 junto con U-00.1; U-00.2 también ejecutada, ver documento UI; siguiente sesión: S-00.5 — ADRs y documentación de entornos, última sesión de PR-00).
