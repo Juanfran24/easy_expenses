@@ -86,7 +86,7 @@ const RootStack = () => {
         name="CreateAndEditTransactions"
         component={CreateAndEditTransactions}
         options={({ route }) => {
-          const { type, id } = route.params;
+          const { type } = route.params;
 
           return {
             headerStyle: {

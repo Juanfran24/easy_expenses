@@ -158,10 +158,45 @@ Salida esperada:
 3. **Los `.svg` no se transforman en Jest.** Verificado: un `import Icon from "...svg"` resuelve a `{ testUri: ... }` (el `assetFileTransformer` de jest-expo), no al componente que produce `react-native-svg-transformer` en Metro. Afecta a `ProviderButton`, `navigation/index.tsx` y `Landing`, que renderizan SVG. **Bloqueará U-00.1** (baseline visual) hasta añadir un `moduleNameMapper` o un transformer de SVG para pruebas. No se resolvió aquí por no adelantar configuración sin una prueba real que la justifique.
 4. **Bug menor fuera de alcance, documentado y no corregido**: el script `reset-project` de `package.json` apunta a `./scripts/reset-project.js`, pero el archivo está en `src/scripts/reset-project.js`, así que hoy falla. No bloquea nada; ahora que existe una carpeta `scripts/` en la raíz conviene decidir en S-00.5 si el script se mueve o se corrige la ruta.
 
-### S-00.2 — Lint a cero warnings · `S`
+### S-00.2 — Lint a cero warnings · `S` (ejecutada 2026-08-10)
 - **Entrada**: corregir las 23 advertencias de ESLint (dependencias faltantes en hooks, variables sin uso); para cada `useEffect` con dependencias incompletas decidir explícitamente entre añadir la dependencia, memoizar la función o extraerla, sin silenciar con comentarios. Activar `--max-warnings=0` en `lint:ci`.
 - **Salida**: deuda de lint en cero y regresión imposible.
 - **Cierre**: `npm run lint:ci` → 0 errores y 0 warnings. Ningún `eslint-disable` nuevo sin justificación escrita en el propio código.
+
+**Acciones realizadas** (14 archivos, 23 warnings, agrupados por tipo de decisión):
+
+1. **`--max-warnings=0` activado** en `lint:ci` ([package.json](package.json)). De paso, se añadió `start:clear` (`expo start --clear`) para reinicios con caché limpia — no forma parte de esta sesión pero se pidió junto con ella.
+2. **Imports/variables muertas, borrado directo** (11 casos, sin efecto en runtime): `StyleSheet` en `DonutChartHome`; `AppTextInput` en `AppDateField`; `Text` en `AppRadio`; `Image` en `Landing` (solo aparecía en un bloque ya comentado); `id` desestructurado sin uso en `navigation/index.tsx`; `user` sin uso en `NewPassword`; `error` del catch en `AuthProvider` (cambiado a `catch {}`, ES2019 optional catch binding); y en `AppComboBox`, la cadena muerta `screenWidth`/`rightSpace`/`shouldAlignRight` — un heurístico de auto-alineación que quedó reemplazado por el prop explícito `dropdownAlign` y ya no alimentaba nada.
+3. **Otros dos fixes mecánicos sin relación con hooks**: `Array<T>` → `T[]` en `StackedBarChart` (regla `@typescript-eslint/array-type`, 3 ocurrencias) y `==` → `===` en `TransactionCard` (`eqeqeq`).
+4. **Refs de `Animated.Value` añadidas a deps** (`AppComboBox`: `fadeAnim`; `MultiSelect`: `dropdownAnim`) — `useRef(...).current` es estable durante todo el ciclo de vida del componente, así que añadirlas no cambia cuándo corre el efecto.
+5. **`navigation` añadida a deps** en `NewPassword` — `useNavigation()` de React Navigation devuelve una referencia estable; mismo razonamiento que el punto anterior.
+6. **Patrón `useStore.getState()` para acciones imperativas que no deben ser reactivas**, aplicado en `AuthProvider`, `Home` y `Transactions` — **no es un patrón nuevo**: ya lo usaba `Reports.tsx` (`handleDeleteTransaction`) antes de esta sesión. En los tres archivos había un `const store = useStore((state) => state)` que solo se usaba para invocar una acción (`store.reset()`, `store.loadTransactions()`); como esa selección captura el **objeto de estado completo**, cambia de referencia cada vez que *cualquier* campo del store cambia, así que añadirlo a un array de dependencias como pedía ESLint habría hecho que esos efectos se re-dispararan en bucle (en `AuthProvider`, además, dentro de una suscripción a `onAuthStateChanged`). Se sustituyó cada `store.<acción>()` por `useStore.getState().<acción>()` (acceso imperativo, no reactivo, sin necesidad de figurar en ninguna dependencia) y se retiró la variable `store`.
+   - `AuthProvider`: además se añadieron `loadCategories`, `loadPayments`, `loadTransactions` a las deps del efecto de sesión — son acciones definidas una sola vez dentro de `create()` en `store/index.ts` y ningún `set()` las reasigna, así que son referencias estables; añadirlas es un no-op real. La dependencia `[user]` **se dejó intacta**: es el bug ya documentado en el plan (§6.5, "el efecto depende de `user`") y su corrección real (unsubscribe, sacar `user` de las deps) es el alcance explícito de **S-02.1**, no de esta sesión de lint.
+   - `Home`: se envolvieron también `calculateBalanceAndChartData` y `getRecentTransactions` en `useCallback([])` (sus cuerpos solo leen su propio parámetro y llaman a setters de estado, ambos estables), porque `fetchTransactions` las referencia y ESLint las habría exigido igual en su array de dependencias. Efecto colateral positivo detectado durante el cambio: `fetchTransactions` leía `transactions` de un closure de render potencialmente desactualizado justo después de `await store.loadTransactions()`; ahora lee `useStore.getState().transactions` (fresco). El comportamiento visible no cambiaba antes porque la suscripción `useStore.subscribe` del mismo efecto ya corregía la UI en cuanto el store se actualizaba — se documenta como hallazgo menor, no como fix deliberado fuera de alcance.
+   - `Transactions`: mismo patrón, sin efectos colaterales adicionales (no había otras funciones que memoizar).
+7. **`Reports.tsx`** (el archivo con más warnings, 5):
+   - `selectedYear`/`setSelectedYear` (sin consumidores) y `currentMonthName` (nunca leído) se eliminaron. **Nota de coordinación**: la ficha de **S-10.1** describe como su propio trabajo "elimina el `selectedYear` fantasma que hoy no tiene consumidores" — ya está hecho por esta sesión de lint, así que S-10.1 no necesita repetirlo; su alcance real (el selector de periodo compartido de verdad) sigue intacto y pendiente.
+   - `monthNames`/`fullMonthNames` (arrays estáticos redefinidos en cada render) se subieron a constantes de módulo (`MONTH_NAMES`, `FULL_MONTH_NAMES`), lo que de paso resolvió el warning de `useMemo` que pedía `monthNames` en las deps de `barChartData` — una constante de módulo no necesita figurar en ningún array de dependencias.
+   - El efecto de carga inicial (`if (transactions.length === 0) ...`) leía `transactions`/`categories` reactivos de render. Cambiarlos por `useStore.getState().transactions.length`/`.categories.length` (mismo patrón del punto 6) resolvió el warning sin añadirlos a las deps: si se hubieran añadido como pedía ESLint, el efecto se re-dispararía cada vez que la longitud cambiara mientras la pantalla está montada (por ejemplo, si algo en otra pantalla vacía la lista de transacciones), lo que habría introducido recargas automáticas no existentes hoy — un cambio de comportamiento fuera del alcance de una sesión de lint puro.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (con `--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, 2 suites / 3 pruebas (sin cambios respecto a S-00.1; esta sesión no tocó pruebas).
+4. `npx expo export --platform android` → bundle sin errores.
+
+Salida esperada:
+
+1. Deuda de lint en cero. → **Cumplido.**
+2. Regresión imposible (`--max-warnings=0`). → **Cumplido.**
+3. Ningún `eslint-disable` nuevo. → **Cumplido**: no se usó ninguno; todos los 23 casos se resolvieron con fixes reales (borrado de código muerto, dependencias estables añadidas, o extracción a `useCallback`/constante de módulo/`getState()`).
+
+**Riesgos y pendientes identificados**:
+
+1. **No se tocó la causa raíz de `AuthProvider`** (`[user]` en las deps, sin `unsubscribe` de `onAuthStateChanged`) — sigue exactamente como estaba, documentada para **S-02.1**. Esta sesión solo evitó que la corrección mecánica de lint la empeorara.
+2. **Actualizar la ficha de S-10.1** para no listar la eliminación de `selectedYear` como pendiente (ver punto 7 arriba) — hecho en este mismo commit, ver más abajo.
+3. Sin riesgo de datos ni cambios de UI visible: todos los cambios son de tipo "misma salida, código más limpio o dependencias correctamente declaradas".
 
 ### S-00.3 — Primeras pruebas puras y reproducción de bugs · `M`
 - **Entrada**: pruebas unitarias de las utilidades ya existentes (`transformToCurrency`, `currencyStringToNumber`, `toDate`, `toOptionalDate`, `asDate`, `serializeTransaction`, `getCategoryTransaction`); además, pruebas que **fallan a propósito** reproduciendo los bugs vigentes documentados en §6: saldo disponible histórico, gráfico mensual sin filtro de periodo, donut `income/(income+expense)`, "Recientes" ordenado ascendente, `selectedYear` sin consumidores y "Presupuesto del mes" mostrando ingresos.
@@ -456,7 +491,7 @@ No se inicia hasta que Accounts, Bills y Budget existan (§21).
 ## PR-10 · Reportes y metas
 
 ### S-10.1 — Periodo y filtros compartidos · `M`
-- **Entrada**: estado compartido de espacio, periodo (mes/trimestre/año/personalizado), cuenta, categoría, miembro y estado publicado/pendiente, reutilizado por Home, Transacciones, Presupuestos y Reportes; elimina el `selectedYear` fantasma que hoy no tiene consumidores.
+- **Entrada**: estado compartido de espacio, periodo (mes/trimestre/año/personalizado), cuenta, categoría, miembro y estado publicado/pendiente, reutilizado por Home, Transacciones, Presupuestos y Reportes. ~~Elimina el `selectedYear` fantasma que hoy no tiene consumidores~~ — ya retirado en **S-00.2** (lint) por ser código muerto; el trabajo real de esta sesión sigue siendo construir el selector de periodo compartido de verdad.
 - **Salida**: una sola noción de "periodo actual" en toda la app.
 - **Cierre**: cambiar el periodo en una pantalla se refleja de forma consistente en las demás; las pruebas de bug de S-00.3 relativas a Reportes quedan en verde.
 
@@ -659,4 +694,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 ejecutada; siguiente sesión: S-00.2).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 y S-00.2 ejecutadas; siguiente sesión: S-00.3).

@@ -5,11 +5,11 @@ import Typography from "../Typography";
 import colors from "@/src/constants/colors";
 
 interface StackedBarChartProps extends BarChartPropsType {
-  legend: Array<{ label: string; color: string }>;
-  data: Array<{
-    stacks: Array<{ value: number; color: string }>;
+  legend: { label: string; color: string }[];
+  data: {
+    stacks: { value: number; color: string }[];
     label: string;
-  }>;
+  }[];
 }
 
 const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {

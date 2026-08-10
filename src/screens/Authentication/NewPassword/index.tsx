@@ -12,7 +12,7 @@ import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 
 const NewPassword = () => {
   const navigation = useAuthNavigation();
-  const { handleUpdatePassword, user } = useAuth();
+  const { handleUpdatePassword } = useAuth();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showAlert, setShowAlert] = useState(false);
@@ -27,7 +27,7 @@ const NewPassword = () => {
         navigation.navigate("Login");
       }, 2000);
     }
-  }, []);
+  }, [navigation]);
 
   const handleCreatePassword = async () => {
     if (!password || !confirmPassword) {

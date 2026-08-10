@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet, Image, Dimensions } from "react-native";
+import { View, StyleSheet, Dimensions } from "react-native";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import colors from "@/src/constants/colors";

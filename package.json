@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
+    "start:clear": "expo start --clear",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -13,7 +14,7 @@
     "test:rules": "node ./scripts/test-rules.js",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "lint:ci": "eslint .",
+    "lint:ci": "eslint . --max-warnings=0",
     "doctor": "npx --yes expo-doctor"
   },
   "dependencies": {

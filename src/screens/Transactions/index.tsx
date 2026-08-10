@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   StyleSheet,
   ScrollView,
@@ -53,7 +53,6 @@ const Transactions = () => {
 
   const categories = useStore((state) => state.categories);
   const transactions = useStore((state) => state.transactions);
-  const store = useStore((state) => state);
 
   const handleTabChange = (tabId: string) => {
     if (Platform.OS === "web") return setSelectedTabId(tabId);
@@ -61,10 +60,10 @@ const Transactions = () => {
     setSelectedTabId(tabId);
   };
 
-  const fetchTransactions = async () => {
-    await store.loadTransactions();
+  const fetchTransactions = useCallback(async () => {
+    await useStore.getState().loadTransactions();
     setIsLoading(false);
-  };
+  }, []);
 
   const handleDeleteTransaction = async (id: string) => {
     try {
@@ -132,13 +131,13 @@ const Transactions = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await store.loadTransactions();
+    await useStore.getState().loadTransactions();
     setRefreshing(false);
   };
 
   useEffect(() => {
     fetchTransactions();
-  }, []);
+  }, [fetchTransactions]);
 
   return (
     <>
