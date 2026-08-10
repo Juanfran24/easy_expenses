@@ -253,10 +253,40 @@ Salida esperada:
 2. **Node 22 fijado en el workflow sin `engines` en `package.json`**: si alguien instala con una versión de Node distinta en local y algo depende de comportamiento específico de Node 22, el CI no lo detectaría como discrepancia. Fuera de alcance de esta sesión (no se pidió fijar `engines`); queda como candidato menor para S-00.5 (documentación de entornos) si se decide formalizar.
 3. **Sin badge de estado ni protección de rama configurada**: el workflow bloquea el *check* de una PR si GitHub Actions lo reporta en rojo, pero que ese check sea *obligatorio* para poder mezclar depende de una regla de protección de rama en la configuración del repositorio de GitHub, que esta sesión no toca (no es un archivo versionado en el repo, y cambiar configuración del repositorio remoto excede el alcance de un cambio de código). Si se quiere que "falla el test → PR bloqueada" sea un hecho y no solo una posibilidad, hay que activar esa regla en GitHub para `main` y `DEV`.
 
-### S-00.5 — ADRs y documentación de entornos · `S`
+### S-00.5 — ADRs y documentación de entornos · `S` (ejecutada 2026-08-10)
 - **Entrada**: crear `docs/adr/` con plantilla y las ADR iniciales de contexto (estrategia de navegación Expo Router vs React Navigation, y adopción de React Query junto a Zustand); documentar variables de entorno y entornos (dev/staging/prod) sin commitear secretos, revisando qué hay hoy en `.env`.
 - **Salida**: decisiones arquitectónicas versionadas y trazables.
 - **Cierre**: ADRs numeradas, con estado (propuesta/aceptada) y fecha. `.env` fuera de git confirmado.
+
+**Acciones realizadas**:
+
+1. [docs/adr/template.md](docs/adr/template.md): plantilla ligera estilo MADR (Estado, Fecha, Sesión, Contexto, Decisión, Consecuencias, Alternativas consideradas — esta última opcional).
+2. [docs/adr/0001-estrategia-de-navegacion.md](docs/adr/0001-estrategia-de-navegacion.md) (**aceptada**): audité el código real, no la intención — `grep -rn "expo-router" src` solo devuelve la línea `import "expo-router/entry"` de [src/app/index.tsx](src/app/index.tsx); no hay carpeta `app/` con rutas de archivo, ni `<Slot>`, ni `useRouter()` en ningún lado. Toda la navegación real vive en `src/navigation/` con `@react-navigation/*`. Decisión: React Navigation queda como única fuente de verdad de rutas; Expo Router se mantiene solo como mecanismo de entrada exigido por el SDK (`"main": "expo-router/entry"` en `package.json`), sin añadirle rutas. Esto resuelve el hueco que dejaba abierto el plan (§11: "elegir una sola fuente de verdad de navegación... si Expo Router solo sirve de entrada, documentarlo") y es la referencia que U-05.1 cita como ya resuelta.
+3. [docs/adr/0002-adopcion-react-query.md](docs/adr/0002-adopcion-react-query.md) (**aceptada** — decisión de diseño ya fijada por el plan §11 y §2; implementación pendiente de S-04.2): esta ADR no abre una discusión nueva, la registra con fecha y estado porque el plan ya decide adoptar `@tanstack/react-query` para datos remotos y limitar Zustand a estado local. Confirmé que la librería **no está instalada hoy** (no aparece en `package.json`) y que las tres colecciones remotas (`transactions`, `categories`, `payments`) siguen viviendo en Zustand — consistente con que la implementación real sea alcance de S-04.2, no de esta sesión.
+4. [docs/ENTORNOS.md](docs/ENTORNOS.md): tabla de las ocho variables `EXPO_PUBLIC_*` vigentes en `.env` (nombres y propósito, **sin valores** — no se leyó ni se cita ningún secreto), verificación de que `.env` nunca ha estado versionado (`git ls-files | grep -i "\.env"` sin resultados, `git check-ignore -v .env` confirma la regla del `.gitignore`), y estado real de entornos: **hoy solo existe un entorno** — un único proyecto de Firebase configurado por `.env`, sin wiring a emulador (`src/database/index.ts` no llama a `connectFirestoreEmulator`/`connectAuthEmulator`) y sin `.firebaserc` ni segundo proyecto de staging. Mapeado explícitamente a quién lo resuelve: S-03.1 (emulador local) y S-03.3 🔐 (proyecto de staging).
+5. **Riesgo activo dejado por escrito, no introducido por esta sesión**: mientras S-03.1 no cierre, cualquier prueba manual local escribe contra el único proyecto real que existe — no hay aislamiento técnico todavía, solo disciplina manual. Queda documentado en `docs/ENTORNOS.md` §3 para que no se asuma que hay una red de seguridad que aún no existe.
+6. **Dos hallazgos menores, documentados y no corregidos** (fuera de alcance de una sesión de documentación pura): (a) `src/config/config.ts` declara un fallback a `Constants.expoConfig?.extra?.EXPO_PUBLIC_*` que es código muerto porque `app.config.ts` no puebla esas claves en `extra` — anotado en `ADR-0001` y en `ENTORNOS.md`; (b) no existe `.env.example`, así que clonar el repo no indica qué variables hacen falta hasta que la app falla en runtime — anotado en `ENTORNOS.md` §1 como pendiente para quien toque `config.ts` o `app.config.ts` después.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, 18 suites / 75 pruebas (sin cambios: sesión de solo documentación, `git status --short` confirma que únicamente `docs/` es nuevo).
+4. `npx expo export --platform android` → bundle sin errores.
+5. `.env` fuera de git → **confirmado** (sección 4 de esta lista de acciones).
+
+Salida esperada:
+
+1. Decisiones arquitectónicas versionadas y trazables. → **Cumplido**: dos ADR con estado, fecha y sesión.
+2. ADRs numeradas, con estado y fecha. → **Cumplido**.
+3. `.env` fuera de git confirmado. → **Cumplido**, con evidencia de comando, no solo de lectura del `.gitignore`.
+
+**Riesgos y pendientes identificados**:
+
+1. Sin `.env.example` (ver punto 6b arriba) — no bloquea, pero es fricción para cualquier onboarding nuevo al repo.
+2. Fallback muerto en `src/config/config.ts` (punto 6a) — cosmético, sin efecto en runtime porque `process.env.EXPO_PUBLIC_*` siempre está presente en este proyecto.
+3. El riesgo de "desarrollo local escribe contra datos reales" (punto 5) sigue abierto hasta S-03.1; esta sesión solo lo hace visible por escrito, no lo resuelve — sería alcance de PR-03, no de PR-00.
+4. `experiments.typedRoutes: true` en `app.config.ts` queda como configuración inerte documentada en `ADR-0001` (no genera tipos útiles sin rutas de archivo); no se retira aquí por ser cambio de configuración fuera del alcance de una sesión de documentación.
 
 ### S-00.6 — ~~Compuerta visual: inventario de UI~~ · **cerrada por el anexo**
 - La compuerta del §3 del plan (obtener acceso a Figma, inventariar componentes/tipografía/colores/espaciado, decidir quién manda por pantalla) **ya está ejecutada**: es el §2 de [ANEXO_UI_UX_EASY_EXPENSES_DEV.md](ANEXO_UI_UX_EASY_EXPENSES_DEV.md), que auditó el archivo accesible (una página `Diseño`, siete secciones, 2.154 nodos) y fijó la precedencia por tema en su §1.1.
@@ -739,4 +769,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1, S-00.2, S-00.3 y S-00.4 ejecutadas, S-00.3 junto con U-00.1; U-00.2 también ejecutada, ver documento UI; siguiente sesión: S-00.5 — ADRs y documentación de entornos, última sesión de PR-00).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** Siguiente sesión: S-01.1 — Preparación del upgrade Expo 52→57, primera sesión de PR-01).
