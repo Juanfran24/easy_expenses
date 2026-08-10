@@ -64,7 +64,7 @@ momento de cerrar esa sesión.
 | Salto | Commit de cierre | Fecha | Smoke test |
 | --- | --- | --- | --- |
 | Línea base SDK 52 (S-01.1) | `a245017` | 2026-08-10 | OK (parcial — ver ficha S-01.1: sin CRUD de pago ni auth por correo) |
-| SDK 52→53 (S-01.2) | _se completa al commitear esta sesión_ | 2026-08-10 | OK (arranque, navegación, reportes con gráficos, CRUD de transacción; ver ficha S-01.2) |
+| SDK 52→53 (S-01.2) | `8b1c06e` | 2026-08-10 | OK (arranque, navegación, reportes con gráficos, CRUD de transacción; ver ficha S-01.2) |
 | SDK 53→54 (S-01.3) | | | |
 | SDK 54→55 (S-01.4) | | | |
 | SDK 55→56 (S-01.5) | | | |
