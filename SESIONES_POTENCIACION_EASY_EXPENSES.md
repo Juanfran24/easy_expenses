@@ -723,11 +723,37 @@ Objetivo: eliminar comportamiento roto o engañoso sobre el modelo actual, sin m
 3. **Cambiar el tipo de una categoría existente no está soportado** (ver punto 3 de acciones realizadas). Si en el futuro se necesita, requiere decidir qué pasa con las transacciones/pagos que ya la referencian con el tipo antiguo.
 4. **`isCategoryInUse` recorre `transactions`/`payments` completos en cada render de la lista** — aceptable para el volumen actual (sin paginación todavía, plan §15); si la lista de movimientos crece mucho antes de que llegue la paginación de PR-05, esto puede volverse notorio.
 
-### S-02.5 — Hotfixes de Home, Transacciones y Pagos · `M`
+### S-02.5 — Hotfixes de Home, Transacciones y Pagos · `M` (ejecutada 2026-08-11)
 - **Entrada**: poner en verde las pruebas de bug de S-00.3 con arreglos acotados al modelo actual — Home calcula el mes real en vez del histórico, "Recientes" ordena descendente con ids estables, el donut se reemplaza por flujo neto y tasa de ahorro `(ingreso - gasto) / ingreso` con caso "sin ingreso" explicado, la etiqueta "Tipo de ingreso" se vuelve contextual en el formulario de gasto, y `PaymentCard` muestra el vencimiento en vez de `createdAt`; conectar o retirar el borrado muerto de Payments (existe en servicio y tarjeta pero `Payments` no pasa `onDelete`); dejar de forzar `isPaid: false` / `paidDate: null` al editar un pago.
 - **Salida**: la UI deja de mostrar cifras que no corresponden a su etiqueta.
 - **Cierre**: pruebas de bug de S-00.3 en verde. "Saldo disponible" queda **renombrado** provisionalmente hasta PR-04; no se intenta calcular saldo real todavía.
 
+**Cierra PR-02** (todas las sesiones S-02.1…S-02.5 y U-02.1…U-02.3 ejecutadas). Siguiente PR: **PR-03 · Firebase en el repositorio y seguridad v1** (S-03.1).
+
+**Bugs reales corregidos** (pruebas primero, en rojo contra el código heredado de S-02.4, luego el fix):
+
+1. **Home mezclaba todo el histórico con el mes actual** ([src/screens/Home/index.tsx](src/screens/Home/index.tsx)): ni `calculateBalanceAndChartData` ni el saldo filtraban por periodo. Ahora ambas funciones filtran a `transactions >= primer día del mes actual` antes de sumar — el mismo filtro que `getRecentTransactions` ya usaba, pero que el saldo y el donut no compartían.
+2. **"Recientes" mostraba las 3 transacciones más antiguas del mes** (ordenaba ascendente y cortaba): ahora ordena descendente. Se aprovechó el mismo cambio para usar `key={transaction.id}` en vez de `key={index}` (identificador estable pedido explícitamente por la ficha).
+3. **El donut mostraba `income/(income+expense)`, no una tasa de ahorro**: reemplazado por `(ingreso - gasto) / ingreso`, con tres casos explícitos: sin transacciones (estado ya existente, sin cambios), sin ingreso (nuevo: el ratio queda indefinido, `savingsRate = null`, mensaje "Sin ingresos este mes: no se puede calcular una tasa de ahorro" en vez de inventar un 0%) y tasa negativa (se gastó más de lo que se ingresó: el anillo del donut se acota a 0-100% porque no puede representar un valor negativo, pero el texto explícito ("Gastaste X% más de lo que ingresaste") muestra el número real, sin recortar). El renombrado "Tu saldo disponible es" → "Flujo neto de este mes" es el mismo pedido explícito de la ficha del plan (§9, "renombrado provisionalmente hasta PR-04"); no se intentó calcular un saldo real (eso exige `Account`, PR-04).
+4. **Hallazgo nuevo, no documentado antes, encontrado al hacer el flujo neto negativo alcanzable en la práctica** (antes requería sobregasto acumulado en TODO el histórico, ahora basta un mes): `transformToCurrency` (`src/utils/index.ts`) descarta cualquier carácter no numérico, incluido el signo `-`, así que un monto negativo se mostraba como positivo. Se corrigió **solo en el punto de uso** (`Home`, con `netFlow < 0 ? "-" : ""` + `Math.abs`), no en la función compartida: `transformToCurrency` se usa en otros ocho archivos donde el valor de entrada siempre es un monto ya validado como positivo (`Transaction.amount`, etc.), así que tocar la función compartida habría sido un cambio de mayor alcance que el que pide esta sesión.
+5. **"Tipo de ingreso" aparecía también en el formulario de gasto** ([Transactions/CreateAndEdit](src/screens/Transactions/CreateAndEdit/index.tsx)): la etiqueta del `AppRadio` de naturaleza fijo/variable ahora es `"Tipo de gasto"` cuando `typeTransaction === "gasto"`.
+6. **`PaymentCard` mostraba `createdAt`, no el vencimiento** ([src/components/PaymentCard/index.tsx](src/components/PaymentCard/index.tsx)): cambiado a `expirationDate`. **Nota de coordinación**: el comentario de cabecera del test de U-00.1 decía que este fix quedaba diferido a PR-06 (`BillCard`/`dueAt`) — la ficha de esta sesión lo agenda explícitamente como hotfix acotado al modelo v1 actual (`expirationDate`), independiente del reemplazo completo por `BillCard` (que trae estado, cuenta y categoría, y sigue siendo PR-06). Se corrigió el comentario del test para no dejar una nota desactualizada.
+7. **El borrado de Payments era una acción muerta**: existía en el servicio (`deletePayment`) y en `PaymentCard` (menú "Eliminar"), pero `Payments` nunca le pasaba `onDelete`. Conectado con confirmación (`Alert.alert`, nombra el pago y explica que no se puede deshacer — anexo §7.3).
+8. **Editar un pago ya pagado lo reabría**: `handleSavePayment` fijaba `isPaid: false, paidDate: null` de forma incondicional, tanto al crear como al editar. Además, `updatePayment` (el servicio) tenía su propia coerción `paidDate: payment.paidDate ?? null` — **una segunda capa del mismo bug**: aunque la pantalla hubiera dejado de mandar `paidDate`, el servicio lo habría limpiado igual en cualquier actualización. Corregido en ambos niveles: `isPaid`/`paidDate` solo se fijan explícitamente al crear; al editar no se incluyen en el payload (se preserva lo que ya haya en Firestore, según la convención ya documentada en `services/helpers.ts#stripUndefined`: omitir una clave preserva, `null` explícito limpia).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / 153 pruebas. `src/__tests__/bugs/home.test.ts` perdió todos sus `test.failing` (las pruebas de S-00.3 ahora pasan porque el bug está corregido, no porque se haya bajado la barra) y sumó tres casos nuevos (tasa negativa, sin ingreso). Casos nuevos también en `PaymentCard`, `Payments` (borrado, crear vs. editar `isPaid`) y `Transactions/CreateAndEdit` (etiqueta contextual).
+4. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes**:
+
+1. **Sin evidencia visual en dispositivo**: no se inició Metro/emulador durante la implementación (misma restricción de sesiones anteriores); queda para el smoke test de cierre de PR-02 que sigue a esta sesión.
+2. **`transformToCurrency` sigue sin soportar negativos en el resto de la app** (punto 4 de los bugs corregidos) — no es una regresión de esta sesión, es una limitación preexistente que solo se hizo visible en un punto nuevo. Si otra pantalla necesita mostrar un monto que pueda ser negativo, hay que aplicar el mismo parche local o, si se repite una tercera vez, sí vale la pena arreglar la función compartida.
+3. **`Reports.tsx` sigue usando el mismo patrón de saldo/porcentaje sin corregir** (bug de "Presupuesto del mes" = ingresos): explícitamente fuera de esta sesión, se cierra en S-10.2 cuando exista `Budget` (PR-08). No se tocó.
+4. **`markAsPaid` sigue sin usarse** desde ningún flujo de la UI (el plan lo documenta como parte de PR-06, Obligaciones) — no es nuevo, no se tocó.
 ---
 
 ## PR-03 · Firebase en el repositorio y seguridad v1

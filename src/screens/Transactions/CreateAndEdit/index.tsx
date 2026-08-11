@@ -184,7 +184,7 @@ const CreateAndEditTransactions = () => {
         }) => (
           <FlexBox style={styles.formContainer}>
             <AppRadio
-              label="Tipo de ingreso"
+              label={typeTransaction === "gasto" ? "Tipo de gasto" : "Tipo de ingreso"}
               value={values.localTypeTransaction}
               onValueChange={(value) =>
                 setFieldValue("localTypeTransaction", value)

@@ -61,9 +61,13 @@ export const updatePayment = async (paymentId: string, payment: Partial<Payment>
     try {
         requireAuthUser();
 
+        // S-02.5: antes forzaba `paidDate` a null cuando el caller no lo
+        // incluía en `payment` (`?? null`), así que CUALQUIER actualización
+        // -incluida solo editar el nombre- limpiaba la fecha de pago.
+        // stripUndefined ya distingue "omitido" (preserva el valor existente)
+        // de "null explícito" (lo limpia); no hace falta este default.
         const payload = stripUndefined({
             ...payment,
-            paidDate: payment.paidDate ?? null,
             updatedAt: new Date(),
         });
 

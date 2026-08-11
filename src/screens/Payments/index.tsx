@@ -12,7 +12,7 @@ import {
   Navigation,
   selectableCategories,
 } from "@/src/utils";
-import { createPayment, updatePayment } from "@/src/services/payments";
+import { createPayment, updatePayment, deletePayment } from "@/src/services/payments";
 import {
   ScrollView,
   StyleSheet,
@@ -48,13 +48,16 @@ const Payments = () => {
   const store = useStore((state) => state);
   const formikRef = useRef<FormikProps<PaymentFormValues>>(null);
 
-  // Corregir el método handleSavePayment para que edite correctamente un pago existente
   const handleSavePayment = async (
     values: PaymentFormValues,
     formikHelpers: FormikHelpers<PaymentFormValues>
   ) => {
     try {
-      // Preparación de datos del pago
+      // S-02.5: `isPaid`/`paidDate` ya no forman parte de los datos
+      // comunes. Antes se fijaban a false/null también al EDITAR, así que
+      // guardar un cambio de nombre/monto en un pago ya pagado lo reabría.
+      // Al editar no se tocan (preservan lo que ya haya en Firestore); solo
+      // un pago nuevo arranca explícitamente sin pagar.
       const paymentData = {
         name: values.paymentName,
         amount: currencyStringToNumber(values.valuePayment),
@@ -64,8 +67,6 @@ const Payments = () => {
         alertDaysBefore: values.alertDaysBefore
           ? parseInt(values.alertDaysBefore)
           : null,
-        isPaid: false,
-        paidDate: null,
       };
 
       const store = useStore.getState();
@@ -83,7 +84,11 @@ const Payments = () => {
         Alert.alert("Éxito", "Pago actualizado correctamente");
       } else {
         // Crear nuevo pago
-        const newPayment = await createPayment(paymentData);
+        const newPayment = await createPayment({
+          ...paymentData,
+          isPaid: false,
+          paidDate: null,
+        });
         store.setPayments([...store.payments, newPayment]);
 
         Alert.alert("Éxito", "Pago agregado correctamente");
@@ -122,6 +127,32 @@ const Payments = () => {
     formikRef.current?.setFieldValue(
       "alertDaysBefore",
       payment.alertDaysBefore ? payment.alertDaysBefore.toString() : null
+    );
+  };
+
+  // S-02.5: el borrado ya existía en el servicio y en PaymentCard, pero
+  // `Payments` nunca le pasaba `onDelete` — acción muerta (plan §6.2).
+  const handleDeletePayment = (payment: Payment) => {
+    Alert.alert(
+      "Eliminar pago",
+      `¿Eliminar "${payment.name}"? Esta acción no se puede deshacer.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deletePayment(payment.id!);
+              const store = useStore.getState();
+              store.setPayments(store.payments.filter((p) => p.id !== payment.id));
+            } catch (error) {
+              console.error("Error al eliminar el pago:", error);
+              Alert.alert("Error", "No se pudo eliminar el pago");
+            }
+          },
+        },
+      ]
     );
   };
 
@@ -338,9 +369,10 @@ const Payments = () => {
           {payments.length > 0 ? (
             payments.map((payment, index) => (
               <PaymentCard
-                key={index}
+                key={payment.id ?? index}
                 payment={payment}
                 onEdit={handleEditPayment}
+                onDelete={() => handleDeletePayment(payment)}
               />
             ))
           ) : (

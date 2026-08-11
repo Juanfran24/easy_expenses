@@ -11,6 +11,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { Category } from "@/src/models/Category";
 import { serializeTransaction, Transaction } from "@/src/models/Transaction";
 import AppSelect from "@/src/components/Inputs/AppSelect";
+import AppRadio from "@/src/components/Inputs/AppRadio";
 import CreateAndEditTransactions from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -107,6 +108,38 @@ describe("CreateAndEditTransactions — categorías archivadas (S-02.4)", () => 
       (i: { value: string }) => i.value
     );
     expect(values).toContain("cat-archived");
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateAndEditTransactions — etiqueta de tipo contextual (S-02.5, plan §6.3)", () => {
+  it("dice 'Tipo de gasto' en el formulario de gasto, no 'Tipo de ingreso'", () => {
+    mockRouteParams = { type: "gasto" };
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<CreateAndEditTransactions />);
+    });
+
+    const typeRadio = tree.root
+      .findAllByType(AppRadio)
+      .find((r) => r.props.label.startsWith("Tipo de"))!;
+    expect(typeRadio.props.label).toBe("Tipo de gasto");
+    act(() => tree.unmount());
+  });
+
+  it("sigue diciendo 'Tipo de ingreso' en el formulario de ingreso", () => {
+    mockRouteParams = { type: "ingreso" };
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<CreateAndEditTransactions />);
+    });
+
+    const typeRadio = tree.root
+      .findAllByType(AppRadio)
+      .find((r) => r.props.label.startsWith("Tipo de"))!;
+    expect(typeRadio.props.label).toBe("Tipo de ingreso");
     act(() => tree.unmount());
   });
 });

@@ -5,13 +5,16 @@
 // datos mediante react-test-renderer.
 
 import React from "react";
-import { Animated, Text } from "react-native";
+import { Alert, Animated, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { Payment } from "@/src/models/Payment";
 import { Category } from "@/src/models/Category";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
+import PaymentCard from "@/src/components/PaymentCard";
+import { AppButton } from "@/src/components/AppButton";
+import { createPayment, updatePayment, deletePayment } from "@/src/services/payments";
 import Payments from "./index";
 
 // La pantalla renderiza MultiSelectWithChips (fuente de pago y categoría),
@@ -62,6 +65,10 @@ jest.mock("@/src/services/payments", () => ({
   markAsPaid: jest.fn(),
 }));
 
+const mockedCreatePayment = createPayment as jest.Mock;
+const mockedUpdatePayment = updatePayment as jest.Mock;
+const mockedDeletePayment = deletePayment as jest.Mock;
+
 const categories: Category[] = [
   { id: "cat-income-1", name: "Salario", type: "Ingreso", icon: "work", color: "#000" },
   { id: "cat-expense-1", name: "Arriendo", type: "Gasto", icon: "home", color: "#000" },
@@ -83,6 +90,9 @@ beforeEach(() => {
   act(() => {
     resetStore();
   });
+  mockedCreatePayment.mockReset();
+  mockedUpdatePayment.mockReset();
+  mockedDeletePayment.mockReset();
 });
 
 describe("Payments", () => {
@@ -158,6 +168,108 @@ describe("Payments", () => {
     expect(
       categoryPicker.props.options.map((o: { value: string }) => o.value)
     ).not.toContain("cat-expense-archived");
+    act(() => tree.unmount());
+  });
+
+  it("el borrado de PaymentCard ya no es una acción muerta: pide confirmación y llama a deletePayment", async () => {
+    mockedDeletePayment.mockResolvedValue(undefined);
+    seedStore({ categories, payments });
+
+    let confirmHandler: (() => void) | undefined;
+    jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
+      confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const card = tree.root.findByType(PaymentCard);
+    expect(card.props.onDelete).toBeDefined();
+
+    act(() => {
+      card.props.onDelete();
+    });
+    await act(async () => {
+      confirmHandler?.();
+    });
+
+    expect(mockedDeletePayment).toHaveBeenCalledWith("pay-1");
+    act(() => tree.unmount());
+  });
+
+  it("crear un pago nuevo sí arranca sin pagar (isPaid: false, paidDate: null)", async () => {
+    mockedCreatePayment.mockResolvedValue({
+      id: "pay-new",
+      name: "Netflix",
+      amount: 10000,
+      expirationDate: new Date("2026-04-01T00:00:00.000Z"),
+      paymentSources: ["cat-income-1"],
+      categories: ["cat-expense-1"],
+      alertDaysBefore: 3,
+      isPaid: false,
+      paidDate: null,
+    });
+    seedStore({ categories, payments: [] });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    act(() => {
+      tree.root.findByProps({ label: "Nombre del pago" }).props.onChangeText("Netflix");
+      tree.root.findByProps({ label: "Valor a pagar" }).props.onChangeText("10000");
+    });
+    const [sourcesPicker, categoryPicker] = tree.root.findAllByType(MultiSelectWithChips);
+    act(() => {
+      sourcesPicker.props.onSelectionChange(["cat-income-1"]);
+      categoryPicker.props.onSelectionChange(["cat-expense-1"]);
+      tree.root.findByProps({ label: "Generar alerta" }).props.onValueChange("3");
+    });
+
+    const submitButton = tree.root.findAllByProps({ title: "Agregar pago" })[0];
+    await act(async () => {
+      submitButton.props.onPress();
+    });
+
+    expect(mockedCreatePayment).toHaveBeenCalledWith(
+      expect.objectContaining({ isPaid: false, paidDate: null })
+    );
+    act(() => tree.unmount());
+  });
+
+  it("editar un pago ya pagado no reabre el pago: no envía isPaid ni paidDate (S-02.5)", async () => {
+    const paidPayment: Payment = {
+      ...payments[0],
+      isPaid: true,
+      paidDate: new Date("2026-02-15T00:00:00.000Z"),
+    };
+    mockedUpdatePayment.mockResolvedValue({ id: "pay-1" });
+    seedStore({ categories, payments: [paidPayment] });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const card = tree.root.findByType(PaymentCard);
+    act(() => {
+      card.props.onEdit(paidPayment);
+    });
+
+    const submitButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Actualizar pago")!;
+    await act(async () => {
+      submitButton.props.onPress();
+    });
+
+    expect(mockedUpdatePayment).toHaveBeenCalledTimes(1);
+    const [, payload] = mockedUpdatePayment.mock.calls[0];
+    expect(payload).not.toHaveProperty("isPaid");
+    expect(payload).not.toHaveProperty("paidDate");
     act(() => tree.unmount());
   });
 });

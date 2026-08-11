@@ -1,8 +1,10 @@
-// U-00.1 — baseline visual: cubre uno de los diez archivos con deuda del
-// anexo §6.4 ("muestra createdAt y no el vencimiento/estado"). Reemplazo
-// por BillCard conectado a dueAt: S-06.3/U-06.1 (PR-06, no antes).
-// Esta prueba fija el comportamiento actual, deuda incluida: no corrige el
-// campo de fecha mostrado.
+// U-00.1 — baseline visual (deuda del anexo §6.4 sobre este archivo).
+// S-02.5 corrigió la parte de fecha ("muestra createdAt y no el
+// vencimiento", plan §6.2): la ficha de S-02.5 la agenda explícitamente como
+// hotfix acotado al modelo v1 actual (expirationDate), independiente del
+// reemplazo completo por BillCard/dueAt que sigue siendo PR-06 (S-06.3/
+// U-06.1) — ese reemplazo trae el modelo v2 completo (estado, cuenta,
+// categoría), no solo el campo de fecha.
 
 import React from "react";
 import { Animated, Text, TouchableOpacity } from "react-native";
@@ -47,16 +49,28 @@ describe("PaymentCard", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra 'Fecha no disponible' si el pago no tiene createdAt (bug documentado: usa createdAt, no expirationDate)", () => {
+  it("muestra la fecha de vencimiento (expirationDate), no createdAt", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<PaymentCard payment={basePayment} />);
     });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    // No es un bug de esta prueba: PaymentCard muestra `createdAt`, que
-    // aquí no viene en el fixture. El hallazgo del plan §6.2 es justamente
-    // que debería mostrar `expirationDate` (el vencimiento); se corrige en
-    // PR-06 con BillCard.
+    expect(texts).toContain(
+      new Date(basePayment.expirationDate).toLocaleDateString()
+    );
+    act(() => tree.unmount());
+  });
+
+  it("muestra 'Fecha no disponible' si expirationDate no viene definida", () => {
+    const paymentWithoutDate = {
+      ...basePayment,
+      expirationDate: undefined as unknown as Date,
+    };
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<PaymentCard payment={paymentWithoutDate} />);
+    });
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Fecha no disponible");
     act(() => tree.unmount());
   });
