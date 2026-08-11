@@ -760,10 +760,42 @@ Objetivo: eliminar comportamiento roto o engañoso sobre el modelo actual, sin m
 
 Objetivo: cerrar el bloqueador de publicación. Hoy no existen `firestore.rules`, `firestore.indexes.json` ni `firebase.json` en el repo: las reglas reales no están versionadas ni son verificables. **Sustituye a la Sesión 2.3 del plan anterior.**
 
-### S-03.1 — Infraestructura Firebase versionada · `M`
+### S-03.1 — Infraestructura Firebase versionada · `M` (ejecutada 2026-08-11)
 - **Entrada**: añadir `firebase.json`, `.firebaserc`, `firestore.rules` y `firestore.indexes.json` correspondientes al **esquema actual** (no al v2); configurar Firebase Emulator Suite (Firestore + Auth) con script de arranque; documentar cómo apuntar la app al emulador.
 - **Salida**: infraestructura de datos versionada y ejecutable en local.
 - **Cierre**: el emulador arranca con las reglas del repo y la app funciona contra él. Nada desplegado a ningún proyecto real.
+
+**Acciones realizadas**:
+
+1. `.firebaserc` (`default: easy-expenses-api`, el único proyecto real que existe hoy — no se crea uno nuevo, eso es S-03.3) y `firebase.json` (rutas de `firestore.rules`/`firestore.indexes.json`, emuladores `auth:9099`, `firestore:8080`, `ui:4000`, `singleProjectMode: true`).
+2. `firestore.rules`: deny-by-default a nivel de base de datos; `transactions`, `categories` y `payments` (las tres colecciones reales del esquema actual) abiertas solo a `request.auth != null`. **A propósito no valida todavía propiedad del documento (`userId`), tipos de campo ni monto positivo** — eso es el alcance explícito y ya escrito de S-03.2; adelantarlo aquí habría mezclado dos sesiones.
+3. `firestore.indexes.json`: los tres índices compuestos que las queries reales necesitan (`getUserTransactions`, `getUserCategories`, `getUserPayments` en `src/services/*.ts` combinan `where("userId","==",...)` con `orderBy` en un campo distinto): `transactions(userId ASC, date DESC)`, `categories(userId ASC, name ASC)`, `payments(userId ASC, expirationDate ASC)`.
+4. `firebase-tools` añadido como devDependency (no existía ninguna forma de correr el emulador antes). `npm run emulators` (nuevo script) envuelve `firebase emulators:start --only auth,firestore` vía `scripts/emulators.js`.
+5. **Bloqueo real encontrado y resuelto (autorizado por el usuario, ver pregunta explícita durante la sesión)**: `firebase-tools` ≥14 exige JDK 21+; esta máquina solo tenía Java 8. Se instaló un **JDK 21 portátil** (Temurin, descargado directo de GitHub Releases de Adoptium) en `~/.jdks/jdk-21.0.12+8`, **fuera del repo y sin tocar el `JAVA_HOME` global** — `scripts/emulators.js` lo antepone al `PATH` solo para el proceso hijo del emulador. Verificado con `java -version` (21.0.12) y con el emulador arrancando de punta a punta.
+6. `src/config/config.ts`: dos variables nuevas, `USE_FIREBASE_EMULATOR` (default `false`) y `FIREBASE_EMULATOR_HOST` (default `"localhost"`), mismo patrón `process.env` + fallback `Constants.expoConfig.extra` que las seis variables existentes.
+7. `src/database/index.ts`: `connectAuthEmulator`/`connectFirestoreEmulator` se llaman **solo si** `USE_FIREBASE_EMULATOR` es `true`. Sin esa variable en `.env`, el comportamiento es idéntico al de antes de esta sesión — no hay wiring implícito que pueda sorprender a otra sesión.
+8. `.gitignore`: `firebase-debug.log`, `firestore-debug.log`, `ui-debug.log`, `.firebase/` (generados cada vez que corre el emulador).
+9. `docs/ENTORNOS.md` actualizado: §3 refleja el nuevo estado (ya no "cero emulador"), y nueva §5 con el procedimiento verificado paso a paso, incluida la nota de `10.0.2.2` para Android AVD y la IP LAN para dispositivo físico.
+
+**Verificación real del criterio de cierre** (no solo "los archivos existen"): se corrió `npm run emulators` en background. Log confirma `All emulators ready!`, Auth en `127.0.0.1:9099`, Firestore en `127.0.0.1:8080`. `firebase-debug.log` confirma el argumento real pasado al binario: `--rules C:\dev\easy_expenses\firestore.rules` — las reglas del repo, sin errores de compilación. Emulador detenido y logs generados borrados/ignorados después de verificar.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / 153 pruebas (sin cambios de cobertura, esta sesión no toca lógica de dominio).
+4. `npm run test:rules` → placeholder sin cambios (sale en verde a propósito hasta S-03.2, como estaba documentado).
+5. `npx expo export --platform android` → bundle sin errores (1773 módulos).
+
+**Riesgos y pendientes**:
+
+1. **Las reglas v1 de esta sesión son deliberadamente débiles** (solo exigen sesión, no propiedad) — cualquier usuario autenticado del emulador puede leer/escribir documentos de otro usuario hasta que cierre S-03.2. No hay riesgo real porque nada de esto está desplegado, pero no confundir "existe `firestore.rules`" con "los datos están protegidos": eso sigue siendo cierto solo para S-03.2 en adelante.
+2. **El emulador es opt-in por variable de entorno, no el default**: si una sesión futura o el propio usuario olvida `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` en su `.env`, sigue escribiendo contra el proyecto real sin ningún aviso en la app. Documentado en `docs/ENTORNOS.md` §3 como candidato de mejora, no se implementó un indicador visual porque no era parte del alcance pedido.
+3. **JDK 21 portátil es específico de esta máquina** (`~/.jdks/jdk-21.0.12+8`, fuera del repo). Cualquier otra máquina que quiera correr `npm run emulators` necesita su propio JDK 21+ en el `PATH` o en esa misma ruta relativa al home del usuario — documentado en `scripts/emulators.js` y en `docs/ENTORNOS.md` §5.
+4. **El emulador de Firestore no persiste datos entre reinicios** (sin `--export-on-exit`/`--import` configurado todavía) — cada sesión de desarrollo local con emulador arranca vacía. No bloqueante para S-03.2 (la suite de pruebas no depende de datos persistidos), sí a tener en cuenta si una sesión futura quiere hacer smoke test manual repetido contra el emulador.
+5. **No se ejecutó ningún smoke test manual de la app contra el emulador** (la sesión verificó que el emulador arranca con las reglas del repo, no un flujo end-to-end de la app conectada — coherente con la restricción de no arrancar Metro; queda para quien primero necesite probar datos localmente).
+
+Siguiente sesión: **S-03.2 — Reglas v1 y suite de pruebas**.
 
 ### S-03.2 — Reglas v1 y suite de pruebas · `L`
 - **Entrada**: reglas deny-by-default; validar `userId` en transacciones, categorías y pagos tanto en lectura como en escritura; validar campos permitidos, tipos y monto positivo; proteger `createdAt`/`userId` contra modificación. Suite con `@firebase/rules-unit-testing`: casos positivos y negativos con dos usuarios, cubriendo create/read/update/delete y las queries que la app realmente ejecuta. Conectar `test:rules` al CI de S-00.4.

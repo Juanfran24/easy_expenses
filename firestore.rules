@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Reglas v1 — infraestructura versionada (S-03.1).
+//
+// Alcance de esta sesión: deny-by-default a nivel de base de datos, con las
+// tres colecciones reales del esquema actual (transactions, categories,
+// payments) abiertas solo a usuarios autenticados. Esto es una mejora
+// verificable sobre el estado previo (ninguna regla versionada en el repo,
+// las reglas reales desplegadas en el proyecto no son auditables desde aquí).
+//
+// Lo que falta a propósito y es el alcance de S-03.2, no de esta sesión:
+// validar que el usuario autenticado sea el DUEÑO del documento (userId),
+// validar campos permitidos/tipos/monto positivo, proteger createdAt/userId
+// contra modificación, y la suite de pruebas con @firebase/rules-unit-testing.
+// Hasta S-03.2, cualquier usuario autenticado puede leer/escribir cualquier
+// documento de estas colecciones en el emulador — no se despliega a
+// producción en esta sesión.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /transactions/{transactionId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /categories/{categoryId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /payments/{paymentId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

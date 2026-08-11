@@ -35,5 +35,11 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# Firebase Emulator Suite (S-03.1)
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/
+
 app-example
 android
