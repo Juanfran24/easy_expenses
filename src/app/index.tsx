@@ -48,7 +48,14 @@ export default function App() {
       style={{ flex: 1, backgroundColor: colors.backgrounds.base }}
     >
       <SafeAreaProvider>
-        <SafeAreaView style={{ flex: 1 }}>
+        {/* edges sin "top" (S-01.4): todo screen con sesión pasa por un header
+            nativo de native-stack, que ya reserva su propio inset superior y
+            no se puede desactivar bajo edge-to-edge obligatorio (SDK 35+ hace
+            que `headerTopInsetEnabled`/`topInsetEnabled` no tengan efecto,
+            ver react-native-screens). Reservarlo también aquí lo duplicaba.
+            AuthStack (sin header, `headerShown:false`) reserva su propio "top"
+            en `src/navigation/auth/index.tsx`. */}
+        <SafeAreaView style={{ flex: 1 }} edges={["bottom", "left", "right"]}>
           <AppProvider>
             {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
                 `backgroundColor` de StatusBar queda sin efecto (la barra es
