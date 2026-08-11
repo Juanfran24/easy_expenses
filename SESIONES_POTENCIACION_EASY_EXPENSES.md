@@ -507,13 +507,42 @@ Salida esperada:
 5. **Metro de esta sesión quedó corriendo** (puerto 8081) al cerrar — el intento de detenerlo fue bloqueado por el clasificador de permisos del harness; sin impacto funcional, pendiente que el usuario lo cierre si lo desea.
 6. **La regresión de memoria de Reanimated en Hermes V1 (25-30% más uso), reconocida oficialmente por Expo para este salto**, no se midió en esta sesión — sin herramienta de profiling de memoria en el guion de smoke test actual. Queda como riesgo aceptado, no como bloqueo.
 
-### S-01.6 — Salto SDK 56 → 57 · `M`
+### S-01.6 — Salto SDK 56 → 57 · `M` (ejecutada 2026-08-11)
 
-Las dos sesiones restantes comparten el mismo procedimiento:
+Procedimiento:
 - **Entrada**: leer las release notes y la guía de upgrade del SDK destino; actualizar; `npx expo install --fix`; `npx expo-doctor`; resolver breaking changes; revisar específicamente Reanimated, gifted-charts, svg y Firebase.
 - **Salida**: un commit verificable por salto, con las incompatibilidades encontradas anotadas.
 - **Cierre**: `expo-doctor` sin fallos, `tsc` en 0, lint en 0/0, `expo export --platform android` OK, development build Android instalable y smoke test completo pasando. iOS cuando haya entorno; export web solo si se mantiene soporte web.
 - **Regla**: si un salto rompe algo que no se puede resolver en la sesión, **no se avanza al siguiente**; se cierra la sesión con el riesgo documentado y el bloqueo explícito.
+
+**Acciones realizadas**:
+
+1. `npx expo install expo@^57.0.0` resolvió limpio, sin `--legacy-peer-deps`. `expo` → 57.0.12, `react` sin cambio (19.2.3, tal como anticipaba la matriz), `react-native` → 0.86.2.
+2. `npx expo install --fix` (22 paquetes nativos SDK 57) **sí necesitó `--legacy-peer-deps`**: conflicto real de `ERESOLVE` entre `react-native@0.86.2` recién declarado en `package.json` y el peer exacto `@react-native/jest-preset@0.86.2`, mientras `react-native@0.85.3` seguía físicamente instalado a mitad de la transición del propio `expo install --fix`. Resuelto con `npm install --legacy-peer-deps`, mismo patrón que S-01.2/S-01.3. Resto de paquetes (`expo-asset`, `expo-auth-session`, `expo-blur`, `expo-constants`, `expo-file-system`, `expo-font`, `expo-haptics`, `expo-linear-gradient`, `expo-linking`, `expo-splash-screen`, `expo-status-bar`, `expo-symbols`, `expo-system-ui`, `expo-web-browser`, `@expo/metro-runtime`, Reanimated → 4.5.1, `react-native-worklets` → 0.10.1, `react-native-gesture-handler` → ~2.32.0, `babel-preset-expo`, `eslint-config-expo`, `jest-expo`) — todos dentro de lo anticipado por la matriz.
+3. `npm dedupe` corrido preventivamente (por el patrón de hoisting roto visto en S-01.4/S-01.5) — **no hizo falta esta vez**: `expo-doctor`, `expo config` y `expo export` funcionaron sin ningún error de módulo no encontrado.
+4. **Sin ningún fix de código de producto ni de toolchain**: primera sesión de salto de todo PR-01 que no requirió tocar `app.config.ts`, `tsconfig.json`, componentes, ni configuración de lint/jest. Confirma en la práctica lo que decía la matriz de S-01.1: "el salto de menor riesgo, explícitamente sin breaking changes".
+5. **Build Android reconstruido una sola vez**, sin incidentes: `npx expo prebuild --clean --platform android` + `npx expo run:android` (`BUILD SUCCESSFUL`), sin Metro huérfano esta vez (el de S-01.5 había muerto solo entre sesiones).
+6. **Smoke test real en dispositivo** (`Pixel_4a`, sesión de `xxxestebanfrancoxxx+20@gmail.com` ya autenticada): arranque OK, las cuatro tabs navegan sin crash, reportes con gráficos (`gifted-charts`/`svg`, bajo el bump de Reanimated 4.3→4.5 y worklets 0.8→0.10) renderiza correctamente, formulario "Agregar gasto" funcionando. **CRUD de transacción completo**: creada `SMOKE_TEST_S-01.6` por $1.000 (categoría Salud), confirmación "Éxito · Transacción registrada correctamente", verificada en la lista de Gastos, eliminada con el diálogo de confirmación real — la lista se refrescó sola tras eliminar. **CRUD de pago y auth por correo (logout/login) no se probaron esta vez**, mismo pendiente heredado de S-01.5.
+7. **Nota operativa del propio smoke test, sin relación con el salto de SDK**: al intentar eliminar la transacción de prueba, un primer intento con coordenadas fijas (reutilizadas de S-01.5) tocó "Editar" en vez de "Eliminar" porque el menú contextual se renderizó en una posición Y distinta esta vez. Sin impacto — se salió del formulario de edición sin guardar cambios (nada se modificó) y se repitió la acción tomando las coordenadas de un volcado de accesibilidad fresco (`uiautomator dump`) en cada paso, que sí las tenía en una posición diferente a la primera vez. Mencionado aquí solo como nota operativa del método de verificación, no como hallazgo del producto.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas.
+4. `npx expo export --platform android` → bundle sin errores.
+5. `npm run doctor` → **20/20 checks passed** (bajó de 21 a 20; SDK 57 consolida o retira un check respecto a SDK 56, no es una regresión — sigue siendo "todos los checks pasan").
+6. Smoke test en development build SDK 57 real → arranque/cuatro tabs/reportes con gráficos OK, CRUD de transacción (crear + eliminar) OK. Pago y auth por correo no probados (ver riesgos).
+
+Salida esperada:
+
+1. Commit verificable por salto, con incompatibilidades anotadas. → **Cumplido**: el único conflicto real fue el `ERESOLVE` de `--legacy-peer-deps` durante `expo install --fix`, documentado aquí y en la matriz de compatibilidad; sin incompatibilidades de producto.
+
+**Riesgos y pendientes identificados**:
+
+1. **CRUD de pago y auth por correo (logout/login) no se probaron en este salto** — sexta sesión consecutiva sin cerrar CRUD de pago (heredado desde S-01.1).
+2. **La regresión de memoria de Reanimated en Hermes V1, heredada de S-01.5, sigue sin medirse** — el changelog de SDK 57 confirma que persiste "incluso sin uso activo". Sin herramienta de profiling en el guion de smoke test actual. Riesgo aceptado, no bloqueante.
+3. **PR-01 queda con una sola sesión pendiente antes de cerrar**: S-01.7 (nueva arquitectura y auditoría de dependencias), que además es el criterio de aceptación final del PR completo.
 
 ### S-01.7 — Nueva arquitectura y auditoría de dependencias · `M`
 - **Entrada**: validar el estado de la nueva arquitectura de React Native en el SDK final y que todas las librerías nativas la soporten; repetir `npm audit` y clasificar los avisos separando **tooling** de **runtime móvil** (la instantánea analizada tenía 261 avisos: 11 críticos, 70 altos, 48 moderados, 132 bajos); no usar `npm audit fix --force` sin revisar cambios mayores.

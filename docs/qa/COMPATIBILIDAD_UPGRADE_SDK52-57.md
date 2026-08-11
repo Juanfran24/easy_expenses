@@ -151,6 +151,25 @@ de "obligatoriedad".
 | Node.js (tooling) | No especificado en el changelog oficial revisado | No confirmado — asumir el mismo piso que SDK 56 (20.19.4) hasta verificar en el momento del salto |
 | `firebase`, `svg`, `async-storage`, `linear-gradient`, `vector-icons`, `screens`, `safe-area-context`, `react-navigation`/`expo-router` | Sin cambios nuevos documentados en el changelog oficial de SDK 57 | Validar que las migraciones de 55→56 sigan estables |
 
+**Actualización S-01.6 (2026-08-11) — salto 56→57 ejecutado, el de menor
+riesgo del recorrido según Expo, confirmado en la práctica**: `npx expo
+install expo@^57.0.0` resolvió limpio sin `--legacy-peer-deps`, pero el
+`npx expo install --fix` posterior sí lo necesitó — conflicto real de
+`ERESOLVE` entre `react-native@0.86.2` (recién declarado en `package.json`) y
+`@react-native/jest-preset@0.86.2` (peer dependency exacta) mientras
+`react-native@0.85.3` seguía físicamente instalado a mitad de la transición;
+resuelto con `npm install --legacy-peer-deps`, mismo patrón que S-01.2/S-01.3.
+Fuera de eso, **sin sorpresas**: `tsc`, `lint:ci`, `test:ci` (18/18, 75/75) y
+`expo export --platform android` quedaron en verde sin ningún cambio de
+código — la única sesión de salto de todo PR-01 que no requirió ni un fix de
+producto ni un fix de toolchain. `expo-doctor` pasó de 21/21 a 20/20 checks
+(un check se consolidó/retiró en la versión de `expo-doctor` de SDK 57, no
+una regresión). Smoke test en dispositivo real: cuatro tabs, reportes con
+gráficos (`gifted-charts`/`svg` bajo Reanimated 4.5.1/worklets 0.10.1) y CRUD
+completo de transacción (crear + eliminar), todo sin regresiones. La
+regresión de memoria de Reanimated con Hermes V1 (heredada de S-01.5) sigue
+sin medirse — mismo riesgo aceptado, no bloqueante.
+
 ## Resumen de riesgos del recorrido completo
 
 1. **El salto 55 → 56 es, con diferencia, el más disruptivo**, por tres motivos

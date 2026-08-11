@@ -68,7 +68,7 @@ momento de cerrar esa sesión.
 | SDK 53→54 (S-01.3) | `2e46b3f` | 2026-08-11 | OK tras fix de edge-to-edge (arranque, navegación, layout, reportes con gráficos, CRUD; ver ficha S-01.3) |
 | SDK 54→55 (S-01.4) | `996411f` | 2026-08-11 | OK tras dos fixes de inset duplicado, top y bottom (arranque, navegación, header, tab bar, reportes con gráficos, CRUD de transacción, auth por correo de punta a punta; ver ficha S-01.4) |
 | SDK 55→56 (S-01.5) | `5933888` | 2026-08-11 | OK tras retirar expo-router y declarar `NavigationContainer` explícito (arranque, cuatro tabs, reportes con gráficos, CRUD de transacción crear+eliminar; ver ficha S-01.5). Pago y auth por correo no probados esta vez |
-| SDK 56→57 (S-01.6) | | | |
+| SDK 56→57 (S-01.6) | | 2026-08-11 | OK, sin fixes de código necesarios (arranque, cuatro tabs, reportes con gráficos, CRUD de transacción crear+eliminar; ver ficha S-01.6). Pago y auth por correo no probados esta vez |
 
 Cada sesión de salto añade su fila al cerrar. Si una fila queda con "smoke
 test: FALLA", esa sesión no está cerrada según el criterio del plan aunque
