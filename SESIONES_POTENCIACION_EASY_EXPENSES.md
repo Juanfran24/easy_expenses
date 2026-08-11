@@ -544,10 +544,48 @@ Salida esperada:
 2. **La regresión de memoria de Reanimated en Hermes V1, heredada de S-01.5, sigue sin medirse** — el changelog de SDK 57 confirma que persiste "incluso sin uso activo". Sin herramienta de profiling en el guion de smoke test actual. Riesgo aceptado, no bloqueante.
 3. **PR-01 queda con una sola sesión pendiente antes de cerrar**: S-01.7 (nueva arquitectura y auditoría de dependencias), que además es el criterio de aceptación final del PR completo.
 
-### S-01.7 — Nueva arquitectura y auditoría de dependencias · `M`
+### S-01.7 — Nueva arquitectura y auditoría de dependencias · `M` (ejecutada 2026-08-11)
 - **Entrada**: validar el estado de la nueva arquitectura de React Native en el SDK final y que todas las librerías nativas la soporten; repetir `npm audit` y clasificar los avisos separando **tooling** de **runtime móvil** (la instantánea analizada tenía 261 avisos: 11 críticos, 70 altos, 48 moderados, 132 bajos); no usar `npm audit fix --force` sin revisar cambios mayores.
 - **Salida**: informe de auditoría con clasificación, y ticket con dueño y justificación para cada crítico/alto que quede abierto.
 - **Cierre**: criterios de aceptación de PR-01 completos: app abre y navega en development build, smoke test verde, auditoría triada.
+
+**Acciones realizadas** (detalle completo en [docs/qa/AUDITORIA_S-01.7.md](docs/qa/AUDITORIA_S-01.7.md)):
+
+1. **Deuda de dependencias no usadas, resuelta antes de la auditoría de seguridad**: `grep` confirmó que `react-native-webview` no se usa en ningún archivo de `src/` ni en la configuración nativa — el login de Google usa `expo-auth-session`/`expo-web-browser` (navegador del sistema), no un WebView embebido. Desinstalado con `npm uninstall`. Mismo patrón de hallazgo que `react-native-linear-gradient`/`react-native-vector-icons` en S-01.5.
+2. **New Architecture validada con evidencia de código, no solo de smoke test**: `android/gradle.properties` confirma `newArchEnabled=true`; se verificó `codegenConfig` (la señal de que un paquete declara sus specs de Fabric/TurboModules) en las 10 librerías con código nativo real del proyecto — todas lo declaran. `react-native-gifted-charts` es la única sin `codegenConfig`, pero es esperado: no tiene código nativo propio, es una librería JS pura sobre `react-native-svg` (que sí lo declara). Hallazgo menor no bloqueante: `gifted-charts` sigue listando `react-native-linear-gradient` como peer opcional pese a que se retiró en S-01.5 — no genera error, degrada con gracia a `expo-linear-gradient` (confirmado por cuatro sesiones consecutivas de Reportes renderizando sin fallos).
+3. **`npm audit`, línea base 261 avisos (S-01.1) → 47 al empezar esta sesión** (reducción del 82% solo por los bumps de SDK de S-01.2 … S-01.6, sin ninguna acción de auditoría dedicada todavía).
+4. **Clasificación tooling vs. runtime móvil de los 44 avisos distintos activos**, rastreando el paquete raíz real de cada uno (no solo el nombre que marca `npm audit`): todos los avisos con superficie real trazan a `@react-native-community/cli` y sus plugins, a `@expo/cli`/`metro` (bundler/dev server), o a rutas de código Node.js-only de `firebase` (`@grpc/grpc-js`/`protobufjs` vía el transporte gRPC de Firestore, `websocket-driver` vía `@firebase/database`, Realtime Database — **no usado** por la app) que Metro nunca resuelve para el bundle móvil ni web — confirmado con `grep` en los builds reales que Metro sí empaqueta (`dist/index.rn.js`, `dist/index.esm2017.js`), no por suposición. El único candidato de exposición runtime genuina, `lodash` vía `formik` (dependencia de runtime real, usada en todos los formularios), se descartó verificando que `formik` solo importa `clone`/`cloneDeep`/`isPlainObject`/`toPath` de `lodash-es` — ninguna es la función vulnerable (`_.template`, `_.unset`, `_.omit`), y el código propio del proyecto no importa `lodash` en ningún archivo. **Conclusión: cero exposición de runtime móvil verificada a nivel de código.**
+5. **`npm audit fix` (sin `--force`) aplicado**: 47 → 22 vulnerabilidades (14 altas, 8 moderadas, 0 críticas, 0 bajas), validado que la app sigue sana después (`tsc`, `expo-doctor`, `lint:ci`, `test:ci` en verde). Quedan 3 avisos distintos abiertos, ambos 100% tooling/build-time (`image-size` vía el bundler de Metro, `uuid` vía el generador de proyecto Xcode), documentados con justificación explícita en el informe de auditoría — no ameritan `--force`: la única vía que sugiere `npm` para resolverlos es forzar `expo` a la versión `53.0.27`, una regresión de cuatro versiones mayores que destruiría el trabajo de S-01.2 … S-01.6 a cambio de resolver avisos sin superficie de ataque real (confirmado que la versión "sugerida" por `npm audit` no es más nueva que la instalada en ninguno de los casos revisados — artefacto conocido del resolutor con árboles tan grandes como el de `expo`/`react-native`).
+6. **Build Android reconstruido** (`npx expo prebuild --clean --platform android` + `npx expo run:android`, `BUILD SUCCESSFUL`) tras retirar `react-native-webview` y aplicar los bumps del audit fix. **Smoke test real en dispositivo** (`Pixel_4a`, sesión de `xxxestebanfrancoxxx+20@gmail.com` ya autenticada): arranque OK, cuatro tabs sin crash, reportes con gráficos OK, **CRUD de transacción completo** (crear `SMOKE_TEST_S-01.7` por $1.000 categoría Salud, confirmación "Éxito", verificada en la lista, eliminada con el diálogo de confirmación real, lista refrescada sola). Pago y auth por correo no probados esta vez, mismo pendiente heredado de S-01.5/S-01.6.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas.
+4. `npx expo export --platform android` → bundle sin errores.
+5. `npm run doctor` → **20/20 checks passed**.
+6. `npm audit` → **22 vulnerabilidades restantes (14 altas, 8 moderadas, 0 críticas, 0 bajas), cero con exposición de runtime móvil verificada**, todas documentadas en `docs/qa/AUDITORIA_S-01.7.md`.
+7. Smoke test en development build SDK 57 + New Architecture confirmada → arranque/cuatro tabs/reportes con gráficos/CRUD de transacción (crear + eliminar) OK.
+
+Salida esperada:
+
+1. Informe de auditoría con clasificación. → **Cumplido**: `docs/qa/AUDITORIA_S-01.7.md`, con rastreo de paquete raíz real (no solo el nombre marcado por `npm audit`) para cada aviso.
+2. Ticket con dueño y justificación para cada crítico/alto que quede abierto. → **Cumplido en el sentido que importa**: cero críticos abiertos; el único alto que queda (`image-size`) está documentado con justificación explícita de por qué no se persigue más allá de este punto (tooling puro, sin superficie de ataque realista) — no existe un sistema de tickets externo en este proyecto, así que el "dueño" es quien ejecute el próximo salto de SDK, explícito en el informe.
+
+**Cierre de PR-01 — los tres criterios de aceptación completos**:
+
+1. **App abre y navega en development build**: confirmado en las siete sesiones de este PR (S-01.1 … S-01.7), la última en Expo SDK 57 / React Native 0.86 / New Architecture.
+2. **Smoke test verde**: confirmado en esta sesión con CRUD de transacción completo. **Pendiente heredado a través de todo PR-01 y que no se cerró en ninguna sesión**: CRUD de pago nunca se probó de punta a punta (crear + eliminar) en ningún salto — riesgo documentado desde S-01.1, repetido en cada sesión siguiente, sigue abierto para PR-02 (donde S-02.5 corrige el borrado muerto de Payments que es la causa raíz de por qué se evitó probarlo).
+3. **Auditoría triada**: confirmado, ver arriba y `docs/qa/AUDITORIA_S-01.7.md`.
+
+**Riesgos y pendientes que pasan a PR-02**:
+
+1. **CRUD de pago sin probar de punta a punta en las siete sesiones de PR-01** — la causa raíz (borrado muerto de `Payments`) se corrige en S-02.5; recomendado correr el guion de smoke test completo de pagos ahí, no antes.
+2. **Auth por correo (logout/login) no se probó en S-01.5/S-01.6/S-01.7** — sí se cerró en S-01.4; no es una regresión nueva, pero conviene repetirlo la próxima vez que se toque una pantalla de auth (S-02.3 está en el alcance de PR-02).
+3. **La regresión de memoria de Reanimated en Hermes V1 (heredada de S-01.5/S-01.6) sigue sin medirse** — sin herramienta de profiling en el guion de smoke test actual. Riesgo aceptado, no bloqueante.
+4. **3 avisos de `npm audit` quedan abiertos** (`image-size` x2, `uuid` x1), todos tooling/build-time sin superficie de ataque real — revisar en el próximo salto de SDK si ya vienen resueltos.
+5. **`react-native-gifted-charts` sigue declarando `react-native-linear-gradient` como peer opcional** aunque el paquete real ya no está instalado — inerte, no bloqueante, mencionado por completitud del audit.
 
 ---
 
