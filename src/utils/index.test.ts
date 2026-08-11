@@ -5,11 +5,17 @@ import {
   classifyLoadError,
   currencyStringToNumber,
   getCategoryTransaction,
+  isCategoryInUse,
+  isDefaultCategory,
+  isDuplicateCategoryName,
+  selectableCategories,
   toDate,
   toOptionalDate,
   transformToCurrency,
 } from "./index";
 import { Category } from "../models/Category";
+import { Transaction } from "../models/Transaction";
+import { Payment } from "../models/Payment";
 
 describe("transformToCurrency", () => {
   it("formatea dígitos como pesos colombianos sin decimales", () => {
@@ -162,6 +168,111 @@ describe("classifyLoadError", () => {
     expect(result.offline).toBe(false);
     expect(result.message).toBe(
       "No pudimos cargar la información. Inténtalo de nuevo."
+    );
+  });
+});
+
+describe("isDefaultCategory", () => {
+  it("reconoce el id sintético de las categorías por defecto", () => {
+    expect(
+      isDefaultCategory({
+        id: "default-Gasto-Otros",
+        name: "Otros",
+        type: "Gasto",
+        icon: "category",
+        color: "#000",
+      })
+    ).toBe(true);
+  });
+
+  it("no marca como por defecto una categoría con id real de Firestore", () => {
+    expect(
+      isDefaultCategory({
+        id: "aBc123",
+        name: "Otros",
+        type: "Gasto",
+        icon: "category",
+        color: "#000",
+      })
+    ).toBe(false);
+  });
+});
+
+describe("selectableCategories — S-02.4 (plan §9.1: archivada se lee en históricos, no se selecciona en registros nuevos)", () => {
+  const categories: Category[] = [
+    { id: "c1", name: "Salario", type: "Ingreso", icon: "work", color: "#000" },
+    {
+      id: "c2",
+      name: "Freelance",
+      type: "Ingreso",
+      icon: "work",
+      color: "#000",
+      archivedAt: new Date("2026-01-01"),
+    },
+    { id: "c3", name: "Transporte", type: "Gasto", icon: "car", color: "#000" },
+  ];
+
+  it("filtra por tipo y excluye las archivadas", () => {
+    expect(selectableCategories(categories, "Ingreso").map((c) => c.id)).toEqual([
+      "c1",
+    ]);
+  });
+
+  it("conserva una categoría archivada si está en keepIds (edición de un registro existente)", () => {
+    expect(
+      selectableCategories(categories, "Ingreso", ["c2"]).map((c) => c.id)
+    ).toEqual(["c1", "c2"]);
+  });
+});
+
+describe("isCategoryInUse", () => {
+  const transactions = [
+    { category: "c1" },
+  ] as Transaction[];
+  const payments = [
+    { categories: ["c3"] },
+  ] as Payment[];
+
+  it("detecta uso en transacciones", () => {
+    expect(isCategoryInUse("c1", transactions, payments)).toBe(true);
+  });
+
+  it("detecta uso en pagos", () => {
+    expect(isCategoryInUse("c3", transactions, payments)).toBe(true);
+  });
+
+  it("devuelve false si no hay ninguna referencia", () => {
+    expect(isCategoryInUse("sin-uso", transactions, payments)).toBe(false);
+  });
+});
+
+describe("isDuplicateCategoryName", () => {
+  const categories: Category[] = [
+    { id: "c1", name: "Transporte", type: "Gasto", icon: "car", color: "#000" },
+    { id: "c2", name: "Transporte", type: "Ingreso", icon: "car", color: "#000" },
+  ];
+
+  it("detecta un duplicado ignorando mayúsculas y espacios, dentro del mismo tipo", () => {
+    expect(isDuplicateCategoryName(categories, "  transporte  ", "Gasto")).toBe(
+      true
+    );
+  });
+
+  it("no considera duplicado un mismo nombre en un tipo distinto", () => {
+    expect(isDuplicateCategoryName(categories, "Transporte", "Ingreso", "c2")).toBe(
+      false
+    );
+  });
+
+  it("excluye la propia categoría al editar (no se compara consigo misma)", () => {
+    expect(isDuplicateCategoryName(categories, "Transporte", "Gasto", "c1")).toBe(
+      false
+    );
+  });
+
+  it("devuelve false para un nombre nuevo", () => {
+    expect(isDuplicateCategoryName(categories, "Suscripciones", "Gasto")).toBe(
+      false
     );
   });
 });

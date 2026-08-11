@@ -9,6 +9,7 @@ import EasyExpenses from "../../assets/images/easy_expenses.svg";
 import AppBarMenu from "../components/AppBarMenu";
 import Typography from "../components/Typography";
 import CreateCategory from "../screens/Configuration/CreateCategory";
+import CategoryManagement from "../screens/Configuration/CategoryManagement";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
@@ -18,7 +19,16 @@ import { SerializedTransaction } from "../models/Transaction";
 export type RootStackParamList = {
   Home: NavigatorScreenParams<BottomTabParamList>;
   Configuration: undefined;
-  CreateCategory: undefined;
+  CategoryManagement: undefined;
+  CreateCategory: {
+    category?: {
+      id: string;
+      name: string;
+      type: "Ingreso" | "Gasto";
+      icon: string;
+      color: string;
+    };
+  } | undefined;
   CreateAndEditTransactions: {
     type: "ingreso" | "gasto";
     id?: string;
@@ -67,20 +77,38 @@ const RootStack = () => {
         }}
       />
       <Stack.Screen
-        name="CreateCategory"
-        component={CreateCategory}
+        name="CategoryManagement"
+        component={CategoryManagement}
         options={{
           headerStyle: {
             backgroundColor: colors.backgrounds.light,
           },
           headerShadowVisible: false,
           headerTitle: () => (
-            <Typography.H5.Regular>Configuración</Typography.H5.Regular>
+            <Typography.H5.Regular>Categorías</Typography.H5.Regular>
           ),
           headerLeft: () => <BackButtonHeader />,
           headerTitleAlign: "center",
           headerTintColor: colors.textsAndIcons.main,
         }}
+      />
+      <Stack.Screen
+        name="CreateCategory"
+        component={CreateCategory}
+        options={({ route }) => ({
+          headerStyle: {
+            backgroundColor: colors.backgrounds.light,
+          },
+          headerShadowVisible: false,
+          headerTitle: () => (
+            <Typography.H5.Regular>
+              {route.params?.category ? "Editar categoría" : "Crear categoría"}
+            </Typography.H5.Regular>
+          ),
+          headerLeft: () => <BackButtonHeader />,
+          headerTitleAlign: "center",
+          headerTintColor: colors.textsAndIcons.main,
+        })}
       />
       <Stack.Screen
         name="CreateAndEditTransactions"

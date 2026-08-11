@@ -5,6 +5,7 @@ export interface Category {
   icon: string;
   color: string;
   userId?: string;
+  archivedAt?: Date | null;
   createdAt?: Date;
   updatedAt?: Date;
 }

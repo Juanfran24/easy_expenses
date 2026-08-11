@@ -686,10 +686,42 @@ Objetivo: eliminar comportamiento roto o engañoso sobre el modelo actual, sin m
 3. **Reseteo de contraseña sigue dependiendo de la página alojada de Firebase**, fuera de la app. Si el producto quiere mantenerlo dentro de la app, se necesita una sesión nueva de deep linking (`actionCodeSettings` + esquema de URL en `app.config.ts`), no contemplada en el plan actual.
 4. **"Eliminar cuenta" da un aviso, no una fecha**: no se prometió "llega en PR-13" en el copy visible al usuario para no atar el roadmap a un número de PR interno; internamente sigue siendo el criterio de aceptación de PR-13 (§13 del plan).
 
-### S-02.4 — Gestión de categorías · `M`
+### S-02.4 — Gestión de categorías · `M` (ejecutada 2026-08-11, junto a U-02.3)
 - **Entrada**: hoy las categorías solo se pueden crear. Añadir listar, editar y archivar; impedir eliminar una categoría referenciada por transacciones o pagos; una categoría archivada se lee en históricos pero no se puede seleccionar en registros nuevos.
 - **Salida**: gestión completa de categorías sin duplicados ni huérfanos.
 - **Cierre**: archivar una categoría en uso no rompe el histórico ni la deja seleccionable.
+
+**Ejecutada junto a [U-02.3](SESIONES_UI_EASY_EXPENSES_DEV.md#u-023--configuración-y-categorías--m)** (el propio documento UI lo marca "se ejecuta junto a: S-02.4"): la gestión de categorías es a la vez dominio (archivar, invariantes) y pantalla nueva; separarlas habría dejado el modelo sin nada que lo mostrara.
+
+**Decisión de modelo, sin equivalente en el plan v1 (documentada, no consultada antes por ser una implicación directa del propio texto de la ficha)**: el `Category` de esta sesión sigue siendo el modelo v1 (`src/models/Category.ts`), no el v2 de PR-04. Se le añadió únicamente `archivedAt?: Date | null` porque "archivar" no puede implementarse sin persistir el estado en algún campo. No se adelantó ningún otro campo del modelo v2 (`schemaVersion`, etc.).
+
+**Nunca se implementó "eliminar"**: el anexo §8.8 dice "si una categoría está referenciada, archivar en lugar de borrar" — se interpretó como que el borrado real no forma parte de esta capacidad en absoluto (no solo para las referenciadas), así que no existe ningún `deleteCategory`. Esto satisface "impedir eliminar una categoría referenciada" de forma trivial: no hay ninguna vía de eliminación que proteger. Solo `archivar`/`restaurar`, no destructivo, con `updateDoc({archivedAt})`.
+
+**Categorías por defecto (`default-*`) explícitamente fuera de esta sesión**: `store/index.ts#DEFAULT_CATEGORIES` usa ids sintéticos que no corresponden a un documento real de Firestore. La ficha de S-00.2/S-02.2 (relación con el plan anterior, §4) ya documentaba "su pendiente (ids `default-*`) se resuelve en S-05.2" — materializarlas en documentos reales es trabajo de normalización de ese PR, no de este. La pantalla de gestión las muestra como "Predeterminada" y no permite tocarlas (ni para editar ni para archivar); intentar hacerlo sobre un id `default-*` fallaría contra Firestore porque el documento no existe.
+
+**Acciones realizadas**:
+
+1. **Modelo y servicio** ([src/models/Category.ts](src/models/Category.ts), [src/services/categories.ts](src/services/categories.ts)): campo `archivedAt` mapeado desde/hacia Firestore; nueva `updateCategory(id, {name?, icon?, color?, archivedAt?})` (mismo patrón que `updateTransaction`).
+2. **Helpers puros nuevos** en [src/utils/index.ts](src/utils/index.ts): `isDefaultCategory`, `isCategoryArchived`, `selectableCategories` (filtra por tipo y excluye archivadas, salvo que su id esté en `keepIds` — para no vaciar el campo al editar un registro que ya usa una categoría archivada), `isCategoryInUse` (busca en `transactions`/`payments`), `isDuplicateCategoryName` (normaliza espacios/mayúsculas dentro del mismo tipo, excluyendo la propia categoría al editar).
+3. **[CreateCategory](src/screens/Configuration/CreateCategory/index.tsx) ahora también edita**: recibe `route.params.category` opcional; en modo edición el tipo se muestra como texto fijo (no como `AppRadio`) porque cambiar el tipo de una categoría ya usada no tiene una migración definida, y el payload de `updateCategory` no lo acepta — así no queda un cambio que el usuario cree guardado y en realidad se ignoró en silencio. Valida nombre duplicado antes de guardar, en creación y en edición.
+4. **Nueva pantalla [CategoryManagement](src/screens/Configuration/CategoryManagement/index.tsx)**: tabs Ingreso/Gasto (`TransactionTabs`, mismo componente que Movimientos), lista con ícono/color, etiquetas "Predeterminada"/"Archivada"/"En uso", botón archivar/restaurar con confirmación (`Alert.alert`, nombra la categoría y explica la consecuencia — anexo §7.3) y acceso a "Nueva categoría". Tocar una fila navega a `CreateCategory` en modo edición; las predeterminadas no son tocables.
+5. **Navegación** ([src/navigation/index.tsx](src/navigation/index.tsx)): nueva ruta `CategoryManagement`; `CreateCategory` ahora acepta `{ category? }` y su título nativo pasa a ser dinámico "Crear categoría"/"Editar categoría" (antes decía "Configuración", un rótulo que ya estaba mal desde antes de esta sesión — se corrigió de paso porque ya se estaba tocando exactamente esas `options`).
+6. **Selectores de Transacciones y Pagos excluyen archivadas** ([Transactions/CreateAndEdit](src/screens/Transactions/CreateAndEdit/index.tsx), [Payments](src/screens/Payments/index.tsx)): usan `selectableCategories` en vez de un `.filter(type)` plano; al editar un registro que ya usa una categoría archivada, esa categoría se conserva en la lista (no desaparece del campo).
+7. **[Configuration](src/screens/Configuration/index.tsx)** (detalle completo en [U-02.3](SESIONES_UI_EASY_EXPENSES_DEV.md#u-023--configuración-y-categorías--m)).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / 145 pruebas (7 suites nuevas o con casos nuevos: `utils/index.test.ts` — `isDefaultCategory`/`selectableCategories`/`isCategoryInUse`/`isDuplicateCategoryName` —, `CreateCategory/index.test.tsx`, `CategoryManagement/index.test.tsx`, `Transactions/CreateAndEdit/index.test.tsx` — antes sin pruebas propias —, casos nuevos en `Payments/index.test.tsx` y `Configuration/index.test.tsx`).
+4. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes**:
+
+1. **Sin evidencia visual en dispositivo (anexo §12.3)**: mismo motivo que S-02.3 — no se inició Metro/emulador sin autorización explícita. `CategoryManagement` y el `Configuration` reordenado quedan pendientes de capturas 360/430dp.
+2. **Categorías predeterminadas siguen sin poder editarse/archivarse** hasta que S-05.2 las materialice en documentos reales — comportamiento esperado y documentado arriba, no un bug.
+3. **Cambiar el tipo de una categoría existente no está soportado** (ver punto 3 de acciones realizadas). Si en el futuro se necesita, requiere decidir qué pasa con las transacciones/pagos que ya la referencian con el tipo antiguo.
+4. **`isCategoryInUse` recorre `transactions`/`payments` completos en cada render de la lista** — aceptable para el volumen actual (sin paginación todavía, plan §15); si la lista de movimientos crece mucho antes de que llegue la paginación de PR-05, esto puede volverse notorio.
 
 ### S-02.5 — Hotfixes de Home, Transacciones y Pagos · `M`
 - **Entrada**: poner en verde las pruebas de bug de S-00.3 con arreglos acotados al modelo actual — Home calcula el mes real en vez del histórico, "Recientes" ordena descendente con ids estables, el donut se reemplaza por flujo neto y tasa de ahorro `(ingreso - gasto) / ingreso` con caso "sin ingreso" explicado, la etiqueta "Tipo de ingreso" se vuelve contextual en el formulario de gasto, y `PaymentCard` muestra el vencimiento en vez de `createdAt`; conectar o retirar el borrado muerto de Payments (existe en servicio y tarjeta pero `Payments` no pasa `onDelete`); dejar de forzar `isPaid: false` / `paidDate: null` al editar un pago.

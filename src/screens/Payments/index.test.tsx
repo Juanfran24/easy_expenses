@@ -11,6 +11,7 @@ import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { Payment } from "@/src/models/Payment";
 import { Category } from "@/src/models/Category";
+import MultiSelectWithChips from "@/src/components/MultiSelect";
 import Payments from "./index";
 
 // La pantalla renderiza MultiSelectWithChips (fuente de pago y categoría),
@@ -128,6 +129,35 @@ describe("Payments", () => {
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts.filter((t) => t === "Campo requerido").length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it("no ofrece una categoría archivada para un pago nuevo (plan §9.1)", () => {
+    const categoriesWithArchived: Category[] = [
+      ...categories,
+      {
+        id: "cat-expense-archived",
+        name: "Suscripciones",
+        type: "Gasto",
+        icon: "home",
+        color: "#000",
+        archivedAt: new Date("2026-01-01"),
+      },
+    ];
+    seedStore({ categories: categoriesWithArchived, payments: [] });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Payments />);
+    });
+
+    const categoryPicker = tree.root
+      .findAllByType(MultiSelectWithChips)
+      .find((p) => p.props.label === "Categoría")!;
+
+    expect(
+      categoryPicker.props.options.map((o: { value: string }) => o.value)
+    ).not.toContain("cat-expense-archived");
     act(() => tree.unmount());
   });
 });

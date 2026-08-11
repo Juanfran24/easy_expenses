@@ -244,12 +244,29 @@ Validación compartida con S-02.3: `tsc` 0 errores, `lint:ci` 0 warnings, `test:
 
 **Resultados de validación**: compartidos con S-02.2 (mismo commit) — `tsc` 0 errores, `lint` 0 warnings, `test:ci` verde (25 suites/107 pruebas), `expo export` sin errores, evidencia visual 360/430dp + texto ampliado en dispositivo real (`Pixel_4a`).
 
-### U-02.3 — Configuración y categorías 🎨 · `M`
+### U-02.3 — Configuración y categorías 🎨 · `M` (ejecutada 2026-08-11, junto a S-02.4)
 - **Nodos**: `18:2559`, `18:2683`, `19:1575`.
 - **Entrada**: agrupar Configuración en las seis secciones del anexo §8.8 (Espacio, Categorías, Notificaciones, Apariencia, Datos y privacidad, Sesión), mostrando Apariencia **solo si existe más de un tema completo**; en Categorías, separar ingreso y gasto por tabs o filtro, mostrar uso y estado archivado, normalizar el nombre dentro del tipo para evitar duplicados, y usar catálogo Material en vez de emojis; la moneda base pasa a valor de solo lectura con explicación mientras el cambio no esté soportado, en vez de un selector deshabilitado sin motivo; "Eliminar cuenta" deja de ser una acción destructiva sin comportamiento al final de una pantalla vacía.
 - **Salida**: configuración honesta sobre lo que la app puede hacer.
 - **Cierre**: ninguna sección promete una capacidad inexistente; una categoría referenciada se archiva, no se borra.
 - **Se ejecuta junto a**: S-02.4.
+
+**Decisión de alcance sobre las "seis secciones"** (no consultada antes de implementar por ser consistente con cómo el propio anexo trata el resto de módulos no construidos — p. ej. §8.9 dice explícitamente "el Figma no contiene este módulo; aplica a PR-11"): de las seis, solo **Categorías** y **Sesión** se construyeron con contenido nuevo; **Cuenta de usuario** y **Eliminar cuenta** ya existían (mapean a "Datos y privacidad"). Las otras tres quedaron fuera, cada una con una razón concreta:
+- **Apariencia**: el propio criterio de entrada la condiciona a "solo si existe más de un tema completo" — la app hoy solo tiene tema oscuro, así que no se muestra. No es una omisión, es la regla tal cual está escrita.
+- **Espacio**: no existe ningún `Space` en el modelo actual (lo introduce PR-04). Mostrar un selector de espacio sin datos reales sería inventar UI antes que el dominio que la sostiene — la misma regla que el plan aplica a "Familia" (§8.9) y "Amigos" (§8.10).
+- **Notificaciones**: no hay ninguna capacidad de notificaciones en el proyecto (`expo-notifications` es PR-07). "Permisos y preferencias verificables" no puede construirse honestamente sin nada que verificar; un stub "próximamente" no aportaba nada que el usuario pudiera hacer, así que se omitió en vez de agregar una fila vacía.
+
+Si esta lectura no es la que se quería, decírmelo antes de la siguiente sesión que toque Configuración — no se cambió ninguna decisión del anexo, solo se secuenció qué parte de §8.8 corresponde a qué PR, igual que ya hace el propio anexo en otras secciones.
+
+**Acciones realizadas** (detalle de dominio en [S-02.4](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-024--gestión-de-categorías--m-ejecutada-2026-08-11-junto-a-u-023), mismo commit; aquí solo la parte visual):
+
+1. **Categorías**: nueva pantalla [CategoryManagement](src/screens/Configuration/CategoryManagement/index.tsx) con tabs Ingreso/Gasto (mismo componente `TransactionTabs` que Movimientos, no uno nuevo), lista con ícono/color reales (ya eran Material, nunca emojis — no había nada que corregir ahí), etiquetas "Predeterminada"/"Archivada"/"En uso", y archivar/restaurar con confirmación que nombra la categoría y explica la consecuencia (anexo §7.3). Tocar una fila abre `CreateCategory` reutilizada en modo edición.
+2. **Nombre duplicado**: `isDuplicateCategoryName` bloquea guardar un nombre ya usado dentro del mismo tipo (Ingreso/Gasto), normalizando espacios y mayúsculas.
+3. **Moneda**: el `AppSelect` deshabilitado de "Moneda predeterminada" gana `helperText`: "Todavía no se puede cambiar; se definirá por espacio en una próxima actualización." — ya no es un selector mudo.
+4. **Sesión**: nueva acción real "Cerrar sesión" dentro de Configuración (antes solo vivía en el menú superior `AppBarMenu`), con confirmación antes de ejecutar `handleLogout`.
+5. **Eliminar cuenta**: ya tenía un aviso honesto desde S-02.3; no se tocó de nuevo aquí.
+
+**Resultados de validación**: compartidos con S-02.4 (mismo commit) — `tsc` 0 errores, `lint:ci` 0 warnings, `test:ci` verde (33 suites/145 pruebas), `expo export` sin errores. **Sin capturas 360/430dp**: no se inició Metro/emulador en esta sesión (misma instrucción vigente que S-02.3); `CategoryManagement` y el `Configuration` reordenado quedan pendientes de evidencia visual.
 
 ## PR-03 · Sin sesión UI propia
 

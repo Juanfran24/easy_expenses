@@ -5,12 +5,16 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
 import { Category } from "@/src/models/Category";
-import { createCategory } from "@/src/services/categories";
-import { Navigation } from "@/src/utils";
+import { createCategory, updateCategory } from "@/src/services/categories";
+import { Navigation, isDuplicateCategoryName } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View, Alert } from "react-native";
+import { RouteProp, useRoute } from "@react-navigation/native";
+import { RootStackParamList } from "@/src/navigation";
 import { useStore } from "../../../store";
+
+type CreateCategoryRouteProp = RouteProp<RootStackParamList, "CreateCategory">;
 
 type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -31,10 +35,19 @@ const AVAILABLE_ICONS: MaterialIconName[] = [
 
 const CreateCategory = () => {
   const navigation = Navigation();
-  const [valueCategory, setValueCategory] = useState<"Ingreso" | "Gasto">("Ingreso");
-  const [categoryName, setCategoryName] = useState("");
-  const [selectedIcon, setSelectedIcon] = useState("");
-  const [selectedColor, setSelectedColor] = useState("#FAFAFA");
+  const route = useRoute<CreateCategoryRouteProp>();
+  const editingCategory = route.params?.category;
+  const isEditing = !!editingCategory;
+  const categoriesInStore = useStore((state) => state.categories);
+
+  const [valueCategory, setValueCategory] = useState<"Ingreso" | "Gasto">(
+    editingCategory?.type ?? "Ingreso"
+  );
+  const [categoryName, setCategoryName] = useState(editingCategory?.name ?? "");
+  const [selectedIcon, setSelectedIcon] = useState(editingCategory?.icon ?? "");
+  const [selectedColor, setSelectedColor] = useState(
+    editingCategory?.color ?? "#FAFAFA"
+  );
   const categories = ["Ingreso", "Gasto"];
 
   const handleCreateCategory = async () => {
@@ -48,22 +61,54 @@ const CreateCategory = () => {
       return;
     }
 
-    try {
-      const newCategory: Omit<Category, "createdAt" | "updatedAt"> = {
-        name: categoryName,
-        type: valueCategory,
-        icon: selectedIcon,
-        color: selectedColor,
-      };
+    if (
+      isDuplicateCategoryName(
+        categoriesInStore,
+        categoryName,
+        valueCategory,
+        editingCategory?.id
+      )
+    ) {
+      Alert.alert(
+        "Categoría duplicada",
+        `Ya existe una categoría de ${valueCategory.toLowerCase()} con ese nombre`
+      );
+      return;
+    }
 
-      const createdCategory = await createCategory(newCategory);
+    try {
       const store = useStore.getState();
-      store.setCategories([...store.categories, createdCategory]);
-      
-      Alert.alert("Éxito", `Categoría ${categoryName} creada correctamente`);
+
+      if (isEditing && editingCategory) {
+        const updated = await updateCategory(editingCategory.id, {
+          name: categoryName,
+          icon: selectedIcon,
+          color: selectedColor,
+        });
+        store.setCategories(
+          store.categories.map((cat) =>
+            cat.id === editingCategory.id ? { ...cat, ...updated } : cat
+          )
+        );
+        Alert.alert("Éxito", `Categoría ${categoryName} actualizada correctamente`);
+      } else {
+        const newCategory: Omit<Category, "createdAt" | "updatedAt"> = {
+          name: categoryName,
+          type: valueCategory,
+          icon: selectedIcon,
+          color: selectedColor,
+        };
+
+        const createdCategory = await createCategory(newCategory);
+        store.setCategories([...store.categories, createdCategory]);
+
+        Alert.alert("Éxito", `Categoría ${categoryName} creada correctamente`);
+      }
+
       navigation.goBack();
     } catch (error) {
-      console.error("Error al crear la categoría:", error);
+      console.error("Error al guardar la categoría:", error);
+      Alert.alert("Error", "No se pudo guardar la categoría");
     }
   };
 
@@ -83,17 +128,30 @@ const CreateCategory = () => {
             color={colors.textsAndIcons.main}
           />
         </TouchableOpacity>
-        <Typography.H5.SemiBold>Crear categoría</Typography.H5.SemiBold>
+        <Typography.H5.SemiBold>
+          {isEditing ? "Editar categoría" : "Crear categoría"}
+        </Typography.H5.SemiBold>
       </View>
-      <AppRadio
-        label="Seleccionar tipo"
-        value={valueCategory}
-        onValueChange={(value) => setValueCategory(value as "Ingreso" | "Gasto")}
-        items={categories.map((category) => ({
-          label: category,
-          value: category,
-        }))}
-      />
+      {isEditing ? (
+        <View style={{ marginTop: 8 }}>
+          <Typography.H6.Regular
+            styles={{ color: colors.textsAndIcons.inputsLabel, marginBottom: 6 }}
+          >
+            Tipo
+          </Typography.H6.Regular>
+          <Typography.H6.Regular>{valueCategory}</Typography.H6.Regular>
+        </View>
+      ) : (
+        <AppRadio
+          label="Seleccionar tipo"
+          value={valueCategory}
+          onValueChange={(value) => setValueCategory(value as "Ingreso" | "Gasto")}
+          items={categories.map((category) => ({
+            label: category,
+            value: category,
+          }))}
+        />
+      )}
       <View style={{ marginTop: 24, marginBottom: 36 }}>
         <AppTextInput
           label="Nombre categoría"
@@ -143,7 +201,7 @@ const CreateCategory = () => {
       </FlexBox>
       <View style={{ marginBottom: 30 }}>
         <AppButton
-          title="Crear categoría"
+          title={isEditing ? "Guardar cambios" : "Crear categoría"}
           variant="contained"
           onPress={handleCreateCategory}
         />

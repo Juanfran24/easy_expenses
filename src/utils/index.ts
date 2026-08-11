@@ -4,6 +4,8 @@ import { Timestamp } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
 import { RootStackParamList } from "../navigation";
 import { Category } from "../models/Category";
+import { Transaction } from "../models/Transaction";
+import { Payment } from "../models/Payment";
 
 export const Navigation = () => {
   const navigation =
@@ -89,4 +91,56 @@ export const getCategoryTransaction = (
   }
   const category = categories.find((cat) => cat.id === idCategory);
   return category ? category.name : "Sin categoría";
+};
+
+// S-02.4: las categorías por defecto (store/index.ts#DEFAULT_CATEGORIES) usan
+// un id sintético ("default-Tipo-Nombre"), no un documento real de Firestore
+// — materializarlas es el trabajo de normalización ya agendado en S-05.2, no
+// de esta sesión. Mientras tanto no se pueden editar ni archivar.
+export const isDefaultCategory = (category: Category): boolean =>
+  (category.id ?? "").startsWith("default-");
+
+export const isCategoryArchived = (category: Category): boolean =>
+  !!category.archivedAt;
+
+// Plan §9.1: "una cuenta o categoría archivada se puede leer en históricos,
+// pero no seleccionar en registros nuevos". `keepIds` conserva en la lista
+// una categoría ya archivada si el registro que se está editando la tiene
+// asignada, para que el campo no quede en blanco.
+export const selectableCategories = (
+  categories: Category[],
+  type: Category["type"],
+  keepIds: string[] = []
+): Category[] =>
+  categories.filter(
+    (category) =>
+      category.type === type &&
+      (!isCategoryArchived(category) || keepIds.includes(category.id ?? ""))
+  );
+
+export const isCategoryInUse = (
+  categoryId: string,
+  transactions: Transaction[],
+  payments: Payment[]
+): boolean =>
+  transactions.some((tx) => tx.category === categoryId) ||
+  payments.some((payment) => payment.categories.includes(categoryId));
+
+// Anexo §8.8: "normalizar el nombre dentro del tipo para evitar duplicados".
+// Compara sin espacios sobrantes ni distinguir mayúsculas/minúsculas, dentro
+// del mismo tipo (Ingreso/Gasto); `excludeId` deja pasar la propia categoría
+// al editarla.
+export const isDuplicateCategoryName = (
+  categories: Category[],
+  name: string,
+  type: Category["type"],
+  excludeId?: string
+): boolean => {
+  const normalized = name.trim().toLowerCase();
+  return categories.some(
+    (category) =>
+      category.id !== excludeId &&
+      category.type === type &&
+      category.name.trim().toLowerCase() === normalized
+  );
 };

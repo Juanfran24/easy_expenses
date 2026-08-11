@@ -6,7 +6,12 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
-import { transformToCurrency, currencyStringToNumber, Navigation } from "@/src/utils";
+import {
+  transformToCurrency,
+  currencyStringToNumber,
+  Navigation,
+  selectableCategories,
+} from "@/src/utils";
 import { createPayment, updatePayment } from "@/src/services/payments";
 import {
   ScrollView,
@@ -191,12 +196,14 @@ const Payments = () => {
             <View style={styles.formContainer}>
               <MultiSelectWithChips
                 label="Fuente de pago"
-                options={categories
-                  .filter((category) => category.type === "Ingreso")
-                  .map((category) => ({
-                    label: category.name,
-                    value: category.id || category.name.toLowerCase(),
-                  }))}
+                options={selectableCategories(
+                  categories,
+                  "Ingreso",
+                  values.paymentSources
+                ).map((category) => ({
+                  label: category.name,
+                  value: category.id || category.name.toLowerCase(),
+                }))}
                 selectedValues={values.paymentSources}
                 onSelectionChange={(selected) =>
                   setFieldValue("paymentSources", selected)
@@ -211,12 +218,14 @@ const Payments = () => {
               />
               <MultiSelectWithChips
                 label="Categoría"
-                options={categories
-                  .filter((category) => category.type === "Gasto")
-                  .map((category) => ({
-                    label: category.name,
-                    value: category.id || category.name.toLowerCase(),
-                  }))}
+                options={selectableCategories(
+                  categories,
+                  "Gasto",
+                  values.paymentCategories
+                ).map((category) => ({
+                  label: category.name,
+                  value: category.id || category.name.toLowerCase(),
+                }))}
                 selectedValues={values.paymentCategories}
                 onSelectionChange={(selected) =>
                   setFieldValue("paymentCategories", selected)

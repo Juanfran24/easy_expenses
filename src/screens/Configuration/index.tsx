@@ -10,18 +10,25 @@ import { Navigation } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import { updateProfile, User } from "firebase/auth";
 import React, { useState } from "react";
-import { Alert, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 
 const Configuration = () => {
-  const { user } = useAuth();
+  const { user, handleLogout } = useAuth();
   const { displayName, email: userEmail } = user as User;
   const [currentCurrency, setCurrentCurrency] = useState<string>("COP");
   const [username, setUsername] = useState<string>(displayName || "");
   const [email, setEmail] = useState<string>(userEmail || "");
   const navigation = Navigation();
 
-  const handleCreateCategory = () => {
-    navigation.navigate("CreateCategory");
+  const handleOpenCategories = () => {
+    navigation.navigate("CategoryManagement");
+  };
+
+  const handleLogoutPress = () => {
+    Alert.alert("Cerrar sesión", "¿Seguro que quieres cerrar sesión?", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Cerrar sesión", onPress: () => handleLogout() },
+    ]);
   };
 
   const handleDeleteAccount = () => {
@@ -50,8 +57,9 @@ const Configuration = () => {
   };
 
   return (
-    <View style={styles.viewContainer}>
-      <TouchableOpacity onPressIn={handleCreateCategory}>
+    <ScrollView style={styles.viewContainer} contentContainerStyle={{ paddingBottom: 40 }}>
+      <Typography.H5.SemiBold styles={{ marginTop: 24 }}>Categorías</Typography.H5.SemiBold>
+      <TouchableOpacity onPressIn={handleOpenCategories}>
         <FlexBetween style={styles.cardCreateCategory}>
           <FlexBetween style={{ gap: 8 }}>
             <MaterialIcons
@@ -59,7 +67,7 @@ const Configuration = () => {
               size={24}
               color={colors.textsAndIcons.main}
             />
-            <Typography.H6.SemiBold>Crear categoría</Typography.H6.SemiBold>
+            <Typography.H6.SemiBold>Gestionar categorías</Typography.H6.SemiBold>
           </FlexBetween>
           <MaterialIcons
             name="keyboard-arrow-right"
@@ -81,6 +89,7 @@ const Configuration = () => {
             { label: "Euro (EUR)", value: "EUR" },
           ]}
           disabled
+          helperText="Todavía no se puede cambiar; se definirá por espacio en una próxima actualización."
         />
       </View>
 
@@ -111,7 +120,18 @@ const Configuration = () => {
           />
         </View>
       </View>
-    </View>
+
+      <View style={{ marginTop: 36, gap: 16 }}>
+        <Typography.H5.SemiBold>Sesión</Typography.H5.SemiBold>
+        <AppButton
+          variant="text-icon"
+          textAndIconColor={colors.textsAndIcons.main}
+          title="Cerrar sesión"
+          nameIcon="logout"
+          onPress={handleLogoutPress}
+        />
+      </View>
+    </ScrollView>
   );
 };
 
