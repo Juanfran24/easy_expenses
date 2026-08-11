@@ -66,7 +66,7 @@ momento de cerrar esa sesión.
 | Línea base SDK 52 (S-01.1) | `a245017` | 2026-08-10 | OK (parcial — ver ficha S-01.1: sin CRUD de pago ni auth por correo) |
 | SDK 52→53 (S-01.2) | `8b1c06e` | 2026-08-10 | OK (arranque, navegación, reportes con gráficos, CRUD de transacción; ver ficha S-01.2) |
 | SDK 53→54 (S-01.3) | `2e46b3f` | 2026-08-11 | OK tras fix de edge-to-edge (arranque, navegación, layout, reportes con gráficos, CRUD; ver ficha S-01.3) |
-| SDK 54→55 (S-01.4) | | | |
+| SDK 54→55 (S-01.4) | `996411f` | 2026-08-11 | OK tras dos fixes de inset duplicado, top y bottom (arranque, navegación, header, tab bar, reportes con gráficos, CRUD de transacción, auth por correo de punta a punta; ver ficha S-01.4) |
 | SDK 55→56 (S-01.5) | | | |
 | SDK 56→57 (S-01.6) | | | |
 
