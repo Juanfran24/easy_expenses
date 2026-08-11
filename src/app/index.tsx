@@ -1,4 +1,3 @@
-import "expo-router/entry";
 import React, { useEffect } from "react";
 import {
   Sora_300Light,
@@ -10,6 +9,7 @@ import {
 } from "@expo-google-fonts/sora";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "react-native";
+import { NavigationContainer } from "@react-navigation/native";
 import colors from "../constants/colors";
 import { AppProvider } from "../context";
 import RootLayout from "../layout";
@@ -62,7 +62,15 @@ export default function App() {
                 transparente por diseño) — solo controla el color de íconos.
                 El color de fondo real lo aporta el contenedor raíz de arriba. */}
             <StatusBar barStyle="light-content" />
-            <RootLayout />
+            {/* expo-router proveía este NavigationContainer de forma
+                implícita (aunque no participaba en el enrutamiento — ver
+                ADR-0001). Al retirarlo en S-01.5, hace falta declararlo
+                explícitamente: sin él, `@react-navigation/bottom-tabs` y
+                `@react-navigation/native-stack` no pueden registrar sus
+                navegadores ("Couldn't register the navigator"). */}
+            <NavigationContainer>
+              <RootLayout />
+            </NavigationContainer>
           </AppProvider>
         </SafeAreaView>
       </SafeAreaProvider>

@@ -43,6 +43,32 @@ regresión visual real (franja clara detrás de la barra de estado, layout
 desplazado) que el usuario detectó en el smoke test. Detalle completo y fix en
 la ficha de S-01.3.
 
+**Actualización S-01.5 (2026-08-11) — salto 55→56 ejecutado, el de mayor
+riesgo del recorrido según esta matriz**: el hallazgo (b) de la fila "Bridge /
+interop layer" / "`@react-navigation/native`, `@react-navigation/bottom-tabs`"
+se confirmó exactamente como predicho — `expo-doctor` marcó incompatibilidad
+directa entre `expo-router` y `@react-navigation/*` a partir de SDK 56 — pero
+la resolución real fue más profunda de lo que anticipaba la matriz: en vez de
+correr el codemod sugerido por Expo (`expo-codemod
+sdk-56-expo-router-react-navigation-replace`, que asume que se sigue usando
+expo-router como router), se **retiró `expo-router` del proyecto por
+completo**, ejecutando la contingencia que ya dejaba condicionada `ADR-0001`.
+Esto reveló un hallazgo no anticipado ni por esta matriz ni por esa ADR:
+expo-router proveía un `NavigationContainer` implícito que hubo que declarar a
+mano — ver la actualización de `ADR-0001` para el detalle completo. El
+hallazgo (a) (eliminación de la interop layer, `react-native-linear-gradient`
+como sospechoso) **no se pudo confirmar ni descartar**: la deuda técnica ya se
+había resuelto antes de este salto (`react-native-linear-gradient` y
+`react-native-vector-icons` estaban sin uso real en el código y se
+desinstalaron en esta misma sesión, antes del salto), así que no había ningún
+componente no-Fabric expuesto al riesgo cuando se ejecutó. `react-native-svg`
+y `react-native-gifted-charts` (reportes con gráficos) siguen renderizando
+correctamente en dispositivo real. Regresión adicional no listada en esta
+matriz: TypeScript saltó 5.9→6.0 vía `expo install --fix` (no un salto de
+Expo SDK en sí, pero arrastrado por él) y TS 6.0 cambió el default de
+`types` a `[]`, dejando de auto-incluir `@types/jest` — sin relación con
+React Native/Expo, documentado aquí porque aterrizó en la misma sesión.
+
 ## Panorama de versiones por SDK
 
 | SDK | React Native | React | Node.js mínimo | New Architecture |
