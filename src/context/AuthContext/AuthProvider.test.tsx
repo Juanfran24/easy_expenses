@@ -14,6 +14,9 @@ import { Text } from "react-native";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./useAuth";
+import { getUserCategories } from "../../services/categories";
+import { getUserTransactions } from "../../services/transactions";
+import { getUserPayments } from "../../services/payments";
 
 jest.mock("../../database", () => ({ auth: {} }));
 jest.mock("../../services/categories", () => ({
@@ -38,6 +41,9 @@ jest.mock("firebase/auth", () => ({
 }));
 
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
+const mockedGetUserCategories = getUserCategories as jest.Mock;
+const mockedGetUserTransactions = getUserTransactions as jest.Mock;
+const mockedGetUserPayments = getUserPayments as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
   ({ uid: "u1", email: "a@a.com", emailVerified: true, ...overrides } as User);
@@ -51,6 +57,9 @@ const Probe = () => {
 
 beforeEach(() => {
   mockedOnAuthStateChanged.mockReset();
+  mockedGetUserCategories.mockReset().mockResolvedValue([]);
+  mockedGetUserTransactions.mockReset().mockResolvedValue([]);
+  mockedGetUserPayments.mockReset().mockResolvedValue([]);
 });
 
 describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
@@ -105,5 +114,63 @@ describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
     act(() => tree.unmount());
 
     expect(unsubscribeSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
+  it("carga categorías, transacciones y pagos en paralelo, no en secuencia", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    // Promesas controladas: si el bootstrap fuera secuencial (await uno
+    // tras otro, como antes de esta sesión), transacciones y pagos ni
+    // siquiera se habrían pedido todavía mientras categorías sigue
+    // pendiente.
+    let resolveCategories!: (value: never[]) => void;
+    let resolveTransactions!: (value: never[]) => void;
+    let resolvePayments!: (value: never[]) => void;
+    mockedGetUserCategories.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCategories = resolve;
+      })
+    );
+    mockedGetUserTransactions.mockReturnValue(
+      new Promise((resolve) => {
+        resolveTransactions = resolve;
+      })
+    );
+    mockedGetUserPayments.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePayments = resolve;
+      })
+    );
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser());
+    });
+
+    expect(mockedGetUserCategories).toHaveBeenCalledTimes(1);
+    expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
+    expect(mockedGetUserPayments).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveCategories([]);
+      resolveTransactions([]);
+      resolvePayments([]);
+    });
+
+    act(() => tree.unmount());
   });
 });

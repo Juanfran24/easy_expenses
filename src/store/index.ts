@@ -5,6 +5,7 @@ import { Transaction } from "../models/Transaction";
 import { getUserTransactions } from "../services/transactions";
 import { Payment } from "../models/Payment";
 import { getUserPayments } from "../services/payments";
+import { classifyLoadError, LoadErrorInfo } from "../utils";
 
 const DEFAULT_CATEGORIES: Category[] = [
   {
@@ -112,12 +113,18 @@ export interface StoreState {
   currency: string;
   setCurrency: (currency: string) => void;
   transactions: Transaction[];
+  transactionsLoading: boolean;
+  transactionsError: LoadErrorInfo | null;
   setTransactionList: (transactionList: Transaction[]) => void;
   loadTransactions: () => Promise<void>;
   categories: Category[];
+  categoriesLoading: boolean;
+  categoriesError: LoadErrorInfo | null;
   setCategories: (categories: Category[]) => void;
   loadCategories: () => Promise<void>;
   payments: Payment[];
+  paymentsLoading: boolean;
+  paymentsError: LoadErrorInfo | null;
   setPayments: (pyments: Payment[]) => void;
   loadPayments: () => Promise<void>;
   reset: () => void;
@@ -130,12 +137,27 @@ export interface StoreState {
 // porque el merge superficial de Zustand no distingue datos de funciones.
 const initialData: Pick<
   StoreState,
-  "currency" | "transactions" | "categories" | "payments"
+  | "currency"
+  | "transactions"
+  | "transactionsLoading"
+  | "transactionsError"
+  | "categories"
+  | "categoriesLoading"
+  | "categoriesError"
+  | "payments"
+  | "paymentsLoading"
+  | "paymentsError"
 > = {
   currency: "COP",
   transactions: [],
+  transactionsLoading: false,
+  transactionsError: null,
   categories: [],
+  categoriesLoading: false,
+  categoriesError: null,
   payments: [],
+  paymentsLoading: false,
+  paymentsError: null,
 };
 
 export const useStore = create<StoreState>((set) => ({
@@ -143,13 +165,18 @@ export const useStore = create<StoreState>((set) => ({
   setCurrency: (currency: string) => set({ currency }),
 
   categories: [],
+  categoriesLoading: false,
+  categoriesError: null,
   setCategories: (categories: Category[]) => set({ categories }),
 
   transactions: [],
+  transactionsLoading: false,
+  transactionsError: null,
   setTransactionList: (transactions: Transaction[]) =>
     set({ transactions: transactions }),
 
   loadCategories: async () => {
+    set({ categoriesLoading: true, categoriesError: null });
     try {
       const userCategories = await getUserCategories();
 
@@ -164,29 +191,39 @@ export const useStore = create<StoreState>((set) => ({
           )
       );
 
-      set({ categories: [...missingDefaults, ...userCategories] });
+      set({
+        categories: [...missingDefaults, ...userCategories],
+        categoriesLoading: false,
+      });
     } catch (error) {
-      console.error("Error al cargar las categorías:", error);
+      set({ categoriesError: classifyLoadError(error), categoriesLoading: false });
     }
   },
 
   loadTransactions: async () => {
+    set({ transactionsLoading: true, transactionsError: null });
     try {
       const transactions = await getUserTransactions();
-      set({ transactions });
+      set({ transactions, transactionsLoading: false });
     } catch (error) {
-      console.error("Error al cargar las transacciones:", error);
+      set({
+        transactionsError: classifyLoadError(error),
+        transactionsLoading: false,
+      });
     }
   },
 
   payments: [],
+  paymentsLoading: false,
+  paymentsError: null,
   setPayments: (payments: Payment[]) => set({ payments }),
   loadPayments: async () => {
+    set({ paymentsLoading: true, paymentsError: null });
     try {
       const pyments = await getUserPayments();
-      set({ payments: pyments });
+      set({ payments: pyments, paymentsLoading: false });
     } catch (error) {
-      console.error("Error al cargar los pagos:", error);
+      set({ paymentsError: classifyLoadError(error), paymentsLoading: false });
     }
   },
 

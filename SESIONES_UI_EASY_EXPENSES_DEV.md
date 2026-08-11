@@ -217,11 +217,20 @@ El smoke visual por salto de SDK es un **criterio de cierre** de S-01.2 a S-01.6
 - **Cierre**: el teclado no cubre el CTA ni el error; los labels permanecen visibles y los placeholders no los sustituyen; VoiceOver/TalkBack anuncia label, error y la acción del icono de contraseña.
 - **Se ejecuta junto a**: S-02.3.
 
-### U-02.2 — Estados semánticos globales · `M`
+### U-02.2 — Estados semánticos globales · `M` (ejecutada 2026-08-11, junto a S-02.2)
 - **Entrada**: dividir `NoData` (que hoy no distingue vacío, carga, error ni offline) en los primitivos del anexo §6.1: `EmptyState`, `ErrorState`, `OfflineBanner` y `Skeleton`; implementar la matriz de comportamiento del §7.1 — skeleton en primera carga y nunca "sin datos" mientras la query esté pendiente, refresh que conserva el contenido anterior, offline con caché que muestra fecha de última actualización si se conoce, offline sin datos que **no** promete una cola de sincronización inexistente, y mutación en curso que deshabilita el CTA conservando los valores del formulario. Copys base del anexo §7.1.
 - **Salida**: la app deja de convertir un error de red en una lista vacía.
 - **Cierre**: los cinco estados se pueden forzar manualmente en al menos un módulo; ningún texto promete sincronización no implementada.
 - **Se ejecuta junto a**: S-02.2. Ver §3.2 sobre el re-tokenizado posterior.
+
+**Acciones realizadas** (detalle completo en la ficha de [S-02.2](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-022--carga-inicial-errores-y-estados--m), que documenta el store/AuthProvider; aquí solo la parte visual):
+
+1. Cuatro primitivos nuevos, cada uno con test propio: [EmptyState](../src/components/EmptyState/index.tsx), [ErrorState](../src/components/ErrorState/index.tsx), [OfflineBanner](../src/components/OfflineBanner/index.tsx), [Skeleton](../src/components/Skeleton/index.tsx). `NoData` **no se tocó**: sigue en Payments (fuera de alcance, migra en PR-06) — coherente con "no realizar una reescritura masiva... cada módulo migra los componentes que usa" (anexo §6.4).
+2. **Los "cinco estados" del criterio de cierre se interpretaron como**: skeleton (carga), vacío, error, offline y éxito (datos) — no como las nueve filas completas de la matriz §7.1. Las filas de "mutación en curso/fallida" no aplican a Transacciones (pantalla de solo lectura + borrado con confirmación, sin formulario inline); quedan para la sesión que rediseñe el formulario de movimientos (S-05.5/S-05.6/U-05.2/U-05.3).
+3. **Módulo elegido para forzar los cinco estados: Transacciones** ([src/screens/Transactions/index.tsx](../src/screens/Transactions/index.tsx)). Verificado tanto por test (`src/screens/Transactions/index.test.tsx`, 5 casos) como en dispositivo real: capturas a 360dp y 430dp de **datos** y **vacío** (con el copy canónico "Aún no tienes movimientos. Registra un ingreso, gasto o transferencia."), más una captura con `font_scale 1.3` confirmando que ni los montos ni el `EmptyState` se cortan (los combobox truncan su label con "…", comportamiento ya existente, no introducido por esta sesión). **Loading/error/offline no se capturaron en vivo** — ver riesgo en la ficha de S-02.2; cubiertos por los tests de pantalla y de cada primitivo.
+4. **Ningún texto promete sincronización no implementada**: `OfflineBanner` solo informa "Sin conexión. Estás viendo la información disponible en este dispositivo." y, si se conoce, la fecha de última actualización — nunca sugiere una cola de reintentos automática (capacidad que no existe).
+
+**Resultados de validación**: compartidos con S-02.2 (mismo commit) — `tsc` 0 errores, `lint` 0 warnings, `test:ci` verde (25 suites/107 pruebas), `expo export` sin errores, evidencia visual 360/430dp + texto ampliado en dispositivo real (`Pixel_4a`).
 
 ### U-02.3 — Configuración y categorías 🎨 · `M`
 - **Nodos**: `18:2559`, `18:2683`, `19:1575`.
@@ -493,4 +502,4 @@ Esto aplica igual a las sesiones `S-` que toquen pantalla, no solo a las `U-`.
 
 ---
 
-Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, tras cerrar S-00.5 y todo PR-01/PR-02/PR-03 de dominio).
+Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-11 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; U-02.2 ejecutada junto a S-02.2 — EmptyState/ErrorState/OfflineBanner/Skeleton nuevos, los 5 estados forzados en Transacciones con evidencia de dispositivo real a 360/430dp y texto ampliado. Siguientes sesiones del track UI: U-02.1 junto a S-02.3, y U-02.3 junto a S-02.4 — ambas pendientes).

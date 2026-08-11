@@ -1,6 +1,8 @@
 import { Timestamp } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
 import {
   asDate,
+  classifyLoadError,
   currencyStringToNumber,
   getCategoryTransaction,
   toDate,
@@ -125,5 +127,41 @@ describe("getCategoryTransaction", () => {
     expect(
       getCategoryTransaction("cat-1", undefined as unknown as Category[])
     ).toBe("Sin categoría");
+  });
+});
+
+describe("classifyLoadError", () => {
+  it("clasifica firestore/unavailable como offline, con el copy del anexo §7.1", () => {
+    const error = new FirebaseError("unavailable", "The service is currently unavailable.");
+    const result = classifyLoadError(error);
+    expect(result.offline).toBe(true);
+    expect(result.message).toBe(
+      "Sin conexión. Estás viendo la información disponible en este dispositivo."
+    );
+  });
+
+  it("clasifica auth/network-request-failed como offline", () => {
+    const error = new FirebaseError(
+      "auth/network-request-failed",
+      "A network error has occurred."
+    );
+    expect(classifyLoadError(error).offline).toBe(true);
+  });
+
+  it("clasifica un FirebaseError de otro código como error genérico, no offline", () => {
+    const error = new FirebaseError("permission-denied", "Missing or insufficient permissions.");
+    const result = classifyLoadError(error);
+    expect(result.offline).toBe(false);
+    expect(result.message).toBe(
+      "No pudimos cargar la información. Inténtalo de nuevo."
+    );
+  });
+
+  it("clasifica un Error genérico (no FirebaseError) como error genérico, no offline", () => {
+    const result = classifyLoadError(new Error("boom"));
+    expect(result.offline).toBe(false);
+    expect(result.message).toBe(
+      "No pudimos cargar la información. Inténtalo de nuevo."
+    );
   });
 });

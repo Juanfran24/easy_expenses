@@ -63,14 +63,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Bootstrap de datos separado del evento de sesión: reacciona a que
   // cambie `user` en vez de vivir dentro del callback de
   // onAuthStateChanged, para que el listener de arriba solo se preocupe de
-  // la identidad de sesión.
+  // la identidad de sesión. Las tres cargas son independientes entre sí
+  // (S-02.2): antes se esperaban una tras otra (await secuencial), así que
+  // un fallo o demora en categorías retrasaba transacciones y pagos sin
+  // motivo. Cada `loadX` ya atrapa sus propios errores (ver store), así que
+  // Promise.all no necesita manejo adicional de rechazo.
   useEffect(() => {
     if (user) {
-      (async () => {
-        await loadCategories();
-        await loadTransactions();
-        await loadPayments();
-      })();
+      Promise.all([loadCategories(), loadTransactions(), loadPayments()]);
     } else {
       useStore.getState().reset();
     }
