@@ -18,7 +18,6 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth } from "../context/AuthContext/useAuth";
 
 export default function App() {
-  const { isLoading: isLoadingSignIn } = useAuth();
   const [loaded, error] = useFonts({
     Sora_ExtraBold: Sora_800ExtraBold,
     Sora_Bold: Sora_700Bold,
@@ -28,18 +27,14 @@ export default function App() {
   });
 
   useEffect(() => {
-    async function prepare() {
-      await SplashScreen.preventAutoHideAsync();
-      // Ocultar el splash solo cuando las fuentes estén listas (o haya error) y no esté cargando el signin
-      if ((loaded || error) && !isLoadingSignIn) {
-        await SplashScreen.hideAsync();
-      }
-    }
-    prepare();
-  }, [loaded, error, isLoadingSignIn]);
+    SplashScreen.preventAutoHideAsync();
+  }, []);
 
-  // Mientras las fuentes no estén listas o esté cargando el signin, mantener splash
-  if (!loaded || isLoadingSignIn) {
+  // Mientras las fuentes no estén listas ni hayan fallado, mantener splash.
+  // La verificación de sesión (isLoadingSignIn) ya no se consulta aquí (ver
+  // AppGate, que monta después y sí espera la sesión real antes de ocultar
+  // el splash).
+  if (!loaded && !error) {
     return null;
   }
 
@@ -56,24 +51,52 @@ export default function App() {
             AuthStack (sin header, `headerShown:false`) reserva su propio "top"
             en `src/navigation/auth/index.tsx`. */}
         <SafeAreaView style={{ flex: 1 }} edges={["bottom", "left", "right"]}>
+          {/* AppProvider (AuthProvider) debe montar sin depender de un
+              useAuth() externo (bug de S-02.1): antes, App() llamaba
+              useAuth() por encima de este provider y solo veía el valor
+              por defecto del contexto (isLoading: false, nunca la sesión
+              real), así que el splash se ocultaba en cuanto cargaban las
+              fuentes sin esperar la verificación de sesión. AppGate mueve
+              ese consumo debajo del provider, donde sí lee el estado real. */}
           <AppProvider>
-            {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
-                `backgroundColor` de StatusBar queda sin efecto (la barra es
-                transparente por diseño) — solo controla el color de íconos.
-                El color de fondo real lo aporta el contenedor raíz de arriba. */}
-            <StatusBar barStyle="light-content" />
-            {/* expo-router proveía este NavigationContainer de forma
-                implícita (aunque no participaba en el enrutamiento — ver
-                ADR-0001). Al retirarlo en S-01.5, hace falta declararlo
-                explícitamente: sin él, `@react-navigation/bottom-tabs` y
-                `@react-navigation/native-stack` no pueden registrar sus
-                navegadores ("Couldn't register the navigator"). */}
-            <NavigationContainer>
-              <RootLayout />
-            </NavigationContainer>
+            <AppGate />
           </AppProvider>
         </SafeAreaView>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+export function AppGate() {
+  const { isLoading: isLoadingSignIn } = useAuth();
+
+  useEffect(() => {
+    if (!isLoadingSignIn) {
+      SplashScreen.hideAsync();
+    }
+  }, [isLoadingSignIn]);
+
+  // Mientras se verifica la sesión real, no montar navegación todavía.
+  if (isLoadingSignIn) {
+    return null;
+  }
+
+  return (
+    <>
+      {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
+          `backgroundColor` de StatusBar queda sin efecto (la barra es
+          transparente por diseño) — solo controla el color de íconos.
+          El color de fondo real lo aporta el contenedor raíz de App(). */}
+      <StatusBar barStyle="light-content" />
+      {/* expo-router proveía este NavigationContainer de forma implícita
+          (aunque no participaba en el enrutamiento — ver ADR-0001). Al
+          retirarlo en S-01.5, hace falta declararlo explícitamente: sin
+          él, `@react-navigation/bottom-tabs` y
+          `@react-navigation/native-stack` no pueden registrar sus
+          navegadores ("Couldn't register the navigator"). */}
+      <NavigationContainer>
+        <RootLayout />
+      </NavigationContainer>
+    </>
   );
 }

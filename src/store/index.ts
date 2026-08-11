@@ -123,22 +123,19 @@ export interface StoreState {
   reset: () => void;
 }
 
-const initialState: StoreState = {
+// Solo los campos de datos, sin acciones: `reset()` usa esto para volver al
+// estado inicial sin sobreescribir loadCategories/loadTransactions/
+// loadPayments/setCategories/... con stubs. `set(initialState)` (con las
+// acciones incluidas) las dejaba rotas para siempre tras el primer logout,
+// porque el merge superficial de Zustand no distingue datos de funciones.
+const initialData: Pick<
+  StoreState,
+  "currency" | "transactions" | "categories" | "payments"
+> = {
   currency: "COP",
-  setCurrency: () => {},
-
   transactions: [],
-  setTransactionList: () => {},
-  loadTransactions: async () => {},
-
   categories: [],
-  setCategories: () => {},
-  loadCategories: async () => {},
-
   payments: [],
-  setPayments: () => {},
-  loadPayments: async () => {},
-  reset: () => {},
 };
 
 export const useStore = create<StoreState>((set) => ({
@@ -193,5 +190,5 @@ export const useStore = create<StoreState>((set) => ({
     }
   },
 
-  reset: () => set(initialState),
+  reset: () => set(initialData),
 }));
