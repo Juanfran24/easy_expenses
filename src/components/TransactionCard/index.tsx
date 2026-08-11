@@ -258,7 +258,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = ({
                 <ItemModalDetail
                   title="Método de pago"
                   value={
-                    transaction.paymentMethod == "electronic"
+                    transaction.paymentMethod === "electronic"
                       ? "Electrónico"
                       : "Efectivo"
                   }

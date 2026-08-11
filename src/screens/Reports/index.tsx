@@ -14,53 +14,51 @@ import { useStore } from "@/src/store";
 import { transformToCurrency, asDate } from "@/src/utils";
 import DonutChartHome from "@/src/components/DonutChartHome";
 
+const MONTH_NAMES = [
+  "Ene",
+  "Feb",
+  "Mar",
+  "Abr",
+  "May",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dic",
+];
+
+const FULL_MONTH_NAMES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
 const Reports = () => {
   const transactions = useStore((state) => state.transactions);
   const categories = useStore((state) => state.categories);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [refreshing, setRefreshing] = useState(false);
 
-  // Obtener el mes actual (0-11)
-  const currentMonth = new Date().getMonth();
-  const monthNames = [
-    "Ene",
-    "Feb",
-    "Mar",
-    "Abr",
-    "May",
-    "Jun",
-    "Jul",
-    "Ago",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dic",
-  ];
-  const currentMonthName = monthNames[currentMonth];
-  const fullMonthNames = [
-    "Enero",
-    "Febrero",
-    "Marzo",
-    "Abril",
-    "Mayo",
-    "Junio",
-    "Julio",
-    "Agosto",
-    "Septiembre",
-    "Octubre",
-    "Noviembre",
-    "Diciembre",
-  ];
-  const currentFullMonthName = fullMonthNames[currentMonth];
+  const currentFullMonthName = FULL_MONTH_NAMES[new Date().getMonth()];
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        if (transactions.length === 0) {
+        if (useStore.getState().transactions.length === 0) {
           await useStore.getState().loadTransactions();
         }
-        if (categories.length === 0) {
+        if (useStore.getState().categories.length === 0) {
           await useStore.getState().loadCategories();
         }
       } catch (error) {
@@ -146,7 +144,7 @@ const Reports = () => {
             color: colors.error.main,
           },
         ],
-        label: monthNames[targetMonth],
+        label: MONTH_NAMES[targetMonth],
       });
     }
 

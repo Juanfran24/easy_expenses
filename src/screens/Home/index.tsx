@@ -8,7 +8,7 @@ import TransactionCard from "@/src/components/TransactionCard";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
 import { getCategoryTransaction, Navigation } from "@/src/utils";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -36,8 +36,91 @@ const Home = () => {
   const [refreshing, setRefreshing] = useState(false);
 
   const categories = useStore((state) => state.categories);
-  const transactions = useStore((state) => state.transactions);
-  const store = useStore((state) => state);
+
+  const calculateBalanceAndChartData = useCallback(
+    (transactions: Transaction[]) => {
+      let totalIncome = 0;
+      let totalExpenses = 0;
+      transactions.forEach((transaction) => {
+        if (transaction.type === "ingreso") {
+          totalIncome += transaction.amount;
+        } else if (transaction.type === "gasto") {
+          totalExpenses += transaction.amount;
+        }
+      });
+      const availableBalance = totalIncome - totalExpenses;
+      setBalance(availableBalance);
+
+      if (totalIncome === 0 && totalExpenses === 0) {
+        const chartData: PieChartDatum[] = [
+          {
+            value: 100,
+            type: "nodata",
+            mount: "0",
+            color: colors.textsAndIcons.dark,
+            text: "100%",
+            shiftTextX: -22,
+          },
+        ];
+        setPieData(chartData);
+        return;
+      }
+
+      const total = totalIncome + totalExpenses;
+      const incomePercentage =
+        total > 0 ? Math.round((totalIncome / total) * 100) : 0;
+      const expensePercentage = total > 0 ? 100 - incomePercentage : 0;
+
+      const chartData: PieChartDatum[] = [
+        {
+          value: expensePercentage,
+          type: "expense",
+          mount: totalExpenses.toString(),
+          color: colors.error.main,
+          text: `${expensePercentage}%`,
+          shiftTextX: -22,
+        },
+        {
+          value: incomePercentage,
+          type: "income",
+          mount: totalIncome.toString(),
+          color: colors.success,
+          text: `${incomePercentage}%`,
+          shiftTextX: -5,
+          shiftTextY: 30,
+        },
+      ];
+
+      setPieData(chartData);
+    },
+    []
+  );
+
+  const getRecentTransactions = useCallback((transactions: Transaction[]) => {
+    const today = new Date();
+    const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const currentMonthTransactions = transactions.filter(
+      (transaction) => new Date(transaction.date) >= firstDayOfMonth
+    );
+    const sortedTransactions = currentMonthTransactions.sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    );
+    setRecentTransactions(sortedTransactions.slice(0, 3));
+  }, []);
+
+  const fetchTransactions = useCallback(async () => {
+    try {
+      setLoading(true);
+      await useStore.getState().loadTransactions();
+      const userTransactions = useStore.getState().transactions;
+      calculateBalanceAndChartData(userTransactions);
+      getRecentTransactions(userTransactions);
+      setLoading(false);
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+      setLoading(false);
+    }
+  }, [calculateBalanceAndChartData, getRecentTransactions]);
 
   useEffect(() => {
     const unsubscribe = useStore.subscribe((state) => {
@@ -49,89 +132,7 @@ const Home = () => {
     fetchTransactions();
 
     return () => unsubscribe();
-  }, []);
-
-  const fetchTransactions = async () => {
-    try {
-      setLoading(true);
-      await store.loadTransactions();
-      const userTransactions = transactions;
-      calculateBalanceAndChartData(userTransactions);
-      getRecentTransactions(userTransactions);
-      setLoading(false);
-    } catch (error) {
-      console.error("Error fetching transactions:", error);
-      setLoading(false);
-    }
-  };
-
-  const calculateBalanceAndChartData = (transactions: Transaction[]) => {
-    let totalIncome = 0;
-    let totalExpenses = 0;
-    transactions.forEach((transaction) => {
-      if (transaction.type === "ingreso") {
-        totalIncome += transaction.amount;
-      } else if (transaction.type === "gasto") {
-        totalExpenses += transaction.amount;
-      }
-    });
-    const availableBalance = totalIncome - totalExpenses;
-    setBalance(availableBalance);
-
-    if (totalIncome === 0 && totalExpenses === 0) {
-      const chartData: PieChartDatum[] = [
-        {
-          value: 100,
-          type: "nodata",
-          mount: "0",
-          color: colors.textsAndIcons.dark,
-          text: "100%",
-          shiftTextX: -22,
-        },
-      ];
-      setPieData(chartData);
-      return;
-    }
-
-    const total = totalIncome + totalExpenses;
-    const incomePercentage =
-      total > 0 ? Math.round((totalIncome / total) * 100) : 0;
-    const expensePercentage = total > 0 ? 100 - incomePercentage : 0;
-
-    const chartData: PieChartDatum[] = [
-      {
-        value: expensePercentage,
-        type: "expense",
-        mount: totalExpenses.toString(),
-        color: colors.error.main,
-        text: `${expensePercentage}%`,
-        shiftTextX: -22,
-      },
-      {
-        value: incomePercentage,
-        type: "income",
-        mount: totalIncome.toString(),
-        color: colors.success,
-        text: `${incomePercentage}%`,
-        shiftTextX: -5,
-        shiftTextY: 30,
-      },
-    ];
-
-    setPieData(chartData);
-  };
-
-  const getRecentTransactions = (transactions: Transaction[]) => {
-    const today = new Date();
-    const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    const currentMonthTransactions = transactions.filter(
-      (transaction) => new Date(transaction.date) >= firstDayOfMonth
-    );
-    const sortedTransactions = currentMonthTransactions.sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-    );
-    setRecentTransactions(sortedTransactions.slice(0, 3));
-  };
+  }, [calculateBalanceAndChartData, getRecentTransactions, fetchTransactions]);
 
   const onRefresh = async () => {
     setRefreshing(true);

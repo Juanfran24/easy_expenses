@@ -1,0 +1,496 @@
+# Easy Expenses: desglose por sesiones de la capa UI/UX
+
+Documento operativo derivado de [ANEXO_UI_UX_EASY_EXPENSES_DEV.md](ANEXO_UI_UX_EASY_EXPENSES_DEV.md) (v1.0, 2026-08-10).
+
+Complementa a [SESIONES_POTENCIACION_EASY_EXPENSES.md](SESIONES_POTENCIACION_EASY_EXPENSES.md), que desglosa el plan técnico principal en 70 sesiones `S-PP.N`. Aquí se añaden **32 sesiones `U-PP.N`** con el trabajo de UI que el anexo introduce y que no cabe dentro de una sesión de dominio.
+
+**No es una secuencia paralela.** El anexo lo prohíbe explícitamente en su §11: las sesiones `U-` viven dentro del mismo PR que las `S-` y se intercalan con ellas. `U-05.3` es trabajo del PR-05, igual que `S-05.4`.
+
+---
+
+## 1. Qué cambia ahora que el Figma es accesible
+
+El plan principal se escribió con el Figma bloqueado (§3: "el archivo devolvió una restricción de acceso que exige permiso de edición"). El anexo auditó un archivo que **sí** permite inspección: una página `Diseño`, siete secciones, 2.154 nodos.
+
+Consecuencias directas sobre el desglose anterior:
+
+| Antes (sesiones `S-`) | Ahora |
+| --- | --- |
+| **S-00.6** era "conseguir acceso a Figma e inventariar", bloqueante para cinco sesiones y dependiente de un tercero | **Cerrada por el anexo.** Se reemplaza por U-00.1 y U-00.2 (baseline y auditoría de deuda visual **en código**, que el anexo no cubre) |
+| La marca 🎨 significaba "bloqueado hasta obtener acceso" | Ahora significa "leer las secciones del anexo que aplican al módulo y citar los nodos Figma antes de tocar composición" |
+| No había contrato visual: cada sesión de UI decidía sola | El anexo fija tokens, tipografía, espaciado, primitivas, estados y criterios de aceptación por pantalla |
+
+### 1.1 Archivo Figma vigente
+
+**Único archivo válido** (confirmado por el usuario el 2026-08-10):
+
+```text
+https://www.figma.com/design/pkfMsy5EgYQdEnBidoRzDz/Easy-Expenses?node-id=0-1
+```
+
+Reemplaza a `D2fxWITsB58JZeb0EbPgcg`, que era el inaccesible citado en la v1.0 del plan principal y que ya quedó corregido allí. Todos los `node-id` de este documento y del anexo pertenecen al archivo vigente. Si aparece una referencia al archivo antiguo en cualquier documento o PR, es un error y se corrige.
+
+### 1.2 Regla de precedencia (anexo §1.1)
+
+El Figma es referencia de **identidad visual**, no autoridad sobre datos. Cuando un frame muestre un concepto que el nuevo modelo reemplaza, manda el plan técnico. Casos ya identificados que **no** se replican aunque estén diseñados:
+
+- "Fuente de pago" basada en categorías de ingreso → debe usar cuentas.
+- "Presupuesto mensual" mostrando el total de ingresos → debe consumir presupuesto real.
+- "Saldo disponible" como ingreso histórico menos gasto → debe representar saldos de cuentas.
+- Botones de Google y Apple mientras no funcionen.
+
+Toda desviación frente a Figma se registra en el PR. Nunca se corrige en silencio.
+
+---
+
+## 2. Qué NO está en este documento
+
+Este documento **no repite** el contenido normativo del anexo. Los tokens, la tipografía, el espaciado, los contratos de componentes, los copys, las tablas de estados y los criterios de aceptación por pantalla viven **solo** en `ANEXO_UI_UX_EASY_EXPENSES_DEV.md`, que es la fuente de verdad visual. Aquí únicamente se agenda el trabajo y se cita la sección del anexo que lo gobierna.
+
+Regla operativa: si un dato visual aparece en los dos archivos, manda el anexo y este documento se corrige. Al iniciar cualquier sesión `U-` se lee primero la sección del anexo citada en ella.
+
+**Por qué hacen falta sesiones de fundamentos**: la auditoría del anexo (§2.2) encontró 0 variables de Figma, 0 estilos tipográficos locales, solo 51 de 468 textos vinculados a un estilo, 7 component sets con variantes tipo `yes/no` y descripciones vacías. **No hay design system que importar**: hay una paleta de 44 estilos de color y una identidad reconocible (§2.3). Todo lo demás se construye en código, y eso ocupa tiempo que alguien tiene que agendar.
+
+---
+
+## 3. Mapa de sesiones UI
+
+| Bloque | PR | Sesiones UI | Foco |
+| --- | --- | --- | --- |
+| **0 · Base** | PR-00 | U-00.1, U-00.2 | Baseline visual y auditoría de deuda en código |
+| | PR-01 | *(sin sesión propia)* | Smoke visual por salto, dentro de S-01.2 … S-01.6 |
+| | PR-02 | U-02.1, U-02.2, U-02.3 | Auth/copy, estados semánticos, configuración |
+| | PR-03 | *(sin sesión propia)* | Mapeo de errores de autorización, dentro de S-03.2 |
+| **1 · Dominio v2** | PR-04 | U-04.1 … U-04.5 | Tokens, primitivas, selector de espacio, Cuentas |
+| | PR-05 | U-05.1 … U-05.5 | Navegación, lista, formulario, detalle, filtros |
+| | PR-06 | U-06.1 … U-06.3 | Plan/Obligaciones y confirmaciones |
+| **2 · Valor** | PR-07 | U-07.1 | Permisos y recordatorios |
+| | PR-08 | U-08.1 | Presupuestos |
+| | PR-09 | U-09.1, U-09.2 | Inicio accionable |
+| | PR-10 | U-10.1 … U-10.3 | Reportes, gráficos accesibles y metas |
+| **3 · Colaboración** | PR-11 | U-11.1, U-11.2 | Espacios, miembros y UI por rol |
+| | PR-12 | U-12.1 | Splits y liquidaciones |
+| **4 · Publicación** | PR-13 | U-13.1 … U-13.4 | Tema, responsive, accesibilidad y QA visual |
+
+### 3.1 Dependencias internas del track UI
+
+```text
+U-00.1 baseline ──> (protege todo lo demás)
+U-00.2 auditoría ──> alimenta U-04.1 y U-13.2
+
+U-04.1 tokens ──┬──> U-04.2 primitivas de acción ──> todas las pantallas
+                └──> U-04.3 primitivas de campo ──> U-04.5, U-05.3, U-06.2, U-08.1
+
+U-04.4 selector de espacio ──> U-09.1, U-11.1, U-11.2
+U-05.1 navegación ──> U-05.2, U-06.1
+U-06.3 confirmaciones ──> U-11.2, U-13.2
+U-10.2 AccessibleChart ──> U-09.2, U-13.3
+```
+
+**Cuello de botella**: `U-04.1` (tokens) y `U-04.3` (primitivas de campo) bloquean casi todo el trabajo visual posterior. Si el Bloque 1 se retrasa, no adelantar pantallas: se reharían.
+
+### 3.2 Retrabajo aceptado conscientemente
+
+El anexo §11 asigna los estados semánticos a PR-02 y los tokens a PR-04. Eso implica que `U-02.2` construye `EmptyState`, `ErrorState` y `OfflineBanner` **antes** de que exista la capa de tokens, y `U-04.1` los re-tokeniza después. Es un segundo pase pequeño y deliberado: PR-02 necesita distinguir "sin registros" de "error de red" mucho antes de que llegue PR-04, y bloquear esa corrección durante cuatro PRs sería peor. Si PR-02 crece más de lo previsto, la alternativa es adelantar `U-04.1` como módulo inerte (crear `shared/theme/` sin consumidores) y que `U-02.2` ya nazca tokenizado.
+
+---
+
+# Bloque 0 · Base
+
+## PR-00 · Baseline visual
+
+Regla del anexo §11 para PR-00: **tests y snapshots, sin rediseño**.
+
+### U-00.1 — Baseline visual y tests de componentes actuales · `M` (ejecutada 2026-08-10, parcial — ver bloqueo)
+- **Entrada**: pruebas de componentes de los diez archivos con deuda identificada en el anexo §6.4 (`Typography`, `AppButton`, `AppTextInput`, `AppSelect`, `AppComboBox`, `AppDateField`, `TransactionCard`, `PaymentCard`, `NoData`, `NotificationCard`) y snapshots de las pantallas actuales tal como están hoy.
+- **Salida**: red que detecta regresiones visuales cuando empiece la migración, tomada **antes** de tocar nada.
+- **Cierre**: la suite pasa sobre el código actual sin modificarlo. Ningún snapshot se acepta "porque sí": cada uno se revisa una vez.
+- **Se ejecuta junto a**: S-00.3.
+
+**Aclaración de alcance**: no son snapshots de imagen (no hay renderizado a píxeles en este entorno). Son pruebas de estructura y datos con `react-test-renderer`: verifican qué texto, props y nodos produce cada componente/pantalla con datos de fixture controlados. Sirven exactamente para lo que pide el cierre — detectar una regresión de comportamiento cuando alguien toque estos archivos — pero no sustituyen una revisión visual real (capturas en dispositivo, §12.3 del anexo), que llega con cada PR que rediseñe pantalla.
+
+**Acciones realizadas**:
+
+1. **Diez componentes cubiertos**, uno por archivo, junto a su `index.tsx`: [Typography](src/components/Typography/index.test.tsx), [AppButton](src/components/AppButton/index.test.tsx), [AppTextInput](src/components/Inputs/AppTextInput/index.test.tsx), [AppSelect](src/components/Inputs/AppSelect/index.test.tsx), [AppComboBox](src/components/Inputs/AppComboBox/index.test.tsx), [AppDateField](src/components/Inputs/AppDateField/index.test.tsx), [TransactionCard](src/components/TransactionCard/index.test.tsx), [PaymentCard](src/components/PaymentCard/index.test.tsx), [NoData](src/components/NoData/index.test.tsx), [NotificationCard](src/components/NotificationCard/index.test.tsx). Cada archivo referencia el hallazgo concreto del anexo §6.4 que motiva su futura migración, sin corregirlo todavía (regla de PR-00: sin cambios de producto).
+2. **Dos pantallas cubiertas** de las "actuales tal como están hoy": [Transactions](src/screens/Transactions/index.test.tsx) y [Payments](src/screens/Payments/index.test.tsx) (carga inicial/estado vacío/lista con datos; en Payments además la validación Yup de campos requeridos al enviar vacío).
+3. **Tres gaps reales del entorno de Jest, diagnosticados y corregidos en `jest.config.js`** (proyecto `components`), ninguno tocaba código de producción:
+   - `react-native-gifted-charts`/`gifted-charts-core` publican ESM puro sin build CJS; el patrón por defecto de `jest-expo` las trata como opacas y revientan el parseo. Se extendió `transformIgnorePatterns` para incluirlas.
+   - El entorno de prueba de React Native (`react-native-env.js`) declara las condiciones de exports `['require', 'react-native']`. El paquete `firebase` no publica una rama `"react-native"` en su mapa de exports (`firebase/package.json#exports`), así que sin ajustar esto caía al branch `"default"`, que es ESM y no se transforma — cualquier prueba que tocara `@/src/utils` (casi todas) fallaba. Se añadió `testEnvironmentOptions.customExportConditions: ["require", "react-native", "node"]`.
+   - `expo-font` resuelve su módulo nativo con `requireNativeModule('ExpoFontLoader')` (API nueva de `expo-modules-core`); el mock de `jest-expo` ~52 solo cubre el puente legado, así que `ExpoFontLoader.getLoadedFonts()` no es un array y **cualquier ícono de `@expo/vector-icons` revienta** (`loadedNativeFonts.forEach is not a function`), reproducible incluso con un `<MaterialIcons />` aislado, sin relación con esta sesión. Se creó [src/test/mocks/vectorIconsMock.tsx](src/test/mocks/vectorIconsMock.tsx) (sustituye el ícono por un `Text` con el nombre del glifo) y se mapeó vía `moduleNameMapper`. Este gap bloqueaba prácticamente cualquier prueba de componente — 8 de los 10 archivos flagged usan `MaterialIcons`/`FontAwesome5` directa o indirectamente.
+4. **Un patrón de fuga de temporizadores reales, encontrado y resuelto de forma consistente**: varios componentes (`AppButton`, `AppComboBox`, `TransactionCard`, `PaymentCard`, y las pantallas que los usan) animan con `Animated.timing(...).start()` — en algunos casos (`AppComboBox`, `MultiSelectWithChips`) desde un `useEffect` que corre en el primer montaje, no solo al interactuar. Sin intervención, ese timer real queda pendiente tras terminar el test y dispara **después** de que Jest desmonta el entorno del archivo, lo que no falla un test limpio sino que **tumba el proceso worker completo** ("Jest worker encountered N child process exceptions"), arriesgando arrastrar archivos no relacionados en la misma corrida. Se investigó la causa exacta con `AppComboBox` (ver commit): no bastaba con fake timers ni con acotar el mock por test — la causa real era no desmontar el árbol de una prueba antes de que `afterEach` restaurara el mock, dejando un efecto pendiente que disparaba ya con el mock original. Solución adoptada de forma consistente: `jest.spyOn(Animated, "timing")` con un stub síncrono activo para **todo el archivo** (`beforeAll`/`afterAll`, no por test) más `tree.unmount()` explícito al final de cada test que monta el componente. Documentado en cada archivo afectado, no oculto en un helper compartido, para que quede visible dónde y por qué hace falta.
+5. **Infraestructura compartida para pruebas de pantalla**, en `src/test/` (no matchea `*.test.ts(x)`, no se ejecuta como prueba): [storeTestHelpers.ts](src/test/storeTestHelpers.ts) (`resetStore`/`seedStore` sobre el Zustand real, sin mockearlo) y [navigationMock.ts](src/test/navigationMock.ts) (sustituye `Navigation()` de `src/utils`, ya que `useNavigation()` exige un `Screen` real de React Navigation que no tiene sentido montar solo para una prueba aislada). Los tres servicios (`transactions`, `categories`, `payments`) se mockean siempre los tres juntos con factory explícita en cada prueba de pantalla: `store/index.ts` los importa los tres a nivel de módulo, y un `jest.mock(...)` sin factory igual ejecuta el módulo real una vez para inferir su forma — que a su vez importa `src/database` (Firebase + AsyncStorage), sin módulo nativo en este entorno.
+
+**Bloqueo real, no escondido — Home y Reports quedan fuera de esta sesión**:
+
+`DonutChartHome` y `StackedBarChart` (y por lo tanto las pantallas Home y Reports, que los usan) **no se pudieron renderizar** con `react-test-renderer` en este entorno. Tras arreglar el parseo ESM (punto 3), el render de `PieChart`/`BarChart` de `react-native-gifted-charts` falla con `Element type is invalid: expected a string ... but got: object`, consistente con un problema de interop ESM/CJS del *default export* tras la transpilación — no investigado a fondo porque el siguiente paso razonable (parchear la resolución de un export default de una librería de terceros) excede el alcance de "baseline sin tocar producto". Ninguno de los dos componentes está en la lista obligatoria de diez del anexo §6.4, así que no bloquean el cierre de esa parte, pero sí reducen la cobertura de pantallas de 4 a 2.
+
+- **Siguiente paso explícito**: cuando alguna sesión necesite tocar Home o Reports (S-02.5 es la más próxima), decidir entre (a) investigar el interop ESM/default-export de `gifted-charts-core` lo suficiente para un mock dirigido, o (b) mockear `react-native-gifted-charts` completo (como se hizo con `@expo/vector-icons`) para las pruebas de esas dos pantallas. La opción (b) es más barata y consistente con el patrón ya usado en esta sesión.
+- El área responsable es `jest.config.js` (proyecto `components`) más un mock nuevo en `src/test/mocks/`, mismo lugar que los tres gaps ya resueltos.
+
+**Resultados de validación** (compartidos con S-00.3, mismo commit):
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings** (se corrigió `import/first` en los dos archivos de pantalla: los `jest.mock(...)` se hoistean sobre los imports sin importar su posición textual, así que reordenar no cambia el comportamiento).
+3. `npm run test:ci` → **verde**: 18 suites, 75 pruebas, dos proyectos. Verificado estable en **3 corridas consecutivas** completas (no solo una vez), dado el historial de fugas de temporizadores encontrado durante la sesión.
+4. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes identificados**:
+
+1. **Home y Reports sin baseline de pantalla** (bloqueo documentado arriba). Consecuencia directa: si S-02.5 modifica esas pantallas, no hay red de regresión estructural previa — solo las pruebas de bug de S-00.3 (que sí cubren la aritmética, copiada aparte) y revisión manual.
+2. **`vectorIconsMock.tsx` sustituye la identidad visual del ícono** (nombre de familia perdido en las subrutas `@expo/vector-icons/MaterialIcons` — todas resuelven al mismo mock genérico). Suficiente para pruebas de estructura; si alguna prueba futura necesitara distinguir familia de ícono, hay que enriquecer el mock, no repetir el diagnóstico.
+3. **La cobertura de interacción vía medición de layout queda fuera** en `AppComboBox` (abrir dropdown) y `PaymentCard`/`TransactionCard` (abrir menú contextual): ambos dependen de `ref.current.measure(...)`/`measureInWindow(...)`, que no disparan su callback en `react-test-renderer` al no haber layout real. Documentado inline en cada archivo afectado; no es un olvido.
+4. El patrón de `Animated.timing` + `tree.unmount()` (punto 4 arriba) debería quedar como convención escrita para el resto del track UI, no solo repetido por archivo — candidato a nota en U-04.2 cuando se migren estos componentes a Pressable/estados reales, momento en el que la causa raíz desaparece y estos workarounds se pueden borrar.
+
+### U-00.2 — Auditoría de deuda visual en código · `M` (ejecutada 2026-08-10)
+- **Entrada**: el anexo audita el Figma; esta sesión audita el **código**. Inventariar en `src/`: anchos fijos `430` y posiciones absolutas derivadas del mockup; qué familias tipográficas se importan realmente y dónde (Sora, Work Sans, Inter, Rubik, Poppins); colores crudos escritos a mano fuera de una capa de tema; emojis usados como icono de categoría; y el detalle concreto de cada problema del anexo §6.4 con su ubicación exacta.
+- **Salida**: backlog priorizado y cuantificado que consumen U-04.1, U-04.2, U-04.3 y U-13.2. Sustituye a la S-00.6 original.
+- **Cierre**: cada ítem del inventario tiene archivo, línea y sesión asignada. Cero cambios de código en esta sesión.
+
+**Método**: búsqueda exhaustiva en `src/` (grep de patrones + un script Node.js para el barrido Unicode de emojis, que no es fiable con `grep -P` en este entorno) más lectura directa de cada archivo señalado por el anexo §6.4 para confirmar el problema línea por línea. Cero archivos de producción modificados; solo esta ficha.
+
+**1. Anchos fijos `430` y posiciones absolutas derivadas del mockup**
+
+- **`width: 430` literal: cero coincidencias.** El código no copió el ancho de frame del Figma en ningún lugar — no es un ítem de backlog, es una confirmación de que este riesgo específico no está presente hoy. (Sí puede aparecer si alguien porta un layout del Figma sin adaptarlo; U-04.5 en adelante debe seguir vigilándolo, no hace falta backlog previo.)
+- **13 archivos usan `position: "absolute"`.** La mayoría son overlays legítimos (tab bar, FAB, modal overlay a pantalla completa, indicador de tab activo con `left/right: "0%"`) que no dependen de una medida de mockup y no son deuda. Los que sí son relevantes:
+
+  | Archivo:línea | Qué hace | Consumidor sugerido |
+  | --- | --- | --- |
+  | `AppComboBox/index.tsx:127-154` (`renderDropdown`) | Posiciona el dropdown con `buttonPosition.x/y` obtenido de `measure()` en vez de un sheet/menú anclado por layout | U-04.3 (ya listado en el anexo §6.4 para este archivo) |
+  | `TransactionCard/index.tsx:179-183` y `PaymentCard/index.tsx:166-170` | Mismo patrón: menú contextual posicionado con `measureInWindow()` | U-05.4 (TransactionCard) y U-06.1 (PaymentCard → BillCard) |
+  | `PaymentCard/styles.tsx:59-64` (`noteModal`) | Centra un modal con `top: "50%", left: "30%"` en vez de `justifyContent`/`alignItems: "center"` en el overlay — no escala con el tamaño de pantalla | U-06.1 |
+  | `AppBarMenu/index.tsx:89-91`, `FABButtom/index.tsx:110-113`, `NotificationCard/index.tsx:69-71` | Offsets en píxeles sueltos (`top: 50`, `right: 20, bottom: 95`, `right: 5, top: "40%"`) que no usan la escala de espaciado | U-04.1 (una vez exista `spacing.ts`, revisar si estos valores caen en la escala `4,8,12,16,20,24,32,40,48` o quedan como excepción justificada) |
+  | `FABButtom/index.tsx:58` | `width: 181` fijo para un divisor entre "Nuevo Ingreso"/"Nuevo Gasto" | U-04.2 (baja prioridad) |
+
+**2. Familias tipográficas realmente importadas**
+
+**Hallazgo favorable, no backlog**: el código ya usa **solo Sora**. `package.json` solo declara `@expo-google-fonts/sora`; `src/app/index.tsx:22-28` registra exactamente cinco pesos (`Sora_ExtraBold`, `Sora_Bold`, `Sora_SemiBold`, `Sora_Regular`, `Sora_Light`) y **todas** las 24 referencias a `fontFamily` en `src/` (`Typography/styles.tsx`, `AppTextInput`, `AppSelect`, `StackedBarChart`) usan exactamente esos cinco nombres — cero huérfanas, cero coincidencia de Work Sans/Poppins/Rubik/Inter fuera del Figma. La mezcla de cinco familias que documenta el anexo §2.2 es un problema del archivo de diseño, no del código: **no hay nada que migrar aquí**, solo mantener la disciplina cuando lleguen pantallas nuevas.
+
+**3. Colores crudos fuera de la capa de tema**
+
+`constants/colors.ts` es la única capa de tema hoy (sin variantes claro/oscuro, ver anexo §5.1). Coincidencias de `#RRGGBB`/`#RGB` fuera de ese archivo:
+
+| Patrón | Archivos | Detalle | Consumidor sugerido |
+| --- | --- | --- | --- |
+| `shadowColor: "#000"` | `AppBarMenu`, `FABButtom`, `AppComboBox`, `MultiSelect`, `PaymentCard/styles.tsx`, `TransactionCard/styles.tsx`, `Transactions/index.tsx` (7 archivos) | Sombra iOS/Android, siempre negra independientemente del tema | U-04.1 — token `shadow.color` o política explícita de "las sombras no se tokenizan, quedan en negro a propósito" |
+| Modal con fondo claro | `AppSelect/index.tsx:154` (`backgroundColor: "#fff"`) | Es el literal detrás del hallazgo del anexo §6.4 "modal blanco dentro del tema dark" — confirmado con línea exacta | U-04.3 |
+| Botones de proveedor | `AppButton/ProviderButton/index.tsx:25,47,50` (`#334155`, `#fff`, `#000`) | Colores de marca de Google/Apple, no del tema de la app | Baja prioridad: **S-02.3/U-02.1 oculta estos botones** hasta que Google/Apple funcionen; si se reactivan, entran a U-04.1 en ese momento, no antes |
+| Paleta de colores de categoría duplicada | `screens/Configuration/CreateCategory/index.tsx:122-130` (8 colores hardcodeados: `#FAFAFA`, `#37CAA0`, `#7667F9`, `#FD5EED`, `#FDA23B`, `#FD523B`, `#3BC3FD`, `#74DB6B`) vs. `store/index.ts:9-109` (`DEFAULT_CATEGORIES`, mismos tonos salvo `#74DB6B`) | Dos fuentes de verdad para "colores de categoría disponibles", parcialmente desincronizadas | U-02.3 (Configuración y categorías) — unificar en un solo catálogo antes de que PR-04/PR-05 dependan de él |
+
+**4. Emojis como ícono de categoría**
+
+**Cero coincidencias** (barrido Unicode completo de `src/`, no solo grep de ASCII). `AVAILABLE_ICONS` en `CreateCategory/index.tsx:17-30` y `DEFAULT_CATEGORIES` en `store/index.ts` usan nombres de Material Icons (`"work"`, `"trending-up"`, `"card-giftcard"`, etc.), no emojis. El hallazgo del anexo §6.4 ("uso de emojis para categorías junto con Material Icons") tampoco aplica al código actual — mismo caso que la tipografía: **no hay nada que migrar**, solo mantener el catálogo controlado cuando se amplíe (U-02.3).
+
+**5. Detalle exacto de los diez problemas del anexo §6.4**
+
+| Archivo | Hallazgo del anexo | Ubicación exacta confirmada | Consumidor |
+| --- | --- | --- | --- |
+| `Typography/index.tsx` | Fusiona estilos por spread, no arrays | Las 24 variantes (líneas 11-41) usan `{ ...styles.x, ...(StyleSheet.flatten(props.styles) \|\| {}) }` | U-04.1 |
+| `AppButton/index.tsx` | `Animated.Value` en render; falta loading/disabled visual | Línea 17: `new Animated.Value(0)` dentro del cuerpo del componente (no `useRef`), recreado en cada render; `disabled` solo bloquea `onPress`, no cambia estilo | U-04.2 |
+| `AppTextInput/index.tsx` | Color de texto = muted; ícono password sin label | Línea 65: `color: colors.textsAndIcons.dark` para el valor tecleado, mismo tono que el placeholder; ícono de mostrar/ocultar contraseña (líneas 83-87) sin `accessibilityLabel` | U-04.3 |
+| `AppSelect/index.tsx` | Modal blanco en tema dark; sin búsqueda ni estado seleccionado robusto | Línea 154: `backgroundColor: "#fff"`; sin `TextInput` de búsqueda; el `FlatList` (líneas 105-119) no marca visualmente `item.value === value` | U-04.3 |
+| `AppComboBox/index.tsx` | Posicionamiento manual por coordenadas | Líneas 46-67 (`measure`) y 127-154 (`Dimensions.get` + `buttonPosition`) | U-04.3 |
+| `AppDateField/index.tsx` | Locale fijo `es-ES`; solo fecha; sin error/helper | Línea 38: `toLocaleDateString("es-ES", ...)` hardcodeado; `AppDateFieldProps` no declara `error` ni `helperText` | U-04.3 |
+| `TransactionCard/index.tsx` | Trunca por longitud; modal y acciones compiten con el tap | Línea 117: `name.length > 15 ? slice(0,12)+"..." : name`; el `TouchableOpacity` de toda la tarjeta (línea 103) envuelve al `TouchableOpacity` del menú (línea 140) — táctiles anidados | U-05.4 |
+| `PaymentCard/index.tsx` | Muestra `createdAt`, no vencimiento/estado | Línea 32: `const { amount, createdAt: date, name } = payment;` — nunca lee `expirationDate` | U-06.1 (BillCard) |
+| `NoData/index.tsx` | No distingue vacío/carga/error/offline | Componente único con `icon`+`title`, sin prop de tono ni de acción (14 líneas de props, confirmado en `NoDataProps`) | U-02.2 |
+| `NotificationCard/index.tsx` | Solo urgencia roja, sin acción | `styles.container` fija `colors.error.*` (línea 55/62); sin prop `onPress` ni variante de tono | U-06.1 (AttentionCard) |
+
+**6. Hallazgo transversal no listado en el anexo (encontrado durante S-00.1/U-00.1, verificado aquí con grep dirigido)**: cinco componentes animan con `Animated.timing(...).start()` usando temporizadores reales — no solo `AppButton`. `MultiSelect` (`dropdownAnim`), `PaymentCard` y `TransactionCard` (`fadeAnim` del menú) y `AppComboBox` (`fadeAnim`) usan correctamente `useRef(new Animated.Value(0)).current` (no recrean el valor en cada render, a diferencia de `AppButton`), pero **`AppComboBox` y `MultiSelect` disparan la animación desde un `useEffect` que corre en el primer montaje**, no solo al interactuar — el mismo patrón que provocó los crashes de proceso worker documentados en el commit de U-00.1. Backlog: U-04.2 (AppButton, patrón general de `Animated`) y U-04.3 (AppComboBox); `MultiSelect` no tiene sesión propia todavía porque no está en la lista de diez del anexo — queda para cuando alguna sesión lo toque (Payments/Obligaciones, PR-06).
+
+**Resultados de validación**: sesión de auditoría pura. `git status` confirma cero archivos de `src/` modificados; solo esta ficha y el índice de memoria. No aplica `tsc`/`lint`/`test`/`export` porque no hay cambio de código — se comparte igualmente al cierre para dejar constancia de que el árbol de trabajo sigue limpio.
+
+**Riesgos y pendientes identificados**:
+
+1. La tabla del punto 1 y el punto 6 son la referencia que U-04.1/U-04.2/U-04.3 deben releer antes de estimar alcance — evita que esas sesiones tengan que re-descubrir esto por su cuenta.
+2. El hallazgo de colores de categoría duplicados (punto 3) es el único ítem de esta auditoría con riesgo de **divergencia de datos** (no solo visual): si se agrega un color a un lado y no al otro, el picker de `CreateCategory` y el catálogo por defecto del store dejan de coincidir. Vale la pena resolverlo en U-02.3 y no aplazarlo a PR-04.
+
+## PR-01 · Sin sesión UI propia
+
+El smoke visual por salto de SDK es un **criterio de cierre** de S-01.2 a S-01.6, no una sesión: tras cada salto, comparar Inicio, Movimientos, Plan y Reportes contra los snapshots de U-00.1 y no cambiar estilos salvo incompatibilidad forzada por el SDK. Toda diferencia se documenta en la sesión del salto.
+
+## PR-02 · Corrección de superficie
+
+### U-02.1 — Auth: copy, landing y flujos 🎨 · `M`
+- **Nodos**: `19:2382`, `19:2391`, `19:3239` (sección mal nombrada `Pagos` que en realidad contiene Landing, Registro e Inicio de sesión).
+- **Entrada**: reemplazar "Alcanza tu objetivo financiero" y "aumentar su riqueza" por el copy del anexo §8.1 — título "Organiza tu dinero con claridad", descripción "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar", CTA "Crear cuenta" y secundario "Iniciar sesión"; corregir la etiqueta `Contraseña` duplicada en Registro (los campos son correo, contraseña y confirmar contraseña); ocultar Google y Apple; corregir el enlace "¿Olvidaste tu contraseña?" y ampliar su área táctil; mostrar requisitos de contraseña antes del submit; añadir estados de verificación de correo, recuperación, sesión expirada, sin conexión y errores de Firebase mapeados a mensajes entendibles.
+- **Salida**: entrada a la app sin promesas financieras ni controles inertes.
+- **Cierre**: el teclado no cubre el CTA ni el error; los labels permanecen visibles y los placeholders no los sustituyen; VoiceOver/TalkBack anuncia label, error y la acción del icono de contraseña.
+- **Se ejecuta junto a**: S-02.3.
+
+### U-02.2 — Estados semánticos globales · `M`
+- **Entrada**: dividir `NoData` (que hoy no distingue vacío, carga, error ni offline) en los primitivos del anexo §6.1: `EmptyState`, `ErrorState`, `OfflineBanner` y `Skeleton`; implementar la matriz de comportamiento del §7.1 — skeleton en primera carga y nunca "sin datos" mientras la query esté pendiente, refresh que conserva el contenido anterior, offline con caché que muestra fecha de última actualización si se conoce, offline sin datos que **no** promete una cola de sincronización inexistente, y mutación en curso que deshabilita el CTA conservando los valores del formulario. Copys base del anexo §7.1.
+- **Salida**: la app deja de convertir un error de red en una lista vacía.
+- **Cierre**: los cinco estados se pueden forzar manualmente en al menos un módulo; ningún texto promete sincronización no implementada.
+- **Se ejecuta junto a**: S-02.2. Ver §3.2 sobre el re-tokenizado posterior.
+
+### U-02.3 — Configuración y categorías 🎨 · `M`
+- **Nodos**: `18:2559`, `18:2683`, `19:1575`.
+- **Entrada**: agrupar Configuración en las seis secciones del anexo §8.8 (Espacio, Categorías, Notificaciones, Apariencia, Datos y privacidad, Sesión), mostrando Apariencia **solo si existe más de un tema completo**; en Categorías, separar ingreso y gasto por tabs o filtro, mostrar uso y estado archivado, normalizar el nombre dentro del tipo para evitar duplicados, y usar catálogo Material en vez de emojis; la moneda base pasa a valor de solo lectura con explicación mientras el cambio no esté soportado, en vez de un selector deshabilitado sin motivo; "Eliminar cuenta" deja de ser una acción destructiva sin comportamiento al final de una pantalla vacía.
+- **Salida**: configuración honesta sobre lo que la app puede hacer.
+- **Cierre**: ninguna sección promete una capacidad inexistente; una categoría referenciada se archiva, no se borra.
+- **Se ejecuta junto a**: S-02.4.
+
+## PR-03 · Sin sesión UI propia
+
+Criterio de cierre añadido a S-03.2: los errores de autorización de Firestore se mapean a un mensaje entendible y **no se ocultan como estado vacío**. Un `permission-denied` no es "no tienes movimientos".
+
+---
+
+# Bloque 1 · Fundamentos y dominio v2
+
+## PR-04 · Tokens, primitivas y Cuentas
+
+### U-04.1 — Sistema de tokens semánticos · `L`
+- **Entrada**: crear `src/shared/theme/` con `colors.ts` (los 13 tokens semánticos del anexo §5.1: `canvas`, `surface`, `surfaceElevated`, `brand`, `brandStrong`, `textPrimary`, `textSecondary`, `textMuted`, `border`, `positive`, `negative`, `warning`, `onBrand`), `spacing.ts` (escala `4, 8, 12, 16, 20, 24, 32, 40, 48`), `radius.ts` (8 para campos y botones, 10–12 para tarjetas y sheets, completo para pills y FAB) y `typography.ts` (los nueve estilos del §5.2, de `display` 32/40 ExtraBold a `caption` 12/16 Regular, todos en Sora). Establecer la regla: **ningún componente importa una escala cruda de color**, solo tokens; los tokens no conocen features. Documentar la decisión de tema: no publicar con `userInterfaceStyle: automatic` mientras solo exista paleta dark.
+- **Salida**: base visual única y sustituible, que es lo que el Figma no puede aportar (0 variables, 0 estilos tipográficos locales).
+- **Cierre**: cada par de tokens se valida en contraste con su tamaño y peso finales, no solo en teoría; `Typography` migrado a arrays de estilos con API semántica tipada, sin fusión por spread; al menos un módulo consume solo tokens.
+
+### U-04.2 — Primitivas de layout y acción · `M`
+- **Entrada**: `ScreenScaffold` (safe area, fondo, scroll opcional, keyboard avoidance, padding responsivo de 24 en 390–430 px y 16 bajo 360 px), `AppTopBar` (volver, título, espacio activo, acciones accesibles), `AppButton` migrado a `Pressable` con variantes primary/secondary/text/destructive y estados loading, disabled y pressed — hoy crea un `Animated.Value` en render — y `IconButton` con área táctil de 48 dp aunque el glifo sea de 20 o 24.
+- **Salida**: toda pantalla nueva parte de un contenedor y una acción correctos.
+- **Cierre**: el doble tap queda bloqueado durante mutaciones con progreso visible en el CTA; ninguna animación de color usa `useNativeDriver: true`; se respeta la reducción de movimiento y las transiciones quedan entre 120 y 220 ms.
+
+### U-04.3 — Primitivas de campo y bottom sheet · `L`
+- **Entrada**: `BottomSheet` (safe area y manejo de foco), `TextField` (label, ayuda, error, disabled, prefijos/sufijos, teclado correcto; hoy el color de texto equivale al muted y el icono de password no tiene label), `AmountField` (edición en unidad canónica con formato visual y moneda derivada, alineado con el `Money` de S-04.1), `SelectField` en bottom sheet temático con búsqueda cuando haya más de doce opciones — reemplaza el `AppSelect` con modal blanco dentro del tema dark y el `AppComboBox` posicionado por coordenadas manuales — y `DateTimeField` con locale del espacio en vez del `es-ES` fijo, variante fecha-hora, timezone visible cuando sea relevante, y estados de error y helper.
+- **Salida**: los formularios de PR-05 en adelante se construyen sin reinventar campos.
+- **Cierre**: cada primitiva cubre los ocho estados del anexo §6.3 (default, pressed, focused, disabled, loading, error, selected, read-only) con nombres de variante semánticos (`state=selected`, `tone=negative`), nunca `Property 1=yes`.
+
+### U-04.4 — Selector de espacio · `M`
+- **Entrada**: encabezado con nombre del espacio y chevron que abre un bottom sheet con los espacios disponibles y su tipo (personal, hogar, grupo); cambiar de espacio limpia los filtros dependientes y recarga datos; en espacios con rol `viewer` se muestra "Solo lectura" y se ocultan las acciones de escritura; durante loading o transición **no** se mezcla información de dos espacios.
+- **Salida**: la app queda preparada para multiespacio desde PR-04, aunque solo exista el personal.
+- **Cierre**: al cambiar de espacio no aparece ni un dato del anterior en ningún momento intermedio.
+- **Se ejecuta junto a**: S-04.3.
+
+### U-04.5 — UI de Cuentas 🎨 · `L`
+- **Entrada**: el Figma **no contiene este módulo**, así que manda el anexo §8.3. Lista con total del espacio, cuentas agrupadas por tipo o en orden del usuario, nombre/tipo/saldo/moneda e indicador de si entra en el total, CTA "Agregar cuenta" y archivadas fuera de la lista principal accesibles por filtro; formulario con nombre, tipo (efectivo, corriente, ahorro, billetera), saldo inicial, color e icono opcionales e incluir en total; detalle con saldo y periodo, acciones "Registrar movimiento" y "Transferir", historial filtrado, y editar/archivar en menú secundario; pantalla de transferencia con monto, origen, destino, fecha y hora, y nota. `AccountCard` según el contrato del §6.2.
+- **Salida**: primer módulo completo construido sobre tokens y primitivas.
+- **Cierre**: origen y destino no pueden coincidir; transferir no cambia el patrimonio total; las cuentas archivadas siguen visibles en históricos pero no en selecciones nuevas; no se ofrecen tarjetas de crédito.
+- **Se ejecuta junto a**: S-04.4 y S-04.5.
+
+## PR-05 · Movimientos
+
+### U-05.1 — Reestructura de navegación · `M`
+- **Entrada**: adoptar los cuatro tabs del anexo §4.1 — Inicio (`home`), Movimientos (`transactions`), Plan (`planning`) y Reportes (`reports`); renombrar el tab de Transacciones a Movimientos; mover Configuración fuera de la barra inferior al menú de perfil/espacio; registrar las rutas secundarias del §4.2 (lista y detalle de cuentas, crear/editar cuenta, transferir, crear/editar y detalle de movimiento, filtros como bottom sheet). **No** se añade una quinta tab para Cuentas: se abren desde el saldo de Inicio, el selector del formulario y el menú del espacio.
+- **Salida**: arquitectura de información capaz de recibir obligaciones, presupuestos y metas sin saturar la barra.
+- **Cierre**: ninguna ruta queda huérfana ni duplicada; la decisión de fuente única de verdad de navegación (Expo Router vs React Navigation) queda documentada en la ADR de S-00.5.
+
+### U-05.2 — Lista de Movimientos 🎨 · `L`
+- **Nodos**: `14:711`, `16:261`, `16:447`, `16:565`.
+- **Entrada**: encabezado con periodo y búsqueda; segmentos Todos, Ingresos, Gastos y Transferencias con scroll horizontal si no caben; chips activos de cuenta, categoría, miembro y estado; orden etiquetado como "Más recientes" y "Más antiguos" en vez de "ascendente/descendente" — y sin los errores de copy "Ascendete"/"Descendiente"; lista virtualizada agrupada por fecha; fila con nombre, cuenta/categoría, fecha, monto y tipo, sin truncar por cantidad de caracteres (`numberOfLines` y `ellipsizeMode`).
+- **Salida**: la lista deja de ser un `ScrollView` con filtros recalculados por render.
+- **Cierre**: el FAB no tapa la última fila ni la navegación; abrir el menú de una fila **no** activa el detalle de esa fila; las cifras coinciden con detalle y reportes.
+- **Se ejecuta junto a**: S-05.6.
+
+### U-05.3 — Formulario de movimiento v2 🎨 · `L`
+- **Entrada**: orden del anexo §8.4 — selector gasto/ingreso/transferencia primero, porque cambia el resto del formulario; monto con `AmountField`; cuenta origen/destino según tipo; categoría cuando aplique; fecha y hora; comercio/pagador opcional; naturaleza fija/variable solo para gasto; nota; y "Hacer recurrente" creando una regla separada. Aplicar las reglas de formulario del §7.2: mostrar solo campos aplicables en vez de deshabilitar bloques sin explicación, CTA sticky que se mueve con el teclado y respeta safe area, foco al primer error anunciado al lector de pantalla, **no** seleccionar cuenta ni categoría en silencio (sugerir recientes), guardar el valor canónico y no la cadena formateada, y confirmar antes de abandonar con cambios.
+- **Salida**: un formulario que no comparte pantalla con el listado y que corresponde al modelo v2.
+- **Cierre**: una transferencia no ofrece categoría; el teclado nunca cubre el CTA ni el error; un fallo de mutación conserva los valores.
+- **Se ejecuta junto a**: S-05.5.
+
+### U-05.4 — Detalle de movimiento · `M`
+- **Entrada**: sustituir el modal reducido de "nota" por una ruta o sheet de detalle real que muestre tipo, estado, monto, cuenta, categoría, fecha, autor y entidad vinculada; acciones duplicar, editar y anular según las reglas del dominio; una transferencia muestra `Origen → Destino` y no usa categoría.
+- **Salida**: trazabilidad visible por movimiento.
+- **Cierre**: las acciones de la fila y del detalle no compiten entre sí; anular pide confirmación con la consecuencia explicada.
+- **Se ejecuta junto a**: S-05.7.
+
+### U-05.5 — Filtros en bottom sheet 🎨 · `M`
+- **Entrada**: conservar el patrón de bottom sheet del Figma para el filtro de categorías, añadiendo contador de filtros activos, acción "Limpiar", un único modelo de aplicación (al confirmar **o** inmediato, nunca ambos mezclados) y búsqueda cuando haya más de doce opciones; retirar el popover flotante para listas largas; `FilterChip` con estado seleccionado, contador y acción de limpiar.
+- **Salida**: filtros usables con muchas categorías y muchas cuentas.
+- **Cierre**: el filtro persiste solo dentro de su espacio y periodo; abrir el sheet con cero resultados posibles sigue siendo comprensible.
+
+## PR-06 · Plan y obligaciones
+
+### U-06.1 — Plan: navegación y listado 🎨 · `L`
+- **Nodos**: `17:1066`, `17:1309`.
+- **Entrada**: transformar `Pagos` en `Plan` con segmentos progresivos Obligaciones, Presupuestos y Metas, mostrando solo los disponibles por feature flag; resumen con vencido, vence esta semana y total próximo; grupos Vencidas, Próximas, Futuras, Pagadas y Omitidas; CTA "Agregar obligación"; `BillCard` con nombre, monto, fecha de vencimiento, estado textual con icono, cuenta prevista y categoría, y acción "Marcar pagado" cuando corresponda. Separar definitivamente formulario y listado, que hoy conviven en la misma pantalla.
+- **Salida**: la pantalla responde "qué debo y cuándo" en el primer scroll.
+- **Cierre**: `PaymentCard` retirado; ninguna tarjeta muestra `createdAt` como si fuera el vencimiento.
+- **Se ejecuta junto a**: S-06.3.
+
+### U-06.2 — Formulario de obligación y estados 🎨 · `M`
+- **Entrada**: formulario con los nueve campos del anexo §8.5, con los campos de recurrencia condicionados a la repetición elegida y recordatorios múltiples; `StatusBadge` implementando la tabla de estados: Programado (neutral), Vence hoy (warning), Vencido (negative), Pagado (positive), Omitido (muted) — cada uno con texto e icono, nunca solo color.
+- **Salida**: estado de una obligación legible de un vistazo y accesible.
+- **Cierre**: editar nombre o nota no reabre un pago; la UI cambia de estado **solo después** de confirmar la mutación, no de forma optimista.
+- **Se ejecuta junto a**: S-06.4.
+
+### U-06.3 — Confirmaciones y acciones destructivas · `M`
+- **Entrada**: `ConfirmDialog` según el anexo §7.3 — `Eliminar` deja de compartir jerarquía visual con `Editar` en un popover genérico; para históricos financieros se prefiere anular, cancelar o archivar; la confirmación nombra el elemento y explica la consecuencia; el CTA destructivo usa texto explícito ("Archivar cuenta", "Anular movimiento", "Deshacer pago"). Aplicar al deshacer pago de S-06.5.
+- **Salida**: ninguna acción irreversible a un solo tap.
+- **Cierre**: recorrido de todas las acciones destructivas existentes verificando que ninguna se ejecuta sin confirmación nombrada.
+- **Se ejecuta junto a**: S-06.5.
+
+---
+
+# Bloque 2 · Valor accionable
+
+### U-07.1 — Permisos y recordatorios 🎨 · `M`
+- **Entrada**: explicar el beneficio **en contexto** antes de solicitar permiso de notificaciones; si está denegado, conservar la obligación y mostrar cómo abrir Ajustes; sustituir el "Generar alerta" genérico por offsets concretos seleccionables ("7 días antes", "3 días antes", "El mismo día"); estado de permiso visible en Configuración.
+- **Salida**: la UI deja de prometer una alerta que no ocurre.
+- **Cierre**: denegar el permiso no impide crear ni gestionar obligaciones; ningún texto afirma que la alerta está activa cuando no lo está.
+- **Se ejecuta junto a**: S-07.3.
+
+### U-08.1 — UI de presupuestos 🎨 · `M`
+- **Entrada**: módulo ausente del Figma; manda el anexo §8.6. Resumen de presupuesto total y por categoría; `BudgetCard` con gastado, límite, restante, ritmo y estado; el progreso incluye **texto**, no solo barra y color; "En riesgo" compara el gasto contra el ritmo esperado del periodo, no contra el límite absoluto; tocar una categoría abre Movimientos con los filtros aplicados; formulario con periodo, alcance total/categoría, categoría condicional, límite y repetir mensualmente.
+- **Salida**: presupuestos legibles sin depender del color.
+- **Cierre**: el drill-down abre exactamente el conjunto que produjo la cifra; el estado se entiende con texto ampliado y sin percibir color.
+- **Se ejecuta junto a**: S-08.3.
+
+### U-09.1 — Inicio: jerarquía accionable 🎨 · `L`
+- **Nodos**: `18:2003`, `18:2136` — como referencia de **identidad**, no como contrato de datos.
+- **Entrada**: reordenar según el anexo §8.2 — selector de espacio y periodo, `Saldo en cuentas` con acceso "Ver cuentas", resumen del mes (ingresos, gastos, neto, tasa de ahorro), obligaciones vencidas o próximas con acción, presupuestos en riesgo, meta prioritaria, movimientos recientes y máximo dos insights. El donut deja de ser el bloque dominante y puede sustituirse por cuatro métricas más una visual compacta; "Saldo disponible" se renombra a "Saldo en cuentas"; los recientes se alimentan en orden descendente mostrando cuenta/categoría; la alerta roja se reserva para vencido o error real y "vence pronto" usa warning; el FAB abre un action sheet accesible con "Registrar gasto", "Registrar ingreso" y "Transferir"; el scrim se mantiene consistente sin volver ilegible el contexto.
+- **Salida**: Inicio pasa de resumen histórico a pantalla de decisión.
+- **Cierre**: cada cifra indica espacio y periodo; cada tarjeta accionable navega con los filtros correctos; no se presenta información histórica como saldo bancario.
+- **Se ejecuta junto a**: S-09.2.
+
+### U-09.2 — MetricCard, AttentionCard y empty state progresivo · `M`
+- **Entrada**: `MetricCard` (etiqueta, valor, delta y contexto de periodo, con drill-down opcional) y `AttentionCard` sustituyendo a `NotificationCard`, que hoy solo comunica urgencia roja y no define acción — el nuevo lleva tono, estado y CTA explícito; empty state progresivo del §8.2: bienvenida breve, CTA "Crear primera cuenta" y, una vez creada, "Registrar primer movimiento", **sin** mostrar gráficos con ceros ficticios; skeletons de Inicio con la forma aproximada del contenido y sin saltos fuertes de layout.
+- **Salida**: un usuario nuevo sabe qué hacer primero.
+- **Cierre**: con cero datos no aparece ningún gráfico ni cifra inventada.
+- **Se ejecuta junto a**: S-09.4.
+
+### U-10.1 — Reportes: estructura y carga progresiva 🎨 · `L`
+- **Nodo**: `18:2173`.
+- **Entrada**: la pantalla actual mezcla resumen, cuatro periodos, gráfico radial, tarjetas de categoría, artículos y exportación. Reestructurar según el anexo §8.7: filtros persistentes arriba, resumen (ingreso, gasto, neto, tasa de ahorro), comparación contra periodo anterior, tendencia mensual **no apilada**, gasto por categoría con lista textual equivalente, fijo/recurrente contra variable, y presupuesto planeado contra real. Retirar "Presupuesto mensual" alimentado con ingresos, "Te podría interesar", el `Lorem ipsum` y el botón "Descargar reporte" mientras la exportación no exista; reducir la altura inicial cargando bloques progresivamente.
+- **Salida**: reportes que responden preguntas en vez de ocupar pantalla.
+- **Cierre**: funciona sin datos, con una sola categoría y con valores extremos; no se generan consejos financieros editoriales sin fuentes.
+- **Se ejecuta junto a**: S-10.2.
+
+### U-10.2 — AccessibleChart · `M`
+- **Entrada**: componente de gráfico que recibe datos ya normalizados más un resumen textual equivalente, con título, periodo, leyenda y valores; drill-down al tocar una barra o categoría que abre Movimientos filtrados; labels de eje que no se recortan con texto ampliado; sin depender únicamente de verde/rojo.
+- **Salida**: todo gráfico de la app tiene alternativa textual, requisito del §20 del plan principal.
+- **Cierre**: el resumen textual y el gráfico usan **el mismo selector de datos**, de modo que no puedan divergir.
+
+### U-10.3 — UI de metas 🎨 · `M`
+- **Entrada**: módulo ausente del Figma; manda el anexo §8.6. Lista de metas activas, pausadas y completadas; `GoalCard` con progreso, monto faltante y fecha objetivo; aportar se vincula a una transferencia o contribución auditable, nunca a un contador suelto; eliminar una meta no elimina dinero ni movimientos, y el copy debe dejarlo claro.
+- **Salida**: metas que no duplican saldo visualmente.
+- **Cierre**: la suma de aportes coincide con las transferencias reales a la cuenta vinculada.
+- **Se ejecuta junto a**: S-10.3.
+
+---
+
+# Bloque 3 · Colaboración
+
+### U-11.1 — Espacios: miembros e invitaciones 🎨 · `L`
+- **Entrada**: módulo ausente del Figma; manda el anexo §8.9. Pantallas de selector de espacio (ampliando U-04.4), crear hogar, miembros y roles, invitar miembro, solicitudes/invitaciones, y transferir propiedad o salir.
+- **Salida**: colaboración administrable sin recurrir a soporte.
+- **Cierre**: cambiar rol o retirar a un miembro requiere confirmación nombrada; el flujo de invitación no expone correos de otros usuarios.
+- **Se ejecuta junto a**: S-11.3.
+
+### U-11.2 — UI por rol · `M`
+- **Entrada**: `viewer` ve datos y filtros pero no FAB ni acciones de edición; `editor` no ve controles exclusivos del owner; el rol se muestra junto a cada miembro; los movimientos compartidos muestran autor o pagador cuando aporte contexto; **el espacio personal nunca aparece mezclado en listas del hogar**.
+- **Salida**: la UI refleja los permisos que las reglas ya imponen — sin sustituirlas, porque la UI no es un límite de seguridad.
+- **Cierre**: recorrido completo con cuenta `viewer` sin encontrar un control de escritura; ningún dato del espacio personal visible desde el hogar.
+- **Se ejecuta junto a**: S-11.1 y S-11.4.
+
+### U-12.1 — Splits y liquidaciones 🎨 · `L`
+- **Entrada**: módulo ausente del Figma; manda el anexo §8.10. Solo dentro de espacios `group`, sin mezclar el balance "quién debe a quién" con el presupuesto familiar; crear gasto compartido con pagador, monto, participantes y reparto; modos partes iguales o montos exactos; **validación de suma restante en tiempo real** mientras se edita; resumen por persona y sugerencias de liquidación; liquidar crea un registro y no altera el gasto original.
+- **Salida**: repartos que el usuario entiende mientras los escribe.
+- **Cierre**: el formulario impide guardar mientras la suma no cierre, mostrando cuánto falta o sobra.
+- **Se ejecuta junto a**: S-12.2 y S-12.3.
+
+---
+
+# Bloque 4 · Publicación
+
+### U-13.1 — Decisión de tema definitiva · `L`
+- **Entrada**: resolver el bloqueador del anexo §5.1 — o se implementa un **light mode completo** con tokens semánticos, o se fuerza dark de forma explícita. Está prohibido publicar con `userInterfaceStyle: automatic` mientras solo exista paleta dark, y está prohibido un light mode parcial por inversión automática de colores.
+- **Salida**: la app se ve como se diseñó en cualquier configuración del sistema.
+- **Cierre**: con el sistema en claro y en oscuro, la app se ve correcta en ambos. Si se eligió forzar dark, `app.config.ts` lo refleja y la decisión queda en una ADR.
+- **Nota**: si se opta por light mode completo, esta sesión se parte en `U-13.1a` (tokens light y validación de contraste) y `U-13.1b` (barrido de pantallas).
+
+### U-13.2 — Responsive y dispositivos · `M`
+- **Entrada**: validar 320×568, 360×800, 390×844 y 430×932 según el anexo §9.1, más tablet si `supportsTablet` sigue activo; eliminar todo `width: 430`, posición absoluta de pantalla y altura derivada del mockup detectados en U-00.2, sustituyéndolos por ancho disponible, safe areas y un `maxWidth` razonable para formularios en tablet; verificar keyboard avoidance en todos los formularios, CTA siempre accesible sin cubrir el último campo, insets inferiores en sheets y navegación, y scroll al campo enfocado al abrir el teclado.
+- **Salida**: la app deja de asumir el ancho del mockup.
+- **Cierre**: capturas de los cuatro tamaños sin recortes ni solapamientos; o tablet probada, o `supportsTablet` desactivado.
+
+### U-13.3 — Accesibilidad end-to-end · `L`
+- **Entrada**: aplicar el anexo §9.3 sobre toda la app — targets de 48 dp, escalado de texto sin cortar montos, tabs ni cards, label y hint en FAB, menús, icono de ojo, orden, filtros y gráficos, orden de lectura igual a la jerarquía visual, estado seleccionado comunicado con `accessibilityState`, errores anunciados y asociados al campo, charts con resumen textual y navegación alternativa, y estado financiero expresado con texto o icono además del color. Probar VoiceOver y TalkBack en los flujos críticos.
+- **Salida**: la app es utilizable con lector de pantalla y texto ampliado.
+- **Cierre**: los nueve flujos del anexo §12.2 recorridos con lector de pantalla activo sin bloqueos.
+- **Relación**: es el mismo barrido que S-13.5; ejecutar como una sola sesión conjunta y no duplicar el trabajo.
+
+### U-13.4 — QA visual y evidencia · `M`
+- **Entrada**: aplicar la matriz del anexo §12.3 a todas las pantallas tocadas — Android e iOS cuando el componente nativo difiera, 360 y 430 px, texto al 100 % y ampliado, con datos/vacío/loading/error, teclado abierto en formularios y offline en pantallas remotas; consolidar la evidencia del §12.4 por PR (nodo Figma de referencia, captura antes/después, desviaciones intencionales, estado de accesibilidad y tamaños probados, copys nuevos o corregidos, componentes nuevos y reemplazados); ejecutar los nueve flujos del §12.2.
+- **Salida**: expediente visual completo para revisión de tiendas.
+- **Cierre**: ninguna pantalla del inventario queda sin capturar en sus estados; ninguna desviación frente a Figma queda sin justificar.
+- **Se ejecuta junto a**: S-13.7.
+
+---
+
+## 4. Contrato UI de las sesiones `S-` que tocan pantalla
+
+Sesiones del track de dominio que **no** tienen sesión `U-` propia pero cuyo cierre incorpora requisitos del anexo.
+
+| Sesión `S-` | Qué añade el anexo | Referencia |
+| --- | --- | --- |
+| S-00.3 | Los tests puros de Home y Reportes deben cubrir también el caso "sin datos" y "una sola categoría" | §8.7 |
+| S-01.2 … S-01.6 | Smoke visual contra los snapshots de U-00.1 tras cada salto; no cambiar estilos salvo incompatibilidad | §11 |
+| S-02.2 | Los estados de error de carga usan `ErrorState`/`OfflineBanner` de U-02.2, no texto suelto | §7.1 |
+| S-02.5 | Los hotfixes de Home no rediseñan: corrigen dato y etiqueta; el rediseño es U-09.1 | §11 |
+| S-03.2 | `permission-denied` se mapea a mensaje entendible, nunca a estado vacío | §11 |
+| S-04.1 | `formatMoney` alimenta `AmountField`; el valor canónico nunca se pierde al formatear | §5.2, §6.2 |
+| S-05.6 | Ids estables, `numberOfLines`/`ellipsizeMode` en vez de truncar por longitud | §5.2, §8.4 |
+| S-06.5 | El feedback de "Marcar pagado" no es optimista: la UI cambia tras confirmar | §8.5 |
+| S-08.2 | El estado `atRisk` que calcula el selector debe ser expresable en texto, no solo en color | §8.6 |
+| S-09.1 | `buildDashboard` entrega también el resumen textual que consumirá `AccessibleChart` | §6.2 |
+| S-11.1 | La UI por rol de U-11.2 no sustituye a las reglas: es capa de usabilidad | §8.9 |
+| S-13.5 | Se fusiona con U-13.3; ejecutar una sola vez | §9.3 |
+
+## 5. Cobertura del anexo
+
+| § del anexo | Contenido | Dónde se ejecuta |
+| --- | --- | --- |
+| 1, 1.1 | Función y precedencia | §1 y §1.2 de este documento |
+| 2, 2.1, 2.2 | Auditoría e inventario Figma | Ya ejecutado por el anexo; cierra la S-00.6 original |
+| 2.3, 2.4 | Identidad y deuda | §2 de este documento, aplicable a toda sesión `U-` |
+| 3 | Veredicto de UI/UX | Orden del track: fundamentos antes que pantallas |
+| 4.1, 4.2 | Navegación y rutas | U-05.1, U-06.1 |
+| 4.3 | Selector de espacio | U-04.4, ampliado en U-11.1 |
+| 5.1 | Tema y color | U-04.1; decisión definitiva en U-13.1 |
+| 5.2 | Tipografía | U-04.1 (`Typography` con arrays de estilos) |
+| 5.3 | Espaciado, radios y superficies | U-04.1, U-04.2 |
+| 5.4 | Iconografía | U-04.2 (48 dp), U-02.3 (catálogo en vez de emojis) |
+| 5.5 | Movimiento | U-04.2 |
+| 6.1 | Primitivas obligatorias | U-02.2 (estados), U-04.2 (layout/acción), U-04.3 (campos), U-06.3 (`ConfirmDialog`) |
+| 6.2 | Componentes financieros | U-04.5, U-05.2, U-06.1, U-08.1, U-09.2, U-10.2, U-10.3 |
+| 6.3 | Estados por componente | Criterio de cierre de U-04.2 y U-04.3 |
+| 6.4 | Deuda en componentes actuales | Inventariada en U-00.2; migrada por módulo, sin reescritura masiva |
+| 7.1 | Carga, vacío, error y offline | U-02.2 |
+| 7.2 | Formularios | U-05.3, replicado en U-06.2, U-08.1, U-12.1 |
+| 7.3 | Acciones destructivas | U-06.3 |
+| 8.1 | Autenticación | U-02.1 |
+| 8.2 | Inicio | U-09.1, U-09.2 |
+| 8.3 | Cuentas | U-04.5 |
+| 8.4 | Movimientos | U-05.2, U-05.3, U-05.4, U-05.5 |
+| 8.5 | Obligaciones | U-06.1, U-06.2, U-07.1 |
+| 8.6 | Presupuestos y metas | U-08.1, U-10.3 |
+| 8.7 | Reportes | U-10.1, U-10.2 |
+| 8.8 | Configuración y categorías | U-02.3 |
+| 8.9 | Espacios familiares | U-11.1, U-11.2 |
+| 8.10 | Gastos entre amigos | U-12.1 |
+| 9.1, 9.2 | Tamaños, teclado y safe areas | U-13.2, con `ScreenScaffold` desde U-04.2 |
+| 9.3 | Accesibilidad | U-13.3, con criterios por sesión desde U-04.2 |
+| 10 | Arquitectura UI en React Native | U-04.1 (theme), U-04.2/U-04.3 (`shared/components`), y `features/*/ui` por módulo |
+| 11 | Integración con los PR | §3 y §4 de este documento |
+| 12.1, 12.2, 12.3, 12.4 | Pruebas y QA visual | U-00.1 (baseline), U-13.4 (matriz y evidencia) |
+| 13 | Terminado para UI | §6 de este documento |
+| 14 | Fuera de alcance | Respetado: ninguna sesión rediseña marca, crea light parcial ni añade gráficos sin pregunta |
+| 15, 16 | Checklist y prompt | §2 de `SESIONES_POTENCIACION_EASY_EXPENSES.md` (reglas de sesión) |
+| 17 | Decisión final | Recogida en §1.2 |
+
+## 6. Criterio de cierre adicional para sesiones `U-`
+
+Además de la barra de validación general (`tsc`, lint, tests, `expo export`), toda sesión que toque pantalla debe cumplir **los once criterios del anexo §13** ("Criterios globales de terminado para UI") y adjuntar la evidencia del **anexo §12.4**. No se reproducen aquí para que no puedan divergir: se leen del anexo en cada cierre.
+
+Esto aplica igual a las sesiones `S-` que toquen pantalla, no solo a las `U-`.
+
+## 7. Arranque del track UI
+
+1. **U-00.1** — baseline visual, junto a S-00.3. Es lo que protege todo lo demás.
+2. **U-00.2** — auditoría de deuda visual en código; produce el backlog de U-04.1 y U-13.2.
+3. Con PR-02: **U-02.1**, **U-02.2**, **U-02.3**, intercaladas con S-02.2 a S-02.4.
+4. Con PR-04: **U-04.1** primero y sin excepciones. Ninguna pantalla nueva antes de que existan los tokens.
+
+---
+
+Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, tras cerrar S-00.5 y todo PR-01/PR-02/PR-03 de dominio).

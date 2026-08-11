@@ -1,0 +1,129 @@
+import { Timestamp } from "firebase/firestore";
+import {
+  asDate,
+  currencyStringToNumber,
+  getCategoryTransaction,
+  toDate,
+  toOptionalDate,
+  transformToCurrency,
+} from "./index";
+import { Category } from "../models/Category";
+
+describe("transformToCurrency", () => {
+  it("formatea dígitos como pesos colombianos sin decimales", () => {
+    expect(transformToCurrency("1000")).toContain("1.000");
+  });
+
+  it("descarta todo lo que no sea dígito antes de formatear", () => {
+    expect(transformToCurrency("$ 12.345 COP")).toContain("12.345");
+  });
+
+  it("devuelve cadena vacía si no hay dígitos", () => {
+    expect(transformToCurrency("abc")).toBe("");
+    expect(transformToCurrency("")).toBe("");
+  });
+
+  it("formatea cero explícitamente", () => {
+    expect(transformToCurrency("0")).toContain("0");
+  });
+});
+
+describe("currencyStringToNumber", () => {
+  it("es la inversa de transformToCurrency para un mismo monto", () => {
+    const formatted = transformToCurrency("125000");
+    expect(currencyStringToNumber(formatted)).toBe(125000);
+  });
+
+  it("ignora separadores de miles y símbolo de moneda", () => {
+    expect(currencyStringToNumber("$ 1.234.567")).toBe(1234567);
+  });
+});
+
+describe("toDate", () => {
+  it("devuelve el mismo Date si ya es un Date", () => {
+    const date = new Date("2026-01-15T00:00:00.000Z");
+    expect(toDate(date)).toBe(date);
+  });
+
+  it("convierte un Timestamp de Firestore a Date preservando el instante", () => {
+    const date = new Date("2026-03-10T12:00:00.000Z");
+    const timestamp = Timestamp.fromDate(date);
+
+    const result = toDate(timestamp);
+
+    expect(result).toBeInstanceOf(Date);
+    expect(result.getTime()).toBe(date.getTime());
+  });
+
+  it("lanza error si no recibe Timestamp ni Date", () => {
+    expect(() => toDate("2026-01-01" as unknown as Date)).toThrow(
+      "toDate: se esperaba Timestamp o Date"
+    );
+  });
+});
+
+describe("toOptionalDate", () => {
+  it("convierte un Timestamp a Date", () => {
+    const date = new Date("2026-05-01T00:00:00.000Z");
+    const timestamp = Timestamp.fromDate(date);
+
+    expect(toOptionalDate(timestamp)?.getTime()).toBe(date.getTime());
+  });
+
+  it("deja pasar un Date sin modificarlo", () => {
+    const date = new Date();
+    expect(toOptionalDate(date)).toBe(date);
+  });
+
+  it("deja pasar null y undefined sin lanzar", () => {
+    expect(toOptionalDate(null)).toBeNull();
+    expect(toOptionalDate(undefined)).toBeUndefined();
+  });
+});
+
+describe("asDate", () => {
+  it("deja pasar un Date sin modificarlo", () => {
+    const date = new Date();
+    expect(asDate(date)).toBe(date);
+  });
+
+  it("convierte un string ISO a Date preservando el instante", () => {
+    const iso = "2026-07-04T08:30:00.000Z";
+    expect(asDate(iso).getTime()).toBe(new Date(iso).getTime());
+  });
+});
+
+describe("getCategoryTransaction", () => {
+  const categories: Category[] = [
+    {
+      id: "cat-1",
+      name: "Transporte",
+      type: "Gasto",
+      icon: "directions-car",
+      color: "#000",
+    },
+    {
+      id: "cat-2",
+      name: "Salario",
+      type: "Ingreso",
+      icon: "work",
+      color: "#000",
+    },
+  ];
+
+  it("devuelve el nombre de la categoría cuando el id existe", () => {
+    expect(getCategoryTransaction("cat-1", categories)).toBe("Transporte");
+  });
+
+  it("devuelve 'Sin categoría' cuando el id no existe", () => {
+    expect(getCategoryTransaction("no-existe", categories)).toBe(
+      "Sin categoría"
+    );
+  });
+
+  it("devuelve 'Sin categoría' si categories no es un array", () => {
+    expect(
+      getCategoryTransaction("cat-1", undefined as unknown as Category[])
+    ).toBe("Sin categoría");
+  });
+});

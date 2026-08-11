@@ -70,7 +70,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
         useNativeDriver: true,
       }).start();
     }
-  }, [dropdownVisible]);
+  }, [dropdownVisible, dropdownAnim]);
 
   const toggleDropdown = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);

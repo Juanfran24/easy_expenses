@@ -27,7 +27,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const loadCategories = useStore((state) => state.loadCategories);
   const loadTransactions = useStore((state) => state.loadTransactions);
   const loadPayments = useStore((state) => state.loadPayments);
-  const store = useStore((state) => state);
 
   useEffect(() => {
     const checkLoginState = () => {
@@ -47,17 +46,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             }
           } else {
             setUser(null);
-            store.reset();
+            useStore.getState().reset();
           }
           setIsLoading(false);
         });
-      } catch (error) {
+      } catch {
         setError("Error checking login state");
         setIsLoading(false);
       }
     };
     checkLoginState();
-  }, [user]);
+  }, [user, loadCategories, loadPayments, loadTransactions]);
 
   const handleRegister = async (
     email: string,
@@ -156,7 +155,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await signOut(auth);
       setUser(null);
       setUnverifiedEmail(null);
-      store.reset();
+      useStore.getState().reset();
     } catch (error) {
       setError(getErrorMessage(error));
     }

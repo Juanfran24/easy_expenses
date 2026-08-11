@@ -1,0 +1,772 @@
+# Easy Expenses: desglose por sesiones de trabajo
+
+Documento operativo derivado de [PLAN_POTENCIACION_EASY_EXPENSES_DEV.md](PLAN_POTENCIACION_EASY_EXPENSES_DEV.md) (v1.0, 2026-08-09).
+
+> **Orden de lectura obligatorio al iniciar cualquier sesión**
+> 1. [PLAN_POTENCIACION_EASY_EXPENSES_DEV.md](PLAN_POTENCIACION_EASY_EXPENSES_DEV.md) — qué construir, en qué orden y con qué modelo.
+> 2. [ANEXO_UI_UX_EASY_EXPENSES_DEV.md](ANEXO_UI_UX_EASY_EXPENSES_DEV.md) — **fuente de verdad visual**: cómo presentarlo, operarlo y validarlo en pantalla. Obligatorio antes de tocar cualquier pantalla o componente.
+> 3. Este documento y [SESIONES_UI_EASY_EXPENSES_DEV.md](SESIONES_UI_EASY_EXPENSES_DEV.md) — cuándo se hace cada cosa.
+>
+> Los documentos de sesiones **agendan**; no definen. Si un dato de dominio contradice al plan principal, o un dato visual contradice al anexo, mandan esos y el documento de sesiones se corrige.
+
+Ese documento define **qué** hacer y **por qué**, organizado en 14 PRs. Este documento define **en qué orden ejecutarlo sesión por sesión**, siguiendo la misma metodología ya usada en [plan-easyExpenses.prompt.md](plan-easyExpenses.prompt.md).
+
+**70 sesiones** repartidas en 5 bloques. Ninguna sesión inventa alcance nuevo: todo sale del documento fuente.
+
+---
+
+## 1. Cómo leer este documento
+
+- **Identificador `S-PP.N`**: `PP` es el número de PR del §13 del plan fuente; `N` es la sesión dentro de ese PR. Ejemplo: `S-04.3` = tercera sesión del PR-04.
+- Esta numeración **no** se mezcla con las fases de `plan-easyExpenses.prompt.md` (Fase 1, Sesión 2.1, etc.). Ver §4 para el mapeo entre ambos.
+- Un PR se cierra cuando **todas** sus sesiones están cerradas y se cumplen los criterios de aceptación del §13 del plan fuente.
+- **Tamaño**: `S` = media jornada o menos · `M` = una jornada · `L` = puede requerir dos sesiones; si se parte, usar sufijo (`S-05.4a`, `S-05.4b`).
+- **Compuertas**:
+  - 🎨 = toca composición visual. Antes de editar hay que leer las secciones del **anexo UI/UX** que aplican al módulo y citar los nodos Figma correspondientes. La compuerta del §3 del plan (obtener acceso a Figma) **ya está cerrada**: el anexo auditó el archivo.
+  - 🔐 = requiere autorización explícita del usuario antes de ejecutar (despliegue, migración real, datos de producción).
+- **Sesiones `U-`**: el trabajo de UI que el anexo introduce y que no cabe dentro de una sesión de dominio está en [SESIONES_UI_EASY_EXPENSES_DEV.md](SESIONES_UI_EASY_EXPENSES_DEV.md), numerado `U-PP.N` y **dentro del mismo PR** que las sesiones `S-`, no en una secuencia paralela.
+
+## 2. Reglas de sesión
+
+Heredadas de `plan-easyExpenses.prompt.md` y del §2 del plan fuente.
+
+**Cada sesión debe cerrar con uno de estos resultados**:
+1. Un cambio técnico concreto terminado.
+2. Una validación ejecutada y sin regresiones.
+3. Un riesgo nuevo identificado y documentado.
+
+Si no puede cerrar su objetivo, termina con el siguiente paso explícito y el archivo o área responsable.
+
+**Al abrir una sesión**:
+1. Confirmar `git status` y commitear por separado el trabajo pendiente de la sesión anterior. Nunca mezclar dos sesiones en un commit.
+2. Confirmar HEAD y leer el estado del PR en curso.
+3. **Leer el anexo UI/UX**: si la sesión toca pantalla o componente, abrir las secciones del anexo que gobiernan ese módulo (la ficha de cada sesión las cita) y los nodos Figma correspondientes, antes de editar. Si la sesión es puramente de dominio, datos o reglas, basta con confirmar que no toca pantalla.
+4. Inspeccionar los archivos afectados antes de editar.
+5. Escribir o actualizar las pruebas que fallan por el problema, antes del fix.
+
+**Barra de validación al cerrar** (adaptada por bloque):
+
+| Validación | Desde | Nota |
+| --- | --- | --- |
+| `npx tsc --noEmit` → 0 errores | siempre | ya vigente |
+| `npm run lint` → 0 errores | siempre | ya vigente |
+| `npm run lint` → 0 **warnings** | desde S-00.2 | `--max-warnings=0` |
+| `npx expo export --platform android` | siempre | ya vigente |
+| `npm run test:ci` | desde S-00.1 | verde obligatorio |
+| `npm run test:rules` | desde S-03.2 | verde obligatorio |
+| `npx expo-doctor` | siempre en PR-01, luego por release | |
+| Smoke test en development build | PR-01, PR-07 y publicación | Expo Go no sirve para notificaciones |
+
+**Al cerrar**: actualizar este archivo con `(ejecutada YYYY-MM-DD)`, acciones realizadas, resultados de validación y riesgos, con el mismo formato de `plan-easyExpenses.prompt.md`. Commit propio de la sesión. No hacer push a `origin/DEV` salvo petición explícita.
+
+**Prohibiciones permanentes** (§2 del plan fuente): no desplegar reglas/índices/funciones ni borrar datos de Firebase sin confirmar proyecto y entorno; no ejecutar migración de producción sin exportación previa, `dry-run`, conteos de control y autorización; no combinar migración de datos, rediseño visual y actualización de Expo en un mismo PR.
+
+---
+
+## 3. Mapa general
+
+| Bloque | PR | Sesiones | Objetivo del bloque | Dependencia |
+| --- | --- | --- | --- | --- |
+| **0 · Base no negociable (P0)** | PR-00 | S-00.1 … S-00.6 | Red de seguridad sin cambiar producto | — |
+| | PR-01 | S-01.1 … S-01.7 | Salir del grafo obsoleto (Expo 52→57) | PR-00 |
+| | PR-02 | S-02.1 … S-02.5 | Auth, errores, config y hotfixes | PR-01 |
+| | PR-03 | S-03.1 … S-03.3 | Firebase versionado y seguridad v1 | PR-00 |
+| **1 · Modelo de dominio v2** | PR-04 | S-04.0 … S-04.6 | Money, Space y Accounts | PR-03 |
+| | PR-05 | S-05.1 … S-05.8 | Migración y transacciones v2 | PR-04 |
+| | PR-06 | S-06.1 … S-06.5 | Obligaciones v2 | PR-05 |
+| **2 · Valor accionable** | PR-07 | S-07.1 … S-07.4 | Recurrencias y notificaciones | PR-06 |
+| | PR-08 | S-08.1 … S-08.3 | Presupuestos | PR-05 |
+| | PR-09 | S-09.1 … S-09.4 | Home accionable | PR-04, PR-06, PR-08 |
+| | PR-10 | S-10.1 … S-10.4 | Reportes y metas | PR-08 |
+| **3 · Colaboración** | PR-11 | S-11.1 … S-11.4 | Espacios familiares | PR-09 |
+| | PR-12 | S-12.1 … S-12.3 | Gastos entre amigos | PR-11 |
+| **4 · Publicación** | PR-13 | S-13.1 … S-13.7 | Preparación de tiendas | PR-11 |
+
+Regla de oro del §21: **no empezar Home nuevo (PR-09) hasta que Accounts, Bills y Budget existan**, y no iniciar amigos (PR-12) antes de que familia (PR-11) esté estable.
+
+### Sesiones que pueden ir en paralelo
+
+- PR-03 no depende de PR-01/PR-02: si el upgrade de Expo se atasca, S-03.1 y S-03.2 avanzan igual.
+- El track UI corre intercalado, no en paralelo: cada sesión `U-` pertenece al mismo PR que las `S-` que la rodean. Ver el mapa de dependencias del §3.1 del documento de sesiones UI — `U-04.1` (tokens) es el cuello de botella real de todo el trabajo visual.
+- Las sesiones de migración `dry-run` (S-05.1) se pueden preparar mientras se cierra PR-04.
+
+---
+
+## 4. Relación con `plan-easyExpenses.prompt.md`
+
+El plan anterior sigue siendo el registro histórico de lo ejecutado. Su parte pendiente queda **absorbida** por este desglose:
+
+| Plan anterior | Estado | Equivalencia aquí |
+| --- | --- | --- |
+| Fase 1 (Sesiones 1.1–1.3) | Cerrada 2026-08-08 | No se repite |
+| Sesión 2.1 Tipado crítico | Cerrada 2026-08-08 | No se repite |
+| Sesión 2.2 Normalización de datos | Cerrada 2026-08-09 | No se repite. Su pendiente (ids `default-*`) se resuelve en **S-05.2** |
+| **Sesión 2.3 Firestore Security Rules** (planeada, no ejecutada) | Pendiente | **Sustituida por PR-03 completo (S-03.1 … S-03.3)**, que es más amplio: añade emulador, tests de reglas, índices y App Check |
+| Fase 3 Auth/sesión/persistencia | Pendiente | **S-02.1, S-02.2, S-02.3** |
+| Fase 4 Mejoras de valor | Pendiente | **PR-08, PR-09, PR-10** (presupuesto, resumen, metas) y **PR-11** (compartido) |
+| Fase 5 Preparación Play Store | Pendiente | **PR-13** (ampliado a App Store) |
+
+A partir de ahora, `plan-easyExpenses.prompt.md` se mantiene como archivo histórico y **este documento es el que se actualiza por sesión**.
+
+---
+
+# Bloque 0 · Base no negociable (P0)
+
+Objetivo: que ningún cambio posterior pueda romper datos o exponer información sin que alguien se entere.
+
+## PR-00 · Contrato de calidad y snapshot
+
+Objetivo: crear red de seguridad **sin cambiar producto**. Cero cambios funcionales visibles.
+
+### S-00.1 — Scripts de calidad y configuración de tests · `S` (ejecutada 2026-08-10)
+- **Entrada**: añadir a `package.json` los scripts `typecheck` (`tsc --noEmit`), `lint:ci`, `test:ci` (jest sin `--watchAll`), `test:rules` (placeholder hasta S-03.2) y `doctor`; el script `test` actual usa `jest --watchAll`, que no sirve en CI. Configurar `jest-expo` con separación de proyectos: pruebas puras de dominio (node) frente a componentes (jsdom/react-native).
+- **Salida**: comandos únicos y reproducibles para typecheck, lint, tests y doctor.
+- **Cierre**: los cinco scripts corren en local sin colgarse y `test:ci` sale con código 0 aunque aún no haya pruebas relevantes.
+
+**Acciones realizadas**:
+
+1. Cinco scripts nuevos en [package.json](package.json): `typecheck` (`tsc --noEmit`), `lint:ci`, `test:ci` (`jest --ci --passWithNoTests`), `test:rules` y `doctor` (`npx --yes expo-doctor`). El `test` local se deja como estaba (`jest --watchAll`): el problema no era ese script sino que no existía una variante no interactiva.
+2. `lint:ci` quedó como `eslint .` en vez de `expo lint`. Se verificó que ambos producen exactamente la misma salida (0 errores, 23 warnings), y `eslint` directo es el que admite `--max-warnings=0` sin depender de cómo `expo lint` reenvía argumentos. **S-00.2 añade ese flag**, no esta sesión: hoy fallaría por los 23 warnings preexistentes.
+3. Nuevo [jest.config.js](jest.config.js) con dos proyectos, y se retiró el bloque `"jest"` de `package.json` (dos configuraciones simultáneas hacen fallar a Jest):
+   - `domain` → preset `jest-expo/node`, entorno node, sin renderizado, para lógica pura (moneda, fechas, selectores, migraciones).
+   - `components` → preset `jest-expo` (React Native + `react-test-renderer`). No se usó `jest-expo/web`/jsdom porque la app es nativa; si alguna vez se prueba la salida web se añade un tercer proyecto.
+   - El enrutado es por extensión: `.test.ts` → dominio, `.test.tsx` → componentes. Una prueba de dominio no puede llevar JSX y una de componente sí, así que la regla no necesita mantenimiento manual.
+4. Nuevo [babel.config.js](babel.config.js) con `babel-preset-expo`. **No existía**, y sin él el proyecto `domain` no arrancaba: los presets `jest-expo/node`, `/ios` y `/android` sobrescriben el `configFile` que el preset raíz de jest-expo inyecta, así que sin config de Babel en el proyecto no transforman TypeScript (`SyntaxError: Cannot use import statement outside a module`). Se verificó en `@expo/metro-config/build/loadBabelConfig.js` que el default implícito de Metro cuando no hay config es exactamente `presets: [babel-preset-expo]`, de modo que el archivo hace explícito lo que ya ocurría y **no cambia el bundle** (confirmado por `expo export`).
+5. Nuevo [scripts/test-rules.js](scripts/test-rules.js): placeholder que imprime a qué sesión pertenece la implementación real (S-03.2, con `firestore.rules` de S-03.1 y el emulador) y sale con código 0. Sale en verde a propósito para no bloquear sesiones ajenas a seguridad; el propio script advierte que no verifica nada.
+6. Dos pruebas de smoke **de configuración, no de dominio**, una por proyecto, para demostrar que la separación funciona de verdad: [src/\_\_tests\_\_/jest-domain-project.test.ts](src/__tests__/jest-domain-project.test.ts) (importa y ejecuta código real de `src/utils` en entorno node y comprueba que no hay `document`) y [src/\_\_tests\_\_/jest-components-project.test.tsx](src/__tests__/jest-components-project.test.tsx) (renderiza un componente de React Native). Las pruebas reales de utilidades son S-00.3 y la baseline de componentes es U-00.1.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint` → **0 errores**, 23 warnings preexistentes (coincide con la línea base del §5 del plan; ningún warning nuevo introducido por esta sesión).
+3. `npm run lint:ci` → salida idéntica a `npm run lint`.
+4. `npm run test:ci` → **verde**: 2 suites, 3 pruebas, ambos proyectos ejecutados (`Ran all test suites in 2 projects`).
+5. `npm run test:rules` → código de salida 0 con el mensaje del placeholder.
+6. `npm run doctor` → **18/18 checks passed**.
+7. `npx expo export --platform android` → bundle sin errores (`entry-*.hbc`, 5.94 MB).
+
+Salida esperada:
+
+1. Comandos únicos y reproducibles para typecheck, lint, tests y doctor. → **Cumplido.**
+2. `test:ci` sale con código 0 sin colgarse. → **Cumplido** (`--passWithNoTests` cubre además el caso sin pruebas).
+3. Separación de proyectos de dominio y componentes. → **Cumplido y verificado en ejecución**, no solo declarado.
+
+**Riesgos y pendientes identificados**:
+
+1. **Metro debe reiniciarse una vez con caché limpia** (`npx expo start --clear`) para tomar el nuevo `babel.config.js`. No se hizo desde la sesión porque la consola de Metro la maneja el usuario. El resultado de la transformación es el mismo que el default implícito, así que no debería haber cambios visibles.
+2. **`test:rules` en verde es un falso positivo por diseño** hasta S-03.2. Cuando S-00.4 lo conecte a CI, debe quedar como paso condicional (ya está previsto en su ficha) para que nadie lea ese verde como "las reglas están probadas".
+3. **Los `.svg` no se transforman en Jest.** Verificado: un `import Icon from "...svg"` resuelve a `{ testUri: ... }` (el `assetFileTransformer` de jest-expo), no al componente que produce `react-native-svg-transformer` en Metro. Afecta a `ProviderButton`, `navigation/index.tsx` y `Landing`, que renderizan SVG. **Bloqueará U-00.1** (baseline visual) hasta añadir un `moduleNameMapper` o un transformer de SVG para pruebas. No se resolvió aquí por no adelantar configuración sin una prueba real que la justifique.
+4. **Bug menor fuera de alcance, documentado y no corregido**: el script `reset-project` de `package.json` apunta a `./scripts/reset-project.js`, pero el archivo está en `src/scripts/reset-project.js`, así que hoy falla. No bloquea nada; ahora que existe una carpeta `scripts/` en la raíz conviene decidir en S-00.5 si el script se mueve o se corrige la ruta.
+
+### S-00.2 — Lint a cero warnings · `S` (ejecutada 2026-08-10)
+- **Entrada**: corregir las 23 advertencias de ESLint (dependencias faltantes en hooks, variables sin uso); para cada `useEffect` con dependencias incompletas decidir explícitamente entre añadir la dependencia, memoizar la función o extraerla, sin silenciar con comentarios. Activar `--max-warnings=0` en `lint:ci`.
+- **Salida**: deuda de lint en cero y regresión imposible.
+- **Cierre**: `npm run lint:ci` → 0 errores y 0 warnings. Ningún `eslint-disable` nuevo sin justificación escrita en el propio código.
+
+**Acciones realizadas** (14 archivos, 23 warnings, agrupados por tipo de decisión):
+
+1. **`--max-warnings=0` activado** en `lint:ci` ([package.json](package.json)). De paso, se añadió `start:clear` (`expo start --clear`) para reinicios con caché limpia — no forma parte de esta sesión pero se pidió junto con ella.
+2. **Imports/variables muertas, borrado directo** (11 casos, sin efecto en runtime): `StyleSheet` en `DonutChartHome`; `AppTextInput` en `AppDateField`; `Text` en `AppRadio`; `Image` en `Landing` (solo aparecía en un bloque ya comentado); `id` desestructurado sin uso en `navigation/index.tsx`; `user` sin uso en `NewPassword`; `error` del catch en `AuthProvider` (cambiado a `catch {}`, ES2019 optional catch binding); y en `AppComboBox`, la cadena muerta `screenWidth`/`rightSpace`/`shouldAlignRight` — un heurístico de auto-alineación que quedó reemplazado por el prop explícito `dropdownAlign` y ya no alimentaba nada.
+3. **Otros dos fixes mecánicos sin relación con hooks**: `Array<T>` → `T[]` en `StackedBarChart` (regla `@typescript-eslint/array-type`, 3 ocurrencias) y `==` → `===` en `TransactionCard` (`eqeqeq`).
+4. **Refs de `Animated.Value` añadidas a deps** (`AppComboBox`: `fadeAnim`; `MultiSelect`: `dropdownAnim`) — `useRef(...).current` es estable durante todo el ciclo de vida del componente, así que añadirlas no cambia cuándo corre el efecto.
+5. **`navigation` añadida a deps** en `NewPassword` — `useNavigation()` de React Navigation devuelve una referencia estable; mismo razonamiento que el punto anterior.
+6. **Patrón `useStore.getState()` para acciones imperativas que no deben ser reactivas**, aplicado en `AuthProvider`, `Home` y `Transactions` — **no es un patrón nuevo**: ya lo usaba `Reports.tsx` (`handleDeleteTransaction`) antes de esta sesión. En los tres archivos había un `const store = useStore((state) => state)` que solo se usaba para invocar una acción (`store.reset()`, `store.loadTransactions()`); como esa selección captura el **objeto de estado completo**, cambia de referencia cada vez que *cualquier* campo del store cambia, así que añadirlo a un array de dependencias como pedía ESLint habría hecho que esos efectos se re-dispararan en bucle (en `AuthProvider`, además, dentro de una suscripción a `onAuthStateChanged`). Se sustituyó cada `store.<acción>()` por `useStore.getState().<acción>()` (acceso imperativo, no reactivo, sin necesidad de figurar en ninguna dependencia) y se retiró la variable `store`.
+   - `AuthProvider`: además se añadieron `loadCategories`, `loadPayments`, `loadTransactions` a las deps del efecto de sesión — son acciones definidas una sola vez dentro de `create()` en `store/index.ts` y ningún `set()` las reasigna, así que son referencias estables; añadirlas es un no-op real. La dependencia `[user]` **se dejó intacta**: es el bug ya documentado en el plan (§6.5, "el efecto depende de `user`") y su corrección real (unsubscribe, sacar `user` de las deps) es el alcance explícito de **S-02.1**, no de esta sesión de lint.
+   - `Home`: se envolvieron también `calculateBalanceAndChartData` y `getRecentTransactions` en `useCallback([])` (sus cuerpos solo leen su propio parámetro y llaman a setters de estado, ambos estables), porque `fetchTransactions` las referencia y ESLint las habría exigido igual en su array de dependencias. Efecto colateral positivo detectado durante el cambio: `fetchTransactions` leía `transactions` de un closure de render potencialmente desactualizado justo después de `await store.loadTransactions()`; ahora lee `useStore.getState().transactions` (fresco). El comportamiento visible no cambiaba antes porque la suscripción `useStore.subscribe` del mismo efecto ya corregía la UI en cuanto el store se actualizaba — se documenta como hallazgo menor, no como fix deliberado fuera de alcance.
+   - `Transactions`: mismo patrón, sin efectos colaterales adicionales (no había otras funciones que memoizar).
+7. **`Reports.tsx`** (el archivo con más warnings, 5):
+   - `selectedYear`/`setSelectedYear` (sin consumidores) y `currentMonthName` (nunca leído) se eliminaron. **Nota de coordinación**: la ficha de **S-10.1** describe como su propio trabajo "elimina el `selectedYear` fantasma que hoy no tiene consumidores" — ya está hecho por esta sesión de lint, así que S-10.1 no necesita repetirlo; su alcance real (el selector de periodo compartido de verdad) sigue intacto y pendiente.
+   - `monthNames`/`fullMonthNames` (arrays estáticos redefinidos en cada render) se subieron a constantes de módulo (`MONTH_NAMES`, `FULL_MONTH_NAMES`), lo que de paso resolvió el warning de `useMemo` que pedía `monthNames` en las deps de `barChartData` — una constante de módulo no necesita figurar en ningún array de dependencias.
+   - El efecto de carga inicial (`if (transactions.length === 0) ...`) leía `transactions`/`categories` reactivos de render. Cambiarlos por `useStore.getState().transactions.length`/`.categories.length` (mismo patrón del punto 6) resolvió el warning sin añadirlos a las deps: si se hubieran añadido como pedía ESLint, el efecto se re-dispararía cada vez que la longitud cambiara mientras la pantalla está montada (por ejemplo, si algo en otra pantalla vacía la lista de transacciones), lo que habría introducido recargas automáticas no existentes hoy — un cambio de comportamiento fuera del alcance de una sesión de lint puro.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (con `--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, 2 suites / 3 pruebas (sin cambios respecto a S-00.1; esta sesión no tocó pruebas).
+4. `npx expo export --platform android` → bundle sin errores.
+
+Salida esperada:
+
+1. Deuda de lint en cero. → **Cumplido.**
+2. Regresión imposible (`--max-warnings=0`). → **Cumplido.**
+3. Ningún `eslint-disable` nuevo. → **Cumplido**: no se usó ninguno; todos los 23 casos se resolvieron con fixes reales (borrado de código muerto, dependencias estables añadidas, o extracción a `useCallback`/constante de módulo/`getState()`).
+
+**Riesgos y pendientes identificados**:
+
+1. **No se tocó la causa raíz de `AuthProvider`** (`[user]` en las deps, sin `unsubscribe` de `onAuthStateChanged`) — sigue exactamente como estaba, documentada para **S-02.1**. Esta sesión solo evitó que la corrección mecánica de lint la empeorara.
+2. **Actualizar la ficha de S-10.1** para no listar la eliminación de `selectedYear` como pendiente (ver punto 7 arriba) — hecho en este mismo commit, ver más abajo.
+3. Sin riesgo de datos ni cambios de UI visible: todos los cambios son de tipo "misma salida, código más limpio o dependencias correctamente declaradas".
+
+### S-00.3 — Primeras pruebas puras y reproducción de bugs · `M` (ejecutada 2026-08-10)
+- **Entrada**: pruebas unitarias de las utilidades ya existentes (`transformToCurrency`, `currencyStringToNumber`, `toDate`, `toOptionalDate`, `asDate`, `serializeTransaction`, `getCategoryTransaction`); además, pruebas que **fallan a propósito** reproduciendo los bugs vigentes documentados en §6: saldo disponible histórico, gráfico mensual sin filtro de periodo, donut `income/(income+expense)`, "Recientes" ordenado ascendente, `selectedYear` sin consumidores y "Presupuesto del mes" mostrando ingresos.
+- **Salida**: red de seguridad mínima y evidencia ejecutable de cada bug antes de tocarlo.
+- **Cierre**: suite verde salvo las pruebas de bug, marcadas explícitamente con la sesión que las va a poner en verde (S-02.5, S-09.1, S-10.1).
+- **Se ejecutó junto a**: U-00.1 (así lo marca su propia ficha: "Se ejecuta junto a: S-00.3"); ambas sesiones se cierran en el mismo commit y con la misma validación.
+
+**Acciones realizadas**:
+
+1. **Pruebas puras de utilidades** en [src/utils/index.test.ts](src/utils/index.test.ts) (19 casos: `transformToCurrency`, `currencyStringToNumber`, `toDate`, `toOptionalDate`, `asDate`, `getCategoryTransaction`, incluida la conversión real de `Timestamp` de Firestore) y [src/models/Transaction.test.ts](src/models/Transaction.test.ts) (5 casos de `serializeTransaction`, incluido el caso `endDate: null` explícito vs. `undefined`).
+2. **`selectedYear` ya no es reproducible como bug**: se eliminó como código muerto en **S-00.2**, antes de esta sesión. No se escribió una prueba `test.failing` para eso; queda documentado aquí para no reabrirlo. Los otros cinco hallazgos de la entrada sí se reprodujeron, agrupados en 4 bloques porque dos de ellos ("saldo histórico" y "gráfico mensual sin filtro") comparten exactamente la misma función y por tanto la misma causa raíz:
+   - [src/\_\_tests\_\_/bugs/home.test.ts](src/__tests__/bugs/home.test.ts): saldo + gráfico mensual sin filtro de periodo, donut `income/(income+expense)` en vez de tasa de ahorro, "Recientes" ordenado ascendente (muestra las 3 más antiguas del mes, no las más recientes).
+   - [src/\_\_tests\_\_/bugs/reports.test.ts](src/__tests__/bugs/reports.test.ts): "Presupuesto del mes" muestra ingresos. **Corrección de coordinación**: la entrada de esta ficha y el mapa de riesgos del plan (§6, cerrado por "S-10.1") no coincide con el dueño real del fix — la ficha de **S-10.2** ("PR-10 · Bloques de reporte") es la que dice explícitamente "sustituir el falso 'Presupuesto del mes' ... por el presupuesto real de PR-08". La prueba queda anotada con S-10.2, no S-10.1.
+3. **Mecanismo de "falla a propósito" real, no solo documental**: se usó `test.failing(...)` (Jest ≥29) en vez de un comentario o un `it.skip`. Cada bloque copia literalmente (con referencia a archivo y líneas) la aritmética que hoy vive dentro de los componentes — no exportable todavía porque son closures sobre `setState`, no funciones puras; extraerla es alcance de PR-09 (`buildDashboard`, S-09.1) — y afirma el valor correcto según el plan. Se verificó el comportamiento en ambas direcciones: si la prueba falla (bug presente), la suite se reporta en verde; si alguna sesión futura arregla el bug y la prueba empieza a pasar sin que nadie quite `.failing`, Jest la reporta como **error** ("Failing test passed even though it was supposed to fail"), forzando a retirar la marca en vez de dejarla obsoleta en silencio.
+4. **Auditoría de dependencias verificada, no asumida**: antes de decidir cómo estructurar cada prueba se leyó el código real de `Home/index.tsx` y `Reports/index.tsx` tal como quedaron tras S-00.2, para copiar la aritmética vigente y no una versión desactualizada.
+
+**Resultados de validación**: ver la sesión combinada con U-00.1 más abajo (misma corrida de `npm run test:ci`, `typecheck`, `lint:ci` y `expo export`, un solo commit).
+
+**Riesgos y pendientes identificados**:
+
+1. Las pruebas de bug de Home dependen de que **nadie más** extraiga esa lógica a un módulo compartido antes de S-09.1 sin actualizar la copia de estas pruebas — si eso pasa, seguirán "funcionando" (siguen comparando contra la misma aritmética que copiaron) pero dejarán de ser representativas del código real. Mitigación ya prevista: S-09.1 las reemplaza por pruebas del selector real `buildDashboard`.
+2. Corrección aplicada al mapa de riesgos del plan: la sesión que cierra el bug de "Presupuesto del mes" es **S-10.2**, no S-10.1 (S-10.1 es "Periodo y filtros compartidos", no toca el bloque de resumen). Ver el ajuste en la tabla del §5 de este documento si se retoma esa sección.
+
+### S-00.4 — CI en GitHub Actions · `S` (ejecutada 2026-08-10)
+- **Entrada**: workflow con `npm ci` (instalación limpia), `typecheck`, `lint:ci`, `test:ci`; cache de dependencias; `test:rules` añadido como paso condicional que se activa en S-03.2. Hoy `.github/` solo contiene hooks de modernización, no hay workflows.
+- **Salida**: pipeline que bloquea merge ante fallo.
+- **Cierre**: un PR de prueba con un test roto queda bloqueado; con el test arreglado, pasa.
+
+**Acciones realizadas**:
+
+1. Nuevo [.github/workflows/ci.yml](.github/workflows/ci.yml): job único `quality` en `ubuntu-latest` con `actions/checkout@v4` y `actions/setup-node@v4` (Node 22, igual a la versión local usada en esta sesión — no hay `engines` en `package.json` ni `.nvmrc` que fijen una versión, así que se documenta aquí la elección), `cache: npm` para cachear `~/.npm` según el hash de `package-lock.json`.
+2. Cuatro pasos secuenciales que hacen fallar el job ante cualquier error: `npm ci`, `npm run typecheck`, `npm run lint:ci`, `npm run test:ci`.
+3. **Paso condicional de `test:rules` resuelto sin lógica manual que alguien tenga que recordar activar**: un paso previo (`id: rules`) escribe `present=true`/`false` en `GITHUB_OUTPUT` según `test -f firestore.rules`; el paso siguiente lleva `if: steps.rules.outputs.present == 'true'`. Hoy `firestore.rules` no existe (confirmado con el mismo comando en local, ver validación), así que el paso se salta sin fallar el job. Cuando **S-03.1** añada el archivo y **S-03.2** reemplace [scripts/test-rules.js](scripts/test-rules.js) por la suite real, el paso se activa solo — el workflow no necesita otro cambio, que es exactamente lo que pedía la entrada de esta ficha ("paso condicional que se activa en S-03.2").
+4. Disparadores: `push` y `pull_request` sobre `main` y `DEV` — las dos ramas de integración reales del repo (`git branch -a` confirma `ajustes-auth`, `Juanfran-branch`, `arme_branch` como ramas de feature que no necesitan gate propio; un PR desde cualquiera de ellas hacia `main` o `DEV` sí dispara el workflow).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas (mismo estado que U-00.1/S-00.3, esta sesión no tocó pruebas de producto).
+4. `test -f firestore.rules` → `present=false`, confirmando que el paso condicional del workflow se saltaría hoy tal como se diseñó.
+5. `npx expo export --platform android` → bundle sin errores (`dist/`, ya cubierto por `.gitignore`, confirmado con `git status` antes y después).
+6. **Simulación local del criterio de cierre** (no se pudo ejecutar el workflow real en GitHub Actions sin hacer push, prohibido por defecto en esta sesión): se creó un archivo temporal `src/__tests__/ci-broken-smoke.test.ts` con una aserción que falla a propósito, se corrió `npm run test:ci` capturando el código de salida real del comando (no el de un pipe posterior) → **exit code 1**, con el resumen de Jest mostrando `1 failed, 18 passed, 19 total`. Se borró el archivo temporal y se repitió `npm run test:ci` → **exit code 0**, `18 passed, 18 total`. `git status --short` confirma que no quedó ningún archivo temporal sin borrar. Esto demuestra que el job fallaría en GitHub Actions con un test roto y pasaría en verde con el test arreglado — el mecanismo exacto que pide el criterio de cierre — aunque la ejecución real en la plataforma de GitHub queda pendiente de la primera vez que se haga push de esta rama.
+
+Salida esperada:
+
+1. Pipeline que bloquea merge ante fallo. → **Cumplido en diseño y verificado localmente** (punto 6); verificación en vivo en GitHub Actions pendiente del primer push de `DEV`/una PR.
+2. Cache de dependencias. → **Cumplido** (`cache: npm` en `actions/setup-node`).
+3. `test:rules` como paso condicional que se activa en S-03.2. → **Cumplido**, con activación automática por presencia de archivo en vez de un flag manual.
+
+**Riesgos y pendientes identificados**:
+
+1. **No hay verificación en GitHub Actions real todavía**: este repo no ha hecho push de esta sesión a `origin`. La primera vez que `DEV` se sincronice (o se abra una PR), conviene revisar una corrida real del workflow — la simulación local cubre la lógica de los scripts, no problemas específicos del runner de GitHub (permisos, límites de red al `npm ci`, versión exacta de `ubuntu-latest`). No es una sesión bloqueada: es el siguiente paso natural en cuanto se autorice el push.
+2. **Node 22 fijado en el workflow sin `engines` en `package.json`**: si alguien instala con una versión de Node distinta en local y algo depende de comportamiento específico de Node 22, el CI no lo detectaría como discrepancia. Fuera de alcance de esta sesión (no se pidió fijar `engines`); queda como candidato menor para S-00.5 (documentación de entornos) si se decide formalizar.
+3. **Sin badge de estado ni protección de rama configurada**: el workflow bloquea el *check* de una PR si GitHub Actions lo reporta en rojo, pero que ese check sea *obligatorio* para poder mezclar depende de una regla de protección de rama en la configuración del repositorio de GitHub, que esta sesión no toca (no es un archivo versionado en el repo, y cambiar configuración del repositorio remoto excede el alcance de un cambio de código). Si se quiere que "falla el test → PR bloqueada" sea un hecho y no solo una posibilidad, hay que activar esa regla en GitHub para `main` y `DEV`.
+
+### S-00.5 — ADRs y documentación de entornos · `S` (ejecutada 2026-08-10)
+- **Entrada**: crear `docs/adr/` con plantilla y las ADR iniciales de contexto (estrategia de navegación Expo Router vs React Navigation, y adopción de React Query junto a Zustand); documentar variables de entorno y entornos (dev/staging/prod) sin commitear secretos, revisando qué hay hoy en `.env`.
+- **Salida**: decisiones arquitectónicas versionadas y trazables.
+- **Cierre**: ADRs numeradas, con estado (propuesta/aceptada) y fecha. `.env` fuera de git confirmado.
+
+**Acciones realizadas**:
+
+1. [docs/adr/template.md](docs/adr/template.md): plantilla ligera estilo MADR (Estado, Fecha, Sesión, Contexto, Decisión, Consecuencias, Alternativas consideradas — esta última opcional).
+2. [docs/adr/0001-estrategia-de-navegacion.md](docs/adr/0001-estrategia-de-navegacion.md) (**aceptada**): audité el código real, no la intención — `grep -rn "expo-router" src` solo devuelve la línea `import "expo-router/entry"` de [src/app/index.tsx](src/app/index.tsx); no hay carpeta `app/` con rutas de archivo, ni `<Slot>`, ni `useRouter()` en ningún lado. Toda la navegación real vive en `src/navigation/` con `@react-navigation/*`. Decisión: React Navigation queda como única fuente de verdad de rutas; Expo Router se mantiene solo como mecanismo de entrada exigido por el SDK (`"main": "expo-router/entry"` en `package.json`), sin añadirle rutas. Esto resuelve el hueco que dejaba abierto el plan (§11: "elegir una sola fuente de verdad de navegación... si Expo Router solo sirve de entrada, documentarlo") y es la referencia que U-05.1 cita como ya resuelta.
+3. [docs/adr/0002-adopcion-react-query.md](docs/adr/0002-adopcion-react-query.md) (**aceptada** — decisión de diseño ya fijada por el plan §11 y §2; implementación pendiente de S-04.2): esta ADR no abre una discusión nueva, la registra con fecha y estado porque el plan ya decide adoptar `@tanstack/react-query` para datos remotos y limitar Zustand a estado local. Confirmé que la librería **no está instalada hoy** (no aparece en `package.json`) y que las tres colecciones remotas (`transactions`, `categories`, `payments`) siguen viviendo en Zustand — consistente con que la implementación real sea alcance de S-04.2, no de esta sesión.
+4. [docs/ENTORNOS.md](docs/ENTORNOS.md): tabla de las ocho variables `EXPO_PUBLIC_*` vigentes en `.env` (nombres y propósito, **sin valores** — no se leyó ni se cita ningún secreto), verificación de que `.env` nunca ha estado versionado (`git ls-files | grep -i "\.env"` sin resultados, `git check-ignore -v .env` confirma la regla del `.gitignore`), y estado real de entornos: **hoy solo existe un entorno** — un único proyecto de Firebase configurado por `.env`, sin wiring a emulador (`src/database/index.ts` no llama a `connectFirestoreEmulator`/`connectAuthEmulator`) y sin `.firebaserc` ni segundo proyecto de staging. Mapeado explícitamente a quién lo resuelve: S-03.1 (emulador local) y S-03.3 🔐 (proyecto de staging).
+5. **Riesgo activo dejado por escrito, no introducido por esta sesión**: mientras S-03.1 no cierre, cualquier prueba manual local escribe contra el único proyecto real que existe — no hay aislamiento técnico todavía, solo disciplina manual. Queda documentado en `docs/ENTORNOS.md` §3 para que no se asuma que hay una red de seguridad que aún no existe.
+6. **Dos hallazgos menores, documentados y no corregidos** (fuera de alcance de una sesión de documentación pura): (a) `src/config/config.ts` declara un fallback a `Constants.expoConfig?.extra?.EXPO_PUBLIC_*` que es código muerto porque `app.config.ts` no puebla esas claves en `extra` — anotado en `ADR-0001` y en `ENTORNOS.md`; (b) no existe `.env.example`, así que clonar el repo no indica qué variables hacen falta hasta que la app falla en runtime — anotado en `ENTORNOS.md` §1 como pendiente para quien toque `config.ts` o `app.config.ts` después.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, 18 suites / 75 pruebas (sin cambios: sesión de solo documentación, `git status --short` confirma que únicamente `docs/` es nuevo).
+4. `npx expo export --platform android` → bundle sin errores.
+5. `.env` fuera de git → **confirmado** (sección 4 de esta lista de acciones).
+
+Salida esperada:
+
+1. Decisiones arquitectónicas versionadas y trazables. → **Cumplido**: dos ADR con estado, fecha y sesión.
+2. ADRs numeradas, con estado y fecha. → **Cumplido**.
+3. `.env` fuera de git confirmado. → **Cumplido**, con evidencia de comando, no solo de lectura del `.gitignore`.
+
+**Riesgos y pendientes identificados**:
+
+1. Sin `.env.example` (ver punto 6b arriba) — no bloquea, pero es fricción para cualquier onboarding nuevo al repo.
+2. Fallback muerto en `src/config/config.ts` (punto 6a) — cosmético, sin efecto en runtime porque `process.env.EXPO_PUBLIC_*` siempre está presente en este proyecto.
+3. El riesgo de "desarrollo local escribe contra datos reales" (punto 5) sigue abierto hasta S-03.1; esta sesión solo lo hace visible por escrito, no lo resuelve — sería alcance de PR-03, no de PR-00.
+4. `experiments.typedRoutes: true` en `app.config.ts` queda como configuración inerte documentada en `ADR-0001` (no genera tipos útiles sin rutas de archivo); no se retira aquí por ser cambio de configuración fuera del alcance de una sesión de documentación.
+
+### S-00.6 — ~~Compuerta visual: inventario de UI~~ · **cerrada por el anexo**
+- La compuerta del §3 del plan (obtener acceso a Figma, inventariar componentes/tipografía/colores/espaciado, decidir quién manda por pantalla) **ya está ejecutada**: es el §2 de [ANEXO_UI_UX_EASY_EXPENSES_DEV.md](ANEXO_UI_UX_EASY_EXPENSES_DEV.md), que auditó el archivo accesible (una página `Diseño`, siete secciones, 2.154 nodos) y fijó la precedencia por tema en su §1.1.
+- **Ya no bloquea** S-05.5, S-06.3, S-06.4, S-09.2 ni S-10.2.
+- El trabajo que sigue vivo se reagenda como **U-00.1** (baseline visual y tests de los componentes actuales) y **U-00.2** (auditoría de la deuda visual **en código**, que el anexo no cubre) en el track UI.
+- **Archivo Figma vigente**: `pkfMsy5EgYQdEnBidoRzDz` (confirmado 2026-08-10; reemplaza al `D2fxWITsB58JZeb0EbPgcg` de la v1.0 del plan).
+
+---
+
+## PR-01 · Actualización incremental Expo 52 → 57
+
+Objetivo: salir del grafo obsoleto **antes** de agregar módulos nativos (notificaciones en PR-07). Un SDK por sesión, un commit verificable por salto.
+
+### S-01.1 — Preparación del upgrade · `M`
+- **Entrada**: snapshot del estado actual (`expo` ~52.0.49, RN 0.76.9, React 18.3.1, `expo-doctor` 18/18); inventario de librerías de riesgo (`react-native-gifted-charts`, `react-native-reanimated`, `react-native-svg`, `firebase`, `async-storage`, `react-native-linear-gradient`, `react-native-vector-icons`) con su compatibilidad declarada por SDK; verificar que existe un development build funcional como línea base; definir procedimiento de rollback por salto y guion de smoke test (auth email, CRUD de transacción, CRUD de pago, reportes con gráficos, navegación completa).
+- **Salida**: matriz de compatibilidad, guion de smoke y punto de retorno seguro.
+- **Cierre**: development build de SDK 52 instalado y smoke test pasando **antes** de tocar nada.
+
+### S-01.2 — Salto SDK 52 → 53 · `M`
+### S-01.3 — Salto SDK 53 → 54 · `M`
+### S-01.4 — Salto SDK 54 → 55 · `M`
+### S-01.5 — Salto SDK 55 → 56 · `M`
+### S-01.6 — Salto SDK 56 → 57 · `M`
+
+Las cinco sesiones comparten el mismo procedimiento:
+- **Entrada**: leer las release notes y la guía de upgrade del SDK destino; actualizar; `npx expo install --fix`; `npx expo-doctor`; resolver breaking changes; revisar específicamente Reanimated, gifted-charts, svg y Firebase.
+- **Salida**: un commit verificable por salto, con las incompatibilidades encontradas anotadas.
+- **Cierre**: `expo-doctor` sin fallos, `tsc` en 0, lint en 0/0, `expo export --platform android` OK, development build Android instalable y smoke test completo pasando. iOS cuando haya entorno; export web solo si se mantiene soporte web.
+- **Regla**: si un salto rompe algo que no se puede resolver en la sesión, **no se avanza al siguiente**; se cierra la sesión con el riesgo documentado y el bloqueo explícito.
+
+### S-01.7 — Nueva arquitectura y auditoría de dependencias · `M`
+- **Entrada**: validar el estado de la nueva arquitectura de React Native en el SDK final y que todas las librerías nativas la soporten; repetir `npm audit` y clasificar los avisos separando **tooling** de **runtime móvil** (la instantánea analizada tenía 261 avisos: 11 críticos, 70 altos, 48 moderados, 132 bajos); no usar `npm audit fix --force` sin revisar cambios mayores.
+- **Salida**: informe de auditoría con clasificación, y ticket con dueño y justificación para cada crítico/alto que quede abierto.
+- **Cierre**: criterios de aceptación de PR-01 completos: app abre y navega en development build, smoke test verde, auditoría triada.
+
+---
+
+## PR-02 · Autenticación, errores y configuración básica
+
+Objetivo: eliminar comportamiento roto o engañoso sobre el modelo actual, sin migrar datos todavía.
+
+### S-02.1 — Ciclo de vida de sesión · `M`
+- **Entrada**: corregir el orden `AppProvider`/`useAuth` en [src/app/index.tsx](src/app/index.tsx) (hoy el splash consulta el valor por defecto del contexto, no la sesión real); registrar `onAuthStateChanged` una sola vez en [AuthProvider](src/context/AuthContext/AuthProvider.tsx), devolver y ejecutar el `unsubscribe`, y quitar `user` de las dependencias del efecto; separar el bootstrap de datos del evento de sesión; limpiar el store al hacer logout.
+- **Salida**: una sola suscripción de auth por ciclo de vida y estado global sin residuos.
+- **Cierre**: cambiar de sesión no deja datos del usuario anterior visibles; no hay cargas duplicadas al montar.
+
+### S-02.2 — Carga inicial, errores y estados · `M`
+- **Entrada**: paralelizar la carga de categorías, transacciones y pagos (hoy es secuencial en el provider); exponer `loading`, `error` y reintento explícitos por módulo en vez de registrar en consola y quedar en vacío; distinguir en la UI "sin registros" de "error de red / offline".
+- **Salida**: carga inicial más rápida y errores visibles con acción de reintento.
+- **Cierre**: con Firestore inalcanzable, la app muestra error y reintento, no una lista vacía. Con datos vacíos reales, muestra estado vacío.
+
+### S-02.3 — Superficies muertas y flujos de auth · `M`
+- **Entrada**: ocultar el botón de Google (`handleGoogleLogin` es una función vacía) y los botones de Apple hasta que estén implementados; corregir el flujo de restablecimiento de contraseña según el flujo real de Firebase; revisar el manejo de sesión verificada vs no verificada; dar destino a "Eliminar cuenta" en Configuración (hoy sin `onPress`): como mínimo, un aviso honesto de que llega en PR-13, o retirarla temporalmente.
+- **Salida**: cero botones visibles sin acción.
+- **Cierre**: recorrido manual de todas las pantallas de auth y configuración sin encontrar un control inerte.
+
+### S-02.4 — Gestión de categorías · `M`
+- **Entrada**: hoy las categorías solo se pueden crear. Añadir listar, editar y archivar; impedir eliminar una categoría referenciada por transacciones o pagos; una categoría archivada se lee en históricos pero no se puede seleccionar en registros nuevos.
+- **Salida**: gestión completa de categorías sin duplicados ni huérfanos.
+- **Cierre**: archivar una categoría en uso no rompe el histórico ni la deja seleccionable.
+
+### S-02.5 — Hotfixes de Home, Transacciones y Pagos · `M`
+- **Entrada**: poner en verde las pruebas de bug de S-00.3 con arreglos acotados al modelo actual — Home calcula el mes real en vez del histórico, "Recientes" ordena descendente con ids estables, el donut se reemplaza por flujo neto y tasa de ahorro `(ingreso - gasto) / ingreso` con caso "sin ingreso" explicado, la etiqueta "Tipo de ingreso" se vuelve contextual en el formulario de gasto, y `PaymentCard` muestra el vencimiento en vez de `createdAt`; conectar o retirar el borrado muerto de Payments (existe en servicio y tarjeta pero `Payments` no pasa `onDelete`); dejar de forzar `isPaid: false` / `paidDate: null` al editar un pago.
+- **Salida**: la UI deja de mostrar cifras que no corresponden a su etiqueta.
+- **Cierre**: pruebas de bug de S-00.3 en verde. "Saldo disponible" queda **renombrado** provisionalmente hasta PR-04; no se intenta calcular saldo real todavía.
+
+---
+
+## PR-03 · Firebase en el repositorio y seguridad v1
+
+Objetivo: cerrar el bloqueador de publicación. Hoy no existen `firestore.rules`, `firestore.indexes.json` ni `firebase.json` en el repo: las reglas reales no están versionadas ni son verificables. **Sustituye a la Sesión 2.3 del plan anterior.**
+
+### S-03.1 — Infraestructura Firebase versionada · `M`
+- **Entrada**: añadir `firebase.json`, `.firebaserc`, `firestore.rules` y `firestore.indexes.json` correspondientes al **esquema actual** (no al v2); configurar Firebase Emulator Suite (Firestore + Auth) con script de arranque; documentar cómo apuntar la app al emulador.
+- **Salida**: infraestructura de datos versionada y ejecutable en local.
+- **Cierre**: el emulador arranca con las reglas del repo y la app funciona contra él. Nada desplegado a ningún proyecto real.
+
+### S-03.2 — Reglas v1 y suite de pruebas · `L`
+- **Entrada**: reglas deny-by-default; validar `userId` en transacciones, categorías y pagos tanto en lectura como en escritura; validar campos permitidos, tipos y monto positivo; proteger `createdAt`/`userId` contra modificación. Suite con `@firebase/rules-unit-testing`: casos positivos y negativos con dos usuarios, cubriendo create/read/update/delete y las queries que la app realmente ejecuta. Conectar `test:rules` al CI de S-00.4.
+- **Salida**: garantía verificable de que un usuario no toca datos de otro aunque manipule el cliente. Hoy los servicios solo validan "hay sesión", nunca "es el dueño del documento".
+- **Cierre**: usuario A no puede leer, actualizar ni borrar documentos de B aunque conozca los ids; todas las queries de la app pasan las reglas en emulador; `test:rules` verde en CI.
+
+### S-03.3 — Staging y App Check 🔐 · `M`
+- **Entrada**: crear proyecto Firebase de staging con la misma configuración; desplegar allí reglas e índices; añadir App Check primero en **modo monitor**, con plan escrito de enforcement por entorno.
+- **Salida**: entorno seguro donde probar migraciones sin tocar datos reales.
+- **Cierre**: staging operativo con reglas del repo. **Producción no se toca en este PR sin aprobación explícita.**
+
+---
+
+# Bloque 1 · Modelo de dominio v2
+
+Objetivo: corregir la semántica financiera. Es el bloque más largo y el que más riesgo de datos concentra.
+
+## PR-04 · Dominio Money, Space personal y Accounts
+
+### S-04.0 — ADRs de dominio 🔐 · `M`
+- **Entrada**: redactar y **aprobar antes de escribir código** (§21) las ADR de Money (unidad mínima y exponente por moneda), Accounts (tipos admitidos en v1, exclusión de tarjetas de crédito), Space (personal/household/group y roles) y estructura Firestore (§10). Incluir la decisión de una moneda base por espacio y el aplazamiento de multimoneda.
+- **Salida**: contrato de dominio acordado y versionado en `docs/adr/`.
+- **Cierre**: las cuatro ADR en estado "aceptada" con fecha. Cualquier desviación posterior exige una ADR nueva, no un cambio silencioso.
+
+### S-04.1 — Dominio Money · `M`
+- **Entrada**: implementar `Money` con enteros en unidad mínima (`amountMinor`), exponente por moneda (COP = 0, monedas con centavos = 2), validación ISO 4217 en runtime, y las funciones centralizadas `formatMoney` y `parseMoneyInput` usando `Intl` en vez de concatenaciones; invariante de entero seguro estrictamente mayor que cero; prohibición de persistir valores formateados.
+- **Salida**: única fuente de verdad monetaria de la app.
+- **Cierre**: pruebas de parseo/formato para COP y USD, límites de entero seguro, y rechazo de cero/negativos/no enteros. Hoy la moneda funciona como formato, no como dato.
+
+### S-04.2 — Esqueleto de arquitectura y React Query · `L`
+- **Entrada**: crear la estructura del §11 (`features/`, `domain/`, `data/firebase/{converters,repositories,queries}`, `shared/`); adoptar `@tanstack/react-query` con provider, las claves de query sugeridas y política de invalidación; establecer la regla de que las pantallas no importan `database` ni llaman `getDocs`; los repositorios reciben `spaceId` y `uid` explícitos y no dependen silenciosamente de `auth.currentUser`; converters con validación runtime (Zod), dejando Yup solo para UX de formularios; Zustand queda reducido a `activeSpaceId`, periodo seleccionado, tema y preferencias.
+- **Salida**: base arquitectónica sobre la que se construyen todos los PRs siguientes.
+- **Cierre**: al menos un módulo existente (categorías) migrado end-to-end como prueba del patrón, con `loading`/`error`/reintento/invalidación explícitos.
+
+### S-04.3 — Space personal y membresías · `M`
+- **Entrada**: modelos `Space` y `SpaceMember`, repositorios, creación automática del espacio personal al registrarse o migrar, `users/{uid}/spaceRefs/{spaceId}` como índice denormalizado (con la membresía autoritativa en `spaces/{spaceId}/members/{uid}`), `activeSpaceId` en Zustand, y selector de espacio en la UI aunque solo exista uno.
+- **Salida**: todo dato financiero pasa a colgar de un espacio.
+- **Cierre**: un usuario nuevo obtiene su espacio personal con moneda base y zona horaria; el selector aparece y funciona.
+
+### S-04.4 — CRUD de cuentas · `M`
+- **Entrada**: modelo `Account` (cash, checking, savings, wallet), repositorio y vista `Accounts` del §8.1: crear, editar nombre, color, saldo inicial y orden, `includeInTotal`, archivar sin eliminar cuando esté referenciada; crear la cuenta "Sin asignar" por espacio con saldo inicial 0. Tarjetas de crédito quedan explícitamente fuera de v1.
+- **Salida**: el dinero pasa a tener ubicación.
+- **Cierre**: no se puede archivar una cuenta sin advertir el efecto; los históricos siguen legibles; una cuenta archivada no aparece en selección de registros nuevos.
+
+### S-04.5 — Selector de balances y vista de saldos · `M`
+- **Entrada**: selector puro que calcula el balance según la fórmula del §9.1 (saldo inicial + ingresos publicados − gastos publicados + transferencias recibidas − transferencias enviadas), excluyendo ocurrencias pendientes, obligaciones no pagadas y transacciones anuladas; saldo por cuenta y total del espacio; historial filtrado por cuenta.
+- **Salida**: "saldo" deja de ser ingreso histórico menos gasto histórico.
+- **Cierre**: pruebas de balance con ingreso, gasto, transferencia y anulación; no se suman monedas distintas; la acción "Transferir" queda enlazada pero se habilita en S-05.4.
+
+### S-04.6 — Reglas e índices v2 🔐 · `M`
+- **Entrada**: adaptar `firestore.rules` e `firestore.indexes.json` a la estructura del §10 para `spaces`, `members`, `accounts` y `categories`: lectura de membresía por `spaceId`, verificación de rol, `keys().hasOnly(...)`, protección de `createdBy` y timestamps, e imposibilidad de que el cliente se otorgue rol owner. Pruebas por rol.
+- **Salida**: el modelo v2 nace protegido, no se protege después.
+- **Cierre**: tests de reglas verdes para owner/editor/viewer y no miembro; desplegado a staging, no a producción.
+
+---
+
+## PR-05 · Migración y transacciones v2
+
+El PR de mayor riesgo del plan. Se ejecuta contra emulador y staging antes de cualquier dato real.
+
+### S-05.1 — Fixtures y `dry-run` de migración · `L`
+- **Entrada**: fixtures representativos del esquema legado (incluyendo casos límite: montos no enteros, categorías sin resolver, pagos con varias categorías, `dayOfMonth`/`endDate` incompletos, documentos huérfanos); script de migración en modo `dry-run` que reporte usuarios, documentos, huérfanos, montos no enteros, categorías sin resolver y duplicados, sin escribir nada; registro en `migrationRuns/{runId}`.
+- **Salida**: fotografía exacta de qué pasaría antes de que pase.
+- **Cierre**: `dry-run` corre sobre emulador con fixtures y sobre staging, y su informe es legible y accionable. Cero escrituras.
+
+### S-05.2 — Migración de categorías · `M`
+- **Entrada**: migrar las categorías por defecto de id sintético a categorías persistidas por espacio, resolviendo por nombre + tipo y guardando ids reales; incluye el **pendiente heredado de la Sesión 2.2**: transacciones y pagos que puedan haber quedado apuntando a un id `default-*` en vez del id real de la categoría del usuario. Marcar como `needsReview` lo que no se pueda resolver.
+- **Salida**: referencias de categoría consistentes y reales.
+- **Cierre**: conteo de categorías resueltas y huérfanas reportado; ningún documento queda apuntando a un id sintético; los que necesitan revisión están listados.
+
+### S-05.3 — Migración de transacciones · `L`
+- **Entrada**: aplicar el mapeo del §12.2 — `amount` → `amountMinor` (para COP el redondeo debe ser exacto y todo valor no entero se reporta), `date` → `occurredAt` preservando el instante, `ingreso/gasto` → `income/expense`, asignación a la cuenta "Sin asignar", `localTypeTransaction` → `costNature` sin crear recurrencias, `paymentMethod` conservado como campo legado temporal, y `legacyId`/`migratedAt`/`schemaVersion` en cada documento. Idempotente: repetir no duplica.
+- **Salida**: histórico completo en el modelo v2, auditable y reversible vía exportación.
+- **Cierre**: reconciliación del §12.3 con diferencias cero — conteo por usuario y tipo, suma de ingresos y gastos por mes antes/después, cero duplicados por `legacyId`, y balance de "Sin asignar" igual al neto histórico del usuario.
+
+### S-05.4 — Modelo de transacción v2 y transferencias · `L`
+- **Entrada**: `FinanceTransaction` con `type` (income/expense/transfer), `status` (pending/posted/void) y repositorio; implementar las invariantes del §9.1: income/expense exigen `accountId` y `categoryId` y no aceptan origen/destino; `transfer` exige cuentas distintas, no acepta categoría y en v1 exige igual moneda; la categoría debe corresponder al tipo; una transacción vinculada a una obligación no puede cambiar de tipo; los periodos se calculan en la zona horaria del espacio, no con el huso local del dispositivo.
+- **Salida**: mover dinero entre cuentas deja de contarse como gasto o ingreso.
+- **Cierre**: agregar una transferencia no cambia el patrimonio total del espacio; los balances por cuenta y total coinciden con los fixtures; cada invariante tiene su prueba negativa.
+
+### S-05.5 — Formulario de transacción v2 🎨 · `L`
+- **Entrada**: rediseñar el formulario según la matriz del §8.2 con tres tipos desde el inicio; monto primero con teclado numérico y formato de moneda sin perder el valor canónico; guardar `amountMinor`, nunca la cadena formateada; moneda derivada de cuenta/espacio; sugerencias de cuenta y categoría recientes **sin** seleccionarlas silenciosamente; validación de monto `> 0` y entero seguro; retirar "fijo/variable" como recurrencia parcial y `dayOfMonth` del formulario (pasan a `costNature` y a `RecurringRule` en PR-07).
+- **Salida**: un formulario que corresponde al modelo real.
+- **Cierre**: no se puede guardar un monto cero, negativo o con precisión ambigua; una transferencia no ofrece categoría; compuerta visual de S-00.6 aplicada.
+
+### S-05.6 — Lista de transacciones · `M`
+- **Entrada**: reemplazar el `ScrollView` por `FlatList` virtualizada con ids estables (no índices de array) y filas memoizadas; selector memoizado en vez de recalcular el filtro varias veces por render; búsqueda; filtros de periodo, cuenta y categoría; paginación por rangos de `occurredAt` con índices compuestos versionados.
+- **Salida**: la lista escala con historial amplio y deja de descargar todo para cada pantalla.
+- **Cierre**: prueba con un dataset grande de fixtures sin degradación perceptible; los índices necesarios están en `firestore.indexes.json`.
+
+### S-05.7 — Detalle de transacción · `M`
+- **Entrada**: vista de detalle que muestra autor, cuenta, categoría, estado, fecha y entidad relacionada; acción de duplicar; estados pendiente/publicada/anulada con sus transiciones; si procede de una obligación, mostrar el vínculo y evitar crear duplicados.
+- **Salida**: trazabilidad completa por transacción.
+- **Cierre**: anular una transacción la retira de balances y presupuestos sin borrar historia; duplicar no arrastra el vínculo a la obligación original.
+
+### S-05.8 — Cutover con feature flag 🔐 · `L`
+- **Entrada**: ejecutar los pasos 4 a 9 del §12.3 — exportar respaldo antes de cualquier escritura real, migrar un usuario interno, comparar agregados por mes y categoría, activar v2 con feature flag para ese usuario, migrar el resto de usuarios internos, y cambiar la lectura principal a v2 manteniendo lectura legado durante una ventana definida.
+- **Salida**: usuarios reales en v2 con vuelta atrás posible.
+- **Cierre**: agregados idénticos antes y después para el usuario migrado; flag documentado; fecha límite escrita para la ventana de lectura legado. **La retirada de colecciones legado no ocurre aquí**: requiere dos versiones estables y otro plan aprobado.
+
+---
+
+## PR-06 · Obligaciones v2 y migración de Payments
+
+Reemplaza el módulo Pagos actual, cuyo concepto de "fuente de pago" son categorías de ingreso.
+
+### S-06.1 — Modelo Bill y BillOccurrence · `L`
+- **Entrada**: modelos `Bill` y `BillOccurrence`, repositorios, reglas e índices; máquina de estados con **solo tres estados persistidos** (`scheduled`, `paid`, `skipped`), calculando `due` y `overdue` como estados derivados de `dueAt`, la zona horaria y el reloj — sin escribir documentos solo porque pasó el tiempo; invariante de que una ocurrencia pagada tenga como máximo una transacción vinculada.
+- **Salida**: una obligación puede estar programada, próxima, vencida, pagada u omitida sin ambigüedad.
+- **Cierre**: pruebas de todas las transiciones válidas y rechazo de las inválidas del diagrama del §8.3.
+
+### S-06.2 — Migración de Payments 🔐 · `M`
+- **Entrada**: migrar cada `Payment` legado a un `Bill` no recurrente más su `BillOccurrence`, preservando vencimiento, monto, estado y `legacyId`; `defaultAccountId = null` porque las `paymentSources` basadas en categorías no permiten inferir una cuenta; si un pago tenía varias categorías, mapear a categoría única cuando haya una sola y marcar `needsReview` cuando haya varias.
+- **Salida**: obligaciones reales a partir de los pagos existentes.
+- **Cierre**: conteo y monto de pagos totales, pagados y pendientes idénticos antes y después; los `needsReview` están listados para resolución manual.
+
+### S-06.3 — Listado de obligaciones 🎨 · `M`
+- **Entrada**: renombrar la vista de "Pagos no recurrentes" a "Obligaciones"; separar listado y formulario (hoy comparten pantalla); agrupar por vencidas, próximas, futuras, pagadas y omitidas; la tarjeta muestra `dueAt`, estado y cuenta/categoría.
+- **Salida**: la pantalla principal responde "qué debo y cuándo".
+- **Cierre**: los estados derivados coinciden con el reloj y la zona horaria del espacio; compuerta visual aplicada.
+
+### S-06.4 — Formulario de obligación 🎨 · `M`
+- **Entrada**: pantalla o modal dedicado con los campos v1 del §8.3: nombre, monto y moneda derivada, fecha y hora de vencimiento, cuenta predeterminada opcional, una categoría de gasto, repetición (ninguna/semanal/mensual/anual) con intervalo y regla (día de semana o del mes), fin (nunca/fecha/número de ocurrencias), lista de offsets de recordatorio y nota. Editar nombre o nota **no** puede reabrir una obligación pagada.
+- **Salida**: creación y edición de obligaciones sin efectos colaterales de estado.
+- **Cierre**: editar una obligación pagada la deja pagada; los recordatorios se guardan pero aún no se programan (eso es S-07.4).
+
+### S-06.5 — Marcar pagado y deshacer · `L`
+- **Entrada**: implementar el batch atómico del §8.3 — validar que la ocurrencia no tenga `linkedTransactionId`, crear la transacción de gasto con cuenta/categoría/monto/fecha efectiva, actualizar la ocurrencia a `paid` con `paidAt` y `linkedTransactionId`, cancelar la notificación asociada e invalidar las queries de obligaciones, transacciones, cuentas, Home, presupuesto y reportes. Si el batch falla, ninguna entidad queda modificada. Deshacer exige confirmación y anula o elimina de forma controlada la transacción vinculada. Eliminar las conexiones muertas del módulo anterior.
+- **Salida**: pagar una obligación mueve dinero de verdad, una sola vez.
+- **Cierre**: marcar pagado actualiza obligación, transacción, balance y presupuesto exactamente una vez; repetir la acción (doble tap incluido) no duplica el gasto; un fallo intermedio no deja estado partido.
+
+---
+
+# Bloque 2 · Valor accionable
+
+Objetivo: convertir el modelo correcto en respuestas útiles.
+
+## PR-07 · Recurrencias y notificaciones
+
+### S-07.1 — RecurringRule y generación idempotente · `L`
+- **Entrada**: `RecurringRule` como plantilla separada de la transacción; identificadores deterministas por regla y fecha para no duplicar; materialización de un horizonte de 90 días al crear/editar y al abrir la app; zona horaria del espacio guardada en la regla; soporta ingreso o gasto, no transferencia en v1.
+- **Salida**: una recurrencia deja de ser una transacción con campos extra.
+- **Cierre**: pruebas de generación idempotente, días 28/29/30/31, cambio de año y cambio de horario; ejecutar la regla varias veces no duplica ocurrencias.
+
+### S-07.2 — Ciclo de vida de las reglas · `M`
+- **Entrada**: al editar una regla, preguntar si cambia solo futuras ocurrencias o también la próxima; al detenerla, conservar el historial ya confirmado; `RecurringOccurrence` pendiente para ingresos/gastos que no sean facturas, y `BillOccurrence` cuando la regla pertenece a una obligación; **no auto-publicar dinero en v1**: se presentan pendientes para confirmar.
+- **Salida**: control explícito del usuario sobre lo que se registra.
+- **Cierre**: detener una regla no borra ocurrencias confirmadas; ninguna ocurrencia entra en balances sin confirmación.
+
+### S-07.3 — Instalación y permisos de notificaciones · `M`
+- **Entrada**: instalar y configurar `expo-notifications` en la versión compatible con el SDK objetivo de PR-01; solicitar permiso **en contexto** (al crear el primer recordatorio), no en el primer lanzamiento sin explicación; mostrar estado de permisos y ruta a ajustes del sistema.
+- **Salida**: notificaciones locales operativas y explicadas.
+- **Cierre**: denegar permisos no impide usar obligaciones; el estado de permiso se refleja en la UI. Probado en development build, no en Expo Go.
+
+### S-07.4 — Programación y reconciliación de alertas · `M`
+- **Entrada**: programar, reprogramar y cancelar alertas según `reminderOffsetsDays`; persistir `notificationIds` en la ocurrencia; reconciliar al abrir la app (cancelar huérfanas, reprogramar faltantes); enlazar con la cancelación del batch de S-06.5.
+- **Salida**: la UI deja de prometer una alerta que nunca ocurre — hoy `alertDaysBefore` solo se guarda.
+- **Cierre**: cambiar el vencimiento cancela la alerta anterior y crea la nueva; no hay notificaciones duplicadas tras varias aperturas de la app.
+
+## PR-08 · Presupuestos
+
+### S-08.1 — Modelo Budget · `M`
+- **Entrada**: modelo, repositorio y reglas; `periodKey` en formato `YYYY-MM` calculado en la zona horaria del espacio; alcance total o categoría; `repeatsMonthly`; rollover explícitamente **deshabilitado** en v1; unicidad por combinación de periodo y alcance.
+- **Salida**: límites persistidos sin ambigüedad de periodo.
+- **Cierre**: no se permite duplicar presupuesto para la misma clave de periodo y alcance; reglas probadas.
+
+### S-08.2 — Selector puro de presupuesto · `M`
+- **Entrada**: función pura que calcula gastado, restante, progreso porcentual, ritmo esperado según el día del periodo, proyección simple (`gasto / días transcurridos * días del mes`) y estado (`healthy`, `atRisk`, `exceeded`); excluye transferencias, transacciones pendientes y anuladas, y por defecto reembolsos no modelados.
+- **Salida**: cálculo de presupuesto verificable y aislado de la UI.
+- **Cierre**: pruebas de límites de periodo, cambio de mes, zonas horarias, cero ingresos, división por cero y anulaciones; el monto real coincide con la suma filtrada de gastos publicados; una transferencia no afecta el presupuesto.
+
+### S-08.3 — UI de presupuestos 🎨 · `M`
+- **Entrada**: formulario mensual total/categoría; vista de progreso con ritmo, proyección y estado; drill-down desde una categoría a sus transacciones filtradas.
+- **Salida**: el historial se convierte en límites accionables.
+- **Cierre**: el drill-down abre exactamente el conjunto de transacciones que produjo la cifra mostrada.
+
+## PR-09 · Home accionable
+
+No se inicia hasta que Accounts, Bills y Budget existan (§21).
+
+### S-09.1 — Selector `buildDashboard` · `M`
+- **Entrada**: selector puro que produce todo lo que Home necesita a partir de un espacio y un periodo explícitos: saldo por cuenta, flujo del mes (ingresos, gastos, neto, tasa de ahorro) con delta contra el periodo anterior, obligaciones vencidas y de los próximos siete días, presupuestos en riesgo o excedidos, meta principal y recientes en orden descendente; una sola consulta agregada de dashboard en vez de recorridos múltiples por render.
+- **Salida**: Home deja de derivar cifras de recorridos ad hoc sobre todo el histórico.
+- **Cierre**: pruebas del selector, incluida la tasa de ahorro con ingreso cero; las pruebas de bug de S-00.3 relativas a Home quedan en verde de forma definitiva.
+
+### S-09.2 — Layout de Home 🎨 · `L`
+- **Entrada**: implementar el orden del §8.6 con componentes reutilizables: selector de espacio y mes, saldo en cuentas agrupado por cuenta, flujo del mes con delta, obligaciones vencidas y próximas con acción rápida, presupuestos en riesgo, meta principal y transacciones recientes. No llamar "disponible" al saldo hasta que se calculen compromisos futuros.
+- **Salida**: una pantalla que responde "qué requiere mi atención hoy".
+- **Cierre**: todas las cifras derivan de un periodo y espacio explícitos; no se presenta ingreso histórico menos gasto como saldo bancario; compuerta visual aplicada; sin mocks permanentes.
+
+### S-09.3 — Insights deterministas · `M`
+- **Entrada**: máximo **dos** insights por reglas transparentes y verificables, del estilo "Transporte está 18 % por encima del ritmo esperado para el día 12", "Tienes 2 obligaciones por COP 180.000 antes del viernes" o "El gasto variable bajó frente al mes anterior"; cada insight enlaza a la vista filtrada que explica el cálculo.
+- **Salida**: orientación sin prometer asesoría financiera ni "IA".
+- **Cierre**: cada insight tiene su regla documentada, su prueba y su navegación de verificación. No se envían montos, notas, comercios ni categorías a analítica.
+
+### S-09.4 — Estados y accesibilidad de Home · `M`
+- **Entrada**: skeleton, error con reintento, vacío, offline y pull-to-refresh; etiquetas accesibles y alternativa textual de cada métrica; áreas táctiles y escalado de fuente.
+- **Salida**: Home se comporta igual de bien cuando no hay datos o no hay red.
+- **Cierre**: los cinco estados se pueden forzar y verificar manualmente; lectura con lector de pantalla coherente.
+
+## PR-10 · Reportes y metas
+
+### S-10.1 — Periodo y filtros compartidos · `M`
+- **Entrada**: estado compartido de espacio, periodo (mes/trimestre/año/personalizado), cuenta, categoría, miembro y estado publicado/pendiente, reutilizado por Home, Transacciones, Presupuestos y Reportes. ~~Elimina el `selectedYear` fantasma que hoy no tiene consumidores~~ — ya retirado en **S-00.2** (lint) por ser código muerto; el trabajo real de esta sesión sigue siendo construir el selector de periodo compartido de verdad.
+- **Salida**: una sola noción de "periodo actual" en toda la app.
+- **Cierre**: cambiar el periodo en una pantalla se refleja de forma consistente en las demás.
+
+### S-10.2 — Bloques de reporte 🎨 · `L`
+- **Entrada**: sustituir el falso "Presupuesto del mes" (que muestra ingresos) por el presupuesto real de PR-08; resumen con ingreso, gasto, neto, tasa de ahorro y comparación con el periodo anterior cuidando la división por cero; tendencia mensual con barras **agrupadas o líneas separadas**, nunca ingreso y gasto apilados en la misma barra; gasto por categoría con lista textual y drill-down; compromisos fijos/recurrentes contra gasto variable; presupuesto planeado contra real.
+- **Salida**: gráficos que explican en vez de decorar.
+- **Cierre**: tablas y gráficos muestran los mismos totales; cada gráfico tiene resumen textual accesible y estado sin datos; el drill-down abre el conjunto exacto; la prueba de bug de S-00.3 sobre "Presupuesto del mes" (`src/__tests__/bugs/reports.test.ts`) queda en verde y se le retira `.failing`.
+
+### S-10.3 — Metas de ahorro · `M`
+- **Entrada**: `SavingsGoal` con nombre, monto objetivo, fecha objetivo opcional, cuenta vinculada opcional y color/icono; los aportes se vinculan a una transferencia hacia la cuenta de ahorro o a una contribución explícita auditable en `goalContributions`, nunca como contador independiente; eliminar una meta no elimina transacciones; pausar y archivar.
+- **Salida**: ahorro con propósito sin duplicar dinero.
+- **Cierre**: el aporte a una meta no duplica el saldo de una cuenta; Home muestra la meta prioritaria.
+
+### S-10.4 — Exportación CSV/JSON (opcional) · `M`
+- **Entrada**: exportación básica de transacciones y reportes, solo después de que el modelo esté estable.
+- **Salida**: portabilidad de datos, relevante antes de tiendas.
+- **Cierre**: el archivo exportado reconcilia con los totales en pantalla. Puede aplazarse a PR-13 si el modelo aún se mueve.
+
+---
+
+# Bloque 3 · Colaboración
+
+No iniciar hasta que el Bloque 2 esté estable. El riesgo principal aquí es filtrar datos personales, no la complejidad técnica.
+
+## PR-11 · Espacios familiares
+
+### S-11.1 — Roles y reglas por membresía 🔐 · `L`
+- **Entrada**: implementar la matriz completa del §10.1 — owner administra miembros, transfiere propiedad y elimina el espacio con flujo controlado; editor gestiona cuentas, transacciones, obligaciones, presupuestos y metas; viewer solo consulta; nadie puede quitar al último owner ni auto-otorgarse el rol; bloquear lecturas cruzadas aunque el cliente conozca un id.
+- **Salida**: la autorización vive en el servidor, no en la UI.
+- **Cierre**: tests para los tres roles más "no miembro", cubriendo create/read/update/delete e intentos de escalamiento de rol; viewer no puede escribir ni elevarse; editor no puede gestionar propietarios.
+
+### S-11.2 — Backend de invitaciones 🔐 · `L`
+- **Entrada**: función callable o endpoint controlado según §10.2 — **no** buscar usuarios por email desde el cliente; crear token aleatorio guardando solo su hash junto con rol, espacio, emisor y expiración; aceptación idempotente y de un solo uso; alta de membership y `spaceRef` en la misma transacción o batch; prohibido invitar con rol owner inicialmente; auditoría sin copiar datos financieros.
+- **Salida**: incorporación de miembros sin exponer el directorio de usuarios.
+- **Cierre**: prueba de aceptación concurrente del mismo token que no duplica membresía; token expirado y token reutilizado rechazados; ningún token en texto plano en la base.
+
+### S-11.3 — UI de espacios y miembros 🎨 · `M`
+- **Entrada**: selector de espacio completo, gestión de miembros con sus roles, transferencia de propiedad con confirmación reforzada, y salir de un espacio; separación visible entre espacio personal y compartido.
+- **Salida**: colaboración administrable por el usuario.
+- **Cierre**: salir de un espacio no borra su historia; no se filtran datos del espacio personal al familiar (los datos privados permanecen en el espacio personal, sin "campos privados" dentro de documentos familiares).
+
+### S-11.4 — Autoría y preferencias por miembro · `M`
+- **Entrada**: `createdBy`/`updatedBy` visibles en el detalle de cada documento financiero; `paidByMemberId` opcional en transacciones compartidas; preferencias de notificación por miembro.
+- **Salida**: trazabilidad de quién registró qué.
+- **Cierre**: el detalle muestra autor y pagador; cada miembro recibe solo lo que configuró.
+
+## PR-12 · Gastos entre amigos
+
+### S-12.1 — Modelo SharedExpense y Settlement 🔐 · `L`
+- **Entrada**: `sharedExpenses` con su subcolección `splits`, y `settlements`; reglas para participantes y roles del grupo; el tipo de espacio `group` entra aquí.
+- **Salida**: base para repartir gastos, separada del presupuesto familiar.
+- **Cierre**: un no participante no puede leer ni escribir un gasto compartido; reglas probadas.
+
+### S-12.2 — Reparto y recálculo · `M`
+- **Entrada**: modos de reparto por partes iguales y montos exactos en v1 (porcentajes después); la suma de splits debe ser **exactamente** el monto en unidad mínima, incluido el manejo del residuo al dividir; editar un gasto recalcula los splits de forma atómica.
+- **Salida**: repartos que siempre cierran.
+- **Cierre**: pruebas de suma cerrada para montos indivisibles; editar un gasto no deja splits inconsistentes en ningún momento intermedio.
+
+### S-12.3 — Balances y liquidaciones · `M`
+- **Entrada**: balance de cada persona **derivado** de gastos y liquidaciones, nunca editable a mano; resumen "A debe a B" con simplificación de deudas que no altere el total neto por miembro; "Liquidar" crea un `Settlement` sin alterar ni borrar el gasto original.
+- **Salida**: cierre de cuentas entre amigos, auditable.
+- **Cierre**: la suma neta de los balances de los miembros es cero; no se puede liquidar más de la deuda vigente sin confirmación o ajuste explícito; pruebas de la simplificación.
+
+---
+
+# Bloque 4 · Publicación
+
+## PR-13 · Preparación de tiendas
+
+### S-13.1 — Identidad de app y perfiles de build · `M`
+- **Entrada**: añadir `ios.bundleIdentifier` (hoy falta y es bloqueador de build/publicación iOS), scheme único, package ids finales y estrategia de versionado; verificar los perfiles `development`, `preview` y `production` de `eas.json` (existen, falta validarlos end-to-end con `appVersionSource: remote`).
+- **Salida**: builds firmables y distinguibles por entorno.
+- **Cierre**: build de cada perfil generada correctamente para Android e iOS.
+
+### S-13.2 — Eliminación de cuenta y datos 🔐 · `L`
+- **Entrada**: flujo real de eliminación dentro de la app con reautenticación (hoy el botón no tiene `onPress`); cascada segura en backend, porque eliminar el usuario de Firebase Auth **no** borra Firestore; URL web de eliminación requerida por Google Play; si el owner elimina un espacio compartido, confirmación reforzada y oferta de transferencia de propiedad; política de retención, exportación y borrado documentada.
+- **Salida**: cumplimiento del requisito de eliminación de cuenta de ambas tiendas.
+- **Cierre**: el usuario puede iniciar la eliminación en la app y los datos asociados se borran según la política; los registros financieros que deban conservar historial usan soft-delete/`void`, pero el borrado solicitado por el usuario sí se cumple.
+
+### S-13.3 — Legal, privacidad y copy · `M`
+- **Entrada**: política de privacidad, términos y canal de soporte publicados; Data Safety de Google Play y App Privacy de Apple coherentes con los SDKs y la telemetría reales; revisar todo el copy para no afirmar que la app es "segura", que "aumenta riqueza" ni que ofrece asesoría financiera; si se usa login social en iOS, revisar la guideline 4.8.
+- **Salida**: fichas de tienda defendibles.
+- **Cierre**: cada declaración de privacidad tiene su contraparte verificable en el código.
+
+### S-13.4 — Observabilidad sin PII financiera · `M`
+- **Entrada**: Sentry o crash reporting configurado excluyendo montos, notas, comercios, emails e ids de documentos de logs y breadcrumbs; analítica mínima con las métricas del §19 (usuarios que crean una cuenta, que registran tres o más transacciones en siete días, que marcan una obligación pagada, con presupuesto activo al segundo mes, retorno semanal/mensual, tiempo hasta primera acción útil, errores por mutación, conversión de invitación); alertas definidas por **tasa de error**, no por contenido.
+- **Salida**: se puede diagnosticar producción sin espiar finanzas.
+- **Cierre**: revisión manual de una traza real confirmando que no contiene datos financieros.
+
+### S-13.5 — Barrido de accesibilidad y calidad móvil · `L`
+- **Entrada**: aplicar el §17 de forma transversal — `accessibilityRole`, label y hint en acciones icon-only, FAB, menús y tabs; áreas táctiles mínimas y escalado de fuente; no depender solo de verde/rojo (añadir texto, signo e icono); resumen textual de cada gráfico y orden de lectura lógico; teclado, foco, errores inline y scroll al primer error; fechas, moneda y separadores por `Intl`; probar tema claro y oscuro si `userInterfaceStyle: automatic` sigue activo (la paleta actual parece diseñada para oscuro); revisar tablet o desactivar `supportsTablet` hasta que haya layouts probados.
+- **Salida**: la app es usable con lector de pantalla y texto ampliado.
+- **Cierre**: recorrido completo con lector de pantalla y con tamaño de fuente máximo, sin bloqueos.
+- **Nota**: es un barrido final, no una excusa para posponer. El §20 exige accesibilidad **por sesión** desde el inicio.
+
+### S-13.6 — Barrido de rendimiento y coste Firestore · `M`
+- **Entrada**: aplicar el §15 — verificar paginación en todas las listas, que cada consulta tenga índice compuesto versionado, que no se recalculen dashboards con recorridos múltiples por render, que las suscripciones existan solo para la pantalla activa y se limpien, y que las listas estén virtualizadas con ids estables y filas memoizadas; medir antes de introducir agregados persistidos, y si se introducen, que los escriba el backend y no un cliente.
+- **Salida**: coste y latencia bajo control antes de abrir la app a más usuarios.
+- **Cierre**: medición documentada de lecturas por sesión típica; ningún listener huérfano tras navegar.
+
+### S-13.7 — E2E, builds release y checklist de revisión 🔐 · `L`
+- **Entrada**: suite Maestro con los siete flujos del §14.4 — registro/verificación/login, crear cuenta y transacción, transferir entre cuentas verificando el total, crear obligación y marcarla pagada verificando el gasto, crear presupuesto y excederlo, invitar miembro y verificar permisos, solicitar exportación y eliminación de cuenta; builds release firmadas; TestFlight e internal testing; checklist de revisión de ambas tiendas.
+- **Salida**: candidata a publicación con evidencia.
+- **Cierre**: builds firmadas pasan smoke tests en dispositivo físico; no hay botones rotos, contenido placeholder ni permisos sin explicación; los siete flujos E2E en verde.
+
+---
+
+## 5. Mapa de pruebas (§14) → sesiones
+
+| Prueba requerida | Sesión responsable |
+| --- | --- |
+| Parseo/formato de COP, USD y límites de entero seguro | S-04.1 |
+| Balance con ingreso, gasto, transferencia y anulación | S-04.5, S-05.4 |
+| Límites de periodo en zona horaria del espacio | S-04.3, S-08.2 |
+| Tasa de ahorro y división por cero | S-09.1 |
+| Ritmo y proyección de presupuesto | S-08.2 |
+| Recurrencias idempotentes, días 28–31, fin de año | S-07.1 |
+| Estado de obligaciones y transiciones inválidas | S-06.1 |
+| Splits y suma cero de balances | S-12.2, S-12.3 |
+| Migración y reconciliación de fixtures legado | S-05.1, S-05.2, S-05.3, S-06.2 |
+| CRUD de cada repositorio en emulador | S-03.1, y por PR en S-04.4, S-05.4, S-06.1, S-08.1 |
+| Batch de pago de obligación | S-06.5 |
+| Dos usuarios y tres roles | S-03.2 (dos usuarios), S-11.1 (tres roles) |
+| Queries que satisfacen reglas | S-03.2, S-04.6 |
+| Aceptación concurrente de invitación | S-11.2 |
+| Acceso cruzado y escalamiento de rol | S-03.2, S-11.1 |
+| Formularios con campos condicionales | S-05.5, S-06.4 |
+| Estados carga/error/vacío/offline/éxito | S-02.2, S-09.4 |
+| Acciones deshabilitadas durante mutación | S-06.5, S-09.4 |
+| Drill-down con filtros correctos | S-08.3, S-10.2 |
+| Accesibilidad de inputs, botones, menús, charts | S-13.5 (por sesión desde el inicio) |
+| E2E de los 7 flujos | S-13.7 |
+
+## 6. Mapa de riesgos (§18) → sesión que los mitiga
+
+| Riesgo | Sesión que lo mitiga |
+| --- | --- |
+| Migración altera montos | S-05.1 (`dry-run`), S-05.3 (reconciliación), S-05.8 (backup) |
+| Reglas bloquean queries válidas | S-03.2, S-04.6 (emulador + staging) |
+| Reglas permiten acceso cruzado | S-03.2, S-11.1 (deny-by-default y pruebas negativas) |
+| Upgrade Expo rompe charts/auth | S-01.1 a S-01.7 (un SDK por sesión) |
+| Notificaciones duplicadas | S-07.4 (ids persistidos y reconciliación) |
+| Obligación pagada duplica gasto | S-06.5 (batch atómico y vínculo único) |
+| Home muestra total falso por monedas | S-04.0, S-04.1 (una moneda por espacio en v1) |
+| Familia filtra datos personales | S-11.1, S-11.3 (espacios separados) |
+| Scope inmanejable | Este documento: respetar el orden de bloques |
+| Figma e implementación divergen | S-00.6 y la compuerta 🎨 por sesión |
+
+## 7. Cobertura del documento fuente
+
+Verificación de que todas las secciones del plan quedaron asignadas.
+
+| § | Contenido | Dónde se ejecuta |
+| --- | --- | --- |
+| 1–2 | Propósito e instrucciones al agente | §2 de este documento (reglas de sesión) |
+| 3 | Limitación de Figma y compuerta visual | **Resuelto** por el anexo UI/UX §2; queda la marca 🎨 como recordatorio de lectura |
+| 4–6 | Veredicto, línea base y hallazgos | S-00.3 (reproducidos como pruebas), S-02.5 (hotfixes), y cada PR del bloque correspondiente |
+| 7 | Priorización P0–P3 | Orden de bloques 0 → 4 |
+| 7.2 | Qué no priorizar | Restricciones escritas en S-04.0 (ADR) y S-09.3 (insights, no "IA") |
+| 8.1 | Cuentas | S-04.4, S-04.5 |
+| 8.2 | Transacciones v2 | S-05.4, S-05.5, S-05.6, S-05.7 |
+| 8.3 | Obligaciones | S-06.1 … S-06.5 |
+| 8.4 | Recurrencias | S-07.1, S-07.2 |
+| 8.5 | Presupuestos | S-08.1, S-08.2, S-08.3 |
+| 8.6 | Home accionable | S-09.1 … S-09.4 |
+| 8.7 | Reportes | S-10.1, S-10.2 |
+| 8.8 | Metas de ahorro | S-10.3 |
+| 8.9 | Familia | S-11.1 … S-11.4 |
+| 8.10 | Amigos, splits y liquidaciones | S-12.1 … S-12.3 |
+| 9 | Modelo de dominio e invariantes | S-04.0 (ADR), S-04.1, S-04.3, S-04.4, S-05.4, S-06.1, S-08.1, S-10.3 |
+| 10 | Estructura Firestore | S-04.3, S-04.6 |
+| 10.1 | Reglas de seguridad | S-03.2, S-04.6, S-11.1, S-12.1 |
+| 10.2 | Invitaciones | S-11.2 |
+| 11 | Arquitectura de aplicación | S-00.5 (ADR), S-04.2 |
+| 12 | Migración v1 → v2 | S-05.1, S-05.2, S-05.3, S-05.8, S-06.2 |
+| 13 | Plan por PR | Todo este documento |
+| 14 | Pruebas requeridas | §5 de este documento |
+| 15 | Rendimiento y coste | S-05.6 (por sesión), S-13.6 (barrido) |
+| 16 | Privacidad y observabilidad | S-03.3, S-09.3, S-13.2, S-13.4 |
+| 17 | Accesibilidad y calidad móvil | S-09.4 (por sesión), S-13.5 (barrido) |
+| 18 | Riesgos | §6 de este documento |
+| 19 | Métricas de éxito | S-13.4 |
+| 20 | Definición de terminado | §2 de este documento (criterio de cierre de cada sesión) |
+| 21 | Checklist de arranque | Bloque 0 completo, ver §8 abajo |
+| 22 | Prompt de ejecución | §2 de este documento |
+| 23–24 | Fuentes y conclusión | Referencia, sin ejecución |
+
+## 8. Arranque inmediato
+
+El checklist del §21 del plan fuente se traduce en este orden concreto para las próximas sesiones:
+
+1. **S-00.1** — scripts de calidad. Es la sesión con menor riesgo y mayor desbloqueo.
+2. **S-00.2** — lint a cero warnings, antes de cualquier refactor.
+3. **S-00.3** + **U-00.1** — pruebas puras, reproducción de bugs de Home y Reportes, y baseline visual de los componentes actuales. Van juntas: la baseline es lo que protege el resto de la migración.
+4. **U-00.2** — auditoría de deuda visual en código; produce el backlog que consumen U-04.1 y U-13.2.
+5. **S-00.4** y **S-00.5** — CI y ADRs.
+6. **S-03.1** y **S-03.2** — se pueden adelantar aquí si el upgrade de Expo se posterga; las reglas son el bloqueador de publicación más antiguo del proyecto.
+
+Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y sin sobrescribir trabajo posterior.
+
+---
+
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** Siguiente sesión: S-01.1 — Preparación del upgrade Expo 52→57, primera sesión de PR-01).

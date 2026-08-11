@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { View, TouchableOpacity, Platform, StyleSheet } from "react-native";
 import colors from "@/src/constants/colors";
 import Typography from "../../Typography";
-import { AppTextInput } from "../AppTextInput";
 import { MaterialIcons } from "@expo/vector-icons";
 import DateTimePicker, {
   DateTimePickerEvent,
