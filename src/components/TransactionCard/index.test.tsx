@@ -38,9 +38,12 @@ const baseTransaction: Transaction = {
 
 describe("TransactionCard", () => {
   it("muestra el nombre, la categoría y el monto con signo negativo para gasto", () => {
-    const tree = renderer.create(
-      <TransactionCard transaction={baseTransaction} categoryName="Alimentación" />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <TransactionCard transaction={baseTransaction} categoryName="Alimentación" />
+      );
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
 
     expect(texts).toContain("Almuerzo");
@@ -50,45 +53,57 @@ describe("TransactionCard", () => {
   });
 
   it("muestra signo positivo para ingreso", () => {
-    const tree = renderer.create(
-      <TransactionCard
-        transaction={{ ...baseTransaction, type: "ingreso" }}
-        categoryName="Salario"
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <TransactionCard
+          transaction={{ ...baseTransaction, type: "ingreso" }}
+          categoryName="Salario"
+        />
+      );
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts.flat().join("")).toContain("+");
     act(() => tree.unmount());
   });
 
   it("trunca nombres de más de 15 caracteres (deuda documentada, no corregida aquí)", () => {
-    const tree = renderer.create(
-      <TransactionCard
-        transaction={{ ...baseTransaction, name: "Nombre muy largo de transacción" }}
-        categoryName="Alimentación"
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <TransactionCard
+          transaction={{ ...baseTransaction, name: "Nombre muy largo de transacción" }}
+          categoryName="Alimentación"
+        />
+      );
+    });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Nombre muy l...");
     act(() => tree.unmount());
   });
 
   it("oculta el botón de menú cuando withoutActions es true", () => {
-    const tree = renderer.create(
-      <TransactionCard
-        transaction={baseTransaction}
-        categoryName="Alimentación"
-        withoutActions
-      />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <TransactionCard
+          transaction={baseTransaction}
+          categoryName="Alimentación"
+          withoutActions
+        />
+      );
+    });
     expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(1); // solo la tarjeta
     act(() => tree.unmount());
   });
 
   it("abre el modal de detalle al presionar la tarjeta", () => {
-    const tree = renderer.create(
-      <TransactionCard transaction={baseTransaction} categoryName="Alimentación" />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <TransactionCard transaction={baseTransaction} categoryName="Alimentación" />
+      );
+    });
     const modalsBefore = tree.root
       .findAllByProps({ animationType: "fade" })
       .filter((m) => m.props.visible === true);

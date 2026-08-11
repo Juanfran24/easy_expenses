@@ -84,3 +84,47 @@ dependencia de arranque, no de arquitectura.
   documentación (§4 de las reglas de sesión: "no combinar actualización de Expo
   con rediseño funcional") y el plan ya lo condiciona a "hacerlo en un PR
   aislado" si se decide en el futuro.
+
+## Actualización — S-01.5 (2026-08-11): expo-router retirado del proyecto
+
+El salto a Expo SDK 56 (S-01.5) activó la contingencia que esta ADR dejó
+condicionada en la sección "Decisión": `expo-doctor` marcó como error que
+`expo-router` ya no es compatible con imports directos de `@react-navigation/*`
+a partir de SDK 56 ("As of SDK 56, expo-router is no longer compatible with
+react-navigation"). Con autorización explícita del usuario (la alternativa
+— migrar la navegación real a expo-router — se descartó por ser el mismo
+rediseño funcional que esta ADR ya rechazó), se retiró `expo-router` del
+todo:
+
+- `package.json`: `expo-router` eliminado de dependencias; `"main"` pasa de
+  `"expo-router/entry"` a `"index.js"` (nuevo archivo en la raíz que hace
+  `registerRootComponent(App)` desde `expo`, con `@expo/metro-runtime`
+  importado primero para conservar Fast Refresh en web).
+- `app.config.ts`: plugin `"expo-router"` y `experiments.typedRoutes`
+  retirados. `web.output` cambia de `"static"` (modo de renderizado estático
+  específico de expo-router) a `"single"` — sin este cambio, `expo run:android`
+  fallaba al arrancar Metro con `CommandError: static and server rendering
+  requires the expo-router package to be installed`.
+- `src/app/index.tsx`: se retira el import inerte `"expo-router/entry"`.
+
+**Hallazgo no anticipado por la auditoría original de esta ADR**: expo-router
+proveía un `NavigationContainer` de forma implícita (como parte de su propio
+`renderRootComponent`), a pesar de no participar en el enrutamiento real de la
+app. Al retirarlo, `@react-navigation/bottom-tabs` y
+`@react-navigation/native-stack` dejaron de poder registrar sus navegadores
+("Couldn't register the navigator. Have you wrapped your app with
+'NavigationContainer'?"). Corregido declarando el `NavigationContainer`
+explícitamente en `src/app/index.tsx`, envolviendo `<RootLayout />` — el mismo
+punto donde vivía el `SafeAreaView` raíz. Este hallazgo actualiza la premisa
+de la ADR original ("Expo Router... no participa en el enrutamiento"): es
+correcto que no define rutas, pero sí aportaba infraestructura de React
+Navigation que ahora es responsabilidad explícita del código de la app.
+
+También se detectó y corrigió que `@react-navigation/native-stack` nunca fue
+una dependencia directa del proyecto — se resolvía transitivamente a través
+de expo-router en SDK ≤55. Ahora está declarado explícitamente en
+`package.json`.
+
+La decisión de esta ADR (React Navigation como única fuente de verdad de
+navegación) **no cambia**; lo que cambia es que ya no depende de ningún
+mecanismo implícito de expo-router para funcionar.

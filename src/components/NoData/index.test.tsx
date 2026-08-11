@@ -10,9 +10,12 @@ import NoData from "./index";
 
 describe("NoData", () => {
   it("muestra el título recibido", () => {
-    const tree = renderer.create(
-      <NoData icon="announcement" title="No hay transacciones disponibles." />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <NoData icon="announcement" title="No hay transacciones disponibles." />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(
       texts.some((t) => t.props.children === "No hay transacciones disponibles.")
@@ -21,14 +24,20 @@ describe("NoData", () => {
   });
 
   it("renderiza el ícono recibido", () => {
-    const tree = renderer.create(<NoData icon="announcement" title="Vacío" />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<NoData icon="announcement" title="Vacío" />);
+    });
     const icon = tree.root.findByType(MaterialIcons);
     expect(icon.props.name).toBe("announcement");
     act(() => tree.unmount());
   });
 
   it("no distingue vacío de error/carga: solo expone icon+title (deuda documentada, no corregida aquí)", () => {
-    const tree = renderer.create(<NoData icon="wifi-off" title="Sin conexión" />);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<NoData icon="wifi-off" title="Sin conexión" />);
+    });
     // Mismo componente para cualquier estado: no hay prop de tono, acción de
     // reintento ni distinción semántica todavía.
     expect(Object.keys(tree.root.findByType(NoData).props)).toEqual(

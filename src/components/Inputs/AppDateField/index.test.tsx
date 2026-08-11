@@ -8,9 +8,12 @@ import { AppDateField } from "./index";
 
 describe("AppDateField", () => {
   it("muestra 'Seleccionar fecha' cuando value es null", () => {
-    const tree = renderer.create(
-      <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Seleccionar fecha")).toBe(true);
     act(() => tree.unmount());
@@ -18,9 +21,12 @@ describe("AppDateField", () => {
 
   it("muestra la fecha formateada con locale es-ES cuando hay value", () => {
     const value = new Date("2026-03-15T00:00:00.000Z");
-    const tree = renderer.create(
-      <AppDateField label="Fecha de vencimiento" value={value} onChange={jest.fn()} />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppDateField label="Fecha de vencimiento" value={value} onChange={jest.fn()} />
+      );
+    });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === value.toLocaleDateString("es-ES", {
       year: "numeric",
@@ -31,9 +37,12 @@ describe("AppDateField", () => {
   });
 
   it("el picker nativo no se muestra hasta presionar el campo", () => {
-    const tree = renderer.create(
-      <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
+      );
+    });
     expect(
       tree.root.findAllByProps({ mode: "date" })
     ).toHaveLength(0);
@@ -41,9 +50,12 @@ describe("AppDateField", () => {
   });
 
   it("abre el picker al presionar el campo", () => {
-    const tree = renderer.create(
-      <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
-    );
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AppDateField label="Fecha de vencimiento" value={null} onChange={jest.fn()} />
+      );
+    });
 
     act(() => {
       tree.root.findByType(TouchableOpacity).props.onPress();

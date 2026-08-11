@@ -6,12 +6,15 @@
 
 import React from "react";
 import { Text } from "react-native";
-import renderer from "react-test-renderer";
+import renderer, { act } from "react-test-renderer";
 
 describe("proyecto de pruebas de componentes", () => {
   it("renderiza un componente de React Native", () => {
-    const tree = renderer.create(<Text>Easy Expenses</Text>).toJSON();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Text>Easy Expenses</Text>);
+    });
 
-    expect(tree).toBeTruthy();
+    expect(tree.toJSON()).toBeTruthy();
   });
 });

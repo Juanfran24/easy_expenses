@@ -28,6 +28,13 @@ const BottomTabStack = () => {
           borderTopLeftRadius: 10,
           borderTopRightRadius: 10,
           height: 64,
+          // El SafeAreaView raíz (src/app/index.tsx) ya reserva el inset inferior
+          // para toda la app; react-navigation suma su propio paddingBottom:
+          // insets.bottom aquí (BottomTabBar.js) pensado para navegadores sin ese
+          // SafeAreaView. Sin anularlo, el inset se cuenta dos veces: una vez
+          // recorta el label dentro de los 64 fijos, sumarlo a la altura (como se
+          // probó primero) deja un hueco muerto igual de grande debajo (S-01.4).
+          paddingBottom: 0,
         },
         tabBarLabelStyle: {
           fontSize: 12,

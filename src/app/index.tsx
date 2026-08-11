@@ -1,4 +1,3 @@
-import "expo-router/entry";
 import React, { useEffect } from "react";
 import {
   Sora_300Light,
@@ -10,6 +9,7 @@ import {
 } from "@expo-google-fonts/sora";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "react-native";
+import { NavigationContainer } from "@react-navigation/native";
 import colors from "../constants/colors";
 import { AppProvider } from "../context";
 import RootLayout from "../layout";
@@ -44,15 +44,33 @@ export default function App() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView
+      style={{ flex: 1, backgroundColor: colors.backgrounds.base }}
+    >
       <SafeAreaProvider>
-        <SafeAreaView style={{ flex: 1 }}>
+        {/* edges sin "top" (S-01.4): todo screen con sesión pasa por un header
+            nativo de native-stack, que ya reserva su propio inset superior y
+            no se puede desactivar bajo edge-to-edge obligatorio (SDK 35+ hace
+            que `headerTopInsetEnabled`/`topInsetEnabled` no tengan efecto,
+            ver react-native-screens). Reservarlo también aquí lo duplicaba.
+            AuthStack (sin header, `headerShown:false`) reserva su propio "top"
+            en `src/navigation/auth/index.tsx`. */}
+        <SafeAreaView style={{ flex: 1 }} edges={["bottom", "left", "right"]}>
           <AppProvider>
-            <StatusBar
-              barStyle="light-content"
-              backgroundColor={colors.backgrounds.base}
-            />
-            <RootLayout />
+            {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
+                `backgroundColor` de StatusBar queda sin efecto (la barra es
+                transparente por diseño) — solo controla el color de íconos.
+                El color de fondo real lo aporta el contenedor raíz de arriba. */}
+            <StatusBar barStyle="light-content" />
+            {/* expo-router proveía este NavigationContainer de forma
+                implícita (aunque no participaba en el enrutamiento — ver
+                ADR-0001). Al retirarlo en S-01.5, hace falta declararlo
+                explícitamente: sin él, `@react-navigation/bottom-tabs` y
+                `@react-navigation/native-stack` no pueden registrar sus
+                navegadores ("Couldn't register the navigator"). */}
+            <NavigationContainer>
+              <RootLayout />
+            </NavigationContainer>
           </AppProvider>
         </SafeAreaView>
       </SafeAreaProvider>
