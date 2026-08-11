@@ -11,7 +11,7 @@ import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 
 const ResetPassword = () => {
   const navigation = useAuthNavigation();
-  const { handleResetPassword } = useAuth();
+  const { handleResetPassword, error: contextError } = useAuth();
   const [email, setEmail] = useState("");
   const [showAlert, setShowAlert] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,15 +22,14 @@ const ResetPassword = () => {
       return;
     }
 
+    setError(null);
     try {
       await handleResetPassword(email);
       setShowAlert(true);
-      setError(null);
-    } catch (err) {
-      // Los errores específicos ya son manejados en el AuthProvider
-      if (err instanceof Error && !err.message.includes("auth/")) {
-        setError("Error al enviar el correo de recuperación");
-      }
+    } catch {
+      // El mensaje mapeado ya queda en `contextError` (AuthProvider); no se
+      // sobreescribe aquí para no perder el detalle (correo inexistente,
+      // formato inválido, sin conexión).
     }
   };
 
@@ -49,9 +48,9 @@ const ResetPassword = () => {
             type="email"
             autoCapitalize="none"
           />
-          {error && (
+          {(error || contextError) && (
             <Typography.P3.Regular styles={{ color: colors.error.main }}>
-              {error}
+              {error || contextError}
             </Typography.P3.Regular>
           )}
         </FlexBox>

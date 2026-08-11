@@ -1,17 +1,14 @@
-// S-00.3 — evidencia ejecutable de bugs vigentes documentados en el plan §6.1
-// (Home), antes de tocarlos. Cada `test.failing` copia la aritmética actual
-// TAL COMO ESTÁ en la pantalla (no la refactoriza ni la exporta) y afirma el
-// comportamiento correcto según el plan; falla hoy a propósito.
+// S-00.3 → S-02.5: estas pruebas nacieron como evidencia ejecutable
+// (`test.failing`) de los bugs documentados en el plan §6.1 (Home), antes de
+// tocarlos. S-02.5 corrigió la aritmética real de src/screens/Home/index.tsx
+// dentro del mismo componente (sin extraerla a un selector puro: eso es
+// PR-09/S-09.1, `buildDashboard`), así que estas copias se actualizaron para
+// reflejar el código corregido y perdieron el `.failing` — si alguna vuelve
+// a fallar, es una regresión real, no un recordatorio de trabajo pendiente.
 //
-// Si una sesión posterior corrige el bug real y esta prueba empieza a pasar,
-// Jest la reporta como error ("Failing test passed even though it was
-// supposed to fail") — esa es la señal para retirar `.failing` y borrar la
-// copia, no un recordatorio manual.
-//
-// No se importa nada de src/screens/Home: la lógica vive dentro del
-// componente (closures sobre setState), no es una función pura exportada
-// todavía. Extraerla a un selector real es alcance de PR-09 (S-09.1,
-// `buildDashboard`), no de esta sesión de solo-pruebas.
+// No se importa nada de src/screens/Home: la lógica sigue viviendo dentro
+// del componente (closures sobre setState), no es una función pura
+// exportada todavía.
 
 import { Transaction } from "../../models/Transaction";
 
@@ -26,31 +23,39 @@ const makeTransaction = (overrides: Partial<Transaction>): Transaction => ({
   ...overrides,
 });
 
-// Copia literal de src/screens/Home/index.tsx (calculateBalanceAndChartData,
-// líneas 40-97 al momento de escribir esto), sin el setState: solo la
-// aritmética. No filtra por periodo — ese es exactamente el bug.
+// Copia literal de calculateBalanceAndChartData (src/screens/Home/index.tsx
+// tras S-02.5), sin el setState: solo la aritmética. Filtra por mes actual y
+// calcula la tasa de ahorro real (ingreso - gasto) / ingreso, con `null`
+// cuando no hay ingreso (no 0%, que sería un valor inventado).
 const currentHomeBalanceAndChart = (transactions: Transaction[]) => {
+  const today = new Date();
+  const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const currentMonthTransactions = transactions.filter(
+    (transaction) => new Date(transaction.date) >= firstDayOfMonth
+  );
+
   let totalIncome = 0;
   let totalExpenses = 0;
-  transactions.forEach((transaction) => {
+  currentMonthTransactions.forEach((transaction) => {
     if (transaction.type === "ingreso") {
       totalIncome += transaction.amount;
     } else if (transaction.type === "gasto") {
       totalExpenses += transaction.amount;
     }
   });
-  const availableBalance = totalIncome - totalExpenses;
+  const netFlow = totalIncome - totalExpenses;
 
-  const total = totalIncome + totalExpenses;
-  const incomePercentage =
-    total > 0 ? Math.round((totalIncome / total) * 100) : 0;
+  const savingsRate =
+    totalIncome === 0
+      ? null
+      : Math.round(((totalIncome - totalExpenses) / totalIncome) * 100);
 
-  return { totalIncome, totalExpenses, availableBalance, incomePercentage };
+  return { totalIncome, totalExpenses, netFlow, savingsRate };
 };
 
-// Copia literal de getRecentTransactions (líneas 99-109): sí filtra por mes
-// actual, pero ordena ascendente y toma los 3 primeros -> devuelve las 3 MÁS
-// ANTIGUAS del mes, no las más recientes.
+// Copia literal de getRecentTransactions tras S-02.5: filtra por mes actual
+// y ahora ordena descendente (antes ascendente, mostrando las 3 más
+// antiguas del mes en vez de las más recientes).
 const currentHomeRecentTransactions = (transactions: Transaction[]) => {
   const today = new Date();
   const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -58,16 +63,12 @@ const currentHomeRecentTransactions = (transactions: Transaction[]) => {
     (transaction) => new Date(transaction.date) >= firstDayOfMonth
   );
   const sorted = currentMonthTransactions.sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
   );
   return sorted.slice(0, 3);
 };
 
-describe("bug: saldo y gráfico mensual de Home usan histórico completo (plan §6.1, filas 1-2)", () => {
-  // "Saldo disponible" y "Ingresos vs gastos del mes" comparten la misma
-  // función (calculateBalanceAndChartData) y por eso comparten el mismo bug
-  // raíz: ninguna filtra por periodo. Se corrige en S-02.5 (hotfix acotado
-  // al modelo actual) y queda definitivo en S-09.1 (buildDashboard, PR-09).
+describe("Home: saldo y gráfico mensual usan solo el mes actual (plan §6.1, filas 1-2 — corregido en S-02.5)", () => {
   const now = new Date();
   const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15);
   const thisMonth = new Date(now.getFullYear(), now.getMonth(), 5);
@@ -79,66 +80,71 @@ describe("bug: saldo y gráfico mensual de Home usan histórico completo (plan �
     makeTransaction({ id: "new-expense", type: "gasto", amount: 40000, date: thisMonth }),
   ];
 
-  test.failing(
-    "el saldo debería reflejar solo el mes actual, no todo el histórico (S-02.5)",
-    () => {
-      const { availableBalance } = currentHomeBalanceAndChart(fixture);
-      // Correcto: 100.000 - 40.000 = 60.000 (solo el mes actual).
-      // Hoy: (500.000+100.000) - (300.000+40.000) = 260.000 (histórico completo).
-      expect(availableBalance).toBe(60000);
-    }
-  );
+  it("el flujo neto refleja solo el mes actual, no todo el histórico", () => {
+    const { netFlow } = currentHomeBalanceAndChart(fixture);
+    // 100.000 - 40.000 = 60.000 (solo el mes actual, no 260.000 con el histórico).
+    expect(netFlow).toBe(60000);
+  });
 
-  test.failing(
-    "el gráfico 'Ingresos vs gastos del mes' debería excluir meses anteriores (S-02.5)",
-    () => {
-      const { totalIncome, totalExpenses } = currentHomeBalanceAndChart(fixture);
-      expect(totalIncome).toBe(100000);
-      expect(totalExpenses).toBe(40000);
-    }
-  );
+  it("ingresos y gastos del mes excluyen meses anteriores", () => {
+    const { totalIncome, totalExpenses } = currentHomeBalanceAndChart(fixture);
+    expect(totalIncome).toBe(100000);
+    expect(totalExpenses).toBe(40000);
+  });
 });
 
-describe("bug: el donut de Home usa income/(income+expense) en vez de tasa de ahorro (plan §6.1, fila 3)", () => {
-  test.failing(
-    "el indicador 'positivo' debería ser la tasa de ahorro (ingreso-gasto)/ingreso, no income/(income+expense) (S-02.5)",
-    () => {
-      const fixture: Transaction[] = [
-        makeTransaction({ id: "income", type: "ingreso", amount: 100 }),
-        makeTransaction({ id: "expense", type: "gasto", amount: 80 }),
-      ];
+describe("Home: tasa de ahorro real, no income/(income+expense) (plan §6.1, fila 3 — corregido en S-02.5)", () => {
+  it("calcula (ingreso - gasto) / ingreso, no income/(income+expense)", () => {
+    const fixture: Transaction[] = [
+      makeTransaction({ id: "income", type: "ingreso", amount: 100 }),
+      makeTransaction({ id: "expense", type: "gasto", amount: 80 }),
+    ];
 
-      const { incomePercentage } = currentHomeBalanceAndChart(fixture);
+    const { savingsRate } = currentHomeBalanceAndChart(fixture);
 
-      // Tasa de ahorro correcta: (100-80)/100 = 20%.
-      // Hoy: income/(income+expense) = 100/180 ≈ 56%.
-      const expectedSavingsRate = 20;
-      expect(incomePercentage).toBe(expectedSavingsRate);
-    }
-  );
+    // Tasa de ahorro correcta: (100-80)/100 = 20%.
+    // Antes: income/(income+expense) = 100/180 ≈ 56%.
+    expect(savingsRate).toBe(20);
+  });
+
+  it("puede ser negativa cuando el gasto supera el ingreso, sin recortarla a 0", () => {
+    const fixture: Transaction[] = [
+      makeTransaction({ id: "income", type: "ingreso", amount: 100 }),
+      makeTransaction({ id: "expense", type: "gasto", amount: 150 }),
+    ];
+
+    const { savingsRate } = currentHomeBalanceAndChart(fixture);
+    expect(savingsRate).toBe(-50);
+  });
+
+  it("es null cuando no hay ingreso, en vez de un 0% inventado", () => {
+    const fixture: Transaction[] = [
+      makeTransaction({ id: "expense", type: "gasto", amount: 50 }),
+    ];
+
+    const { savingsRate } = currentHomeBalanceAndChart(fixture);
+    expect(savingsRate).toBeNull();
+  });
 });
 
-describe("bug: 'Recientes' de Home muestra las transacciones más antiguas del mes (plan §6.1, fila 4)", () => {
-  test.failing(
-    "debería mostrar las 3 más recientes del mes, no las 3 más antiguas (S-02.5)",
-    () => {
-      const now = new Date();
-      const day = (d: number) => new Date(now.getFullYear(), now.getMonth(), d);
+describe("Home: 'Recientes' muestra las transacciones más nuevas del mes (plan §6.1, fila 4 — corregido en S-02.5)", () => {
+  it("ordena descendente y usa ids estables, no las 3 más antiguas", () => {
+    const now = new Date();
+    const day = (d: number) => new Date(now.getFullYear(), now.getMonth(), d);
 
-      const fixture: Transaction[] = [
-        makeTransaction({ id: "day-1", date: day(1) }),
-        makeTransaction({ id: "day-5", date: day(5) }),
-        makeTransaction({ id: "day-10", date: day(10) }),
-        makeTransaction({ id: "day-15", date: day(15) }),
-        makeTransaction({ id: "day-20", date: day(20) }),
-      ];
+    const fixture: Transaction[] = [
+      makeTransaction({ id: "day-1", date: day(1) }),
+      makeTransaction({ id: "day-5", date: day(5) }),
+      makeTransaction({ id: "day-10", date: day(10) }),
+      makeTransaction({ id: "day-15", date: day(15) }),
+      makeTransaction({ id: "day-20", date: day(20) }),
+    ];
 
-      const result = currentHomeRecentTransactions(fixture);
-      const ids = result.map((tx) => tx.id);
+    const result = currentHomeRecentTransactions(fixture);
+    const ids = result.map((tx) => tx.id);
 
-      // Correcto: las 3 más recientes -> day-20, day-15, day-10.
-      // Hoy: ordena ascendente y corta -> day-1, day-5, day-10.
-      expect(ids).toEqual(["day-20", "day-15", "day-10"]);
-    }
-  );
+    // Correcto: las 3 más recientes -> day-20, day-15, day-10.
+    // Antes: ordenaba ascendente y cortaba -> day-1, day-5, day-10.
+    expect(ids).toEqual(["day-20", "day-15", "day-10"]);
+  });
 });

@@ -29,8 +29,8 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
   onDelete,
   withoutActions = false,
 }) => {
-  const { amount, createdAt: date, name } = payment;
-  
+  const { amount, expirationDate: date, name } = payment;
+
 
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuPosition, setMenuPosition] = useState({ x: 0, y: 0 });

@@ -5,12 +5,14 @@
 // estructura y datos mediante react-test-renderer.
 
 import React from "react";
-import { ActivityIndicator, Animated, Text } from "react-native";
+import { Animated, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
+import { FirebaseError } from "firebase/app";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { Transaction } from "@/src/models/Transaction";
 import { Category } from "@/src/models/Category";
+import Skeleton from "@/src/components/Skeleton";
 import Transactions from "./index";
 import { getUserTransactions, deleteTransaction } from "@/src/services/transactions";
 
@@ -19,6 +21,12 @@ import { getUserTransactions, deleteTransaction } from "@/src/services/transacti
 // síncrono, esos Animated.timing quedan pendientes y disparan ya con el
 // entorno de Jest de este archivo desmontado.
 let timingSpy: jest.SpyInstance;
+// S-02.2/U-02.2 — la pantalla ahora puede montar Skeleton (primera carga),
+// que anima con Animated.loop(Animated.sequence([...])). Si solo se
+// mockeara `timing` (arriba) para terminar en síncrono, `loop` reiniciaría
+// la secuencia de forma síncrona e infinita en cuanto una prueba monte el
+// estado de carga — mismo riesgo documentado en Skeleton/index.test.tsx.
+let loopSpy: jest.SpyInstance;
 
 beforeAll(() => {
   timingSpy = jest.spyOn(Animated, "timing").mockReturnValue({
@@ -26,10 +34,16 @@ beforeAll(() => {
     stop: () => {},
     reset: () => {},
   } as unknown as Animated.CompositeAnimation);
+  loopSpy = jest.spyOn(Animated, "loop").mockReturnValue({
+    start: () => {},
+    stop: () => {},
+    reset: () => {},
+  } as unknown as Animated.CompositeAnimation);
 });
 
 afterAll(() => {
   timingSpy.mockRestore();
+  loopSpy.mockRestore();
 });
 
 const mockNavigation = createNavigationMock();
@@ -96,7 +110,7 @@ beforeEach(() => {
 });
 
 describe("Transactions", () => {
-  it("muestra un indicador de carga antes de que resuelva la consulta inicial", async () => {
+  it("muestra un skeleton (anexo §7.1: nunca 'sin datos' con la query pendiente) antes de resolver la consulta inicial", async () => {
     // Promesa controlada, no una que nunca resuelve: dejar trabajo async
     // pendiente sin resolverlo revienta el entorno de Jest al terminar el
     // archivo (mismo síntoma que los Animated.timing no drenados de
@@ -114,7 +128,7 @@ describe("Transactions", () => {
       tree = renderer.create(<Transactions />);
     });
 
-    expect(tree.root.findByType(ActivityIndicator)).toBeTruthy();
+    expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
 
     await act(async () => {
       resolveTransactions([]);
@@ -147,7 +161,56 @@ describe("Transactions", () => {
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("No hay transacciones disponibles.");
+    expect(texts).toContain("Aún no tienes movimientos.");
+    act(() => tree.unmount());
+  });
+
+  it("muestra un error con reintento (no la lista vacía) cuando la carga falla, y reintentar vuelve a pedir los datos", async () => {
+    mockedGetUserTransactions.mockRejectedValue(new Error("boom"));
+    seedStore({ categories });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<Transactions />);
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain(
+      "No pudimos cargar la información. Inténtalo de nuevo."
+    );
+    expect(texts).not.toContain("Aún no tienes movimientos.");
+
+    mockedGetUserTransactions.mockResolvedValueOnce(transactions);
+    await act(async () => {
+      tree.root.findByProps({ title: "Reintentar" }).props.onPress();
+    });
+
+    expect(mockedGetUserTransactions).toHaveBeenCalledTimes(2);
+    const textsAfterRetry = tree.root
+      .findAllByType(Text)
+      .map((t) => t.props.children);
+    expect(textsAfterRetry).toContain("Salario");
+    act(() => tree.unmount());
+  });
+
+  it("muestra el banner de sin conexión (no un error genérico) cuando la carga falla por falta de red", async () => {
+    mockedGetUserTransactions.mockRejectedValue(
+      new FirebaseError("unavailable", "The service is currently unavailable.")
+    );
+    seedStore({ categories });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<Transactions />);
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain(
+      "Sin conexión. Estás viendo la información disponible en este dispositivo."
+    );
+    expect(texts).not.toContain(
+      "No pudimos cargar la información. Inténtalo de nuevo."
+    );
     act(() => tree.unmount());
   });
 });

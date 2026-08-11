@@ -3,7 +3,12 @@ import { StyleSheet, ScrollView, Alert } from "react-native";
 import { FlexBox } from "@/src/components/FlexBox";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import colors from "@/src/constants/colors";
-import { transformToCurrency, currencyStringToNumber } from "@/src/utils";
+import {
+  transformToCurrency,
+  currencyStringToNumber,
+  selectableCategories,
+  Navigation,
+} from "@/src/utils";
 import AppSelect from "@/src/components/Inputs/AppSelect";
 import { AppButton } from "@/src/components/AppButton";
 import {
@@ -14,7 +19,6 @@ import { RouteProp, useRoute } from "@react-navigation/native";
 import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import { useStore } from "../../../store";
-import { Navigation } from "@/src/utils";
 import { RootStackParamList } from "@/src/navigation";
 import { Transaction } from "@/src/models/Transaction";
 import { Formik } from "formik";
@@ -66,8 +70,10 @@ const CreateAndEditTransactions = () => {
     fetchCategories();
   }, [categories]);
 
-  const filteredCategories = categories.filter(
-    (cat) => cat.type === (typeTransaction === "ingreso" ? "Ingreso" : "Gasto")
+  const filteredCategories = selectableCategories(
+    categories,
+    typeTransaction === "ingreso" ? "Ingreso" : "Gasto",
+    editingTransaction?.category ? [editingTransaction.category] : []
   );
 
   const categoryItems = filteredCategories.map((cat) => ({
@@ -178,7 +184,7 @@ const CreateAndEditTransactions = () => {
         }) => (
           <FlexBox style={styles.formContainer}>
             <AppRadio
-              label="Tipo de ingreso"
+              label={typeTransaction === "gasto" ? "Tipo de gasto" : "Tipo de ingreso"}
               value={values.localTypeTransaction}
               onValueChange={(value) =>
                 setFieldValue("localTypeTransaction", value)

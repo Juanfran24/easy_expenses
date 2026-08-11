@@ -210,25 +210,63 @@ El smoke visual por salto de SDK es un **criterio de cierre** de S-01.2 a S-01.6
 
 ## PR-02 · Corrección de superficie
 
-### U-02.1 — Auth: copy, landing y flujos 🎨 · `M`
+### U-02.1 — Auth: copy, landing y flujos 🎨 · `M` (ejecutada 2026-08-11, junto a S-02.3)
 - **Nodos**: `19:2382`, `19:2391`, `19:3239` (sección mal nombrada `Pagos` que en realidad contiene Landing, Registro e Inicio de sesión).
 - **Entrada**: reemplazar "Alcanza tu objetivo financiero" y "aumentar su riqueza" por el copy del anexo §8.1 — título "Organiza tu dinero con claridad", descripción "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar", CTA "Crear cuenta" y secundario "Iniciar sesión"; corregir la etiqueta `Contraseña` duplicada en Registro (los campos son correo, contraseña y confirmar contraseña); ocultar Google y Apple; corregir el enlace "¿Olvidaste tu contraseña?" y ampliar su área táctil; mostrar requisitos de contraseña antes del submit; añadir estados de verificación de correo, recuperación, sesión expirada, sin conexión y errores de Firebase mapeados a mensajes entendibles.
 - **Salida**: entrada a la app sin promesas financieras ni controles inertes.
 - **Cierre**: el teclado no cubre el CTA ni el error; los labels permanecen visibles y los placeholders no los sustituyen; VoiceOver/TalkBack anuncia label, error y la acción del icono de contraseña.
 - **Se ejecuta junto a**: S-02.3.
 
-### U-02.2 — Estados semánticos globales · `M`
+**Acciones realizadas y resultados de validación**: detalle completo en la ficha de [S-02.3](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-023--superficies-muertas-y-flujos-de-auth--m-ejecutada-2026-08-11-junto-a-u-021), mismo commit. Resumen de lo específicamente visual:
+
+1. Landing: copy y CTAs reemplazados por el propuesto en el anexo §8.1.
+2. Etiqueta "Contraseña" duplicada: revisada, no había duplicado real en el código vigente (los campos ya usan labels distintas).
+3. Google/Apple ocultos en Login y Register.
+4. Enlace de recuperación con el copy exacto "¿Olvidaste tu contraseña?" y `hitSlop` de 12dp.
+5. Requisitos de contraseña ("Debe tener al menos 6 caracteres") visibles antes del submit en Registro.
+6. Estados añadidos: correo sin verificar (banner en Login con el correo pendiente), recuperación con error real visible (bug de S-02.3 #2: `ResetPassword` no mostraba ningún error de Firebase), sin conexión (`auth/network-request-failed` mapeado en Login, Register y `handleResetPassword`) y accesibilidad del icono de contraseña (`accessibilityRole`/`accessibilityLabel` en `AppTextInput`, primitivo compartido). "Sesión expirada" **no** se implementó: no hay ningún punto del código que hoy dispare ese escenario de forma verificable (el único candidato, cambiar contraseña con sesión activa, se retiró junto con `NewPassword` por no ser alcanzable) — queda documentado como pendiente sin trigger conocido, no como olvido.
+7. Criterio de cierre de accesibilidad (VoiceOver/TalkBack anuncia label, error y acción del icono de contraseña): cubierto por prueba de componente (`AppTextInput/index.test.tsx`), no verificado con lector de pantalla real en dispositivo — ver riesgo de evidencia visual pendiente en la ficha de S-02.3.
+
+Validación compartida con S-02.3: `tsc` 0 errores, `lint:ci` 0 warnings, `test:ci` verde (30 suites/120 pruebas), `expo export` sin errores. **Sin capturas 360/430dp**: no se inició Metro/emulador en esta sesión (instrucción vigente de no arrancar la consola de desarrollo sin autorización); queda como siguiente paso explícito.
+
+### U-02.2 — Estados semánticos globales · `M` (ejecutada 2026-08-11, junto a S-02.2)
 - **Entrada**: dividir `NoData` (que hoy no distingue vacío, carga, error ni offline) en los primitivos del anexo §6.1: `EmptyState`, `ErrorState`, `OfflineBanner` y `Skeleton`; implementar la matriz de comportamiento del §7.1 — skeleton en primera carga y nunca "sin datos" mientras la query esté pendiente, refresh que conserva el contenido anterior, offline con caché que muestra fecha de última actualización si se conoce, offline sin datos que **no** promete una cola de sincronización inexistente, y mutación en curso que deshabilita el CTA conservando los valores del formulario. Copys base del anexo §7.1.
 - **Salida**: la app deja de convertir un error de red en una lista vacía.
 - **Cierre**: los cinco estados se pueden forzar manualmente en al menos un módulo; ningún texto promete sincronización no implementada.
 - **Se ejecuta junto a**: S-02.2. Ver §3.2 sobre el re-tokenizado posterior.
 
-### U-02.3 — Configuración y categorías 🎨 · `M`
+**Acciones realizadas** (detalle completo en la ficha de [S-02.2](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-022--carga-inicial-errores-y-estados--m), que documenta el store/AuthProvider; aquí solo la parte visual):
+
+1. Cuatro primitivos nuevos, cada uno con test propio: [EmptyState](../src/components/EmptyState/index.tsx), [ErrorState](../src/components/ErrorState/index.tsx), [OfflineBanner](../src/components/OfflineBanner/index.tsx), [Skeleton](../src/components/Skeleton/index.tsx). `NoData` **no se tocó**: sigue en Payments (fuera de alcance, migra en PR-06) — coherente con "no realizar una reescritura masiva... cada módulo migra los componentes que usa" (anexo §6.4).
+2. **Los "cinco estados" del criterio de cierre se interpretaron como**: skeleton (carga), vacío, error, offline y éxito (datos) — no como las nueve filas completas de la matriz §7.1. Las filas de "mutación en curso/fallida" no aplican a Transacciones (pantalla de solo lectura + borrado con confirmación, sin formulario inline); quedan para la sesión que rediseñe el formulario de movimientos (S-05.5/S-05.6/U-05.2/U-05.3).
+3. **Módulo elegido para forzar los cinco estados: Transacciones** ([src/screens/Transactions/index.tsx](../src/screens/Transactions/index.tsx)). Verificado tanto por test (`src/screens/Transactions/index.test.tsx`, 5 casos) como en dispositivo real: capturas a 360dp y 430dp de **datos** y **vacío** (con el copy canónico "Aún no tienes movimientos. Registra un ingreso, gasto o transferencia."), más una captura con `font_scale 1.3` confirmando que ni los montos ni el `EmptyState` se cortan (los combobox truncan su label con "…", comportamiento ya existente, no introducido por esta sesión). **Loading/error/offline no se capturaron en vivo** — ver riesgo en la ficha de S-02.2; cubiertos por los tests de pantalla y de cada primitivo.
+4. **Ningún texto promete sincronización no implementada**: `OfflineBanner` solo informa "Sin conexión. Estás viendo la información disponible en este dispositivo." y, si se conoce, la fecha de última actualización — nunca sugiere una cola de reintentos automática (capacidad que no existe).
+
+**Resultados de validación**: compartidos con S-02.2 (mismo commit) — `tsc` 0 errores, `lint` 0 warnings, `test:ci` verde (25 suites/107 pruebas), `expo export` sin errores, evidencia visual 360/430dp + texto ampliado en dispositivo real (`Pixel_4a`).
+
+### U-02.3 — Configuración y categorías 🎨 · `M` (ejecutada 2026-08-11, junto a S-02.4)
 - **Nodos**: `18:2559`, `18:2683`, `19:1575`.
 - **Entrada**: agrupar Configuración en las seis secciones del anexo §8.8 (Espacio, Categorías, Notificaciones, Apariencia, Datos y privacidad, Sesión), mostrando Apariencia **solo si existe más de un tema completo**; en Categorías, separar ingreso y gasto por tabs o filtro, mostrar uso y estado archivado, normalizar el nombre dentro del tipo para evitar duplicados, y usar catálogo Material en vez de emojis; la moneda base pasa a valor de solo lectura con explicación mientras el cambio no esté soportado, en vez de un selector deshabilitado sin motivo; "Eliminar cuenta" deja de ser una acción destructiva sin comportamiento al final de una pantalla vacía.
 - **Salida**: configuración honesta sobre lo que la app puede hacer.
 - **Cierre**: ninguna sección promete una capacidad inexistente; una categoría referenciada se archiva, no se borra.
 - **Se ejecuta junto a**: S-02.4.
+
+**Decisión de alcance sobre las "seis secciones"** (no consultada antes de implementar por ser consistente con cómo el propio anexo trata el resto de módulos no construidos — p. ej. §8.9 dice explícitamente "el Figma no contiene este módulo; aplica a PR-11"): de las seis, solo **Categorías** y **Sesión** se construyeron con contenido nuevo; **Cuenta de usuario** y **Eliminar cuenta** ya existían (mapean a "Datos y privacidad"). Las otras tres quedaron fuera, cada una con una razón concreta:
+- **Apariencia**: el propio criterio de entrada la condiciona a "solo si existe más de un tema completo" — la app hoy solo tiene tema oscuro, así que no se muestra. No es una omisión, es la regla tal cual está escrita.
+- **Espacio**: no existe ningún `Space` en el modelo actual (lo introduce PR-04). Mostrar un selector de espacio sin datos reales sería inventar UI antes que el dominio que la sostiene — la misma regla que el plan aplica a "Familia" (§8.9) y "Amigos" (§8.10).
+- **Notificaciones**: no hay ninguna capacidad de notificaciones en el proyecto (`expo-notifications` es PR-07). "Permisos y preferencias verificables" no puede construirse honestamente sin nada que verificar; un stub "próximamente" no aportaba nada que el usuario pudiera hacer, así que se omitió en vez de agregar una fila vacía.
+
+Si esta lectura no es la que se quería, decírmelo antes de la siguiente sesión que toque Configuración — no se cambió ninguna decisión del anexo, solo se secuenció qué parte de §8.8 corresponde a qué PR, igual que ya hace el propio anexo en otras secciones.
+
+**Acciones realizadas** (detalle de dominio en [S-02.4](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-024--gestión-de-categorías--m-ejecutada-2026-08-11-junto-a-u-023), mismo commit; aquí solo la parte visual):
+
+1. **Categorías**: nueva pantalla [CategoryManagement](src/screens/Configuration/CategoryManagement/index.tsx) con tabs Ingreso/Gasto (mismo componente `TransactionTabs` que Movimientos, no uno nuevo), lista con ícono/color reales (ya eran Material, nunca emojis — no había nada que corregir ahí), etiquetas "Predeterminada"/"Archivada"/"En uso", y archivar/restaurar con confirmación que nombra la categoría y explica la consecuencia (anexo §7.3). Tocar una fila abre `CreateCategory` reutilizada en modo edición.
+2. **Nombre duplicado**: `isDuplicateCategoryName` bloquea guardar un nombre ya usado dentro del mismo tipo (Ingreso/Gasto), normalizando espacios y mayúsculas.
+3. **Moneda**: el `AppSelect` deshabilitado de "Moneda predeterminada" gana `helperText`: "Todavía no se puede cambiar; se definirá por espacio en una próxima actualización." — ya no es un selector mudo.
+4. **Sesión**: nueva acción real "Cerrar sesión" dentro de Configuración (antes solo vivía en el menú superior `AppBarMenu`), con confirmación antes de ejecutar `handleLogout`.
+5. **Eliminar cuenta**: ya tenía un aviso honesto desde S-02.3; no se tocó de nuevo aquí.
+
+**Resultados de validación**: compartidos con S-02.4 (mismo commit) — `tsc` 0 errores, `lint:ci` 0 warnings, `test:ci` verde (33 suites/145 pruebas), `expo export` sin errores. **Sin capturas 360/430dp**: no se inició Metro/emulador en esta sesión (misma instrucción vigente que S-02.3); `CategoryManagement` y el `Configuration` reordenado quedan pendientes de evidencia visual.
 
 ## PR-03 · Sin sesión UI propia
 
@@ -493,4 +531,4 @@ Esto aplica igual a las sesiones `S-` que toquen pantalla, no solo a las `U-`.
 
 ---
 
-Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-10 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; siguiente sesión del track UI: U-02.1/U-02.2/U-02.3 cuando se llegue a PR-02, tras cerrar S-00.5 y todo PR-01/PR-02/PR-03 de dominio).
+Documento generado por el asistente. Deriva de `ANEXO_UI_UX_EASY_EXPENSES_DEV.md` v1.0 y complementa a `SESIONES_POTENCIACION_EASY_EXPENSES.md`. Última actualización: 2026-08-11 (U-00.1 ejecutada de forma parcial junto con S-00.3 — Home y Reports quedan bloqueados, ver ficha; U-00.2 ejecutada, auditoría sin cambios de código; S-00.4 — CI — ejecutada en el documento de sesiones de dominio, sin sesión UI propia; U-02.2 ejecutada junto a S-02.2 — EmptyState/ErrorState/OfflineBanner/Skeleton nuevos, los 5 estados forzados en Transacciones con evidencia de dispositivo real a 360/430dp y texto ampliado. Siguientes sesiones del track UI: U-02.1 junto a S-02.3, y U-02.3 junto a S-02.4 — ambas pendientes).

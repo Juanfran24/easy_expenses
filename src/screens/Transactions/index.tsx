@@ -3,7 +3,6 @@ import {
   StyleSheet,
   ScrollView,
   Platform,
-  ActivityIndicator,
   View,
   RefreshControl,
 } from "react-native";
@@ -18,7 +17,10 @@ import { deleteTransaction } from "@/src/services/transactions";
 import Typography from "@/src/components/Typography";
 import { Navigation, getCategoryTransaction } from "@/src/utils";
 import { AppButton } from "@/src/components/AppButton";
-import NoData from "@/src/components/NoData";
+import EmptyState from "@/src/components/EmptyState";
+import ErrorState from "@/src/components/ErrorState";
+import OfflineBanner from "@/src/components/OfflineBanner";
+import Skeleton from "@/src/components/Skeleton";
 import { useStore } from "@/src/store";
 import { serializeTransaction } from "@/src/models/Transaction";
 
@@ -44,7 +46,6 @@ const Transactions = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedPaymentType, setSelectedPaymentType] = useState<string>("all");
   const [selectedSort, setSelectedSort] = useState<string>("newest");
-  const [isLoading, setIsLoading] = useState(true);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [transactionToDelete, setTransactionToDelete] = useState<string | null>(
     null
@@ -53,6 +54,8 @@ const Transactions = () => {
 
   const categories = useStore((state) => state.categories);
   const transactions = useStore((state) => state.transactions);
+  const transactionsLoading = useStore((state) => state.transactionsLoading);
+  const transactionsError = useStore((state) => state.transactionsError);
 
   const handleTabChange = (tabId: string) => {
     if (Platform.OS === "web") return setSelectedTabId(tabId);
@@ -62,7 +65,6 @@ const Transactions = () => {
 
   const fetchTransactions = useCallback(async () => {
     await useStore.getState().loadTransactions();
-    setIsLoading(false);
   }, []);
 
   const handleDeleteTransaction = async (id: string) => {
@@ -188,38 +190,65 @@ const Transactions = () => {
         </FlexBox>
 
         <FlexBox style={{ flex: 1, paddingLeft: 16, paddingRight: 16 }}>
-          {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={colors.primary.main} />
-            </View>
-          ) : getFilteredTransactions().length > 0 ? (
-            getFilteredTransactions().map((transaction) => (
-              <View key={transaction.id} style={{ marginBottom: 16 }}>
-                <TransactionCard
-                  transaction={transaction}
-                  categoryName={getCategoryTransaction(
-                    transaction.category,
-                    categories
-                  )}
-                  onEdit={(tx) => {
-                    navigation.navigate("CreateAndEditTransactions", {
-                      type: tx.type,
-                      isEditing: true,
-                      transaction: serializeTransaction(tx),
-                    });
-                  }}
-                  onDelete={(id) => confirmDeleteTransaction(id)}
-                />
-              </View>
-            ))
-          ) : (
-            <FlexBox style={{ marginTop: 200 }}>
-              <NoData
-                icon="announcement"
-                title="No hay transacciones disponibles."
-                style={{ marginTop: 20 }}
-              />
+          {/* anexo UI/UX §7.1: primera carga -> skeleton, nunca "sin datos"
+              con la query pendiente. Solo aplica sin datos previos: durante
+              un refresh (transactions.length > 0) el pull-to-refresh nativo
+              de arriba ya cumple "mantener contenido anterior y mostrar
+              progreso discreto". */}
+          {transactionsLoading && transactions.length === 0 && !transactionsError ? (
+            <FlexBox style={{ gap: 16, marginTop: 8 }}>
+              {[0, 1, 2, 3].map((i) => (
+                <FlexBox
+                  key={i}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                >
+                  <Skeleton width={40} height={40} borderRadius={20} />
+                  <FlexBox style={{ flex: 1, gap: 8 }}>
+                    <Skeleton width="60%" height={14} />
+                    <Skeleton width="40%" height={12} />
+                  </FlexBox>
+                  <Skeleton width={60} height={16} />
+                </FlexBox>
+              ))}
             </FlexBox>
+          ) : transactionsError && !transactionsError.offline ? (
+            <ErrorState
+              message={transactionsError.message}
+              onRetry={() => useStore.getState().loadTransactions()}
+            />
+          ) : (
+            <>
+              {transactionsError?.offline ? <OfflineBanner /> : null}
+              {getFilteredTransactions().length > 0 ? (
+                getFilteredTransactions().map((transaction) => (
+                  <View key={transaction.id} style={{ marginBottom: 16 }}>
+                    <TransactionCard
+                      transaction={transaction}
+                      categoryName={getCategoryTransaction(
+                        transaction.category,
+                        categories
+                      )}
+                      onEdit={(tx) => {
+                        navigation.navigate("CreateAndEditTransactions", {
+                          type: tx.type,
+                          isEditing: true,
+                          transaction: serializeTransaction(tx),
+                        });
+                      }}
+                      onDelete={(id) => confirmDeleteTransaction(id)}
+                    />
+                  </View>
+                ))
+              ) : (
+                <FlexBox style={{ marginTop: 200 }}>
+                  <EmptyState
+                    icon="announcement"
+                    title="Aún no tienes movimientos."
+                    description="Registra un ingreso, gasto o transferencia."
+                  />
+                </FlexBox>
+              )}
+            </>
           )}
         </FlexBox>
       </ScrollView>

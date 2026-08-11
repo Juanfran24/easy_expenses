@@ -13,14 +13,17 @@ import {
   fetchSignInMethodsForEmail,
   sendEmailVerification,
   sendPasswordResetEmail,
-  updatePassword,
 } from "firebase/auth";
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Ha ocurrido un error inesperado";
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [isLoading, setIsLoading] = useState(false);
+  // Arranca en `true`: antes de que este efecto corra, todavía no se sabe
+  // si hay sesión. Empezar en `false` hacía que un consumidor montado por
+  // encima del provider (bug de S-02.1 en src/app/index.tsx) leyera "no
+  // está cargando" con la sesión real sin verificar todavía.
+  const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
@@ -28,35 +31,49 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const loadTransactions = useStore((state) => state.loadTransactions);
   const loadPayments = useStore((state) => state.loadPayments);
 
+  // Una sola suscripción por ciclo de vida del provider: antes este efecto
+  // dependía de `user`, así que el propio `setUser` del callback disparaba
+  // una re-ejecución que registraba OTRO listener sin desuscribir el
+  // anterior. También devuelve `unsubscribe` para limpiar al desmontar.
   useEffect(() => {
-    const checkLoginState = () => {
-      setIsLoading(true);
-      try {
-        onAuthStateChanged(auth, async (user) => {
-          if (user) {
-            if (user.emailVerified) {
-              setUser(user);
-              await loadCategories();
-              await loadTransactions();
-              await loadPayments();
-            } else {
-              await signOut(auth);
-              setUnverifiedEmail(user.email || null);
-              setUser(null);
-            }
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+        if (firebaseUser) {
+          if (firebaseUser.emailVerified) {
+            setUser(firebaseUser);
           } else {
+            await signOut(auth);
+            setUnverifiedEmail(firebaseUser.email || null);
             setUser(null);
-            useStore.getState().reset();
           }
-          setIsLoading(false);
-        });
-      } catch {
-        setError("Error checking login state");
+        } else {
+          setUser(null);
+        }
         setIsLoading(false);
-      }
-    };
-    checkLoginState();
-  }, [user, loadCategories, loadPayments, loadTransactions]);
+      });
+    } catch {
+      setError("Error checking login state");
+      setIsLoading(false);
+    }
+    return () => unsubscribe?.();
+  }, []);
+
+  // Bootstrap de datos separado del evento de sesión: reacciona a que
+  // cambie `user` en vez de vivir dentro del callback de
+  // onAuthStateChanged, para que el listener de arriba solo se preocupe de
+  // la identidad de sesión. Las tres cargas son independientes entre sí
+  // (S-02.2): antes se esperaban una tras otra (await secuencial), así que
+  // un fallo o demora en categorías retrasaba transacciones y pagos sin
+  // motivo. Cada `loadX` ya atrapa sus propios errores (ver store), así que
+  // Promise.all no necesita manejo adicional de rechazo.
+  useEffect(() => {
+    if (user) {
+      Promise.all([loadCategories(), loadTransactions(), loadPayments()]);
+    } else {
+      useStore.getState().reset();
+    }
+  }, [user, loadCategories, loadTransactions, loadPayments]);
 
   const handleRegister = async (
     email: string,
@@ -155,7 +172,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await signOut(auth);
       setUser(null);
       setUnverifiedEmail(null);
-      useStore.getState().reset();
     } catch (error) {
       setError(getErrorMessage(error));
     }
@@ -179,29 +195,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setError("No existe una cuenta con este correo electrónico");
       } else if (code === "auth/invalid-email") {
         setError("Formato de correo electrónico inválido");
+      } else if (code === "auth/network-request-failed") {
+        setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
       } else {
         setError("Error al enviar el correo de recuperación");
-      }
-      throw error;
-    }
-  };
-
-  const handleUpdatePassword = async (newPassword: string) => {
-    try {
-      setError(null);
-      if (auth.currentUser) {
-        await updatePassword(auth.currentUser, newPassword);
-      } else {
-        throw new Error("No hay usuario autenticado");
-      }
-    } catch (error) {
-      const code = error instanceof FirebaseError ? error.code : undefined;
-      if (code === "auth/weak-password") {
-        setError(
-          "La contraseña es demasiado débil. Debe tener al menos 6 caracteres"
-        );
-      } else {
-        setError("Error al actualizar la contraseña");
       }
       throw error;
     }
@@ -219,7 +216,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         handleLogout,
         handleGoogleLogin,
         handleResetPassword,
-        handleUpdatePassword,
       }}
     >
       {children}
