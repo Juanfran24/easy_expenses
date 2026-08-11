@@ -33,10 +33,17 @@ jobs:
         id: rules
         run: echo "present=$(test -f firestore.rules && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      # Placeholder hasta S-03.1/S-03.2 (ver scripts/test-rules.js): sin
-      # `firestore.rules` versionado este paso no se ejecuta. En cuanto
-      # S-03.1 añada el archivo y S-03.2 reemplace el script por la suite
-      # real, se activa solo, sin tocar este workflow.
+      # S-03.2: la suite real usa el Firebase Emulator Suite, que exige
+      # JDK 21+ (firebase-tools ya no soporta versiones anteriores). El
+      # runner ubuntu-latest no lo garantiza por defecto, así que se instala
+      # explícitamente solo para este paso.
+      - name: Set up JDK 21 (Firestore Emulator)
+        if: steps.rules.outputs.present == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Firestore Security Rules tests
         if: steps.rules.outputs.present == 'true'
         run: npm run test:rules
