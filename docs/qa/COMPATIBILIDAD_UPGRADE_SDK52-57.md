@@ -26,6 +26,23 @@ crashear, sin loguear error) y la app no sale nunca del splash. Se resolvió
 instalando `expo-file-system` y reconstruyendo el development build. Detalle
 completo en la ficha de S-01.2 del documento de sesiones.
 
+**Actualización S-01.3 (2026-08-11) — salto 53→54 ejecutado**: `async-storage`
+quedó en `2.2.0` automáticamente vía `expo install --fix`, tal como recomendaba
+la fila de abajo — no hizo falta fijarlo a mano. El plugin de Babel de
+Reanimated 4/`react-native-worklets` se resolvió solo (`babel-preset-expo`
+auto-detecta el paquete instalado). Dos hallazgos **no predichos** por esta
+matriz: (1) `babel-preset-expo` y el transformer de SVG (`react-native-svg-
+transformer` → `metro-react-native-babel-transformer`) dejaron de estar
+disponibles como dependencias transitivas hoisted, rompiendo Jest y `expo
+export` respectivamente — resuelto añadiéndolas como `devDependencies`
+explícitas; (2) **Android 15 hace obligatorio el modo edge-to-edge**, y
+`StatusBar.backgroundColor` (de `react-native`) queda sin efecto — la barra de
+estado se vuelve transparente por diseño y el color de fondo real debe venir
+del contenedor raíz de la app, no del componente `StatusBar`. Provocó una
+regresión visual real (franja clara detrás de la barra de estado, layout
+desplazado) que el usuario detectó en el smoke test. Detalle completo y fix en
+la ficha de S-01.3.
+
 ## Panorama de versiones por SDK
 
 | SDK | React Native | React | Node.js mínimo | New Architecture |

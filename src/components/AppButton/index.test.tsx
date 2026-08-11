@@ -8,6 +8,17 @@ import { Animated, Pressable, Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "./index";
 
+// Desde RN 0.81 (S-01.3), `Pressable` es `React.memo(...)` sin `compare`
+// custom. React resuelve ese caso como `SimpleMemoComponent` y expone el
+// `type` del fiber como la función interna que `memo` envuelve, no como el
+// objeto memo exportado — así que `findAllByType(Pressable)` deja de
+// encontrar coincidencias por referencia. Se busca por la función interna
+// (`Pressable.type`) en su lugar; con fallback al propio `Pressable` por si
+// una versión futura de RN deja de envolverlo en `memo`.
+const PressableType =
+  (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ??
+  Pressable;
+
 // AppButton anima un Animated.Value con temporizadores reales en cada
 // pulsación (deuda del anexo §6.4). Sin este stub síncrono, ese Animated.timing
 // queda pendiente tras el test y dispara ya con el entorno de Jest
@@ -44,7 +55,7 @@ describe("AppButton", () => {
     act(() => {
       tree = renderer.create(<AppButton title="Guardar" onPress={onPress} />);
     });
-    const pressable = tree.root.findAllByType(Pressable)[0];
+    const pressable = tree.root.findAllByType(PressableType)[0];
 
     act(() => {
       pressable.props.onPress({});
@@ -62,7 +73,7 @@ describe("AppButton", () => {
         <AppButton title="Guardar" onPress={onPress} disabled />
       );
     });
-    const pressable = tree.root.findAllByType(Pressable)[0];
+    const pressable = tree.root.findAllByType(PressableType)[0];
 
     expect(pressable.props.disabled).toBe(true);
     act(() => tree.unmount());

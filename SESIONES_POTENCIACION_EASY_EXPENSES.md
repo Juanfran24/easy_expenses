@@ -389,12 +389,49 @@ Salida esperada:
 3. **Deuda de `react-native-linear-gradient`/`react-native-vector-icons` (paquetes duplicados) sigue sin resolver**, tal como se documentó en S-01.1 — recomendado antes de S-01.6.
 4. **`unstable_enablePackageExports: false` es un flag global de Metro**, no específico de `firebase` — si algún paquete nuevo empieza a depender de resolución por `exports` en saltos futuros, este flag podría interferir. Revisar si sigue siendo necesario en cada salto siguiente (la matriz ya lo marca como riesgo conocido de SDK 53; no confirmado si sigue haciendo falta en 54+).
 
-### S-01.3 — Salto SDK 53 → 54 · `M`
+### S-01.3 — Salto SDK 53 → 54 · `M` (ejecutada 2026-08-11)
+
+Procedimiento compartido con S-01.4 … S-01.6 (ver bloque al final de esta sección).
+
+**Acciones realizadas**:
+
+1. `npx expo install expo@^54.0.0` + `npx expo install --fix` (`--legacy-peer-deps` de nuevo para el `npm install` interno). `@react-native-async-storage/async-storage` quedó en **2.2.0** automáticamente — exactamente la versión que la matriz de S-01.1 recomendaba fijar a mano; no hizo falta forzarla.
+2. `devDependencies` actualizadas a mano (igual que en S-01.2, `expo install --fix` no las toca): `eslint-config-expo` → `~10.0.0`, `jest-expo` → `~54.0.17`, `@types/react` → `~19.1.10`, `@types/react-test-renderer` → `^19.1.0`, `react-test-renderer` → `19.1.0`, `typescript` → `~5.9.2`.
+3. `npx expo install react-native-worklets` — dependencia nueva que exige Reanimated 4. **No hizo falta tocar `babel.config.js`**: `babel-preset-expo` auto-detecta `react-native-worklets` instalado y cambia su propio plugin de `react-native-reanimated/plugin` a `react-native-worklets/plugin` internamente (confirmado leyendo `node_modules/expo/node_modules/babel-preset-expo/build/index.js`); este proyecto nunca fijó el plugin a mano, así que la migración fue transparente.
+4. **Dos roturas reales de toolchain, no de producto, diagnosticadas y corregidas**:
+   - `babel-preset-expo` dejó de estar hoisted a la raíz de `node_modules` (solo quedó anidado bajo `node_modules/expo/node_modules/`), y `babel.config.js` lo referencia por nombre de paquete (`presets: ["babel-preset-expo"]`, ver S-00.1) — Jest (que resuelve módulos desde la raíz del proyecto, a diferencia de Metro) no lo encontraba y las 18 suites fallaban con `Cannot find module 'babel-preset-expo'`. Corregido añadiéndolo como `devDependency` explícita (`~54.0.12`, la misma versión que trae `expo`).
+   - `expo export` fallaba con `Cannot find module 'metro-react-native-babel-transformer'`: `react-native-svg-transformer` (usado desde S-00.1 para los `.svg` como componentes) intenta primero `@react-native/metro-babel-transformer` (el paquete "nuevo", supuestamente default desde RN ≥0.73) y cae a `metro-react-native-babel-transformer` (el "viejo") si el primero no está — pero **ninguno de los dos** está en el árbol de dependencias de este proyecto en SDK 54. Corregido instalando `metro-react-native-babel-transformer@0.77.0` como `devDependency` (el fallback que la propia librería anticipa).
+5. **Bug real de test, no de producto**: 2 de 75 pruebas fallaron tras el bump (`AppButton`, los dos casos que usan `findAllByType(Pressable)`). Diagnosticado con un test temporal que volcó el árbol de fibers completo: desde RN 0.81, `Pressable` es `React.memo(...)` sin `compare` custom, y React lo trata como `SimpleMemoComponent`, exponiendo en el fiber el `type` de la función **interna** que `memo` envuelve, no el objeto memo exportado — así que comparar por referencia contra el `Pressable` importado deja de coincidir. Corregido en `AppButton/index.test.tsx` buscando por `(Pressable as unknown as { type }).type` en vez de `Pressable` directamente, con comentario explicando la causa; único archivo del proyecto que usaba ese patrón (`grep` confirmó que no hay más casos).
+6. **Regresión visual real, encontrada por el usuario en el smoke test, no solo por mí**: tras instalar el development build, el header aparecía desplazado hacia abajo con una franja clara visible detrás de la barra de estado. Causa raíz: Android 15 (SDK 54 apunta a `targetSdk` más nuevo) hace **obligatorio** el modo edge-to-edge — `StatusBar.backgroundColor` (de `react-native`, usado en `src/app/index.tsx` desde antes de esta sesión) queda sin efecto porque la barra de estado ahora es transparente por diseño; lo que se veía detrás era el fondo por defecto (claro) de la ventana de Android, porque ningún contenedor de la app pintaba ese color explícitamente. Investigado con `WebSearch`/`WebFetch` contra la documentación oficial de Expo (`docs.expo.dev/develop/user-interface/system-bars`) antes de tocar código, para no adivinar un hack que la propia guía desaconsejara. **Corregido** en `src/app/index.tsx`: se movió `backgroundColor: colors.backgrounds.base` al `GestureHandlerRootView` raíz (para que se vea detrás de las barras del sistema, transparentes ahora) y se retiró el prop `backgroundColor` de `StatusBar` (ya no hace nada; se dejó comentado el porqué). Cambio mínimo, sin tocar `android/` a mano (que además es generado y se habría perdido en el siguiente `expo prebuild`).
+7. **`android/` regenerado con `npx expo prebuild --clean --platform android`**: el primer intento de `npx expo run:android` falló porque el `gradle-wrapper.properties` heredado de la carpeta nativa generada en S-01.2 (Gradle 8.10.2) no cumplía el mínimo que exige el Android Gradle Plugin de SDK 54 (Gradle 8.13). Como `android/` es generado y está fuera de git, se regeneró entero en vez de parchear un solo archivo (podía haber más ajustes desincronizados).
+8. **Línea base verificada en dispositivo real, con los dos fixes de toolchain y el fix visual aplicados**: build reconstruido con `npx expo run:android` sobre `android/` regenerado, instalado en el mismo emulador `Pixel_4a` con la misma sesión de prueba. Tras el fix visual, el layout coincide exactamente con las capturas de S-01.1/S-01.2 (comparación directa, sin gap ni banda clara). Smoke test repetido: las cuatro tabs navegan sin crash, Reportes con gráficos (`gifted-charts`) renderiza igual que en SDK 52/53, y un ciclo CRUD completo (crear `SMOKE_TEST_S-01.3` — esta vez un ingreso, no un gasto, sin que afecte la prueba — y eliminarlo con el diálogo de confirmación real) funcionó de punta a punta con el mismo comportamiento de refresco de lista que S-01.2 (esta vez la lista sí se refrescó sola tras crear, reforzando que el hallazgo de S-01.1 sobre invalidación es intermitente).
+9. **Gotcha operativo reafirmado**: varios `node.exe` de Metro quedaron huérfanos otra vez tras sucesivos `TaskStop`/reinicios durante el diagnóstico del bug visual (hasta 10 procesos simultáneos en un punto). Limpiados todos al cierre de la sesión, verificando `StartTime` de cada uno antes de matarlo.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 18 suites / 75 pruebas.
+4. `npx expo export --platform android` → bundle sin errores.
+5. `npm run doctor` → **18/18 checks passed**.
+6. Smoke test en development build SDK 54 real → arranque/navegación/layout OK (tras el fix visual), reportes con gráficos OK, CRUD de transacción OK (crear + eliminar). Auth por correo y CRUD de pago no re-probados (misma limitación heredada de S-01.1/S-01.2).
+
+Salida esperada:
+
+1. Commit verificable por salto, con incompatibilidades anotadas. → **Cumplido**: tres incompatibilidades de toolchain (babel-preset-expo sin hoist, metro-react-native-babel-transformer faltante, Pressable como memo en tests) y una regresión visual real (edge-to-edge/status bar), todas documentadas aquí.
+
+**Riesgos y pendientes identificados**:
+
+1. **El fix de edge-to-edge es mínimo, no una auditoría completa de la app.** Solo se validó la pantalla de Inicio y la navegación entre tabs contra las capturas de referencia. Si alguna pantalla no cubierta por el smoke test (Configuración, formularios largos, modales) depende de otra forma del color de fondo del sistema, podría necesitar el mismo tratamiento — vale la pena tenerlo presente en U-13.2 (responsive y dispositivos) cuando se haga el barrido completo.
+2. **`babel-preset-expo` y `metro-react-native-babel-transformer` quedaron como `devDependencies` explícitas que antes eran transitivas.** Si un futuro salto de SDK vuelve a hoistearlas correctamente o las hace innecesarias, no eliminar sin releer esta ficha y confirmar que `test:ci`/`expo export` siguen en verde sin ellas.
+3. **`react-native-linear-gradient`/`react-native-vector-icons` duplicados siguen sin resolver** (heredado de S-01.1/S-01.2), recomendado antes de S-01.6.
+4. **Auth por correo y CRUD de pago siguen sin probarse en un salto de SDK real**, tercera sesión consecutiva sin cerrar ese hueco.
+
 ### S-01.4 — Salto SDK 54 → 55 · `M`
 ### S-01.5 — Salto SDK 55 → 56 · `M`
 ### S-01.6 — Salto SDK 56 → 57 · `M`
 
-Las cuatro sesiones restantes comparten el mismo procedimiento:
+Las tres sesiones restantes comparten el mismo procedimiento:
 - **Entrada**: leer las release notes y la guía de upgrade del SDK destino; actualizar; `npx expo install --fix`; `npx expo-doctor`; resolver breaking changes; revisar específicamente Reanimated, gifted-charts, svg y Firebase.
 - **Salida**: un commit verificable por salto, con las incompatibilidades encontradas anotadas.
 - **Cierre**: `expo-doctor` sin fallos, `tsc` en 0, lint en 0/0, `expo export --platform android` OK, development build Android instalable y smoke test completo pasando. iOS cuando haya entorno; export web solo si se mantiene soporte web.
@@ -852,4 +889,4 @@ Cada sesión arranca con branch desde `origin/DEV`, confirmando el commit base y
 
 ---
 
-Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-10 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** S-01.1 ejecutada: matriz de compatibilidad, guion de smoke y rollback listos en `docs/qa/`, línea base SDK 52 verificada en dispositivo real. S-01.2 ejecutada: salto a SDK 53 con dos bugs reales encontrados y corregidos — Firebase/Metro `package.json#exports` y `expo-asset` sin `expo-file-system` linkeado —, smoke test repetido y verde en dispositivo. Siguiente sesión: S-01.3 — Salto SDK 53 → 54).
+Documento generado por el asistente. Deriva de `PLAN_POTENCIACION_EASY_EXPENSES_DEV.md` v1.0. Última actualización: 2026-08-11 (S-00.1 … S-00.5 ejecutadas, S-00.3 junto con U-00.1, S-00.6 cerrada por el anexo; U-00.2 también ejecutada, ver documento UI. **PR-00 completo.** S-01.1 ejecutada: matriz de compatibilidad, guion de smoke y rollback listos en `docs/qa/`, línea base SDK 52 verificada en dispositivo real. S-01.2 ejecutada: salto a SDK 53 con dos bugs reales encontrados y corregidos — Firebase/Metro `package.json#exports` y `expo-asset` sin `expo-file-system` linkeado —, smoke test repetido y verde en dispositivo. S-01.3 ejecutada: salto a SDK 54 con dos roturas de toolchain (`babel-preset-expo` y `metro-react-native-babel-transformer` sin hoist) y una regresión visual real por edge-to-edge obligatorio en Android 15, todas corregidas y verificadas en dispositivo. Siguiente sesión: S-01.4 — Salto SDK 54 → 55).

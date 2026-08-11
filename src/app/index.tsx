@@ -44,14 +44,17 @@ export default function App() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView
+      style={{ flex: 1, backgroundColor: colors.backgrounds.base }}
+    >
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1 }}>
           <AppProvider>
-            <StatusBar
-              barStyle="light-content"
-              backgroundColor={colors.backgrounds.base}
-            />
+            {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
+                `backgroundColor` de StatusBar queda sin efecto (la barra es
+                transparente por diseño) — solo controla el color de íconos.
+                El color de fondo real lo aporta el contenedor raíz de arriba. */}
+            <StatusBar barStyle="light-content" />
             <RootLayout />
           </AppProvider>
         </SafeAreaView>
