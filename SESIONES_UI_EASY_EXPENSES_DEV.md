@@ -210,12 +210,24 @@ El smoke visual por salto de SDK es un **criterio de cierre** de S-01.2 a S-01.6
 
 ## PR-02 · Corrección de superficie
 
-### U-02.1 — Auth: copy, landing y flujos 🎨 · `M`
+### U-02.1 — Auth: copy, landing y flujos 🎨 · `M` (ejecutada 2026-08-11, junto a S-02.3)
 - **Nodos**: `19:2382`, `19:2391`, `19:3239` (sección mal nombrada `Pagos` que en realidad contiene Landing, Registro e Inicio de sesión).
 - **Entrada**: reemplazar "Alcanza tu objetivo financiero" y "aumentar su riqueza" por el copy del anexo §8.1 — título "Organiza tu dinero con claridad", descripción "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar", CTA "Crear cuenta" y secundario "Iniciar sesión"; corregir la etiqueta `Contraseña` duplicada en Registro (los campos son correo, contraseña y confirmar contraseña); ocultar Google y Apple; corregir el enlace "¿Olvidaste tu contraseña?" y ampliar su área táctil; mostrar requisitos de contraseña antes del submit; añadir estados de verificación de correo, recuperación, sesión expirada, sin conexión y errores de Firebase mapeados a mensajes entendibles.
 - **Salida**: entrada a la app sin promesas financieras ni controles inertes.
 - **Cierre**: el teclado no cubre el CTA ni el error; los labels permanecen visibles y los placeholders no los sustituyen; VoiceOver/TalkBack anuncia label, error y la acción del icono de contraseña.
 - **Se ejecuta junto a**: S-02.3.
+
+**Acciones realizadas y resultados de validación**: detalle completo en la ficha de [S-02.3](SESIONES_POTENCIACION_EASY_EXPENSES.md#s-023--superficies-muertas-y-flujos-de-auth--m-ejecutada-2026-08-11-junto-a-u-021), mismo commit. Resumen de lo específicamente visual:
+
+1. Landing: copy y CTAs reemplazados por el propuesto en el anexo §8.1.
+2. Etiqueta "Contraseña" duplicada: revisada, no había duplicado real en el código vigente (los campos ya usan labels distintas).
+3. Google/Apple ocultos en Login y Register.
+4. Enlace de recuperación con el copy exacto "¿Olvidaste tu contraseña?" y `hitSlop` de 12dp.
+5. Requisitos de contraseña ("Debe tener al menos 6 caracteres") visibles antes del submit en Registro.
+6. Estados añadidos: correo sin verificar (banner en Login con el correo pendiente), recuperación con error real visible (bug de S-02.3 #2: `ResetPassword` no mostraba ningún error de Firebase), sin conexión (`auth/network-request-failed` mapeado en Login, Register y `handleResetPassword`) y accesibilidad del icono de contraseña (`accessibilityRole`/`accessibilityLabel` en `AppTextInput`, primitivo compartido). "Sesión expirada" **no** se implementó: no hay ningún punto del código que hoy dispare ese escenario de forma verificable (el único candidato, cambiar contraseña con sesión activa, se retiró junto con `NewPassword` por no ser alcanzable) — queda documentado como pendiente sin trigger conocido, no como olvido.
+7. Criterio de cierre de accesibilidad (VoiceOver/TalkBack anuncia label, error y acción del icono de contraseña): cubierto por prueba de componente (`AppTextInput/index.test.tsx`), no verificado con lector de pantalla real en dispositivo — ver riesgo de evidencia visual pendiente en la ficha de S-02.3.
+
+Validación compartida con S-02.3: `tsc` 0 errores, `lint:ci` 0 warnings, `test:ci` verde (30 suites/120 pruebas), `expo export` sin errores. **Sin capturas 360/430dp**: no se inició Metro/emulador en esta sesión (instrucción vigente de no arrancar la consola de desarrollo sin autorización); queda como siguiente paso explícito.
 
 ### U-02.2 — Estados semánticos globales · `M` (ejecutada 2026-08-11, junto a S-02.2)
 - **Entrada**: dividir `NoData` (que hoy no distingue vacío, carga, error ni offline) en los primitivos del anexo §6.1: `EmptyState`, `ErrorState`, `OfflineBanner` y `Skeleton`; implementar la matriz de comportamiento del §7.1 — skeleton en primera carga y nunca "sin datos" mientras la query esté pendiente, refresh que conserva el contenido anterior, offline con caché que muestra fecha de última actualización si se conoce, offline sin datos que **no** promete una cola de sincronización inexistente, y mutación en curso que deshabilita el CTA conservando los valores del formulario. Copys base del anexo §7.1.

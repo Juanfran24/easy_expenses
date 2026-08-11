@@ -10,7 +10,7 @@ import { Navigation } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import { updateProfile, User } from "firebase/auth";
 import React, { useState } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Alert, StyleSheet, TouchableOpacity, View } from "react-native";
 
 const Configuration = () => {
   const { user } = useAuth();
@@ -22,6 +22,14 @@ const Configuration = () => {
 
   const handleCreateCategory = () => {
     navigation.navigate("CreateCategory");
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      "Eliminar cuenta",
+      "Esta función todavía no está disponible. Llegará más adelante, junto con la eliminación completa de tus datos.",
+      [{ text: "Entendido" }]
+    );
   };
 
   const handleEditUser = async (field: string) => {
@@ -99,6 +107,7 @@ const Configuration = () => {
             textAndIconColor={colors.error.main}
             title="Eliminar cuenta"
             nameIcon="delete"
+            onPress={handleDeleteAccount}
           />
         </View>
       </View>

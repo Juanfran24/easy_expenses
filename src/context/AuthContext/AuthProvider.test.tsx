@@ -37,7 +37,6 @@ jest.mock("firebase/auth", () => ({
   fetchSignInMethodsForEmail: jest.fn(),
   sendEmailVerification: jest.fn(),
   sendPasswordResetEmail: jest.fn(),
-  updatePassword: jest.fn(),
 }));
 
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;

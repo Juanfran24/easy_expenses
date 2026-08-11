@@ -648,10 +648,43 @@ Objetivo: eliminar comportamiento roto o engañoso sobre el modelo actual, sin m
 4. **`Home` y `Payments` no migraron a `EmptyState`/`ErrorState`/`loading` del store**: siguen con su `ActivityIndicator`/`NoData` local. Es la deuda documentada en el anexo §6.4 y explícitamente permitida ("no realizar una reescritura masiva... cada módulo migra los componentes que usa"). `Home` migra en S-02.5/PR-09; `Payments` se reemplaza por completo en PR-06.
 5. **`RootLayout` sigue con su guarda `isLoadingSignIn` redundante** (heredado de S-02.1, no tocado aquí).
 
-### S-02.3 — Superficies muertas y flujos de auth · `M`
+### S-02.3 — Superficies muertas y flujos de auth · `M` (ejecutada 2026-08-11, junto a U-02.1)
 - **Entrada**: ocultar el botón de Google (`handleGoogleLogin` es una función vacía) y los botones de Apple hasta que estén implementados; corregir el flujo de restablecimiento de contraseña según el flujo real de Firebase; revisar el manejo de sesión verificada vs no verificada; dar destino a "Eliminar cuenta" en Configuración (hoy sin `onPress`): como mínimo, un aviso honesto de que llega en PR-13, o retirarla temporalmente.
 - **Salida**: cero botones visibles sin acción.
 - **Cierre**: recorrido manual de todas las pantallas de auth y configuración sin encontrar un control inerte.
+
+**Ejecutada junto a [U-02.1](SESIONES_UI_EASY_EXPENSES_DEV.md#u-021--auth-copy-landing-y-flujos--m)** (el propio documento UI lo marca "se ejecuta junto a: S-02.3"): ambas tocan exactamente las mismas pantallas (Login, Register, Landing, ResetPassword) para el mismo problema — Google/Apple visibles sin funcionar, copy con promesas financieras, enlace de recuperación con área táctil insuficiente. Separarlas habría significado editar los mismos cinco archivos dos veces.
+
+**Bugs reales encontrados y corregidos** (pruebas primero, en rojo contra el código heredado de S-02.2, luego el fix):
+
+1. **`NewPassword` era una pantalla completamente inalcanzable que modelaba un flujo que no existe** ([src/screens/Authentication/NewPassword](src/screens/Authentication/NewPassword) — eliminada): estaba registrada en `AuthStack` pero ningún `navigation.navigate("NewPassword")` existe en todo el código (`ResetPassword` solo muestra un `AlertModal` de confirmación y vuelve a `Login`). Su lógica (`updatePassword(auth.currentUser, ...)`) además exige una sesión ya autenticada, algo imposible de alcanzar desde `AuthStack` (que solo se monta cuando `user` es `null`, ver `src/layout/index.tsx`). El proyecto no tiene `actionCodeSettings`/deep linking configurado (confirmado por `grep`), así que `sendPasswordResetEmail` usa la página de reseteo alojada por Firebase por defecto — el flujo real termina fuera de la app, no en una pantalla propia. Se retiró la pantalla, su ruta en `AuthStack` y el método `handleUpdatePassword` de `AuthContext`/`AuthProvider` (sin otro consumidor). Si en el futuro se quiere un flujo de reseteo dentro de la app, requiere deep linking real (`actionCodeSettings.handleCodeInApp` + esquema de URL) — eso es una sesión nueva, no esta.
+2. **`ResetPassword` nunca mostraba el error real de Firebase**: no leía `error` de `useAuth()`, y su catch local solo fijaba un mensaje genérico cuando el error **no** incluía `"auth/"` — pero el mensaje real que lanza `AuthProvider.handleResetPassword` siempre incluye ese prefijo, así que ningún error se mostraba nunca (correo inexistente, formato inválido, sin conexión: todos silenciosos). Corregido: la pantalla ahora lee `error` del contexto y lo muestra junto al error local. Prueba: [ResetPassword/index.test.tsx](src/screens/Authentication/ResetPassword/index.test.tsx).
+3. **"Eliminar cuenta" no tenía `onPress`** ([Configuration/index.tsx](src/screens/Configuration/index.tsx)): confirmado que `AppButton` no ejecuta nada si `onPress` es `undefined`. Se conectó a un `Alert.alert` honesto ("Esta función todavía no está disponible. Llegará más adelante..."), sin prometer un plazo concreto no comprometido por el plan. Prueba: [Configuration/index.test.tsx](src/screens/Configuration/index.test.tsx).
+4. **Botones de Google/Apple visibles y sin función** en Login y Register: `handleGoogleLogin` es un cuerpo comentado (no-op) y Apple usaba `onPress={() => null}`. Se ocultaron en ambas pantallas (import de `ProviderButton` retirado); `handleGoogleLogin` se conserva en `AuthContext`/`AuthProvider` para cuando se implemente de verdad (a diferencia de `handleUpdatePassword`, sí representa un flujo real planeado, solo no construido). Pruebas: casos "no muestra botones de Google ni Apple" en `Login/index.test.tsx` y `Register/index.test.tsx`.
+5. **Sesión no verificada sin explicación en la UI**: `unverifiedEmail` ya existía en `AuthContext` y decidía la ruta inicial del stack (`Login` en vez de `Landing`), pero nada en `Login` explicaba por qué. Se añadió un aviso visible con el correo pendiente de verificar.
+
+**Acciones realizadas junto a U-02.1 (anexo §8.1)**:
+
+1. **Landing**: copy reemplazado — título "Organiza tu dinero con claridad", descripción "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar.", CTA "Crear cuenta" (antes "Registrarse"), secundario "Iniciar sesión" (antes "Ya tengo cuenta"). Retira toda promesa financiera ("aumentar su riqueza"), conforme a la prohibición del §4 de este documento.
+2. **Etiqueta "Contraseña" duplicada en Registro**: revisado — los campos ya eran correo/contraseña/confirmar contraseña con labels distintas (`Contraseña` / `Confirma contraseña`); no había duplicado real que corregir en el código actual.
+3. **Enlace "¿Has olvidado la contraseña?" → "¿Olvidaste tu contraseña?"** (copy exacto del anexo), con `hitSlop` de 12dp en las cuatro direcciones para ampliar el área táctil.
+4. **Requisitos de contraseña antes del submit**: `helperText="Debe tener al menos 6 caracteres"` en el campo de contraseña de Registro (usa el primitivo ya existente de `AppTextInput`, sin revelar más que el mínimo de Firebase).
+5. **Errores de red mapeados**: `auth/network-request-failed` → "Sin conexión. Verifica tu internet e inténtalo de nuevo" en Login, Register y `AuthProvider.handleResetPassword`.
+6. **Accesibilidad del icono de mostrar/ocultar contraseña** ([AppTextInput](src/components/Inputs/AppTextInput/index.tsx)): `accessibilityRole="button"` y `accessibilityLabel` dinámico ("Mostrar contraseña" / "Ocultar contraseña"); el propio `TextInput` gana `accessibilityLabel={label}` y `accessibilityHint` con el error/helperText cuando aplica — resuelve el punto pendiente del anexo §6.4 marcado en el test baseline de U-00.1. Es un cambio en un primitivo compartido: beneficia a todos los formularios de la app, no solo a auth.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 30 suites / 120 pruebas (8 suites nuevas: `Landing`, `Login`, `Register`, `ResetPassword`, `Configuration` — antes sin pruebas propias —, más casos nuevos en `AppTextInput/index.test.tsx` y limpieza del mock de `updatePassword` en `AuthProvider.test.tsx`).
+4. `npx expo export --platform android` → bundle sin errores (1772 módulos; uno menos que S-02.2 por retirar `NewPassword` y los íconos SVG de `ProviderButton` ya no importados desde Login/Register).
+
+**Riesgos y pendientes**:
+
+1. **Sin evidencia visual en dispositivo (anexo §12.3)**: la sesión tocó cinco pantallas, pero no se inició Metro/emulador — instrucción vigente del usuario de no arrancar la consola de desarrollo salvo autorización explícita (ver excepción ya usada en PR-01). Pendiente: capturas 360/430dp de Landing, Login (con y sin aviso de correo sin verificar), Register y ResetPassword (con error visible), más texto ampliado, en la próxima sesión que sí tenga autorización o smoke test agendado.
+2. **`handleGoogleLogin` sigue siendo un no-op en `AuthContext`**: se conservó deliberadamente (a diferencia de `handleUpdatePassword`) porque representa una capacidad planeada, no una ruta incorrecta; su implementación real queda fuera de alcance de esta sesión.
+3. **Reseteo de contraseña sigue dependiendo de la página alojada de Firebase**, fuera de la app. Si el producto quiere mantenerlo dentro de la app, se necesita una sesión nueva de deep linking (`actionCodeSettings` + esquema de URL en `app.config.ts`), no contemplada en el plan actual.
+4. **"Eliminar cuenta" da un aviso, no una fecha**: no se prometió "llega en PR-13" en el copy visible al usuario para no atar el roadmap a un número de PR interno; internamente sigue siendo el criterio de aceptación de PR-13 (§13 del plan).
 
 ### S-02.4 — Gestión de categorías · `M`
 - **Entrada**: hoy las categorías solo se pueden crear. Añadir listar, editar y archivar; impedir eliminar una categoría referenciada por transacciones o pagos; una categoría archivada se lee en históricos pero no se puede seleccionar en registros nuevos.

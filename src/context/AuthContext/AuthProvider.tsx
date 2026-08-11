@@ -13,7 +13,6 @@ import {
   fetchSignInMethodsForEmail,
   sendEmailVerification,
   sendPasswordResetEmail,
-  updatePassword,
 } from "firebase/auth";
 
 const getErrorMessage = (error: unknown) =>
@@ -196,29 +195,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setError("No existe una cuenta con este correo electrónico");
       } else if (code === "auth/invalid-email") {
         setError("Formato de correo electrónico inválido");
+      } else if (code === "auth/network-request-failed") {
+        setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
       } else {
         setError("Error al enviar el correo de recuperación");
-      }
-      throw error;
-    }
-  };
-
-  const handleUpdatePassword = async (newPassword: string) => {
-    try {
-      setError(null);
-      if (auth.currentUser) {
-        await updatePassword(auth.currentUser, newPassword);
-      } else {
-        throw new Error("No hay usuario autenticado");
-      }
-    } catch (error) {
-      const code = error instanceof FirebaseError ? error.code : undefined;
-      if (code === "auth/weak-password") {
-        setError(
-          "La contraseña es demasiado débil. Debe tener al menos 6 caracteres"
-        );
-      } else {
-        setError("Error al actualizar la contraseña");
       }
       throw error;
     }
@@ -236,7 +216,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         handleLogout,
         handleGoogleLogin,
         handleResetPassword,
-        handleUpdatePassword,
       }}
     >
       {children}

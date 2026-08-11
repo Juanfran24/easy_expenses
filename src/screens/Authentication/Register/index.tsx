@@ -8,7 +8,6 @@ import { FlexBox } from "@/src/components/FlexBox";
 import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import Divider from "@/src/components/Divider";
-import ProviderButton from "@/src/components/AppButton/ProviderButton";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "@/src/navigation/auth";
 import { FirebaseError } from "firebase/app";
@@ -17,7 +16,7 @@ type RegisterScreenNavigationProp = NativeStackNavigationProp<AuthStackParamList
 
 const Register = () => {
   const navigation = useNavigation<RegisterScreenNavigationProp>();
-  const { handleRegister, handleGoogleLogin } = useAuth();
+  const { handleRegister } = useAuth();
   const [username, setUsername] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -73,21 +72,10 @@ const Register = () => {
         setError("La contraseña es demasiado débil. Debe tener al menos 6 caracteres.");
       } else if (code === "auth/invalid-email") {
         setError("El formato del correo electrónico es inválido.");
+      } else if (code === "auth/network-request-failed") {
+        setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
       } else {
         setError("Error al registrar el usuario: " + (message || "Error desconocido"));
-      }
-    }
-  };
-
-  const onGoogleLogin = async () => {
-    try {
-      await handleGoogleLogin();
-      setError(null);
-    } catch (err) {
-      if (err instanceof Error) {
-        setError(
-          "Error al iniciar sesión con Google. Por favor, intente nuevamente"
-        );
       }
     }
   };
@@ -120,6 +108,7 @@ const Register = () => {
               value={password}
               onChangeText={setPassword}
               type="password"
+              helperText="Debe tener al menos 6 caracteres"
             />
             <AppTextInput
               label="Confirma contraseña"
@@ -139,18 +128,6 @@ const Register = () => {
               title="Registrarse"
               variant="contained"
               onPress={onRegister}
-            />
-
-            <ProviderButton
-              provider="google"
-              title="Ingresar con Google"
-              onPress={() => onGoogleLogin()}
-            />
-
-            <ProviderButton
-              provider="apple"
-              title="Ingresar con Apple"
-              onPress={() => null}
             />
 
             <Divider style={{ marginHorizontal: 0, marginVertical: 0 }} />
@@ -177,20 +154,6 @@ const styles = StyleSheet.create({
   heading: {
     fontWeight: "bold",
     color: colors.textsAndIcons.main,
-  },
-  primaryButton: {
-    width: "100%",
-    marginTop: 20,
-  },
-  googleButton: {
-    width: "100%",
-    marginTop: 10,
-    borderColor: colors.textsAndIcons.main,
-  },
-  appleButton: {
-    width: "100%",
-    marginTop: 10,
-    backgroundColor: colors.textsAndIcons.main,
   },
 });
 

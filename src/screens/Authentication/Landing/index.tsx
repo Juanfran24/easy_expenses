@@ -21,22 +21,22 @@ const Landing = () => {
       /> */}
       <IconApp width={width * 0.4} height={width * 0.4} />
       <Typography.H2 styles={styles.heading}>
-        Alcanza tu objetivo financiero
+        Organiza tu dinero con claridad
       </Typography.H2>
       <Typography.H6.Light styles={styles.description}>
-        Le ofrecemos las mejores características financieras y el sistema más
-        seguro para ayudarlo a aumentar su riqueza.
+        Registra movimientos, anticipa pagos y controla tus presupuestos
+        desde un solo lugar.
       </Typography.H6.Light>
       <FlexBox style={{ width: "100%", gap: 16 }}>
         <AppButton
-          title="Registrarse"
+          title="Crear cuenta"
           variant="contained"
           onPress={() => {
             navigation.navigate("Register");
           }}
         />
         <AppButton
-          title="Ya tengo cuenta"
+          title="Iniciar sesión"
           variant="outlined"
           onPress={() => {
             navigation.navigate("Login");

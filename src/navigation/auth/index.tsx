@@ -4,14 +4,12 @@ import Landing from "../../screens/Authentication/Landing";
 import Register from "../../screens/Authentication/Register";
 import Login from "../../screens/Authentication/Login";
 import ResetPassword from "../../screens/Authentication/ResetPassword";
-import NewPassword from "../../screens/Authentication/NewPassword";
 
 export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
   Login: undefined;
   ResetPassword: undefined;
-  NewPassword: undefined;
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -22,7 +20,7 @@ interface AuthStackProps {
 
 function AuthStack({ initialRouteName = "Landing" }: AuthStackProps) {
   return (
-    // Sin header nativo (headerShown: false en las 5 pantallas) que reserve el
+    // Sin header nativo (headerShown: false en las 4 pantallas) que reserve el
     // inset superior por su cuenta, a diferencia de RootStack (S-01.4) — este
     // stack sí necesita reservarlo aquí.
     <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
@@ -45,11 +43,6 @@ function AuthStack({ initialRouteName = "Landing" }: AuthStackProps) {
         <Stack.Screen
           name="ResetPassword"
           component={ResetPassword}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="NewPassword"
-          component={NewPassword}
           options={{ headerShown: false }}
         />
       </Stack.Navigator>
