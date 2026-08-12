@@ -28,9 +28,10 @@ jest.mock("../services/payments", () => ({
   getUserPayments: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../layout", () => () => null);
-// expo-auth-session/providers/Google exige un clientId para la plataforma
-// donde corre (aquí, la que sea que jest-expo simule) — el hook real no
-// aporta nada a estas pruebas de ciclo de vida de sesión, solo ruido.
+// S-INS.2: el hook real llama a GoogleSignin.configure()/signIn(), que
+// dependen del módulo nativo de Google Play Services — no disponible bajo
+// Jest y ajeno a estas pruebas de ciclo de vida de sesión. Se mockea el
+// hook completo para no arrastrar esa dependencia.
 jest.mock("../hooks/useGoogleAuth", () => ({
   useGoogleAuth: () => ({
     handleGoogleAuth: jest.fn(),

@@ -937,7 +937,7 @@ Se completaron los tres pasos pendientes de arriba con el usuario, en vivo:
 
 **Estado real de cierre de S-INS.1**: el wiring de UI/contexto (botón visible, `handleGoogleLogin` conectado, manejo de errores) está completo y probado con mocks — eso sí quedó cerrado. El login con Google en sí **no funciona todavía** porque la librería subyacente está obsoleta para este uso. Se necesita una sesión nueva (candidato: **S-INS.2 — Migrar Google Sign-In a SDK nativo**) antes de que esta funcionalidad llegue a producción.
 
-### S-INS.2 — Migrar Google Sign-In a un SDK nativo 🔐 · `M` (pendiente, no ejecutada)
+### S-INS.2 — Migrar Google Sign-In a un SDK nativo 🔐 · `M` (ejecutada 2026-08-12)
 
 No pertenece a ningún PR numerado, igual que S-INS.1 — continuación directa de esa sesión. **Léela primero** (arriba, incluida la actualización del mismo día): tiene el diagnóstico completo de por qué el enfoque actual no funciona, con los dos mensajes de error exactos de Google y su causa raíz. No repitas esa investigación.
 
@@ -947,7 +947,33 @@ No pertenece a ningún PR numerado, igual que S-INS.1 — continuación directa 
 
 **Nota para quien la ejecute**: el SHA-1 registrado en S-INS.1 es el del `debug.keystore` de **esta máquina**. Si se prueba desde otra máquina o con otro tipo de build (EAS preview/production), hay que verificar/registrar ese SHA-1 aparte antes de esperar que funcione — no es un problema del SDK nuevo, es el mismo requisito de siempre.
 
-Siguiente sesión numerada: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha. Alternativamente, **S-INS.2** de arriba, si el usuario prefiere resolver Google Sign-In antes de seguir con el dominio.
+**Acciones realizadas**:
+
+1. Confirmado que `@react-native-google-signin/google-signin` sigue siendo la opción vigente (16.1.4 en npm al momento de ejecutar, `peerDependencies.expo: >=52.0.40`, compatible con Expo SDK 57 del proyecto) — no había una alternativa mejor que evaluar. Instalado; desinstalados `expo-auth-session` y `expo-web-browser` (sin más usos en `src/` tras el cambio — `WebBrowser.maybeCompleteAuthSession()` solo vivía en el hook viejo).
+2. `app.config.ts`: añadido `"@react-native-google-signin/google-signin"` al array de `plugins`, **sin objeto de opciones**. Investigado el código fuente del plugin (`node_modules/@react-native-google-signin/google-signin/plugin/build/withGoogleSignIn.js` y `@expo/config-plugins/build/android/GoogleServices.js`): la variante "sin Firebase" exige `iosUrlScheme` (falla el build si falta, y no hay cliente OAuth de iOS configurado — fuera de alcance, igual que en S-INS.1); la variante por defecto (sin opciones) solo copia `google-services.json` si `android.googleServicesFile` está definido en la config — no lo está, porque el proyecto usa el SDK JS de Firebase (`firebase`), no `@react-native-firebase` — así que es un no-op seguro en Android hasta que eso cambie. Quitado también `"expo-web-browser"` del array (dependencia muerta). `npx expo-doctor` → 20/20 checks en verde con esta configuración.
+3. `src/hooks/useGoogleAuth.tsx` reescrito por completo con el nuevo SDK: `GoogleSignin.configure({ webClientId: EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB })` en un efecto de montaje (antes se usaba `androidClientId`; el nuevo SDK verifica paquete+SHA-1 de forma nativa vía Play Services, y el `idToken` que consume `signInWithCredential` lo emite el cliente **Web**, no el Android). `handleGoogleAuth` ahora hace `hasPlayServices()` → `signIn()` → construye la credencial y llama `signInWithCredential` en el mismo flujo (antes esto último vivía en un efecto separado que reaccionaba a `response`, un artefacto de cómo funcionaba `expo-auth-session`). Cancelación del selector nativo (`statusCodes.SIGN_IN_CANCELLED`) se trata como no-error. La interfaz pública del hook (`handleGoogleAuth`, `userCredential`, `error`, `request`) se mantuvo intacta a propósito — `request` pasó de ser el objeto `request` de `expo-auth-session` a un booleano que indica si `configure()` ya corrió; `AuthProvider.tsx` no necesitó ningún cambio.
+4. Mocks de `useGoogleAuth` en `AuthProvider.test.tsx` y `app/index.test.tsx`: **se mantuvieron** (mockean el hook completo, no el SDK nativo) — se actualizó únicamente el comentario que explicaba el motivo, porque el original citaba un bug específico de `expo-auth-session` que ya no aplica. El motivo real ahora es evitar que las pruebas de ciclo de vida de sesión dependan de Google Play Services (no disponible bajo Jest) — ningún archivo de prueba importa el hook real, así que no hizo falta añadir el mock oficial de `@react-native-google-signin/google-signin` (`jest/build/jest/setup.js`, confirmado que existe pero **no está expuesto en el `exports` map del paquete** — solo sería alcanzable con un path literal a `node_modules`, no con el specifier del paquete). Si una sesión futura prueba el hook en aislado, ese es el punto de partida.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / **158** pruebas (mismo conteo que S-INS.1 — ningún test nuevo hacía falta, la interfaz del hook no cambió).
+4. `npx expo export --platform android` → bundle sin errores (1785 módulos).
+5. `npx expo-doctor` → **20/20 checks en verde** (se corrió por tratarse de una dependencia nativa nueva, aunque la sesión no es de PR-01/release).
+6. **Verificación end-to-end real, con autorización explícita del usuario para el rebuild y Metro**: `expo prebuild --platform android` (regenera `android/`, no versionado en git) → `expo run:android` contra el emulador `Pixel_4a` (mismo usado en S-INS.1). Smoke test manual vía `adb`/`uiautomator`: tocar "Continuar con Google" en Login → se abre el selector nativo de cuentas de Google (Credential Manager, ya no Chrome Custom Tabs) → se eligió la cuenta real del usuario → la app navegó sola a Home mostrando "¡Hola, Juan Esteban Franco Estacio!" (nombre real de la cuenta elegida, confirma que `onAuthStateChanged` recibió la sesión). **El error 400 de S-INS.1 no volvió a aparecer.**
+
+**Riesgos y pendientes**:
+
+1. **El plugin de `app.config.ts` no hace nada hoy** (ver acción 2) — es un placeholder correcto y documentado, pero si algún día se añade `google-services.json` (p. ej. al integrar `@react-native-firebase` para App Check, ver `docs/qa/APP_CHECK_ENFORCEMENT.md`), hay que revisar si sigue siendo el comportamiento deseado.
+2. **Sigue sin existir `iosClientId`** ni `iosUrlScheme` — cualquier build de iOS futuro con login social necesitará configurarlos antes de que compile con la variante "sin Firebase" del plugin. Mismo gap que ya estaba documentado en S-INS.1, ahora en el SDK nuevo.
+3. **No se probó "Registrarse" con Google** (solo "Iniciar sesión" con una cuenta ya usada antes) ni el caso de cancelar el selector nativo — el código maneja `SIGN_IN_CANCELLED` explícitamente pero no se ejercitó a mano. Bajo riesgo (misma ruta de código que el caso feliz), candidato a smoke test rápido en una sesión futura que toque este flujo.
+4. **`android/` se regeneró con `expo prebuild --clean`** — no versionado en git (confirmado con `git ls-files android`, vacío), así que no hay diff que revisar ni riesgo de conflicto.
+5. El proceso de `expo run:android` (Metro + la app instalada) **quedó corriendo** en segundo plano al cerrar la sesión, a pedido del flujo de verificación — el usuario puede seguir probando o cerrarlo cuando quiera.
+
+**Migración/rollback**: revertir el commit de esta sesión y correr `npm install` restaura `expo-auth-session`/`expo-web-browser`; hace falta otro `expo prebuild` para deshacer el cambio nativo. No hay migración de datos (esta sesión no toca Firestore).
+
+Siguiente sesión numerada: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha.
 
 ---
 

@@ -30,7 +30,16 @@ export default {
       "@react-native-community/datetimepicker",
       "expo-font",
       "expo-status-bar",
-      "expo-web-browser",
+      // Sin objeto de opciones a propósito: esa variante del plugin exige
+      // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS
+      // ni cliente OAuth de iOS configurado (S-INS.1). Sin opciones, el
+      // plugin solo copia google-services.json si `android.googleServicesFile`
+      // está definido (no lo está: la app usa el SDK JS de Firebase, no
+      // @react-native-firebase) — no-op seguro en Android hasta que eso
+      // cambie. La verificación real en Android (paquete+SHA-1) ya la hace
+      // Google Play Services en tiempo de ejecución, sin depender de este
+      // plugin.
+      "@react-native-google-signin/google-signin",
       [
         "expo-splash-screen",
         {
