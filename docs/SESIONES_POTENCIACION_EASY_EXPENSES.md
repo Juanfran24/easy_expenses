@@ -1022,10 +1022,34 @@ Objetivo: corregir la semántica financiera. Es el bloque más largo y el que m�
 
 Siguiente sesión: **S-04.1 — Dominio Money**, primera sesión de implementación que consume estas cuatro ADR.
 
-### S-04.1 — Dominio Money · `M`
+### S-04.1 — Dominio Money · `M` (ejecutada 2026-08-12)
 - **Entrada**: implementar `Money` con enteros en unidad mínima (`amountMinor`), exponente por moneda (COP = 0, monedas con centavos = 2), validación ISO 4217 en runtime, y las funciones centralizadas `formatMoney` y `parseMoneyInput` usando `Intl` en vez de concatenaciones; invariante de entero seguro estrictamente mayor que cero; prohibición de persistir valores formateados.
 - **Salida**: única fuente de verdad monetaria de la app.
 - **Cierre**: pruebas de parseo/formato para COP y USD, límites de entero seguro, y rechazo de cero/negativos/no enteros. Hoy la moneda funciona como formato, no como dato.
+
+**Acciones realizadas**:
+
+1. Pruebas escritas primero (fallaban por no existir el módulo), luego implementación, siguiendo la regla de sesión: `src/domain/money/currency.test.ts`, `amount.test.ts`, `format.test.ts` (32 pruebas nuevas) antes de `currency.ts`, `amount.ts`, `format.ts`, `index.ts`.
+2. `src/domain/money/currency.ts`: `SUPPORTED_CURRENCIES` (COP=0, USD=2, EUR=2 — exactamente las que ya ofrece `Configuration`, por [docs/adr/0003-money-unidad-minima-y-exponente.md](adr/0003-money-unidad-minima-y-exponente.md)), `isValidCurrencyCode`, `getCurrencyExponent` (lanza si la moneda no está en la tabla, no adivina un exponente).
+3. `src/domain/money/amount.ts`: `isSafeAmountMinor` (`Number.isSafeInteger && > 0`, para movimiento/límite) y `isSafeBalanceMinor` (`Number.isSafeInteger && >= 0`, para saldo de cuenta) — las dos invariantes que ADR-0003 separó para resolver la contradicción literal del plan (§9.1 vs §12.2).
+4. `src/domain/money/format.ts`: `formatMoney(amountMinor, currency, locale = "es-CO")` vía `Intl.NumberFormat`. `parseMoneyInput(rawInput, currency, locale = "es-CO")` es el inverso: usa `Intl.NumberFormat(...).formatToParts(1234.5)` para leer del propio Intl (no hardcodeado) cuál es el separador decimal y cuál el de miles para ese locale/moneda, conserva solo dígitos y el separador decimal, descarta el resto (símbolo, separador de miles, espacios), y completa/trunca la parte decimal al exponente de la moneda. Acepta un `locale` explícito para leer otras convenciones (prueba con `en-US`).
+5. `src/domain/money/index.ts`: barrel export único del módulo.
+6. **No se tocó** `src/utils/index.ts` (`transformToCurrency`/`currencyStringToNumber`) ni ninguna pantalla: siguen siendo el camino legado hasta que su propia sesión de PR-05/06 las migre, tal como fija ADR-0003.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings** (un warning de estilo `@typescript-eslint/array-type` detectado y corregido en el propio test: `Array<[number,string]>` → `[number,string][]`).
+3. `npm run test:ci` → verde, **36 suites / 190 pruebas** (158 previas + 32 nuevas de `domain/money`).
+4. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes**:
+
+1. `parseMoneyInput` no soporta autodetección de locale mixto en un mismo string (usa un locale fijo por llamada, con `es-CO` como default de la app) — suficiente para el uso real (round-trip con `formatMoney` del mismo locale, o entrada dígitos-solamente para COP), documentado con pruebas explícitas en vez de dejarlo implícito.
+2. Este módulo no tiene todavía ningún consumidor: S-04.3 (Space, `baseCurrency`), S-04.4 (Accounts) y las sesiones de PR-05/06 que rediseñen los formularios son quienes lo conectan. No se adelantó ninguna pantalla en esta sesión (regla de la ficha: no combinar dominio con rediseño de UI).
+3. `SUPPORTED_CURRENCIES` queda limitado a COP/USD/EUR por diseño (ADR-0003); añadir una moneda nueva en el futuro es agregar una fila a la tabla, no una migración.
+
+Siguiente sesión: **S-04.2 — Esqueleto de arquitectura y React Query**, que crea `features/`, `data/firebase/`, `shared/` alrededor de este módulo y adopta React Query (ADR-0002).
 
 ### S-04.2 — Esqueleto de arquitectura y React Query · `L`
 - **Entrada**: crear la estructura del §11 (`features/`, `domain/`, `data/firebase/{converters,repositories,queries}`, `shared/`); adoptar `@tanstack/react-query` con provider, las claves de query sugeridas y política de invalidación; establecer la regla de que las pantallas no importan `database` ni llaman `getDocs`; los repositorios reciben `spaceId` y `uid` explícitos y no dependen silenciosamente de `auth.currentUser`; converters con validación runtime (Zod), dejando Yup solo para UX de formularios; Zustand queda reducido a `activeSpaceId`, periodo seleccionado, tema y preferencias.
