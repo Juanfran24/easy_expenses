@@ -915,7 +915,29 @@ No pertenece a ninguno de los 14 PR numerados — se ejecutó por prioridad de p
 
 **Siguiente paso explícito para cerrar de verdad**: el usuario debe (a) confirmar/activar el proveedor Google en Firebase Authentication de `easy-expenses-api`, (b) confirmar que el SHA-1 registrado corresponde al build que va a probar, y (c) autorizar puntualmente arrancar Metro en un dispositivo/emulador Android para el smoke test real del flujo completo. Hasta entonces, el código está escrito, probado con mocks, y listo — pero **no verificado en el mundo real**.
 
-Siguiente sesión numerada: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha.
+#### Actualización 2026-08-12 (mismo día) — verificación real en dispositivo, bloqueo de fondo encontrado
+
+Se completaron los tres pasos pendientes de arriba con el usuario, en vivo:
+
+1. **SHA-1**: `android/app/debug.keystore` (el keystore local de este proyecto, distinto del genérico `~/.android/debug.keystore`) tiene SHA-1 `5e8f16062ea3cd2c4a0d547876baa6f38cabf625`, extraído con `keytool`. **No coincidía** con el único SHA-1 ya registrado en Firebase (`fa870fad...`, de origen desconocido — probablemente otra máquina/instalación). Registrado el nuevo con `firebase apps:android:sha:create`; ahora hay dos SHA-1 activos para la misma app (Firebase permite varios a la vez). **Hallazgo importante para el usuario, no solo técnico**: este SHA-1 es específico de *esta máquina*; el build que eventualmente se comparta con familiares/amigos (vía `eas build --profile preview` o Play Store) usará credenciales de firma distintas y necesitará su propio SHA-1 registrado aparte cuando llegue el momento — no alcanza con este registro.
+2. **Proveedor Google en Firebase Auth**: confirmado ya habilitado en `easy-expenses-api` (el usuario lo verificó en consola).
+3. **Metro autorizado puntualmente** (excepción, como en PR-01) y usado para probar en el emulador Android ya corriendo del usuario (`emulator-5554`, vía `adb`). Se encontró y mató un proceso de Metro colgado de una sesión previa sin cerrar (puerto 8081 ocupado, `/status` nunca respondía) antes de poder arrancar uno limpio — sin relación con el código de esta sesión.
+
+**Con la infraestructura ya correcta (SHA-1 correcto, proveedor activo), el botón sí lanza Chrome Custom Tabs con el flujo real de Google** — pero Google rechaza la petición con **`Error 400: invalid_request`**, en dos variantes probadas en vivo:
+
+- Con `androidClientId`: *"Easy expenses app's request is invalid"*.
+- Con `clientId` (Web) + `redirectUri` custom (`myapp://`, el único esquema registrado en `AndroidManifest.xml` — el default de la librería, `com.easyexpenses.app:/oauthredirect`, **no estaba registrado en absoluto** y causaba el mismo error 400 por una razón distinta, corregido primero con `AuthSession.makeRedirectUri()`): *"Authorization Error — doesn't comply with Google's OAuth 2.0 policy for keeping apps secure"*, con detalle expuesto por Google mismo: `redirect_uri=myapp:// flowName=GeneralOAuthFlow`.
+
+**Diagnóstico de causa raíz**: `expo-auth-session/providers/google` (ya marcada `@deprecated` en su propio código fuente) implementa el login de Google mediante un flujo de navegador/redirect que **las políticas actuales de OAuth de Google ya no permiten** para apps nativas standalone:
+- Los clientes OAuth tipo **Android** solo son válidos para el SDK nativo de Google (Credential Manager), verificado por paquete+SHA-1 — Google los rechaza si se usan en una petición de navegador, sin importar que el SHA-1 esté bien registrado.
+- Los clientes tipo **Web** exigen URIs de redirect `https://` registradas explícitamente en Google Cloud Console — nunca aceptan un esquema personalizado de app nativa como `myapp://`.
+- El puente que solía resolver esto (el proxy `auth.expo.io` de Expo, que traducía un `https://` real al esquema de la app) **fue descontinuado**. No existe combinación de configuración de esta librería que lo resuelva hoy.
+
+**No se puede cerrar esta sesión con el login de Google funcionando de verdad.** La solución real es migrar a un SDK nativo de Google Sign-In (candidato: `@react-native-google-signin/google-signin`, que sí usa el cliente Android por paquete+SHA-1 sin pasar por el navegador — exactamente lo que ya está registrado en Firebase). Eso implica una dependencia nativa nueva, un plugin de configuración en `app.config.ts`, y **un rebuild nativo completo** (no alcanza con recargar Metro) — alcance real de una sesión propia, no un ajuste dentro de esta. `src/hooks/useGoogleAuth.tsx` quedó documentado con el diagnóstico completo (ambos errores exactos de Google, causa raíz, y qué SDK lo reemplaza) para que esa sesión futura no tenga que repetir esta investigación.
+
+**Estado real de cierre de S-INS.1**: el wiring de UI/contexto (botón visible, `handleGoogleLogin` conectado, manejo de errores) está completo y probado con mocks — eso sí quedó cerrado. El login con Google en sí **no funciona todavía** porque la librería subyacente está obsoleta para este uso. Se necesita una sesión nueva (candidato: **S-INS.2 — Migrar Google Sign-In a SDK nativo**) antes de que esta funcionalidad llegue a producción.
+
+Siguiente sesión numerada: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha. Alternativamente, **S-INS.2** si el usuario prefiere resolver Google Sign-In antes de seguir con el dominio.
 
 ---
 
