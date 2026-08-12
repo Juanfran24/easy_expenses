@@ -21,16 +21,16 @@ Trabaja en Easy Expenses (C:\dev\easy_expenses), rama DEV.
 
 ## 1. Carga de contexto — obligatorio, en este orden, antes de escribir código
 
-1. PLAN_POTENCIACION_EASY_EXPENSES_DEV.md — qué construir, en qué orden y con qué
+1. docs/PLAN_POTENCIACION_EASY_EXPENSES_DEV.md — qué construir, en qué orden y con qué
    modelo de dominio. Fuente de verdad técnica y funcional.
-2. ANEXO_UI_UX_EASY_EXPENSES_DEV.md — fuente de verdad visual. Obligatorio antes de
+2. docs/ANEXO_UI_UX_EASY_EXPENSES_DEV.md — fuente de verdad visual. Obligatorio antes de
    tocar cualquier pantalla o componente.
    Figma vigente: https://www.figma.com/design/pkfMsy5EgYQdEnBidoRzDz/Easy-Expenses?node-id=0-1
    (si encuentras una referencia al archivo D2fxWITsB58JZeb0EbPgcg, es un error: está
    obsoleto y debe corregirse)
-3. SESIONES_POTENCIACION_EASY_EXPENSES.md — las 70 sesiones S-PP.N.
-4. SESIONES_UI_EASY_EXPENSES_DEV.md — las 32 sesiones U-PP.N del track visual.
-5. plan-easyExpenses.prompt.md — solo registro histórico. Las Fases 1 y 2 ya están
+3. docs/SESIONES_POTENCIACION_EASY_EXPENSES.md — las 70 sesiones S-PP.N.
+4. docs/SESIONES_UI_EASY_EXPENSES_DEV.md — las 32 sesiones U-PP.N del track visual.
+5. docs/plan-easyExpenses.prompt.md — solo registro histórico. Las Fases 1 y 2 ya están
    cerradas; no repitas ese trabajo.
 
 Los documentos de sesiones agendan, no definen. Si un documento de sesiones contradice
@@ -95,10 +95,10 @@ y 430 px, con datos / vacío / loading / error, y con texto ampliado.
 
 ## 6. Cierre
 
-1. Actualiza la ficha de la sesión en su documento (SESIONES_POTENCIACION_... o
-   SESIONES_UI_...) con "(ejecutada YYYY-MM-DD)", acciones realizadas, resultados de
+1. Actualiza la ficha de la sesión en su documento (docs/SESIONES_POTENCIACION_...
+   o docs/SESIONES_UI_...) con "(ejecutada YYYY-MM-DD)", acciones realizadas, resultados de
    validación y riesgos o pendientes, siguiendo el formato que ya usan las sesiones
-   cerradas de plan-easyExpenses.prompt.md.
+   cerradas de docs/plan-easyExpenses.prompt.md.
 2. Haz un commit propio de la sesión, sin mezclarlo con otro trabajo.
 3. Entrégame: qué se hizo, archivos modificados, pruebas añadidas, resultados de
    validación, riesgos nuevos, migración y rollback si aplica, capturas si tocó
@@ -134,4 +134,6 @@ Este prompt no debería cambiar entre sesiones. Solo hay que tocarlo si:
 
 ---
 
-Documento generado por el asistente. Última actualización: 2026-08-10.
+Documento generado por el asistente. Última actualización: 2026-08-12 (los seis
+documentos de planeación, antes en la raíz del repo, se movieron a `docs/` al
+cerrar PR-03; rutas de este prompt actualizadas).
