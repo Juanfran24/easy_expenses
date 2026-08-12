@@ -3,6 +3,7 @@ import { AuthContext } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
+import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
@@ -31,6 +32,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const loadTransactions = useStore((state) => state.loadTransactions);
   const loadPayments = useStore((state) => state.loadPayments);
+  const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
   const {
     handleGoogleAuth,
     request: googleAuthRequest,
@@ -77,14 +79,31 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Query) se autogestiona por pantalla, con su propio loading/error/
   // reintento. Al cerrar sesión, `queryClient.clear()` evita que la cache de
   // un usuario se filtre a la sesión del siguiente.
+  // S-04.3 (ADR-0005): "todo usuario recibe un espacio personal al
+  // registrarse" se resuelve aquí, no en `handleRegister` — un registro por
+  // email/password hace signOut() inmediatamente (pendiente de verificar
+  // correo) y nunca pasa por `user`, así que crear el espacio en ese punto
+  // no cubriría ni Google (login directo) ni una cuenta ya existente sin
+  // espacio. `ensurePersonalSpace` es idempotente: crea el espacio solo si
+  // el usuario todavía no tiene uno. Un fallo aquí no bloquea transacciones
+  // ni pagos (Promise.all no espera a que se resuelva antes de continuar) y
+  // se registra en consola en vez de silenciarse.
   useEffect(() => {
     if (user) {
-      Promise.all([loadTransactions(), loadPayments()]);
+      Promise.all([
+        loadTransactions(),
+        loadPayments(),
+        ensurePersonalSpace(user.uid, user.displayName ?? user.email ?? "Usuario")
+          .then(setActiveSpaceId)
+          .catch((error) => {
+            console.error("No se pudo preparar el espacio personal:", error);
+          }),
+      ]);
     } else {
       useStore.getState().reset();
       queryClient.clear();
     }
-  }, [user, loadTransactions, loadPayments]);
+  }, [user, loadTransactions, loadPayments, setActiveSpaceId]);
 
   const handleRegister = async (
     email: string,

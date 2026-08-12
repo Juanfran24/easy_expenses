@@ -8,6 +8,12 @@ import { classifyLoadError, LoadErrorInfo } from "../utils";
 export interface StoreState {
   currency: string;
   setCurrency: (currency: string) => void;
+  // S-04.3: único dato de Space que vive en Zustand (plan §11: "Mantener
+  // Zustand para activeSpaceId..."). El documento Space en sí (nombre,
+  // moneda, timezone) es estado remoto y vive en React Query
+  // (useUserSpaces), no aquí.
+  activeSpaceId: string | null;
+  setActiveSpaceId: (spaceId: string | null) => void;
   transactions: Transaction[];
   transactionsLoading: boolean;
   transactionsError: LoadErrorInfo | null;
@@ -29,6 +35,7 @@ export interface StoreState {
 const initialData: Pick<
   StoreState,
   | "currency"
+  | "activeSpaceId"
   | "transactions"
   | "transactionsLoading"
   | "transactionsError"
@@ -37,6 +44,7 @@ const initialData: Pick<
   | "paymentsError"
 > = {
   currency: "COP",
+  activeSpaceId: null,
   transactions: [],
   transactionsLoading: false,
   transactionsError: null,
@@ -48,6 +56,9 @@ const initialData: Pick<
 export const useStore = create<StoreState>((set) => ({
   currency: "COP",
   setCurrency: (currency: string) => set({ currency }),
+
+  activeSpaceId: null,
+  setActiveSpaceId: (activeSpaceId: string | null) => set({ activeSpaceId }),
 
   transactions: [],
   transactionsLoading: false,

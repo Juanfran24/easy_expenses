@@ -5,12 +5,21 @@
 // (listar/editar/archivar, no solo crear); la moneda deshabilitada explica
 // por qué (anexo §8.8: "valor de solo lectura con explicación"); se agrega
 // una acción real de "Cerrar sesión" dentro de Configuración.
+// S-04.3: se agrega el selector de espacio (mínimo, sin bottom sheet — esa
+// es U-04.4) y la moneda deja de ser un `useState` local: ahora refleja
+// `activeSpace.baseCurrency` (ADR-0005), leído vía useUserSpaces/React
+// Query. La pantalla pasa a necesitar un QueryClientProvider de prueba.
 
 import React from "react";
 import { Alert, Text, TouchableOpacity } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
 import AppSelect from "@/src/components/Inputs/AppSelect";
+import { useStore } from "@/src/store";
+import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import { Space } from "@/src/models/Space";
 import Configuration from "./index";
 
 const findAncestorTouchable = (node: ReactTestInstance): ReactTestInstance => {
@@ -33,24 +42,57 @@ jest.mock("@/src/utils", () => ({
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({
-    user: { displayName: "Juan", email: "juan@a.com" },
+    user: { uid: "u1", displayName: "Juan", email: "juan@a.com" },
     handleLogout: mockHandleLogout,
   }),
 }));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
+}));
+
+const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+
+const personalSpace: Space = {
+  id: "space-1",
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: "America/Bogota",
+  ownerId: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+};
+
+let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
   mockNavigate.mockReset();
   mockHandleLogout.mockReset();
+  mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
+  mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
+  act(() => {
+    resetStore();
+  });
+  seedStore({ activeSpaceId: "space-1" });
+  queryClient = createTestQueryClient();
 });
 
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<Configuration />, queryClient));
+  });
+  return tree;
+};
+
 describe("Configuration", () => {
-  it("muestra un aviso honesto al tocar 'Eliminar cuenta' en vez de no hacer nada", () => {
+  it("muestra un aviso honesto al tocar 'Eliminar cuenta' en vez de no hacer nada", async () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Configuration />);
-    });
+    const tree = await renderScreen();
 
     const deleteButton = tree.root
       .findAllByType(AppButton)
@@ -69,11 +111,8 @@ describe("Configuration", () => {
     act(() => tree.unmount());
   });
 
-  it("navega a la gestión de categorías, no directo a crear una", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Configuration />);
-    });
+  it("navega a la gestión de categorías, no directo a crear una", async () => {
+    const tree = await renderScreen();
 
     const label = tree.root
       .findAllByType(Text)
@@ -87,28 +126,52 @@ describe("Configuration", () => {
     act(() => tree.unmount());
   });
 
-  it("la moneda deshabilitada explica por qué, en vez de un selector mudo", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Configuration />);
-    });
+  it("la moneda deshabilitada refleja la moneda base del espacio activo, con explicación", async () => {
+    const tree = await renderScreen();
 
-    const currencySelect = tree.root.findByType(AppSelect);
+    const currencySelect = tree.root
+      .findAllByType(AppSelect)
+      .find((s) => s.props.label === "Moneda predeterminada")!;
+
     expect(currencySelect.props.disabled).toBe(true);
     expect(currencySelect.props.helperText).toBeTruthy();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(currencySelect.props.value).toBe("COP");
     act(() => tree.unmount());
   });
 
-  it("cerrar sesión pide confirmación y solo entonces llama a handleLogout", () => {
+  it("muestra el espacio activo y permite cambiarlo (selector mínimo, sin bottom sheet — eso es U-04.4)", async () => {
+    const tree = await renderScreen();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const spaceSelect = tree.root
+      .findAllByType(AppSelect)
+      .find((s) => s.props.label === "Espacio activo")!;
+
+    expect(spaceSelect.props.value).toBe("space-1");
+    expect(spaceSelect.props.items).toEqual([
+      { label: "Personal · Personal", value: "space-1" },
+    ]);
+
+    act(() => {
+      spaceSelect.props.onValueChange("space-1");
+    });
+
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    act(() => tree.unmount());
+  });
+
+  it("cerrar sesión pide confirmación y solo entonces llama a handleLogout", async () => {
     let confirmHandler: (() => void) | undefined;
     jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
       confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
     });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Configuration />);
-    });
+    const tree = await renderScreen();
 
     const logoutButton = tree.root
       .findAllByType(AppButton)

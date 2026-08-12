@@ -1,10 +1,14 @@
 // Fábrica central de query keys (plan §11, ADR-0002). Las categorías siguen
 // viviendo hoy en la colección raíz legado `categories` (ADR-0006: la
 // migración a `spaces/{spaceId}/categories` es alcance de PR-05), así que la
-// key se ancla al uid, no a un spaceId que todavía no existe como concepto
-// persistido. Cuando S-04.3+PR-05 introduzcan Space, esta clave cambia a
-// `["space", spaceId, "categories"]` como sugiere el plan — un cambio
-// localizado aquí, no en cada pantalla consumidora.
+// key se ancla al uid, no a un spaceId. Esto sigue siendo así tras S-04.3:
+// Space ya existe como concepto persistido, pero categorías no lo consume
+// todavía — PR-05 es quien cambia esta clave a
+// `["space", spaceId, "categories"]`, un cambio localizado aquí.
 export const queryKeys = {
   categories: (uid: string) => ["categories", uid] as const,
+  // Espacios a los que pertenece un usuario (plan §11: `users/{uid}/spaceRefs`
+  // resuelto a los documentos `spaces/{spaceId}` completos). Ancla a uid,
+  // no a spaceId, porque lista TODOS los espacios del usuario.
+  spaces: (uid: string) => ["spaces", uid] as const,
 };

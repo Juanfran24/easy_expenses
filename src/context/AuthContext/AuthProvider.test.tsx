@@ -17,7 +17,9 @@ import { useAuth } from "./useAuth";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
+import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { queryClient } from "../../data/react-query/queryClient";
+import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
 // S-INS.2: el hook real llama a GoogleSignin.configure()/signIn(), que
@@ -40,6 +42,9 @@ jest.mock("../../services/transactions", () => ({
 jest.mock("../../services/payments", () => ({
   getUserPayments: jest.fn().mockResolvedValue([]),
 }));
+jest.mock("../../data/firebase/repositories/spacesRepository", () => ({
+  ensurePersonalSpace: jest.fn().mockResolvedValue("space-1"),
+}));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
@@ -54,6 +59,7 @@ jest.mock("firebase/auth", () => ({
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
+const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
@@ -82,6 +88,8 @@ beforeEach(() => {
   mockedOnAuthStateChanged.mockReset();
   mockedGetUserTransactions.mockReset().mockResolvedValue([]);
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
+  mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
+  useStore.getState().reset();
   mockedUseGoogleAuth.mockReset().mockReturnValue({
     handleGoogleAuth: jest.fn(),
     userCredential: null,
@@ -203,6 +211,67 @@ describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
       resolvePayments([]);
     });
 
+    act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
+  it("al iniciar sesión, asegura el espacio personal y guarda su id como activeSpaceId", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1", displayName: "Juan" }));
+    });
+
+    expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("u1", "Juan");
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    act(() => tree.unmount());
+  });
+
+  it("un fallo al asegurar el espacio no bloquea el resto del bootstrap ni deja una promesa sin capturar", async () => {
+    mockedEnsurePersonalSpace.mockRejectedValue(new Error("permission-denied"));
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser());
+    });
+
+    expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
+    expect(mockedGetUserPayments).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo preparar el espacio personal:",
+      expect.any(Error)
+    );
+
+    consoleErrorSpy.mockRestore();
     act(() => tree.unmount());
   });
 });

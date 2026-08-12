@@ -6,19 +6,45 @@ import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
+import { useUserSpaces } from "@/src/features/spaces";
+import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import { updateProfile, User } from "firebase/auth";
 import React, { useState } from "react";
 import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 
+// ADR-0005: tipos de Space tal como los define el plan §9. Household/group
+// con más de un miembro llegan en PR-11; aquí solo se usa para el label.
+const SPACE_TYPE_LABELS: Record<string, string> = {
+  personal: "Personal",
+  household: "Hogar",
+  group: "Grupo",
+};
+
 const Configuration = () => {
   const { user, handleLogout } = useAuth();
   const { displayName, email: userEmail } = user as User;
-  const [currentCurrency, setCurrentCurrency] = useState<string>("COP");
   const [username, setUsername] = useState<string>(displayName || "");
   const [email, setEmail] = useState<string>(userEmail || "");
   const navigation = Navigation();
+
+  // S-04.3: encabezado mínimo con el espacio activo (anexo §4.3/§8.8), sin
+  // el bottom sheet de U-04.4 — hoy solo existe el espacio personal y esa
+  // sesión todavía no corre (depende de los tokens de U-04.1). Reutiliza
+  // AppSelect, el único selector-por-modal ya existente en la app.
+  const activeSpaceId = useStore((state) => state.activeSpaceId);
+  const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
+  const { data: userSpaces } = useUserSpaces();
+  const activeSpace = userSpaces?.find(
+    (entry) => entry.space.id === activeSpaceId
+  )?.space;
+  const spaceItems = (userSpaces ?? []).map(({ space, role }) => ({
+    label: `${space.name} · ${SPACE_TYPE_LABELS[space.type] ?? space.type}${
+      role !== "owner" ? ` (${role})` : ""
+    }`,
+    value: space.id,
+  }));
 
   const handleOpenCategories = () => {
     navigation.navigate("CategoryManagement");
@@ -58,7 +84,21 @@ const Configuration = () => {
 
   return (
     <ScrollView style={styles.viewContainer} contentContainerStyle={{ paddingBottom: 40 }}>
-      <Typography.H5.SemiBold styles={{ marginTop: 24 }}>Categorías</Typography.H5.SemiBold>
+      <Typography.H5.SemiBold styles={{ marginTop: 24 }}>Espacio</Typography.H5.SemiBold>
+      <View style={{ marginTop: 12 }}>
+        <AppSelect
+          label="Espacio activo"
+          value={activeSpaceId}
+          onValueChange={setActiveSpaceId}
+          items={spaceItems}
+          placeholder={spaceItems.length === 0 ? "Cargando…" : "Selecciona un espacio"}
+          helperText={
+            activeSpace ? `Zona horaria: ${activeSpace.timezone}` : undefined
+          }
+        />
+      </View>
+
+      <Typography.H5.SemiBold styles={{ marginTop: 36 }}>Categorías</Typography.H5.SemiBold>
       <TouchableOpacity onPressIn={handleOpenCategories}>
         <FlexBetween style={styles.cardCreateCategory}>
           <FlexBetween style={{ gap: 8 }}>
@@ -80,8 +120,8 @@ const Configuration = () => {
       <View style={{ marginTop: 36 }}>
         <AppSelect
           label="Moneda predeterminada"
-          value={currentCurrency}
-          onValueChange={(itemValue) => setCurrentCurrency(itemValue)}
+          value={activeSpace?.baseCurrency ?? "COP"}
+          onValueChange={() => {}}
           placeholder="Selecciona una opción"
           items={[
             { label: "Peso Colombiano (COP)", value: "COP" },
@@ -89,7 +129,7 @@ const Configuration = () => {
             { label: "Euro (EUR)", value: "EUR" },
           ]}
           disabled
-          helperText="Todavía no se puede cambiar; se definirá por espacio en una próxima actualización."
+          helperText="Se fija al crear el espacio (ADR-0005) y no se puede editar."
         />
       </View>
 

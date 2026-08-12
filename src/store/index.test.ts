@@ -131,3 +131,21 @@ describe("loading/error por módulo (S-02.2)", () => {
     expect(state.paymentsError).toBeNull();
   });
 });
+
+describe("activeSpaceId (S-04.3)", () => {
+  it("arranca en null y setActiveSpaceId lo actualiza", () => {
+    expect(useStore.getState().activeSpaceId).toBeNull();
+
+    useStore.getState().setActiveSpaceId("space-1");
+
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+  });
+
+  it("reset() vuelve a null, para que no se filtre el espacio de un usuario al siguiente login", () => {
+    useStore.getState().setActiveSpaceId("space-1");
+
+    useStore.getState().reset();
+
+    expect(useStore.getState().activeSpaceId).toBeNull();
+  });
+});
