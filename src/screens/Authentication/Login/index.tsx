@@ -13,7 +13,12 @@ import { MaterialIcons } from "@expo/vector-icons";
 
 const Login = () => {
   const navigation = useAuthNavigation();
-  const { handleLogin, unverifiedEmail, error: contextError } = useAuth();
+  const {
+    handleLogin,
+    handleGoogleLogin,
+    unverifiedEmail,
+    error: contextError,
+  } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +127,11 @@ const Login = () => {
             title="Registrarse"
             variant="outlined"
             onPress={() => navigation.navigate("Register")}
+          />
+          <AppButton
+            title="Continuar con Google"
+            variant="outlined"
+            onPress={handleGoogleLogin}
           />
         </FlexBox>
       </FlexBox>

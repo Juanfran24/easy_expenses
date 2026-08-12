@@ -18,6 +18,14 @@ export function useGoogleAuth() {
 
   // const redirectUri = AuthSession.makeRedirectUri();
 
+  // S-INS.1: expo-auth-session exige un client ID para la plataforma donde
+  // corre. Solo se provee `androidClientId` porque esta app no tiene build
+  // de iOS activo (el plan solo lo menciona condicionalmente en PR-13). En
+  // Android real esto nunca falla; en un entorno que reporte otra
+  // plataforma (p. ej. Jest bajo jest-expo, que no es "android" por
+  // defecto) revienta con una excepción síncrona — por eso las pruebas que
+  // montan `AuthProvider` mockean este hook en vez de dejarlo correr real.
+  // Si algún día se activa iOS, hay que añadir `iosClientId` aquí primero.
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID!,
     // clientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB!,

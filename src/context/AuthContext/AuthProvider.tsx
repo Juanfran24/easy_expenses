@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { AuthContext } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
+import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
@@ -30,6 +31,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const loadCategories = useStore((state) => state.loadCategories);
   const loadTransactions = useStore((state) => state.loadTransactions);
   const loadPayments = useStore((state) => state.loadPayments);
+  const {
+    handleGoogleAuth,
+    request: googleAuthRequest,
+    error: googleAuthError,
+  } = useGoogleAuth();
 
   // Una sola suscripción por ciclo de vida del provider: antes este efecto
   // dependía de `user`, así que el propio `setUser` del callback disparaba
@@ -177,12 +183,31 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
+  // `useGoogleAuth` resuelve la sesión (signInWithCredential) en un efecto
+  // propio, de forma asíncrona respecto al tap del botón — su resultado
+  // llega aquí vía `onAuthStateChanged` (arriba), no vía este handler. Solo
+  // un fallo se reporta a través de su `error`, que se traslada al estado
+  // compartido para que Login/Register lo muestren igual que cualquier otro
+  // error de auth.
+  useEffect(() => {
+    if (googleAuthError) {
+      setError(googleAuthError);
+    }
+  }, [googleAuthError]);
+
   const handleGoogleLogin = async () => {
-    // try {
-    //   handleGoogleAuth();
-    // } catch (error) {
-    //   setError(getErrorMessage(error));
-    // }
+    try {
+      setError(null);
+      if (!googleAuthRequest) {
+        setError(
+          "Inicio de sesión con Google no está disponible en este momento. Inténtalo de nuevo en unos segundos."
+        );
+        return;
+      }
+      await handleGoogleAuth();
+    } catch (error) {
+      setError(getErrorMessage(error));
+    }
   };
 
   const handleResetPassword = async (email: string) => {

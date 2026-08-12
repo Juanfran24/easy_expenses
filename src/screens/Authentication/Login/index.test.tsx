@@ -1,6 +1,9 @@
-// S-02.3 + U-02.1: Google/Apple ocultos hasta que funcionen (anexo §8.1),
-// copy correcto del enlace de recuperación, aviso de correo sin verificar
-// y error de red mapeado a un mensaje entendible.
+// S-02.3 + U-02.1: Apple oculto hasta que funcione (anexo §8.1), copy
+// correcto del enlace de recuperación, aviso de correo sin verificar y
+// error de red mapeado a un mensaje entendible. Google se reincorpora en la
+// sesión insertada de login con Google (prioridad de producto: facilita el
+// registro de familiares y amigos) — deja de ocultarse y pasa a llamar a
+// `handleGoogleLogin`.
 
 import React from "react";
 import { Text, TouchableOpacity } from "react-native";
@@ -16,6 +19,7 @@ jest.mock("@/src/navigation/auth/useAuthNavigation", () => ({
 }));
 
 const mockHandleLogin = jest.fn();
+const mockHandleGoogleLogin = jest.fn();
 let mockAuthState: {
   unverifiedEmail: string | null;
   error: string | null;
@@ -24,6 +28,7 @@ let mockAuthState: {
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({
     handleLogin: mockHandleLogin,
+    handleGoogleLogin: mockHandleGoogleLogin,
     ...mockAuthState,
   }),
 }));
@@ -31,19 +36,37 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 beforeEach(() => {
   mockNavigate.mockReset();
   mockHandleLogin.mockReset();
+  mockHandleGoogleLogin.mockReset();
   mockAuthState = { unverifiedEmail: null, error: null };
 });
 
 describe("Login", () => {
-  it("no muestra botones de Google ni Apple", () => {
+  it("no muestra botón de Apple (sigue sin implementar)", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<Login />);
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).not.toContain("Ingresar con Google");
     expect(texts).not.toContain("Ingresar con Apple");
+    act(() => tree.unmount());
+  });
+
+  it("muestra el botón de Google y llama a handleGoogleLogin al presionarlo", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Login />);
+    });
+
+    const googleButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Continuar con Google")!;
+    expect(googleButton).toBeTruthy();
+
+    act(() => {
+      googleButton.props.onPress();
+    });
+    expect(mockHandleGoogleLogin).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 

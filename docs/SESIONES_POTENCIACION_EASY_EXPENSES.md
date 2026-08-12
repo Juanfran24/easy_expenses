@@ -877,7 +877,45 @@ Resultado: **8/8 verificaciones en verde**, contra el proyecto de staging real, 
 4. **Costo/cuota del proyecto de staging**: queda en el plan Spark (gratuito) igual que producción, sin configurar facturación — si una sesión futura necesita funcionalidades que requieren el plan Blaze (p. ej. Cloud Functions), hay que decidirlo explícitamente entonces.
 5. **`updateTransaction` sigue con el bug documentado en S-03.2** (fuerza `endDate`/`dayOfMonth` a `null` en cualquier update parcial) — no se tocó, sigue pendiente para una sesión corta futura.
 
-**Cierra PR-03** (S-03.1, S-03.2, S-03.3 ejecutadas). Siguiente sesión: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha.
+**Cierra PR-03** (S-03.1, S-03.2, S-03.3 ejecutadas).
+
+---
+
+## Sesión insertada fuera de secuencia · Login con Google
+
+No pertenece a ninguno de los 14 PR numerados — se ejecutó por prioridad de producto explícita del usuario ("esencial para facilidad de registro de familiares y amigos"), inmediatamente después de cerrar PR-03 y antes de retomar S-04.0. No se renumeró el resto del plan; esta sección documenta su propio ciclo entrada/salida/cierre igual que una sesión `S-PP.N`, sin ocupar un número.
+
+### S-INS.1 — Login con Google (wiring funcional) 🔐 · `M` (ejecutada 2026-08-12)
+- **Entrada**: conectar el login con Google, hoy apagado a propósito desde S-02.3 (`handleGoogleLogin` no-op, botón oculto). No partía de cero: `src/hooks/useGoogleAuth.tsx` ya existía con la integración real (`expo-auth-session/providers/google` + `GoogleAuthProvider` de Firebase) sin usar, y `AuthProvider` tenía la llamada comentada, no borrada.
+- **Salida**: un usuario nuevo puede registrarse/iniciar sesión con su cuenta de Google real, sin crear contraseña — el objetivo explícito es bajar la fricción de registro para familiares y amigos antes de que existan espacios compartidos (PR-11).
+- **Cierre**: el botón "Continuar con Google" aparece en Login y Register, dispara el flujo real (`promptAsync` → `signInWithCredential` → `onAuthStateChanged` ya suscrito), y los errores del flujo (cancelado, red, solicitud no lista) se muestran igual que cualquier otro error de auth. **Verificación end-to-end en dispositivo real queda fuera de esta sesión** (ver riesgos) — no se pudo cerrar al 100%, documentado explícitamente abajo.
+
+**Acciones realizadas**:
+
+1. `src/context/AuthContext/AuthProvider.tsx`: `handleGoogleLogin` deja de ser un no-op. Llama a `useGoogleAuth()` (el hook ya existente, ahora sí usado) y a `handleGoogleAuth()` de ese hook; si la solicitud (`request`) todavía no está lista, muestra un error claro en vez de fallar en silencio o lanzar una excepción críptica de `expo-auth-session`. Un nuevo `useEffect` traslada el `error` del hook (que resuelve el sign-in en un efecto propio, asíncrono respecto al tap del botón) al `error` compartido del contexto — así Login/Register lo muestran con el mismo mecanismo que cualquier otro error de auth, sin lógica nueva en las pantallas.
+2. `src/screens/Authentication/Login/index.tsx` y `.../Register/index.tsx`: botón "Continuar con Google" (`AppButton variant="outlined"`, reutiliza el sistema de botones existente — no se inventó chrome visual nuevo porque no hay acceso a los nodos Figma citados en el anexo §8.1 desde este entorno; ver riesgo de UI abajo). `Register` además empezó a mostrar el `error` del contexto (antes solo mostraba su error local de validación de formulario), necesario para que un fallo de Google ahí sea visible.
+3. **Bug real encontrado y documentado, no corregido a propósito**: `useGoogleAuth.tsx` solo provee `androidClientId` a `Google.useIdTokenAuthRequest`. La librería (`expo-auth-session`) exige un client ID para la plataforma donde corre; en Android real esto nunca falla porque el único cliente provisto es justamente el de Android, pero **revienta con una excepción síncrona bajo Jest** (que reporta una plataforma distinta a "android" en este entorno de pruebas) — así se descubrió. No se agregó un `iosClientId` porque no hay uno real configurado en Google Cloud Console todavía y la app no tiene build de iOS activo (el plan solo menciona iOS condicionalmente en PR-13, "si se usa login social en iOS"). Documentado en el propio archivo; si iOS se activa alguna vez, este es el primer punto que hay que tocar.
+4. Pruebas: `AuthProvider.test.tsx` mockea `useGoogleAuth` (evita que las pruebas de ciclo de vida de sesión, ajenas a Google, choquen con el bug del punto 3) y suma tres casos dedicados — llama a `handleGoogleAuth` cuando la solicitud está lista, muestra un error claro cuando no lo está, y traslada al error compartido lo que reporte el hook. `app/index.test.tsx` recibió el mismo mock por la misma razón (monta `AuthProvider` real). `Login`/`Register` `index.test.tsx`: el caso "no muestra botones de Google ni Apple" se separó en dos — Apple sigue oculto (sin cambios), Google ahora se verifica presente y conectado a `handleGoogleLogin`.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / **158** pruebas (+5: 3 en `AuthProvider.test.tsx`, 1 nueva + 1 reescrita en cada uno de `Login`/`Register`).
+4. `npx expo export --platform android` → bundle sin errores.
+5. **No se corrió `npm run test:rules`** (esta sesión no toca Firestore/reglas, sin cambios ahí).
+
+**Riesgos y pendientes — cierre parcial, explícito**:
+
+1. **No hay verificación end-to-end en dispositivo real**: el flujo completo (tocar el botón → navegador/Custom Tab de Google → volver a la app → sesión creada) nunca se ejecutó de verdad. Requiere Metro corriendo (prohibido arrancarlo sin autorización puntual) y un dispositivo/emulador con Google Play Services y una cuenta de Google real — nada de esto es simulable con las pruebas automatizadas de este repo, a diferencia de S-03.3 (que sí pudo probarse end-to-end porque era 100% API, sin navegador de por medio).
+2. **El proveedor "Google" de Firebase Authentication sigue apagado** en el proyecto real (`easy-expenses-api`) — verificado durante S-03.3 que solo Email/Password estaba activo ahí. Sin encenderlo en la consola, el `signInWithCredential` fallará aunque el resto del flujo esté bien cableado. Paso manual pendiente del usuario, un toggle de un clic (mismo patrón que S-03.3).
+3. **El SHA-1 del cliente OAuth de Android no se verificó contra el keystore real de build**: `firebase apps:android:sha:list` confirma que existe un SHA-1 ya registrado en el proyecto real para `com.easyexpenses.app`, pero no hay forma de confirmar desde este entorno si corresponde al keystore de debug local, a un build de EAS, o a ninguno de los dos vigente. Si no coincide, el sign-in fallará en el dispositivo con un error de Google ajeno a este código.
+4. **Botón sin especificación visual propia** (icono, color de marca de Google): el anexo §8.1 solo dice "ocultar hasta que funcione", sin detallar el diseño del botón, y este entorno no tiene forma de leer los nodos Figma citados (`19:2382`, `19:2391`, `19:3239`). Se usó el mismo `AppButton variant="outlined"` que el resto de la pantalla — funcional, pero no necesariamente lo que muestra el Figma. Candidato natural para una sesión `U-` de pulido visual, mismo patrón que separó S-02.3 (funcional) de U-02.1 (visual).
+5. **Bug latente de `iosClientId`** documentado en el punto 3 de "Acciones realizadas" — no bloquea Android, sí bloquearía cualquier intento futuro de build iOS sin tocarlo antes.
+
+**Siguiente paso explícito para cerrar de verdad**: el usuario debe (a) confirmar/activar el proveedor Google en Firebase Authentication de `easy-expenses-api`, (b) confirmar que el SHA-1 registrado corresponde al build que va a probar, y (c) autorizar puntualmente arrancar Metro en un dispositivo/emulador Android para el smoke test real del flujo completo. Hasta entonces, el código está escrito, probado con mocks, y listo — pero **no verificado en el mundo real**.
+
+Siguiente sesión numerada: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha.
 
 ---
 

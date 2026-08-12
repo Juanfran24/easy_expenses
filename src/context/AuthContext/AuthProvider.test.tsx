@@ -14,11 +14,25 @@ import { Text } from "react-native";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./useAuth";
+import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { getUserCategories } from "../../services/categories";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
 
 jest.mock("../../database", () => ({ auth: {} }));
+// expo-auth-session/providers/Google exige un clientId para la plataforma
+// donde corre (aquí, la que sea que jest-expo simule) — el hook real no
+// aporta nada a estas pruebas de ciclo de vida de sesión, solo ruido. La
+// prueba dedicada de handleGoogleLogin (más abajo) sobrescribe este mock
+// por caso cuando necesita comportamiento distinto.
+jest.mock("../../hooks/useGoogleAuth", () => ({
+  useGoogleAuth: jest.fn(() => ({
+    handleGoogleAuth: jest.fn(),
+    userCredential: null,
+    error: null,
+    request: null,
+  })),
+}));
 jest.mock("../../services/categories", () => ({
   getUserCategories: jest.fn().mockResolvedValue([]),
 }));
@@ -43,6 +57,7 @@ const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
 const mockedGetUserCategories = getUserCategories as jest.Mock;
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
+const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
   ({ uid: "u1", email: "a@a.com", emailVerified: true, ...overrides } as User);
@@ -54,11 +69,30 @@ const Probe = () => {
   return <Text>{`loading:${isLoading} user:${user?.uid ?? "null"}`}</Text>;
 };
 
+// Como el Probe de arriba, pero también expone handleGoogleLogin/error para
+// las pruebas de wiring de Google (más abajo).
+const GoogleProbe = () => {
+  const { handleGoogleLogin, error } = useAuth();
+  return (
+    <>
+      <Text onPress={handleGoogleLogin}>google-login-trigger</Text>
+      <Text>{`error:${error ?? "null"}`}</Text>
+    </>
+  );
+};
+
 beforeEach(() => {
   mockedOnAuthStateChanged.mockReset();
   mockedGetUserCategories.mockReset().mockResolvedValue([]);
   mockedGetUserTransactions.mockReset().mockResolvedValue([]);
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
+  mockedUseGoogleAuth.mockReset().mockReturnValue({
+    handleGoogleAuth: jest.fn(),
+    userCredential: null,
+    error: null,
+    request: null,
+  });
+  mockedOnAuthStateChanged.mockImplementation(() => jest.fn());
 });
 
 describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
@@ -170,6 +204,95 @@ describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
       resolvePayments([]);
     });
 
+    act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — login con Google (sesión insertada, prioridad de producto)", () => {
+  it("llama a handleGoogleAuth del hook cuando la solicitud ya está lista", async () => {
+    const handleGoogleAuth = jest.fn().mockResolvedValue(undefined);
+    mockedUseGoogleAuth.mockReturnValue({
+      handleGoogleAuth,
+      userCredential: null,
+      error: null,
+      request: {},
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <GoogleProbe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      tree.root.findAllByType(Text)[0].props.onPress();
+    });
+
+    expect(handleGoogleAuth).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("no llama a handleGoogleAuth y muestra un error claro si la solicitud aún no está lista", async () => {
+    const handleGoogleAuth = jest.fn();
+    mockedUseGoogleAuth.mockReturnValue({
+      handleGoogleAuth,
+      userCredential: null,
+      error: null,
+      request: null,
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <GoogleProbe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      tree.root.findAllByType(Text)[0].props.onPress();
+    });
+
+    expect(handleGoogleAuth).not.toHaveBeenCalled();
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(
+      texts.some(
+        (c) =>
+          typeof c === "string" &&
+          c.includes("Google no está disponible en este momento")
+      )
+    ).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("traslada al error compartido lo que reporte useGoogleAuth (p. ej. un fallo tras volver del navegador)", async () => {
+    mockedUseGoogleAuth.mockReturnValue({
+      handleGoogleAuth: jest.fn(),
+      userCredential: null,
+      error: "Google Sign-In cancelado",
+      request: {},
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <GoogleProbe />
+        </AuthProvider>
+      );
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(
+      texts.some(
+        (c) =>
+          typeof c === "string" && c.includes("Google Sign-In cancelado")
+      )
+    ).toBe(true);
     act(() => tree.unmount());
   });
 });

@@ -16,7 +16,7 @@ type RegisterScreenNavigationProp = NativeStackNavigationProp<AuthStackParamList
 
 const Register = () => {
   const navigation = useNavigation<RegisterScreenNavigationProp>();
-  const { handleRegister } = useAuth();
+  const { handleRegister, handleGoogleLogin, error: contextError } = useAuth();
   const [username, setUsername] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -117,9 +117,9 @@ const Register = () => {
               onChangeText={setConfirmPassword}
               type="password"
             />
-            {error && (
+            {(error || contextError) && (
               <Typography.P3.Regular styles={{ color: colors.error.main }}>
-                {error}
+                {error || contextError}
               </Typography.P3.Regular>
             )}
           </FlexBox>
@@ -137,6 +137,11 @@ const Register = () => {
               onPress={() => {
                 navigation.navigate("Login");
               }}
+            />
+            <AppButton
+              title="Continuar con Google"
+              variant="outlined"
+              onPress={handleGoogleLogin}
             />
           </FlexBox>
         </FlexBox>

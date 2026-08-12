@@ -28,6 +28,17 @@ jest.mock("../services/payments", () => ({
   getUserPayments: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../layout", () => () => null);
+// expo-auth-session/providers/Google exige un clientId para la plataforma
+// donde corre (aquí, la que sea que jest-expo simule) — el hook real no
+// aporta nada a estas pruebas de ciclo de vida de sesión, solo ruido.
+jest.mock("../hooks/useGoogleAuth", () => ({
+  useGoogleAuth: () => ({
+    handleGoogleAuth: jest.fn(),
+    userCredential: null,
+    error: null,
+    request: null,
+  }),
+}));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
