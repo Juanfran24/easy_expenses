@@ -4,15 +4,13 @@ import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
-import { Category } from "@/src/models/Category";
-import { createCategory, updateCategory } from "@/src/services/categories";
+import { useCategories, useCreateCategory, useUpdateCategory } from "@/src/features/categories";
 import { Navigation, isDuplicateCategoryName } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View, Alert } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { RootStackParamList } from "@/src/navigation";
-import { useStore } from "../../../store";
 
 type CreateCategoryRouteProp = RouteProp<RootStackParamList, "CreateCategory">;
 
@@ -38,7 +36,9 @@ const CreateCategory = () => {
   const route = useRoute<CreateCategoryRouteProp>();
   const editingCategory = route.params?.category;
   const isEditing = !!editingCategory;
-  const categoriesInStore = useStore((state) => state.categories);
+  const { data: categoriesInStore = [] } = useCategories();
+  const createCategoryMutation = useCreateCategory();
+  const updateCategoryMutation = useUpdateCategory();
 
   const [valueCategory, setValueCategory] = useState<"Ingreso" | "Gasto">(
     editingCategory?.type ?? "Ingreso"
@@ -77,30 +77,23 @@ const CreateCategory = () => {
     }
 
     try {
-      const store = useStore.getState();
-
       if (isEditing && editingCategory) {
-        const updated = await updateCategory(editingCategory.id, {
-          name: categoryName,
-          icon: selectedIcon,
-          color: selectedColor,
+        await updateCategoryMutation.mutateAsync({
+          categoryId: editingCategory.id,
+          patch: {
+            name: categoryName,
+            icon: selectedIcon,
+            color: selectedColor,
+          },
         });
-        store.setCategories(
-          store.categories.map((cat) =>
-            cat.id === editingCategory.id ? { ...cat, ...updated } : cat
-          )
-        );
         Alert.alert("Éxito", `Categoría ${categoryName} actualizada correctamente`);
       } else {
-        const newCategory: Omit<Category, "createdAt" | "updatedAt"> = {
+        await createCategoryMutation.mutateAsync({
           name: categoryName,
           type: valueCategory,
           icon: selectedIcon,
           color: selectedColor,
-        };
-
-        const createdCategory = await createCategory(newCategory);
-        store.setCategories([...store.categories, createdCategory]);
+        });
 
         Alert.alert("Éxito", `Categoría ${categoryName} creada correctamente`);
       }

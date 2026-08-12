@@ -22,6 +22,7 @@ import ErrorState from "@/src/components/ErrorState";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import { useStore } from "@/src/store";
+import { useCategories } from "@/src/features/categories";
 import { serializeTransaction } from "@/src/models/Transaction";
 
 const TRANSACTION_TABS = [
@@ -52,7 +53,7 @@ const Transactions = () => {
   );
   const [refreshing, setRefreshing] = useState(false);
 
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [] } = useCategories();
   const transactions = useStore((state) => state.transactions);
   const transactionsLoading = useStore((state) => state.transactionsLoading);
   const transactionsError = useStore((state) => state.transactionsError);

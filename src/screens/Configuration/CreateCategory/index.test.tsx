@@ -3,17 +3,26 @@
 // el selector de ícono/color) y bloquea nombres duplicados dentro del mismo
 // tipo (anexo §8.8: "normalizar el nombre dentro del tipo para evitar
 // duplicados").
+//
+// S-04.2: categorías migró de Zustand a React Query (useCategories/
+// useCreateCategory/useUpdateCategory); el fixture ya no se siembra con
+// seedStore, se mockea el repositorio y la pantalla se monta bajo un
+// QueryClientProvider de prueba.
 
 import React from "react";
 import { Alert, TouchableOpacity } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
-import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { Category } from "@/src/models/Category";
 import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import AppRadio from "@/src/components/Inputs/AppRadio";
-import { createCategory, updateCategory } from "@/src/services/categories";
+import {
+  createCategory,
+  listCategories,
+  updateCategory,
+} from "@/src/data/firebase/repositories/categoriesRepository";
 import CreateCategory from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -22,21 +31,26 @@ jest.mock("@/src/utils", () => ({
   Navigation: () => mockNavigation,
 }));
 
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+
 let mockRouteParams: { category?: Category & { id: string } } = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 
-// El store importa los tres servicios a nivel de módulo; sin mock explícito
-// para cada uno, jest.mock (sin factory) igual ejecutaría el módulo real de
-// transacciones/pagos, que arrastra src/database (Firebase + AsyncStorage,
-// sin módulo nativo en este entorno). Mismo patrón que
-// Transactions/index.test.tsx y Payments/index.test.tsx.
-jest.mock("@/src/services/categories", () => ({
+// El store importa transacciones/pagos a nivel de módulo; sin mock explícito
+// para cada uno, jest.mock (sin factory) igual ejecutaría el módulo real,
+// que arrastra src/database (Firebase + AsyncStorage, sin módulo nativo en
+// este entorno). Categorías ya no pasa por el store: se mockea el
+// repositorio directamente. Mismo patrón que Transactions/index.test.tsx y
+// Payments/index.test.tsx.
+jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
   createCategory: jest.fn(),
   updateCategory: jest.fn(),
-  getUserCategories: jest.fn(),
+  listCategories: jest.fn(),
 }));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
@@ -47,20 +61,29 @@ jest.mock("@/src/services/payments", () => ({
 
 const mockedCreateCategory = createCategory as jest.Mock;
 const mockedUpdateCategory = updateCategory as jest.Mock;
+const mockedListCategories = listCategories as jest.Mock;
 
 const categories: Category[] = [
   { id: "cat-1", name: "Salario", type: "Ingreso", icon: "work", color: "#000" },
 ];
 
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
 beforeEach(() => {
-  act(() => {
-    resetStore();
-  });
-  seedStore({ categories });
   mockRouteParams = {};
+  queryClient = createTestQueryClient();
+  mockedListCategories.mockReset().mockResolvedValue(categories);
   mockedCreateCategory.mockReset();
   mockedUpdateCategory.mockReset();
 });
+
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<CreateCategory />, queryClient));
+  });
+  return tree;
+};
 
 const findAncestorTouchable = (node: ReactTestInstance): ReactTestInstance => {
   let current: ReactTestInstance | null = node;
@@ -84,10 +107,7 @@ const fillCreateForm = (tree: ReturnType<typeof renderer.create>, name: string) 
 
 describe("CreateCategory — creación", () => {
   it("bloquea un nombre duplicado dentro del mismo tipo y no llama al servicio", async () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateCategory />);
-    });
+    const tree = await renderScreen();
 
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     fillCreateForm(tree, "  salario  ");
@@ -118,10 +138,7 @@ describe("CreateCategory — creación", () => {
     });
     jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateCategory />);
-    });
+    const tree = await renderScreen();
     fillCreateForm(tree, "Transporte");
 
     const submit = tree.root
@@ -150,11 +167,8 @@ describe("CreateCategory — edición", () => {
     mockRouteParams = { category: editingCategory };
   });
 
-  it("precarga los valores existentes y no permite cambiar el tipo", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateCategory />);
-    });
+  it("precarga los valores existentes y no permite cambiar el tipo", async () => {
+    const tree = await renderScreen();
 
     const nameInput = tree.root.findByType(AppTextInput);
     expect(nameInput.props.value).toBe("Salario");
@@ -166,10 +180,7 @@ describe("CreateCategory — edición", () => {
     mockedUpdateCategory.mockResolvedValue({ id: "cat-1", name: "Sueldo" });
     jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateCategory />);
-    });
+    const tree = await renderScreen();
 
     const nameInput = tree.root.findByType(AppTextInput);
     act(() => {

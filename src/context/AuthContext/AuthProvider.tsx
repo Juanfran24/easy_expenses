@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { AuthContext } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
+import { queryClient } from "../../data/react-query/queryClient";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
@@ -28,7 +29,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const loadCategories = useStore((state) => state.loadCategories);
   const loadTransactions = useStore((state) => state.loadTransactions);
   const loadPayments = useStore((state) => state.loadPayments);
   const {
@@ -68,18 +68,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Bootstrap de datos separado del evento de sesión: reacciona a que
   // cambie `user` en vez de vivir dentro del callback de
   // onAuthStateChanged, para que el listener de arriba solo se preocupe de
-  // la identidad de sesión. Las tres cargas son independientes entre sí
-  // (S-02.2): antes se esperaban una tras otra (await secuencial), así que
-  // un fallo o demora en categorías retrasaba transacciones y pagos sin
-  // motivo. Cada `loadX` ya atrapa sus propios errores (ver store), así que
-  // Promise.all no necesita manejo adicional de rechazo.
+  // la identidad de sesión. Las cargas son independientes entre sí (S-02.2):
+  // antes se esperaban una tras otra (await secuencial), así que un fallo o
+  // demora en una retrasaba a las demás sin motivo. Cada `loadX` ya atrapa
+  // sus propios errores (ver store), así que Promise.all no necesita manejo
+  // adicional de rechazo.
+  // Categorías ya no se precargan aquí (S-04.2): `useCategories` (React
+  // Query) se autogestiona por pantalla, con su propio loading/error/
+  // reintento. Al cerrar sesión, `queryClient.clear()` evita que la cache de
+  // un usuario se filtre a la sesión del siguiente.
   useEffect(() => {
     if (user) {
-      Promise.all([loadCategories(), loadTransactions(), loadPayments()]);
+      Promise.all([loadTransactions(), loadPayments()]);
     } else {
       useStore.getState().reset();
+      queryClient.clear();
     }
-  }, [user, loadCategories, loadTransactions, loadPayments]);
+  }, [user, loadTransactions, loadPayments]);
 
   const handleRegister = async (
     email: string,

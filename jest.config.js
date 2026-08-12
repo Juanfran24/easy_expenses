@@ -62,6 +62,11 @@ module.exports = {
         "^@expo/vector-icons$": "<rootDir>/src/test/mocks/vectorIconsMock.tsx",
         "^@expo/vector-icons/(.*)$": "<rootDir>/src/test/mocks/vectorIconsMock.tsx",
       },
+      // S-04.2: fuerza a React Query a notificar de forma síncrona en todo
+      // este proyecto (ver src/test/jestSetupReactQuery.ts). Sin esto, un
+      // `setTimeout` real de query-core puede sobrevivir al cierre de un
+      // archivo de prueba y bloquear el cierre limpio del worker de Jest.
+      setupFilesAfterEnv: ["<rootDir>/src/test/jestSetupReactQuery.ts"],
     },
   ],
 };

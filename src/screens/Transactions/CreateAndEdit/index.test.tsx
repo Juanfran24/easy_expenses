@@ -3,21 +3,31 @@
 // o categoría archivada se puede leer en históricos, pero no seleccionar en
 // registros nuevos"), y que al editar un movimiento existente conserva su
 // categoría archivada en la lista para no dejar el campo en blanco.
+//
+// S-04.2: categorías migró de Zustand a React Query (useCategories); el
+// fixture ya no se siembra con seedStore, se mockea el repositorio y la
+// pantalla se monta bajo un QueryClientProvider de prueba.
 
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
-import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { resetStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { Category } from "@/src/models/Category";
 import { serializeTransaction, Transaction } from "@/src/models/Transaction";
 import AppSelect from "@/src/components/Inputs/AppSelect";
 import AppRadio from "@/src/components/Inputs/AppRadio";
+import { listCategories } from "@/src/data/firebase/repositories/categoriesRepository";
 import CreateAndEditTransactions from "./index";
 
 const mockNavigation = createNavigationMock();
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
   Navigation: () => mockNavigation,
+}));
+
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
 }));
 
 let mockRouteParams: {
@@ -35,12 +45,14 @@ jest.mock("@/src/services/transactions", () => ({
   createTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
-jest.mock("@/src/services/categories", () => ({
-  getUserCategories: jest.fn(),
+jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
+  listCategories: jest.fn(),
 }));
 jest.mock("@/src/services/payments", () => ({
   getUserPayments: jest.fn(),
 }));
+
+const mockedListCategories = listCategories as jest.Mock;
 
 const categories: Category[] = [
   { id: "cat-active", name: "Transporte", type: "Gasto", icon: "car", color: "#000" },
@@ -54,12 +66,23 @@ const categories: Category[] = [
   },
 ];
 
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
 beforeEach(() => {
   act(() => {
     resetStore();
   });
-  seedStore({ categories });
+  queryClient = createTestQueryClient();
+  mockedListCategories.mockReset().mockResolvedValue(categories);
 });
+
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<CreateAndEditTransactions />, queryClient));
+  });
+  return tree;
+};
 
 const getCategorySelect = (tree: ReturnType<typeof renderer.create>) =>
   tree.root
@@ -67,13 +90,10 @@ const getCategorySelect = (tree: ReturnType<typeof renderer.create>) =>
     .find((s) => s.props.label === "Categoría")!;
 
 describe("CreateAndEditTransactions — categorías archivadas (S-02.4)", () => {
-  it("no ofrece una categoría archivada al crear un movimiento nuevo", () => {
+  it("no ofrece una categoría archivada al crear un movimiento nuevo", async () => {
     mockRouteParams = { type: "gasto" };
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateAndEditTransactions />);
-    });
+    const tree = await renderScreen();
 
     const values = getCategorySelect(tree).props.items.map(
       (i: { value: string }) => i.value
@@ -83,7 +103,7 @@ describe("CreateAndEditTransactions — categorías archivadas (S-02.4)", () => 
     act(() => tree.unmount());
   });
 
-  it("conserva la categoría archivada al editar el movimiento que ya la usa", () => {
+  it("conserva la categoría archivada al editar el movimiento que ya la usa", async () => {
     const editingTransaction: Transaction = {
       id: "tx-1",
       name: "Netflix",
@@ -99,10 +119,7 @@ describe("CreateAndEditTransactions — categorías archivadas (S-02.4)", () => 
       transaction: serializeTransaction(editingTransaction),
     };
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateAndEditTransactions />);
-    });
+    const tree = await renderScreen();
 
     const values = getCategorySelect(tree).props.items.map(
       (i: { value: string }) => i.value
@@ -113,13 +130,10 @@ describe("CreateAndEditTransactions — categorías archivadas (S-02.4)", () => 
 });
 
 describe("CreateAndEditTransactions — etiqueta de tipo contextual (S-02.5, plan §6.3)", () => {
-  it("dice 'Tipo de gasto' en el formulario de gasto, no 'Tipo de ingreso'", () => {
+  it("dice 'Tipo de gasto' en el formulario de gasto, no 'Tipo de ingreso'", async () => {
     mockRouteParams = { type: "gasto" };
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateAndEditTransactions />);
-    });
+    const tree = await renderScreen();
 
     const typeRadio = tree.root
       .findAllByType(AppRadio)
@@ -128,13 +142,10 @@ describe("CreateAndEditTransactions — etiqueta de tipo contextual (S-02.5, pla
     act(() => tree.unmount());
   });
 
-  it("sigue diciendo 'Tipo de ingreso' en el formulario de ingreso", () => {
+  it("sigue diciendo 'Tipo de ingreso' en el formulario de ingreso", async () => {
     mockRouteParams = { type: "ingreso" };
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CreateAndEditTransactions />);
-    });
+    const tree = await renderScreen();
 
     const typeRadio = tree.root
       .findAllByType(AppRadio)

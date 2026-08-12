@@ -22,6 +22,7 @@ import { User } from "firebase/auth";
 import { transformToCurrency } from "@/src/utils";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useStore } from "@/src/store";
+import { useCategories } from "@/src/features/categories";
 
 const Home = () => {
   const { user } = useAuth();
@@ -36,7 +37,7 @@ const Home = () => {
   );
   const [refreshing, setRefreshing] = useState(false);
 
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [] } = useCategories();
 
   // S-02.5 (plan §6.1, filas 1-3): antes ninguna de estas cifras filtraba
   // por periodo, así que "saldo disponible" y el gráfico mezclaban meses

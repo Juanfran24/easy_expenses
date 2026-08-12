@@ -11,6 +11,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { useStore } from "@/src/store";
+import { useCategories } from "@/src/features/categories";
 import { transformToCurrency, asDate } from "@/src/utils";
 import DonutChartHome from "@/src/components/DonutChartHome";
 
@@ -46,9 +47,19 @@ const FULL_MONTH_NAMES = [
 
 const Reports = () => {
   const transactions = useStore((state) => state.transactions);
-  const categories = useStore((state) => state.categories);
-  const [isLoading, setIsLoading] = useState(true);
+  const {
+    data: categories = [],
+    isLoading: categoriesLoading,
+    refetch: refetchCategories,
+  } = useCategories();
+  // Categorías ya no se cargan en este mismo efecto (S-04.2: viven en
+  // React Query, con su propio loading). El spinner de pantalla completa
+  // sigue esperando a ambas: `isLoading` combina el estado local de
+  // transacciones con `categoriesLoading`, para no perder la garantía de
+  // "no mostrar el donut por categoría hasta tener las dos cosas".
+  const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const isLoading = transactionsLoading || categoriesLoading;
 
   const currentFullMonthName = FULL_MONTH_NAMES[new Date().getMonth()];
 
@@ -58,13 +69,10 @@ const Reports = () => {
         if (useStore.getState().transactions.length === 0) {
           await useStore.getState().loadTransactions();
         }
-        if (useStore.getState().categories.length === 0) {
-          await useStore.getState().loadCategories();
-        }
       } catch (error) {
         console.error("Error al cargar datos:", error);
       } finally {
-        setIsLoading(false);
+        setTransactionsLoading(false);
       }
     };
 
@@ -249,9 +257,8 @@ const Reports = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    // Aquí puedes agregar lógica para recargar los datos de transacciones y categorías
     await useStore.getState().loadTransactions();
-    await useStore.getState().loadCategories();
+    await refetchCategories();
     await useStore.getState().loadPayments();
     setRefreshing(false);
   };

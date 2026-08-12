@@ -3,15 +3,21 @@
 // las etiquetas de estado (predeterminada/archivada/en uso) y que archivar
 // llama al servicio con `archivedAt`, nunca a un borrado real (anexo §8.8:
 // "si una categoría está referenciada, archivar en lugar de borrar").
+//
+// S-04.2: categorías migró de Zustand a React Query (useCategories/
+// useUpdateCategory); el fixture ya no se siembra con seedStore, se mockea
+// `listCategories` del repositorio y la pantalla se monta bajo un
+// QueryClientProvider de prueba.
 
 import React from "react";
 import { Alert, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { Category } from "@/src/models/Category";
 import { Transaction } from "@/src/models/Transaction";
-import { updateCategory } from "@/src/services/categories";
+import { listCategories, updateCategory } from "@/src/data/firebase/repositories/categoriesRepository";
 import CategoryManagement from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -20,13 +26,18 @@ jest.mock("@/src/utils", () => ({
   Navigation: () => mockNavigation,
 }));
 
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+
 // Mismo motivo que en CreateCategory/index.test.tsx: el store importa los
-// tres servicios a nivel de módulo, así que hay que mockear los tres para
-// que no se cargue src/database (AsyncStorage no tiene módulo nativo aquí).
-jest.mock("@/src/services/categories", () => ({
+// servicios de transacciones/pagos a nivel de módulo, así que hay que
+// mockearlos para que no se cargue src/database (AsyncStorage no tiene
+// módulo nativo aquí). Categorías ya no pasa por el store ni por
+// services/categories (retirado en S-04.2): se mockea el repositorio.
+jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
+  listCategories: jest.fn(),
   updateCategory: jest.fn(),
-  getUserCategories: jest.fn(),
-  createCategory: jest.fn(),
 }));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
@@ -35,6 +46,7 @@ jest.mock("@/src/services/payments", () => ({
   getUserPayments: jest.fn(),
 }));
 
+const mockedListCategories = listCategories as jest.Mock;
 const mockedUpdateCategory = updateCategory as jest.Mock;
 
 const categories: Category[] = [
@@ -62,21 +74,30 @@ const transactions: Transaction[] = [
   },
 ];
 
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
 beforeEach(() => {
   act(() => {
     resetStore();
   });
-  seedStore({ categories, transactions, payments: [] });
+  seedStore({ transactions, payments: [] });
+  queryClient = createTestQueryClient();
+  mockedListCategories.mockReset().mockResolvedValue(categories);
   mockedUpdateCategory.mockReset();
   mockNavigation.navigate.mockReset();
 });
 
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<CategoryManagement />, queryClient));
+  });
+  return tree;
+};
+
 describe("CategoryManagement", () => {
-  it("lista las categorías del tipo seleccionado con sus etiquetas de estado", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CategoryManagement />);
-    });
+  it("lista las categorías del tipo seleccionado con sus etiquetas de estado", async () => {
+    const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Salario");
@@ -88,11 +109,8 @@ describe("CategoryManagement", () => {
     act(() => tree.unmount());
   });
 
-  it("navega a editar una categoría no predeterminada", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CategoryManagement />);
-    });
+  it("navega a editar una categoría no predeterminada", async () => {
+    const tree = await renderScreen();
 
     const row = tree.root
       .findAllByProps({ disabled: false })
@@ -121,10 +139,7 @@ describe("CategoryManagement", () => {
       confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
     });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CategoryManagement />);
-    });
+    const tree = await renderScreen();
 
     const archiveButton = tree.root.findByProps({
       accessibilityLabel: "Archivar categoría",
@@ -144,11 +159,8 @@ describe("CategoryManagement", () => {
     act(() => tree.unmount());
   });
 
-  it("una categoría predeterminada no tiene botón de archivar ni se puede tocar para editar", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<CategoryManagement />);
-    });
+  it("una categoría predeterminada no tiene botón de archivar ni se puede tocar para editar", async () => {
+    const tree = await renderScreen();
 
     // { deep: false }: TouchableOpacity reenvía accessibilityLabel a su
     // Animated.View interno, así que una búsqueda profunda cuenta el mismo

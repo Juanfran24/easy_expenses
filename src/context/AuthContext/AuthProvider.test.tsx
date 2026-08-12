@@ -15,9 +15,9 @@ import { onAuthStateChanged, User } from "firebase/auth";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./useAuth";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
-import { getUserCategories } from "../../services/categories";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
+import { queryClient } from "../../data/react-query/queryClient";
 
 jest.mock("../../database", () => ({ auth: {} }));
 // S-INS.2: el hook real llama a GoogleSignin.configure()/signIn(), que
@@ -33,9 +33,6 @@ jest.mock("../../hooks/useGoogleAuth", () => ({
     error: null,
     request: null,
   })),
-}));
-jest.mock("../../services/categories", () => ({
-  getUserCategories: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../../services/transactions", () => ({
   getUserTransactions: jest.fn().mockResolvedValue([]),
@@ -55,7 +52,6 @@ jest.mock("firebase/auth", () => ({
 }));
 
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
-const mockedGetUserCategories = getUserCategories as jest.Mock;
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
@@ -84,7 +80,6 @@ const GoogleProbe = () => {
 
 beforeEach(() => {
   mockedOnAuthStateChanged.mockReset();
-  mockedGetUserCategories.mockReset().mockResolvedValue([]);
   mockedGetUserTransactions.mockReset().mockResolvedValue([]);
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
   mockedUseGoogleAuth.mockReset().mockReturnValue({
@@ -94,6 +89,18 @@ beforeEach(() => {
     request: null,
   });
   mockedOnAuthStateChanged.mockImplementation(() => jest.fn());
+});
+
+// Este archivo importa el `queryClient` singleton de producción (no uno
+// aislado por test, a propósito: el test de abajo verifica que ES ese
+// singleton el que se limpia). `clear()` cancela también el temporizador de
+// recolección (`gcTime`, 5 min por defecto) de cualquier entrada que haya
+// quedado en cache — sin este afterEach, un test que deje datos en cache
+// (p. ej. si una aserción falla antes de llegar al `queryClient.clear()`
+// del propio flujo de logout) deja un timer real pendiente que impide a
+// Jest cerrar el worker con limpieza.
+afterEach(() => {
+  queryClient.clear();
 });
 
 describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
@@ -152,7 +159,7 @@ describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
 });
 
 describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
-  it("carga categorías, transacciones y pagos en paralelo, no en secuencia", async () => {
+  it("carga transacciones y pagos en paralelo, no en secuencia", async () => {
     let authCallback!: (user: User | null) => void;
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
       authCallback = cb;
@@ -160,17 +167,10 @@ describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
     });
 
     // Promesas controladas: si el bootstrap fuera secuencial (await uno
-    // tras otro, como antes de esta sesión), transacciones y pagos ni
-    // siquiera se habrían pedido todavía mientras categorías sigue
-    // pendiente.
-    let resolveCategories!: (value: never[]) => void;
+    // tras otro, como antes de esta sesión), pagos ni siquiera se habría
+    // pedido todavía mientras transacciones sigue pendiente.
     let resolveTransactions!: (value: never[]) => void;
     let resolvePayments!: (value: never[]) => void;
-    mockedGetUserCategories.mockReturnValue(
-      new Promise((resolve) => {
-        resolveCategories = resolve;
-      })
-    );
     mockedGetUserTransactions.mockReturnValue(
       new Promise((resolve) => {
         resolveTransactions = resolve;
@@ -195,16 +195,54 @@ describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
       authCallback(makeUser());
     });
 
-    expect(mockedGetUserCategories).toHaveBeenCalledTimes(1);
     expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
     expect(mockedGetUserPayments).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolveCategories([]);
       resolveTransactions([]);
       resolvePayments([]);
     });
 
+    act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — cache de React Query (S-04.2)", () => {
+  it("limpia queryClient al cerrar sesión, para que no se filtre cache de un usuario al siguiente", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    // Login primero (rama que NO limpia), para que el clear que se verifica
+    // abajo sea el del logout real, no el del montaje inicial (user
+    // arranca en null, así que el propio mount ya pasa una vez por la rama
+    // de reset).
+    await act(async () => {
+      authCallback(makeUser());
+    });
+
+    queryClient.setQueryData(["categories", "u1"], [{ id: "c1" }]);
+    const clearSpy = jest.spyOn(queryClient, "clear");
+
+    await act(async () => {
+      authCallback(null);
+    });
+
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(["categories", "u1"])).toBeUndefined();
+
+    clearSpy.mockRestore();
     act(() => tree.unmount());
   });
 });

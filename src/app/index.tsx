@@ -16,6 +16,7 @@ import RootLayout from "../layout";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth } from "../context/AuthContext/useAuth";
+import { QueryProvider } from "../data/react-query/QueryProvider";
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -58,9 +59,11 @@ export default function App() {
               real), así que el splash se ocultaba en cuanto cargaban las
               fuentes sin esperar la verificación de sesión. AppGate mueve
               ese consumo debajo del provider, donde sí lee el estado real. */}
-          <AppProvider>
-            <AppGate />
-          </AppProvider>
+          <QueryProvider>
+            <AppProvider>
+              <AppGate />
+            </AppProvider>
+          </QueryProvider>
         </SafeAreaView>
       </SafeAreaProvider>
     </GestureHandlerRootView>

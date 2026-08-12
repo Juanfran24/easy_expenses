@@ -3,18 +3,26 @@
 // S-06.4, U-06.1 ... U-06.3) reemplace Pagos por Obligaciones y separe
 // formulario de listado. No es snapshot de imagen: verifica estructura y
 // datos mediante react-test-renderer.
+//
+// S-04.2: categorías migró de Zustand a React Query (useCategories); el
+// fixture ya no se siembra con seedStore, se mockea el repositorio y la
+// pantalla se monta bajo un QueryClientProvider de prueba. `payments` sigue
+// en el store (sin migrar en esta sesión), así que seedStore se mantiene
+// para ese campo.
 
 import React from "react";
 import { Alert, Animated, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { Payment } from "@/src/models/Payment";
 import { Category } from "@/src/models/Category";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import PaymentCard from "@/src/components/PaymentCard";
 import { AppButton } from "@/src/components/AppButton";
 import { createPayment, updatePayment, deletePayment } from "@/src/services/payments";
+import { listCategories } from "@/src/data/firebase/repositories/categoriesRepository";
 import Payments from "./index";
 
 // La pantalla renderiza MultiSelectWithChips (fuente de pago y categoría),
@@ -42,8 +50,12 @@ jest.mock("@/src/utils", () => ({
   Navigation: () => mockNavigation,
 }));
 
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+
 // Ver el mismo comentario en screens/Transactions/index.test.tsx: el store
-// importa los tres servicios a nivel de módulo y arrastraría src/database
+// importa transacciones/pagos a nivel de módulo y arrastraría src/database
 // (Firebase + AsyncStorage) sin una factory explícita para cada uno. Jest
 // hoista jest.mock por encima de todos los imports sin importar su posición
 // textual, así que este orden es solo para que import/first no proteste.
@@ -53,8 +65,8 @@ jest.mock("@/src/services/transactions", () => ({
   createTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
-jest.mock("@/src/services/categories", () => ({
-  getUserCategories: jest.fn(),
+jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
+  listCategories: jest.fn(),
   createCategory: jest.fn(),
 }));
 jest.mock("@/src/services/payments", () => ({
@@ -68,6 +80,7 @@ jest.mock("@/src/services/payments", () => ({
 const mockedCreatePayment = createPayment as jest.Mock;
 const mockedUpdatePayment = updatePayment as jest.Mock;
 const mockedDeletePayment = deletePayment as jest.Mock;
+const mockedListCategories = listCategories as jest.Mock;
 
 const categories: Category[] = [
   { id: "cat-income-1", name: "Salario", type: "Ingreso", icon: "work", color: "#000" },
@@ -86,36 +99,42 @@ const payments: Payment[] = [
   },
 ];
 
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
 beforeEach(() => {
   act(() => {
     resetStore();
   });
+  queryClient = createTestQueryClient();
   mockedCreatePayment.mockReset();
   mockedUpdatePayment.mockReset();
   mockedDeletePayment.mockReset();
+  mockedListCategories.mockReset().mockResolvedValue(categories);
 });
 
-describe("Payments", () => {
-  it("renderiza los pagos existentes del store (Payments no carga datos por sí sola al montar)", () => {
-    seedStore({ categories, payments });
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<Payments />, queryClient));
+  });
+  return tree;
+};
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+describe("Payments", () => {
+  it("renderiza los pagos existentes del store (Payments no carga datos por sí sola al montar)", async () => {
+    seedStore({ payments });
+
+    const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Arriendo");
     act(() => tree.unmount());
   });
 
-  it("muestra el estado vacío cuando no hay pagos", () => {
-    seedStore({ categories, payments: [] });
+  it("muestra el estado vacío cuando no hay pagos", async () => {
+    seedStore({ payments: [] });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Agrega tu primer pago.");
@@ -123,12 +142,9 @@ describe("Payments", () => {
   });
 
   it("muestra errores de campos requeridos al enviar el formulario vacío", async () => {
-    seedStore({ categories, payments: [] });
+    seedStore({ payments: [] });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     const submitButton = tree.root
       .findAllByProps({ title: "Agregar pago" })[0];
@@ -142,7 +158,7 @@ describe("Payments", () => {
     act(() => tree.unmount());
   });
 
-  it("no ofrece una categoría archivada para un pago nuevo (plan §9.1)", () => {
+  it("no ofrece una categoría archivada para un pago nuevo (plan §9.1)", async () => {
     const categoriesWithArchived: Category[] = [
       ...categories,
       {
@@ -154,12 +170,10 @@ describe("Payments", () => {
         archivedAt: new Date("2026-01-01"),
       },
     ];
-    seedStore({ categories: categoriesWithArchived, payments: [] });
+    mockedListCategories.mockResolvedValue(categoriesWithArchived);
+    seedStore({ payments: [] });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     const categoryPicker = tree.root
       .findAllByType(MultiSelectWithChips)
@@ -173,17 +187,14 @@ describe("Payments", () => {
 
   it("el borrado de PaymentCard ya no es una acción muerta: pide confirmación y llama a deletePayment", async () => {
     mockedDeletePayment.mockResolvedValue(undefined);
-    seedStore({ categories, payments });
+    seedStore({ payments });
 
     let confirmHandler: (() => void) | undefined;
     jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
       confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
     });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     const card = tree.root.findByType(PaymentCard);
     expect(card.props.onDelete).toBeDefined();
@@ -211,12 +222,9 @@ describe("Payments", () => {
       isPaid: false,
       paidDate: null,
     });
-    seedStore({ categories, payments: [] });
+    seedStore({ payments: [] });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     act(() => {
       tree.root.findByProps({ label: "Nombre del pago" }).props.onChangeText("Netflix");
@@ -247,12 +255,9 @@ describe("Payments", () => {
       paidDate: new Date("2026-02-15T00:00:00.000Z"),
     };
     mockedUpdatePayment.mockResolvedValue({ id: "pay-1" });
-    seedStore({ categories, payments: [paidPayment] });
+    seedStore({ payments: [paidPayment] });
 
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<Payments />);
-    });
+    const tree = await renderScreen();
 
     const card = tree.root.findByType(PaymentCard);
     act(() => {

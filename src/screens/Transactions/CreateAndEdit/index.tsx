@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { StyleSheet, ScrollView, Alert } from "react-native";
 import { FlexBox } from "@/src/components/FlexBox";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
@@ -19,6 +19,7 @@ import { RouteProp, useRoute } from "@react-navigation/native";
 import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import { useStore } from "../../../store";
+import { useCategories } from "@/src/features/categories";
 import { RootStackParamList } from "@/src/navigation";
 import { Transaction } from "@/src/models/Transaction";
 import { Formik } from "formik";
@@ -49,26 +50,7 @@ const CreateAndEditTransactions = () => {
     isEditing,
     transaction: editingTransaction,
   } = route.params;
-  const [loadingCategories, setLoadingCategories] = React.useState(true);
-
-  const categories = useStore((state) => state.categories);
-
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        setLoadingCategories(true);
-        if (categories.length !== 0) {
-          setLoadingCategories(false);
-          return;
-        }
-      } catch (error) {
-        console.error("Error al cargar categorías:", error);
-      } finally {
-        setLoadingCategories(false);
-      }
-    };
-    fetchCategories();
-  }, [categories]);
+  const { data: categories = [], isLoading: loadingCategories } = useCategories();
 
   const filteredCategories = selectableCategories(
     categories,

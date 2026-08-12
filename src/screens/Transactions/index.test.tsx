@@ -3,18 +3,24 @@
 // antes de que PR-05 (S-05.5, S-05.6, U-05.2, U-05.3) rediseñe formulario,
 // lista y filtros de Movimientos. No es snapshot de imagen: verifica
 // estructura y datos mediante react-test-renderer.
+//
+// S-04.2: categorías migró de Zustand a React Query (useCategories); el
+// fixture ya no se siembra con seedStore, se mockea el repositorio y la
+// pantalla se monta bajo un QueryClientProvider de prueba.
 
 import React from "react";
 import { Animated, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import { createNavigationMock } from "@/src/test/navigationMock";
-import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { resetStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { Transaction } from "@/src/models/Transaction";
 import { Category } from "@/src/models/Category";
 import Skeleton from "@/src/components/Skeleton";
 import Transactions from "./index";
 import { getUserTransactions, deleteTransaction } from "@/src/services/transactions";
+import { listCategories } from "@/src/data/firebase/repositories/categoriesRepository";
 
 // La pantalla renderiza tres AppComboBox (filtros), que animan fadeAnim
 // desde su propio montaje (ver AppComboBox/index.test.tsx). Sin este stub
@@ -53,7 +59,11 @@ jest.mock("@/src/utils", () => ({
   Navigation: () => mockNavigation,
 }));
 
-// El store (src/store/index.ts) importa los tres servicios a nivel de
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+
+// El store (src/store/index.ts) importa transacciones/pagos a nivel de
 // módulo, aunque esta pantalla solo use el de transacciones. `jest.mock(...)`
 // SIN factory igual ejecuta el módulo real una vez para inferir su forma —
 // y ese módulo real importa src/database (Firebase + AsyncStorage), que no
@@ -67,8 +77,8 @@ jest.mock("@/src/services/transactions", () => ({
   createTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
-jest.mock("@/src/services/categories", () => ({
-  getUserCategories: jest.fn(),
+jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
+  listCategories: jest.fn(),
   createCategory: jest.fn(),
 }));
 jest.mock("@/src/services/payments", () => ({
@@ -81,6 +91,7 @@ jest.mock("@/src/services/payments", () => ({
 
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedDeleteTransaction = deleteTransaction as jest.Mock;
+const mockedListCategories = listCategories as jest.Mock;
 
 const categories: Category[] = [
   { id: "cat-1", name: "Alimentación", type: "Gasto", icon: "restaurant", color: "#000" },
@@ -101,12 +112,16 @@ const transactions: Transaction[] = [
   },
 ];
 
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
 beforeEach(() => {
   act(() => {
     resetStore();
   });
+  queryClient = createTestQueryClient();
   mockedGetUserTransactions.mockReset();
   mockedDeleteTransaction.mockReset();
+  mockedListCategories.mockReset().mockResolvedValue(categories);
 });
 
 describe("Transactions", () => {
@@ -121,11 +136,10 @@ describe("Transactions", () => {
         resolveTransactions = resolve;
       })
     );
-    seedStore({ categories });
 
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Transactions />);
+      tree = renderer.create(withQueryClient(<Transactions />, queryClient));
     });
 
     expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
@@ -138,11 +152,10 @@ describe("Transactions", () => {
 
   it("renderiza las transacciones del store tras cargar", async () => {
     mockedGetUserTransactions.mockResolvedValue(transactions);
-    seedStore({ categories });
 
     let tree!: ReturnType<typeof renderer.create>;
     await act(async () => {
-      tree = renderer.create(<Transactions />);
+      tree = renderer.create(withQueryClient(<Transactions />, queryClient));
     });
 
     expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
@@ -153,11 +166,10 @@ describe("Transactions", () => {
 
   it("muestra el estado vacío cuando no hay transacciones del tipo seleccionado", async () => {
     mockedGetUserTransactions.mockResolvedValue([]);
-    seedStore({ categories });
 
     let tree!: ReturnType<typeof renderer.create>;
     await act(async () => {
-      tree = renderer.create(<Transactions />);
+      tree = renderer.create(withQueryClient(<Transactions />, queryClient));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -167,11 +179,10 @@ describe("Transactions", () => {
 
   it("muestra un error con reintento (no la lista vacía) cuando la carga falla, y reintentar vuelve a pedir los datos", async () => {
     mockedGetUserTransactions.mockRejectedValue(new Error("boom"));
-    seedStore({ categories });
 
     let tree!: ReturnType<typeof renderer.create>;
     await act(async () => {
-      tree = renderer.create(<Transactions />);
+      tree = renderer.create(withQueryClient(<Transactions />, queryClient));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -197,11 +208,10 @@ describe("Transactions", () => {
     mockedGetUserTransactions.mockRejectedValue(
       new FirebaseError("unavailable", "The service is currently unavailable.")
     );
-    seedStore({ categories });
 
     let tree!: ReturnType<typeof renderer.create>;
     await act(async () => {
-      tree = renderer.create(<Transactions />);
+      tree = renderer.create(withQueryClient(<Transactions />, queryClient));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);

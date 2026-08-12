@@ -21,6 +21,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { useStore } from "@/src/store";
+import { useCategories } from "@/src/features/categories";
 import { FlexBox } from "@/src/components/FlexBox";
 import PaymentCard from "@/src/components/PaymentCard";
 import { Payment } from "@/src/models/Payment";
@@ -43,7 +44,7 @@ const Payments = () => {
     undefined
   );
   const [refreshing, setRefreshing] = useState(false);
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [], refetch: refetchCategories } = useCategories();
   const payments = useStore((state) => state.payments);
   const store = useStore((state) => state);
   const formikRef = useRef<FormikProps<PaymentFormValues>>(null);
@@ -166,7 +167,7 @@ const Payments = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await store.loadCategories();
+    await refetchCategories();
     await store.loadPayments();
     await store.loadTransactions();
     setRefreshing(false);

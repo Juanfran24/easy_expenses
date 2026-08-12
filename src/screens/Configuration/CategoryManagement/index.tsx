@@ -4,7 +4,7 @@ import Typography from "@/src/components/Typography";
 import TransactionTabs from "@/src/components/TransactionTabs";
 import colors from "@/src/constants/colors";
 import { Category } from "@/src/models/Category";
-import { updateCategory } from "@/src/services/categories";
+import { useCategories, useUpdateCategory } from "@/src/features/categories";
 import {
   Navigation,
   isCategoryArchived,
@@ -28,9 +28,10 @@ const CategoryManagement = () => {
   const [selectedTabId, setSelectedTabId] = useState<"Ingreso" | "Gasto">(
     "Ingreso"
   );
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [] } = useCategories();
   const transactions = useStore((state) => state.transactions);
   const payments = useStore((state) => state.payments);
+  const updateCategoryMutation = useUpdateCategory();
 
   const categoriesForTab = categories
     .filter((category) => category.type === selectedTabId)
@@ -49,15 +50,10 @@ const CategoryManagement = () => {
           text: archiving ? "Archivar" : "Restaurar",
           onPress: async () => {
             try {
-              const updated = await updateCategory(category.id!, {
-                archivedAt: archiving ? new Date() : null,
+              await updateCategoryMutation.mutateAsync({
+                categoryId: category.id!,
+                patch: { archivedAt: archiving ? new Date() : null },
               });
-              const store = useStore.getState();
-              store.setCategories(
-                store.categories.map((cat) =>
-                  cat.id === category.id ? { ...cat, ...updated } : cat
-                )
-              );
             } catch (error) {
               console.error("Error al archivar la categoría:", error);
               Alert.alert("Error", "No se pudo actualizar la categoría");

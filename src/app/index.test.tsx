@@ -18,9 +18,6 @@ jest.mock("expo-splash-screen", () => ({
   hideAsync: jest.fn().mockResolvedValue(true),
 }));
 jest.mock("../database", () => ({ auth: {} }));
-jest.mock("../services/categories", () => ({
-  getUserCategories: jest.fn().mockResolvedValue([]),
-}));
 jest.mock("../services/transactions", () => ({
   getUserTransactions: jest.fn().mockResolvedValue([]),
 }));
