@@ -76,6 +76,20 @@ src/
 
 ---
 
+## 📚 Documentación
+
+Toda la documentación de planeación, sesiones y decisiones técnicas vive en
+[`docs/`](docs/):
+
+- [`docs/PLAN_POTENCIACION_EASY_EXPENSES_DEV.md`](docs/PLAN_POTENCIACION_EASY_EXPENSES_DEV.md) — qué construir y por qué (fuente de verdad técnica).
+- [`docs/ANEXO_UI_UX_EASY_EXPENSES_DEV.md`](docs/ANEXO_UI_UX_EASY_EXPENSES_DEV.md) — fuente de verdad visual.
+- [`docs/SESIONES_POTENCIACION_EASY_EXPENSES.md`](docs/SESIONES_POTENCIACION_EASY_EXPENSES.md) y [`docs/SESIONES_UI_EASY_EXPENSES_DEV.md`](docs/SESIONES_UI_EASY_EXPENSES_DEV.md) — el desglose ejecutable en sesiones, con el estado real de cada una.
+- [`docs/adr/`](docs/adr/) — decisiones de arquitectura registradas.
+- [`docs/ENTORNOS.md`](docs/ENTORNOS.md) — variables de entorno y estado de dev/staging/producción.
+- [`docs/qa/`](docs/qa/) — auditorías, guiones de smoke test y planes operativos (rollback, App Check).
+
+---
+
 ## 🛠️ Instalación local
 
 ```bash
