@@ -33,8 +33,22 @@ export function useGoogleAuth() {
     setIsConfigured(true);
   }, []);
 
-  const handleGoogleAuth = async () => {
+  // `forceAccountPicker`: Credential Manager recuerda la última cuenta usada
+  // en esta app y, si es la única, se auto-selecciona sin mostrar el picker
+  // (confirmado en dispositivo real, S-INS.2) — conveniente para "Iniciar
+  // sesión" (reentrada rápida), pero un problema real en "Registrarse": un
+  // segundo familiar que use el mismo dispositivo terminaría metido en la
+  // cuenta del primero sin poder elegir la suya. `signOut()` limpia esa
+  // cuenta recordada para que el picker vuelva a aparecer.
+  const handleGoogleAuth = async (forceAccountPicker?: boolean) => {
     try {
+      if (forceAccountPicker) {
+        try {
+          await GoogleSignin.signOut();
+        } catch {
+          // No había sesión nativa previa que cerrar — no es un error real.
+        }
+      }
       await GoogleSignin.hasPlayServices();
       const response = await GoogleSignin.signIn();
 

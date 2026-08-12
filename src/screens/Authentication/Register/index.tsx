@@ -141,7 +141,7 @@ const Register = () => {
             <AppButton
               title="Continuar con Google"
               variant="outlined"
-              onPress={handleGoogleLogin}
+              onPress={() => handleGoogleLogin(true)}
             />
           </FlexBox>
         </FlexBox>

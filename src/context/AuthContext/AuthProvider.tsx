@@ -195,7 +195,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [googleAuthError]);
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (forceAccountPicker?: boolean) => {
     try {
       setError(null);
       if (!googleAuthRequest) {
@@ -204,7 +204,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         );
         return;
       }
-      await handleGoogleAuth();
+      await handleGoogleAuth(forceAccountPicker);
     } catch (error) {
       setError(getErrorMessage(error));
     }

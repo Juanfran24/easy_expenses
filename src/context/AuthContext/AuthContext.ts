@@ -13,7 +13,7 @@ interface AuthContextType {
     username: string
   ) => Promise<void>;
   handleLogout: () => Promise<void>;
-  handleGoogleLogin: () => Promise<void>;
+  handleGoogleLogin: (forceAccountPicker?: boolean) => Promise<void>;
   handleResetPassword: (email: string) => Promise<void>;
 }
 

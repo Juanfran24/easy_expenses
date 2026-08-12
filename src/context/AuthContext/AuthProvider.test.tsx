@@ -76,7 +76,7 @@ const GoogleProbe = () => {
   const { handleGoogleLogin, error } = useAuth();
   return (
     <>
-      <Text onPress={handleGoogleLogin}>google-login-trigger</Text>
+      <Text onPress={() => handleGoogleLogin()}>google-login-trigger</Text>
       <Text>{`error:${error ?? "null"}`}</Text>
     </>
   );
