@@ -993,10 +993,34 @@ Objetivo: corregir la semántica financiera. Es el bloque más largo y el que m�
 
 ## PR-04 · Dominio Money, Space personal y Accounts
 
-### S-04.0 — ADRs de dominio 🔐 · `M`
+### S-04.0 — ADRs de dominio 🔐 · `M` (ejecutada 2026-08-12)
 - **Entrada**: redactar y **aprobar antes de escribir código** (§21) las ADR de Money (unidad mínima y exponente por moneda), Accounts (tipos admitidos en v1, exclusión de tarjetas de crédito), Space (personal/household/group y roles) y estructura Firestore (§10). Incluir la decisión de una moneda base por espacio y el aplazamiento de multimoneda.
 - **Salida**: contrato de dominio acordado y versionado en `docs/adr/`.
 - **Cierre**: las cuatro ADR en estado "aceptada" con fecha. Cualquier desviación posterior exige una ADR nueva, no un cambio silencioso.
+
+**Acciones realizadas**:
+
+1. Auditoría del código real (no solo del plan) antes de redactar, mismo método que S-00.5: `src/models/Transaction.ts:4` y `Payment.ts:4` guardan `amount: number` (float, sin unidad mínima); `src/utils/index.ts:35-55` tiene `transformToCurrency`/`currencyStringToNumber` con `"COP"` hardcodeado dentro del `Intl.NumberFormat`, no parametrizado; `src/screens/Configuration/index.tsx:18,81-93` confirma el selector de moneda deshabilitado; `src/screens/Payments/index.tsx:229-236` confirma el bug de §6.2 del plan ("Fuente de pago" poblada con categorías `type === "Ingreso"`, no con cuentas reales); `firestore.rules`/`firestore.indexes.json` (PR-03) solo cubren `transactions`/`categories`/`payments` por `userId`, sin ningún documento `spaces`/`accounts` todavía.
+2. [docs/adr/0003-money-unidad-minima-y-exponente.md](adr/0003-money-unidad-minima-y-exponente.md) (**aceptada**): `amountMinor` entero seguro, exponente por `CurrencyCode` (COP=0, USD/EUR=2 en v1), una `baseCurrency` por espacio, `formatMoney`/`parseMoneyInput` como única puerta Intl. Aclara una contradicción literal del plan (§9.1 exige `amountMinor > 0` en general, pero §12.2 crea la cuenta "Sin asignar" con saldo inicial 0): se fijan dos invariantes distintas — `amountMinor > 0` para movimiento/límite, saldo de cuenta `>= 0` — aprobada explícitamente por el usuario.
+3. [docs/adr/0004-accounts-v1-tipos-activo-sin-tarjetas.md](adr/0004-accounts-v1-tipos-activo-sin-tarjetas.md) (**aceptada**): solo `cash`/`checking`/`savings`/`wallet`; moneda de cuenta siempre igual a la del espacio; cuenta "Sin asignar" automática por espacio, archivable no eliminable si tiene referencias; fija el modelo destino del bug de Pagos (migración real es PR-06, no esta sesión).
+4. [docs/adr/0005-space-tipos-roles-y-moneda-base.md](adr/0005-space-tipos-roles-y-moneda-base.md) (**aceptada**): `Space`/`SpaceMember` y matriz de roles tal como el plan §9/§10.1; espacio personal automático; decisión propia (no literal del plan, aprobada explícitamente por el usuario): `baseCurrency` y `timezone` se fijan al crear el espacio y no son editables en v1, para no invalidar montos o desplazar periodos ya calculados.
+5. [docs/adr/0006-estructura-firestore-v2.md](adr/0006-estructura-firestore-v2.md) (**aceptada**): adopta el árbol completo del plan §10; deja explícito que las colecciones raíz legado (`transactions`/`categories`/`payments`) no se tocan en esta ADR ni en S-04.6, y que S-04.6 solo añade reglas para `spaces`/`members`/`accounts`/`categories` (v2), no para el resto del árbol todavía inexistente.
+6. **Aprobación de usuario obtenida en vivo** (no autoaprobado): las dos decisiones que no estaban literalmente fijadas por el plan (invariante de saldo en ADR-0003, inmutabilidad de moneda/zona horaria en ADR-0005) se presentaron explícitamente antes de marcar cualquier ADR como "aceptada", cumpliendo la compuerta 🔐 propia de esta ficha.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **33 suites / 158 pruebas** (mismo conteo que la sesión anterior — sesión de solo documentación, no toca código de producto).
+4. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes**:
+
+1. Estas ADR fijan contrato, no código: S-04.1 (Money), S-04.3 (Space), S-04.4 (Accounts) y S-04.6 (reglas) son quienes lo implementan. Si alguna sesión posterior necesita desviarse de lo aquí acordado, corresponde una ADR nueva que reemplace explícitamente a la afectada, no una edición silenciosa (regla que las propias ADR ya dejan escrita).
+2. La aclaración de invariante de saldo (ADR-0003) y la inmutabilidad de moneda/zona horaria (ADR-0005) son decisiones de esta sesión, no texto literal del plan — quedan marcadas como tales dentro de cada ADR para que quede trazable si en el futuro alguien las cuestiona.
+3. `Account.currency` queda declarado en el modelo (por fidelidad al plan §9) aunque en la práctica siempre valga `space.baseCurrency` en v1 — no hay UI para elegir otra; documentado en ADR-0004 para que S-04.4 no lo interprete como un selector real.
+
+Siguiente sesión: **S-04.1 — Dominio Money**, primera sesión de implementación que consume estas cuatro ADR.
 
 ### S-04.1 — Dominio Money · `M`
 - **Entrada**: implementar `Money` con enteros en unidad mínima (`amountMinor`), exponente por moneda (COP = 0, monedas con centavos = 2), validación ISO 4217 en runtime, y las funciones centralizadas `formatMoney` y `parseMoneyInput` usando `Intl` en vez de concatenaciones; invariante de entero seguro estrictamente mayor que cero; prohibición de persistir valores formateados.
