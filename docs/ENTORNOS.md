@@ -53,51 +53,54 @@ para quien toque ese archivo por otro motivo.
 
 ## 3. Entornos: dev / staging / prod
 
-**Estado verificado en S-03.1 (2026-08-11): sigue habiendo un solo proyecto
-Firebase real, pero ya existe una vía local aislada de él.**
+**Estado verificado en S-03.3 (2026-08-12): tres entornos existen, PR-03 está
+cerrado.** Producción sigue siendo el único proyecto que la app real usa; hay
+un camino local aislado (emulador) y ahora también un proyecto de staging
+real con las reglas del repo desplegadas.
 
-- Un único `.env` local apunta a un único proyecto de Firebase (`PROJECT_ID`).
-  No hay `.env.development`, `.env.staging` ni `.env.production`, ni lógica en
+- Un único `.env` local apunta por defecto al proyecto real (`PROJECT_ID`).
+  No hay `.env.development`/`.env.staging`/`.env.production` ni lógica en
   `app.config.ts` que elija configuración según variante de build
-  (`EAS_BUILD_PROFILE` o similar) — eso sigue pendiente de **S-03.3**.
-- `src/database/index.ts` sí llama a `connectAuthEmulator`/
-  `connectFirestoreEmulator` desde S-03.1, pero **solo si**
-  `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` está presente en `.env`. Sin esa
-  variable (el caso por defecto, incluido cualquier build real), la app se
-  comporta exactamente igual que antes: habla con el proyecto real.
-- `firebase.json` + `.firebaserc` (S-03.1) versionan `firestore.rules` y
-  `firestore.indexes.json` para el proyecto real (`easy-expenses-api`), pero
-  **eso no los despliega**: solo se usan localmente vía
-  `firebase emulators:start` hasta que alguien corra `firebase deploy`
-  explícitamente (no autorizado en este PR).
-- No hay un segundo proyecto de Firebase de staging creado. **S-03.3** lo crea
-  y despliega allí las mismas reglas/índices.
+  (`EAS_BUILD_PROFILE` o similar) — la app nunca apunta a staging
+  automáticamente; para probar contra staging, un desarrollador tendría que
+  poner manualmente el `PROJECT_ID`/`API_KEY`/etc. de `easy-expenses-staging`
+  en su `.env` local (no hay atajo todavía, y no es necesario mientras
+  staging no tenga tráfico de cliente real, ver `docs/qa/APP_CHECK_ENFORCEMENT.md`).
+- `src/database/index.ts` llama a `connectAuthEmulator`/
+  `connectFirestoreEmulator` **solo si** `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true`
+  está en `.env`. Sin esa variable (el caso por defecto), la app habla con
+  el proyecto que tenga configurado en `.env` — real o staging, según qué
+  credenciales se hayan puesto ahí.
+- `firebase.json` + `.firebaserc` versionan `firestore.rules` y
+  `firestore.indexes.json`, con dos alias: `default` (`easy-expenses-api`,
+  producción) y `staging` (`easy-expenses-staging`, creado en S-03.3).
+  **Solo se ha desplegado a `staging`** — producción sigue sin reglas
+  versionadas desplegadas desde este repo, sin autorización explícita.
 
 Mapa de responsabilidad por sesión, para que quede trazable desde este
 documento:
 
-| Entorno | Estado hoy | Sesión que lo resuelve |
+| Entorno | Estado hoy | Sesión |
 | --- | --- | --- |
-| **Local / dev** | `npm run emulators` levanta Firestore+Auth emulados con las reglas del repo; la app se conecta si `.env` lo pide (sección 5) | **S-03.1** ✅ cerrada — la validación de propiedad (`userId`) real y la suite de pruebas llegan en **S-03.2** |
-| **Staging** | No existe | **S-03.3** 🔐 crea el proyecto de staging con la misma configuración, despliega reglas e índices allí |
-| **Producción** | Es, de hecho, el único proyecto que existe hoy — usado también para desarrollo local cuando el emulador está apagado, sin aislamiento | Sigue siendo el proyecto real; **no se toca sin autorización explícita** (prohibición permanente del §2 del plan / §2 de este documento de sesiones). PR-03 no migra datos, solo añade infraestructura versionada alrededor |
+| **Local / dev** | `npm run emulators` levanta Firestore+Auth emulados con las reglas del repo; la app se conecta si `.env` lo pide (sección 5) | **S-03.1** ✅ |
+| **Staging** (`easy-expenses-staging`) | Proyecto real creado, Firestore Native en `nam5` (misma región que prod), `firestore.rules`/`firestore.indexes.json` del repo desplegados, Authentication con Email/Password habilitado, App Check para Firestore en modo monitor (`Unenforced`) | **S-03.3** ✅ — verificado con una prueba en vivo (dos usuarios reales, ver ficha de sesión) |
+| **Producción** (`easy-expenses-api`) | Único proyecto que la app real usa. Reglas reales desplegadas ahí son **desconocidas desde este repo** — nunca se ha corrido `firebase deploy --project default` | Sigue sin tocarse; **no se toca sin autorización explícita** (prohibición permanente del §2 del plan / §4 de este documento) |
 
-**Riesgo que baja de nivel pero no desaparece**: el emulador es opt-in por
-variable de entorno, no el default. Si alguien no añade
-`EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` a su `.env` local, sigue escribiendo
-contra datos reales sin darse cuenta — la app no avisa de en qué modo está.
-Candidato de mejora para una sesión futura (no bloqueante, no es el alcance de
-S-03.1): algún indicador visual en dev cuando la app habla con el proyecto
-real vs. el emulador.
+**Riesgo que sigue igual**: el emulador (y ahora staging) son opt-in por
+configuración manual, no el default. Si alguien no cambia su `.env` local,
+sigue hablando con producción sin ningún aviso en la app. Candidato de mejora
+para una sesión futura (no bloqueante): un indicador visual en dev de contra
+qué proyecto está hablando la app.
 
-**Reglas v1 son intencionalmente mínimas todavía**: `firestore.rules` (S-03.1)
-solo exige `request.auth != null` por colección (`transactions`, `categories`,
-`payments`), deny-by-default para cualquier otra ruta. Verificado que el
-emulador las carga sin errores de compilación (`firebase-debug.log`, campo
-`--rules C:\dev\easy_expenses\firestore.rules`). **No** valida todavía
-propiedad del documento (`userId`), tipos de campo ni monto positivo — eso es
-el alcance explícito de **S-03.2**, que también añade la suite de pruebas con
-`@firebase/rules-unit-testing` y conecta `test:rules` al CI.
+**Reglas v1 completas desde S-03.2**: `firestore.rules` exige que
+`request.auth.uid` sea el dueño del documento (no solo que haya sesión),
+valida forma/tipos exactos por colección y monto positivo, y protege
+`userId`/`createdAt` (y `type` en categorías) contra modificación en updates.
+27 pruebas en `test/firestore-rules/rules.test.ts` (`npm run test:rules`)
+contra el emulador. **S-03.3 además lo verificó contra el proyecto de
+staging real**, con dos usuarios de Firebase Auth reales: un usuario no pudo
+leer, actualizar ni borrar la transacción del otro (`permission-denied` real
+del servidor), y los datos/usuarios de prueba se limpiaron después.
 
 ## 4. Cómo configurar el entorno local hoy
 

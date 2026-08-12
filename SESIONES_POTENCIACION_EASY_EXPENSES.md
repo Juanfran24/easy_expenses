@@ -834,10 +834,50 @@ Siguiente sesión: **S-03.2 — Reglas v1 y suite de pruebas**.
 
 **PR-03 sigue abierto**: S-03.1 y S-03.2 ejecutadas; falta **S-03.3 — Staging y App Check** 🔐, que crea un proyecto Firebase de staging real (acción con más peso que las anteriores — requiere decisión y posible autorización explícita antes de ejecutarla). Siguiente sesión: **S-03.3**.
 
-### S-03.3 — Staging y App Check 🔐 · `M`
+### S-03.3 — Staging y App Check 🔐 · `M` (ejecutada 2026-08-12)
 - **Entrada**: crear proyecto Firebase de staging con la misma configuración; desplegar allí reglas e índices; añadir App Check primero en **modo monitor**, con plan escrito de enforcement por entorno.
 - **Salida**: entorno seguro donde probar migraciones sin tocar datos reales.
 - **Cierre**: staging operativo con reglas del repo. **Producción no se toca en este PR sin aprobación explícita.**
+
+**Bloqueo real al empezar, resuelto con el usuario**: el CLI de Firebase no tenía ninguna cuenta autenticada (`firebase login:list` → "No authorized accounts"). Crear un proyecto real y desplegar en él requiere OAuth interactivo con navegador — algo que no puedo ejecutar por mi cuenta. Se le pidió al usuario correr `firebase login` en su propia terminal; una vez autenticado como `xxxestebanfrancoxxx@gmail.com`, se continuó. Dos bloqueos menores del mismo tipo aparecieron después (habilitar la API de Cloud Firestore para el proyecto nuevo, y habilitar Firebase Authentication con el proveedor Email/Password) — ambos son toggles de consola de un clic que tampoco pueden hacerse por API sin manejar tokens OAuth crudos extraídos del CLI, así que se le pidieron al usuario los dos enlaces directos en el momento en que hicieron falta, en vez de listarlos todos por adelantado (el segundo no era evidente hasta intentar crear usuarios de prueba).
+
+**Acciones realizadas**:
+
+1. Proyecto Firebase real creado: `easy-expenses-staging` (`firebase projects:create`). Intento inicial con display name `"Easy Expenses (Staging)"` rechazado por la API de Cloud Resource Manager (paréntesis no permitidos en `display_name`); reintentado como `"Easy Expenses Staging"`.
+2. Base de datos Firestore Native provisionada en `nam5` (`firebase firestore:databases:create`), la misma región que usa `easy-expenses-api` (verificado antes con `firebase firestore:databases:get`) — "misma configuración" que pide la ficha de la sesión.
+3. `.firebaserc`: alias `staging` → `easy-expenses-staging`, junto al `default` (`easy-expenses-api`) ya existente.
+4. `firestore.rules` y `firestore.indexes.json` del repo (los mismos que S-03.2 ya probó con 27 casos contra el emulador) desplegados de verdad a staging: `firebase deploy --only firestore:rules,firestore:indexes --project staging`. **Producción no se tocó** — ningún comando de esta sesión usó `--project default` ni el alias `default` implícito.
+5. App creada en staging (`firebase apps:create web`) solo para obtener credenciales de cliente (`apiKey`/`authDomain`/etc.) con las que ejecutar la prueba en vivo del punto 7 — no se integró en la app real, es una app de Firebase separada solo para pruebas de infraestructura.
+6. App Check: `firebase experiments:enable appcheckadmin` (los comandos `appcheck:services:*` están detrás de un experimento en esta versión del CLI, no documentado en el `--help` de nivel superior). `firebase appcheck:services:set firestore unenforced --project staging` — Firestore queda en modo monitor (`Unenforced`), verificado con `appcheck:services:list`. El resto de servicios (`auth`, `database`, `storage`, `dataconnect`, `ailogic`) se dejaron en `Off`, fuera del alcance de PR-03. Plan de enforcement por entorno documentado en `docs/qa/APP_CHECK_ENFORCEMENT.md` — **la integración del SDK de cliente queda fuera de esta sesión a propósito**: esta app es Expo/RN con New Architecture, no Firebase Web, así que necesita un proveedor nativo (Play Integrity en Android) vía un módulo nativo tipo `@react-native-firebase/app-check`, que implica rebuild y prueba en dispositivo — trabajo con peso propio, candidato natural para antes de PR-13.
+7. `docs/ENTORNOS.md` §3 reescrito: de "un solo entorno" a los tres entornos reales (local/staging/producción) con su estado verificado cada uno.
+
+**La prueba pedida para cerrar la sesión**: un script desechable (`.tmp-rules-proof.js`, nunca versionado, borrado al terminar) usó el SDK de cliente de Firebase para hablar con el proyecto de staging **real** — no el emulador — y repetir el criterio de cierre de PR-03 ("usuario A no puede leer, actualizar ni borrar documentos de B aunque conozca los ids") contra infraestructura de verdad:
+
+1. Se crearon dos usuarios reales de Firebase Auth en staging (`s032-alice-<ts>@example.com`, `s032-bob-<ts>@example.com`, contraseña de un solo uso).
+2. Alice crea una transacción real en Firestore de staging y la lee — **OK**.
+3. Bob, autenticado como él mismo, intenta leer, actualizar y borrar el documento de Alice — las tres operaciones vuelven `permission-denied` **del servidor real**, no de una simulación.
+4. Limpieza: Alice borra el documento de prueba; ambos usuarios de prueba se eliminan de Firebase Auth.
+
+Resultado: **8/8 verificaciones en verde**, contra el proyecto de staging real, con las reglas del repo activas. No quedó ningún dato ni usuario de prueba en staging tras la corrida (confirmado por los pasos de limpieza del propio script, todos en verde).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` → **0 errores, 0 warnings**.
+3. `npm run test:ci` → **verde**, 33 suites / 153 pruebas (sin cambios).
+4. `npm run test:rules` → **verde**, 27/27, contra el emulador (sin cambios en `firestore.rules` desde S-03.2).
+5. **Prueba en vivo contra staging real** (descrita arriba) → **8/8 verificaciones OK**.
+6. `npx expo export --platform android` → bundle sin errores.
+
+**Riesgos y pendientes**:
+
+1. **App Check en modo monitor es solo backend todavía**: sin SDK de cliente integrado, el panel de métricas de App Check en staging no recibirá tráfico verificado hasta que exista una sesión futura de integración nativa (Play Integrity). Documentado en `docs/qa/APP_CHECK_ENFORCEMENT.md`, que también define el camino de enforcement (monitor → observar métricas → enforced) para staging y para producción por separado.
+2. **Producción sigue sin reglas versionadas desplegadas desde este repo**: lo que está desplegado hoy en `easy-expenses-api` es desconocido desde el repositorio — PR-03 nunca tuvo como alcance desplegar a producción, solo dejar la infraestructura lista y probada en staging. Desplegar a producción exige una decisión y aprobación explícita aparte, no automática por haber cerrado PR-03.
+3. **CI (`actions/setup-java` de S-03.2) sigue sin verificarse en un run real de GitHub Actions** — mismo riesgo abierto que quedó documentado en S-03.2, no se tocó en esta sesión.
+4. **Costo/cuota del proyecto de staging**: queda en el plan Spark (gratuito) igual que producción, sin configurar facturación — si una sesión futura necesita funcionalidades que requieren el plan Blaze (p. ej. Cloud Functions), hay que decidirlo explícitamente entonces.
+5. **`updateTransaction` sigue con el bug documentado en S-03.2** (fuerza `endDate`/`dayOfMonth` a `null` en cualquier update parcial) — no se tocó, sigue pendiente para una sesión corta futura.
+
+**Cierra PR-03** (S-03.1, S-03.2, S-03.3 ejecutadas). Siguiente sesión: **S-04.0 — ADRs de dominio** 🔐, primera del Bloque 1 (Modelo de dominio v2) — requiere aprobación explícita del usuario antes de escribir código, por su propia ficha.
 
 ---
 

@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "easy-expenses-api"
+    "default": "easy-expenses-api",
+    "staging": "easy-expenses-staging"
   }
 }
