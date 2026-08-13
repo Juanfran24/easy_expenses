@@ -184,3 +184,10 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:categories            #
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:categories -- --apply # escribe
 ```
 Contra staging/producción, mismas variables que `migration:dry-run` (`GOOGLE_APPLICATION_CREDENTIALS` + `MIGRATION_PROJECT_ID`). Es idempotente (una categoría ya migrada, identificada por `legacyId`, se omite en corridas siguientes) y **aditivo únicamente**: nunca edita un documento `transactions`/`payments` existente, solo crea categorías v2 nuevas. Con `--apply`, además persiste su propio `MigrationRun` en `migrationRuns/{runId}` (primer script del repo que escribe ahí de verdad).
+
+**`npm run migration:transactions`** (S-05.3, [[0009-migracion-de-transacciones-schema-y-alcance]]) migra `transactions` legado a `spaces/{spaceId}/transactions`. **Depende de que `migration:categories -- --apply` ya haya corrido contra el mismo proyecto**: resuelve cada categoría legado contra las categorías v2 ya migradas, no contra el catálogo legado — si no corrió, todo queda en `unresolvedCategory` (no falla, no migra a medias). Mismo patrón preview/apply:
+```
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions            # preview
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions -- --apply # escribe
+```
+Idempotente por `legacyId`. Solo migra `transactions` — `payments` → `Bill`/`BillOccurrence` es `migration:payments`, S-06.2. Una transacción cuya categoría no se puede resolver, cuyo `userId`/`type`/`date`/`amount` sea inválido, o cuyo dueño no tenga espacio personal, no se migra: queda reportada como hallazgo (`migration-reports/`) y solo en v1 hasta resolverse a mano.

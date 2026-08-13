@@ -1305,10 +1305,41 @@ El PR de mayor riesgo del plan. Se ejecuta contra emulador y staging antes de cu
 
 **Siguiente sesión: S-05.3 — Migración de transacciones** (`L`) — aplica el mapeo completo del §12.2 (`amount`→`amountMinor`, `date`→`occurredAt`, tipos, cuenta "Sin asignar", `costNature`, resolución de categoría reutilizando el índice que esta sesión ya deja listo) con reconciliación de diferencias cero.
 
-### S-05.3 — Migración de transacciones · `L`
+### S-05.3 — Migración de transacciones · `L` (ejecutada 2026-08-13)
 - **Entrada**: aplicar el mapeo del §12.2 — `amount` → `amountMinor` (para COP el redondeo debe ser exacto y todo valor no entero se reporta), `date` → `occurredAt` preservando el instante, `ingreso/gasto` → `income/expense`, asignación a la cuenta "Sin asignar", `localTypeTransaction` → `costNature` sin crear recurrencias, `paymentMethod` conservado como campo legado temporal, y `legacyId`/`migratedAt`/`schemaVersion` en cada documento. Idempotente: repetir no duplica.
 - **Salida**: histórico completo en el modelo v2, auditable y reversible vía exportación.
 - **Cierre**: reconciliación del §12.3 con diferencias cero — conteo por usuario y tipo, suma de ingresos y gastos por mes antes/después, cero duplicados por `legacyId`, y balance de "Sin asignar" igual al neto histórico del usuario.
+
+**Decisiones consultadas con el usuario antes de implementar** ([ADR-0009](adr/0009-migracion-de-transacciones-schema-y-alcance.md)): (a) el plan §9 fija la forma exacta de `FinanceTransaction` sin `legacyId`/`migratedAt` (a diferencia de `SpaceCategory`, que el plan dejaba sin definir) — se extendió con `legacyId?`/`migratedAt?`/`paymentMethod?` opcionales, mismo patrón aditivo que S-05.2, necesario para la idempotencia que la propia ficha exige; (b) una transacción cuya categoría no se puede resolver **no se migra** (se reporta `unresolvedCategory`, queda solo en v1) en vez de migrarse con `categoryId` ausente — nunca se escribe un documento v2 que ya nazca violando la invariante §9.1.
+
+**Acciones realizadas**:
+
+1. **`FinanceTransaction`** ([src/models/FinanceTransaction.ts](../src/models/FinanceTransaction.ts)): +3 campos opcionales (`legacyId`, `migratedAt`, `paymentMethod`), ver ADR-0009.
+2. **Lógica pura** ([src/features/migration/transactionMigrationPlan.ts](../src/features/migration/transactionMigrationPlan.ts), `buildTransactionMigrationPlan`): recibe el `LegacyDataset` más un `OwnerMigrationContextByOwner` (moneda del espacio + categorías v2 ya migradas por usuario, que el orquestador Admin SDK arma leyendo Firestore real). Por cada transacción legado: descarta huérfanas (`orphan`), usuarios sin espacio (`missingSpace`), `type` desconocido (`invalidType`), `date` inválida/no coercible (`invalidDate`), `amount` que no escala a entero seguro en la moneda del espacio (`invalidAmount`), y categoría irresoluble (`unresolvedCategory`). **Punto no obvio, corregido con un test dedicado**: resolver un id sintético `default-*` contra las categorías v2 ya migradas no basta con buscar `legacyId === id-sintético` — cuando S-05.2 no lo materializó porque el usuario ya tenía una categoría real con el mismo nombre+tipo, hay que encontrar esa real por nombre+tipo primero (mismo criterio que `categoryMigrationPlan.ts` usó para decidir no duplicar). `name`→`payee`, `description`→`note` (mapeo no cubierto por el plan, documentado en la ADR), `status` siempre `"posted"` (v1 no tiene borradores), `createdAt`/`updatedAt` con fallback a `occurredAt` cuando el legado no los tiene.
+3. **Script Admin SDK** ([scripts/migration/](../scripts/migration/)): `applyTransactionMigration.ts` (`runTransactionMigration`, arma el contexto por dueño leyendo `spaces/{spaceId}` y `spaces/{spaceId}/categories` reales, agrupa candidatos por espacio, comprueba idempotencia por `legacyId`, escribe solo si `apply: true`); `migrateTransactions.ts` (CLI: preview por defecto, `--apply` explícito, mismo formato de informe que `migrateCategories.ts`). Script nuevo en `package.json`: `migration:transactions`.
+4. **Prueba de integración real contra el emulador** ([test/migration/migrateTransactions.emulator.test.ts](../test/migration/migrateTransactions.emulator.test.ts)): cada test corre primero `runCategoryMigration({apply:true})` de verdad (no un mock) para reproducir la dependencia real S-05.2→S-05.3. Cubre: preview sin escrituras (6 candidatos/3 hallazgos para los fixtures compartidos); apply real (6 transacciones creadas, `accountId="unassigned"`, `status="posted"`, `legacyId` siempre presente, ningún `categoryId` con prefijo `default-`); segunda corrida idempotente (0 escrituras, 6 omitidas, cero `legacyId` duplicados); **reconciliación §12.3**: `calculateAccountBalance` (S-04.5) sobre las transacciones migradas de cada usuario iguala el neto histórico calculado a mano desde los fixtures legado; nunca edita `transactions`/`payments`/`categories` existentes; `missingSpace` reportado sin lanzar ni escribir para un usuario sin espacio personal.
+5. **`docs/ENTORNOS.md` §6**: sección nueva documentando `npm run migration:transactions` y su dependencia de que `migration:categories --apply` ya haya corrido.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **53 suites / 310 pruebas** (293 previas + 17 nuevas de `transactionMigrationPlan.test.ts`).
+4. `npm run test:migration` (emulador real vía Admin SDK) → verde, **11 pruebas** (6 previas de S-05.1/S-05.2 sin cambios + 5 nuevas de esta sesión, incluida la idempotencia y la reconciliación de balance).
+5. `npm run test:rules` → verde, **54 pruebas**, sin cambios (esta sesión no toca `firestore.rules`).
+6. `npx expo export --platform android` → bundle sin errores, **mismo hash exacto** que S-05.1/S-05.2 (`index-c66cb57359d5d5870f435803d335ab39.hbc`, 6.3 MB, 1942 módulos) — confirma que nada nuevo entró al bundle de la app.
+
+**Despliegue**: ninguno — esta sesión no toca `firestore.rules` ni corre nada contra staging/producción (sin credenciales configuradas, mismo motivo ya documentado en S-05.1/S-05.2).
+
+**Riesgos y pendientes**:
+
+1. **Transacciones con categoría irresoluble quedan sin migrar** hasta que se resuelva a mano (crear la categoría real que falta, o corregir el dato legado) — decisión de alcance explícita (ADR-0009), no un olvido.
+2. **`paymentMethod` es deuda conocida**: vive en el documento v2 sin ningún consumidor todavía; candidato a retirarse cuando exista un flujo de reasignar cuenta real (no fijado en qué sesión).
+3. **`spaces/{spaceId}/transactions` sigue sin reglas de Firestore propias**, deliberadamente — mismo patrón que `accounts`/`categories` (CRUD/migración primero, reglas en sesión aparte).
+4. **Sin converter ni repositorio de lectura cliente para `FinanceTransaction`**: nada bajo `src/` lee v2 transacciones todavía; eso es S-05.4 (repositorio + invariantes) en adelante.
+5. **No se corrió contra staging real** — mismo motivo que S-05.1/S-05.2. Sigue agendado explícitamente para **S-05.7**, junto con el dry-run y `migration:categories --apply`, ahora también `migration:transactions --apply`.
+
+**Siguiente sesión: S-05.4 — Modelo de transacción v2 y transferencias** (`L`) — repositorio con las invariantes del §9.1 (income/expense exigen accountId+categoryId, transfer exige cuentas distintas sin categoría, la categoría corresponde al tipo, periodos en la zona horaria del espacio).
 
 ### S-05.4 — Modelo de transacción v2 y transferencias · `L`
 - **Entrada**: `FinanceTransaction` con `type` (income/expense/transfer), `status` (pending/posted/void) y repositorio; implementar las invariantes del §9.1: income/expense exigen `accountId` y `categoryId` y no aceptan origen/destino; `transfer` exige cuentas distintas, no acepta categoría y en v1 exige igual moneda; la categoría debe corresponder al tipo; una transacción vinculada a una obligación no puede cambiar de tipo; los periodos se calculan en la zona horaria del espacio, no con el huso local del dispositivo.
@@ -1330,7 +1361,7 @@ El PR de mayor riesgo del plan. Se ejecuta contra emulador y staging antes de cu
 - **Salida**: trazabilidad completa por transacción.
 - **Cierre**: anular una transacción la retira de balances y presupuestos sin borrar historia; duplicar no arrastra el vínculo a la obligación original.
 
-**Pendiente agendado aquí, arrastrado desde S-05.1/S-05.2** (decisión tomada con el usuario 2026-08-13): antes de cerrar esta sesión, generar el service account de `easy-expenses-staging` (Firebase Console → Configuración del proyecto → Cuentas de servicio, `docs/ENTORNOS.md` §6) y correr por primera vez contra staging real: `npm run migration:dry-run` y `npm run migration:categories -- --apply`. S-05.7 es la última sesión de PR-05 antes de S-05.8 🔐 (cutover con feature flag, la que sí toca usuarios reales), así que es el punto natural para validar ese camino con tiempo de sobra antes de que S-05.8 dependa de él.
+**Pendiente agendado aquí, arrastrado desde S-05.1/S-05.2/S-05.3** (decisión tomada con el usuario 2026-08-13): antes de cerrar esta sesión, generar el service account de `easy-expenses-staging` (Firebase Console → Configuración del proyecto → Cuentas de servicio, `docs/ENTORNOS.md` §6) y correr por primera vez contra staging real, en orden: `npm run migration:dry-run`, `npm run migration:categories -- --apply`, `npm run migration:transactions -- --apply`. S-05.7 es la última sesión de PR-05 antes de S-05.8 🔐 (cutover con feature flag, la que sí toca usuarios reales), así que es el punto natural para validar ese camino con tiempo de sobra antes de que S-05.8 dependa de él.
 
 ### S-05.8 — Cutover con feature flag 🔐 · `L`
 - **Entrada**: ejecutar los pasos 4 a 9 del §12.3 — exportar respaldo antes de cualquier escritura real, migrar un usuario interno, comparar agregados por mes y categoría, activar v2 con feature flag para ese usuario, migrar el resto de usuarios internos, y cambiar la lectura principal a v2 manteniendo lectura legado durante una ventana definida.

@@ -25,6 +25,21 @@ export interface FinanceTransaction {
   billOccurrenceId?: string;
   recurringOccurrenceId?: string;
   paidByMemberId?: string;
+  // S-05.3 (ADR-0009), mismo patrón aditivo que SpaceCategory en S-05.2:
+  // el plan §9 no incluye estos campos en la forma "objetivo" de
+  // FinanceTransaction, pero §12.1 exige auditabilidad ("legacyId,
+  // migratedAt... cuando corresponda") y la idempotencia de la migración
+  // ("repetir no duplica") necesita poder identificar qué documento legado
+  // originó cada transacción v2. Ausentes en cualquier transacción creada
+  // directamente en v2 (S-05.4 en adelante).
+  legacyId?: string;
+  migratedAt?: Date;
+  // §12.2: "paymentMethod → Campo legado temporal: no derivar una cuenta
+  // específica; retirar tras revisión del usuario". Vive aquí solo para que
+  // una sesión futura (probablemente cuando el usuario reasigne la cuenta
+  // real de cada transacción migrada) pueda mostrarlo y luego retirarlo;
+  // ninguna pantalla v2 lo lee ni lo escribe todavía.
+  paymentMethod?: "cash" | "electronic";
   createdBy: string;
   updatedBy: string;
   createdAt: Date;
