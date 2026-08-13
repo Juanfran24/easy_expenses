@@ -262,7 +262,7 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
     act(() => tree.unmount());
   });
 
-  it("tocar una fila navega a CreateTransactionV2 en modo edición", async () => {
+  it("tocar una fila navega al detalle (TransactionDetailV2), no directo a editar", async () => {
     const transaction = makeTransaction({ id: "tx-1" });
     mockedListTransactionsPage.mockResolvedValue({ items: [transaction], nextCursor: null });
     const tree = await renderScreen();
@@ -283,9 +283,7 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
       pressable.props.onPress();
     });
 
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", {
-      type: "expense",
-      isEditing: true,
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionDetailV2", {
       transaction: serializeFinanceTransaction(transaction),
     });
     act(() => {

@@ -1,4 +1,8 @@
-import { FinanceTransaction, serializeFinanceTransaction } from "./FinanceTransaction";
+import {
+  deserializeFinanceTransaction,
+  FinanceTransaction,
+  serializeFinanceTransaction,
+} from "./FinanceTransaction";
 
 const baseTransaction: FinanceTransaction = {
   id: "tx-1",
@@ -44,6 +48,37 @@ describe("serializeFinanceTransaction", () => {
     expect(result.id).toBe(baseTransaction.id);
     expect(result.type).toBe(baseTransaction.type);
     expect(result.amountMinor).toBe(baseTransaction.amountMinor);
+    expect(result.accountId).toBe(baseTransaction.accountId);
+    expect(result.categoryId).toBe(baseTransaction.categoryId);
+  });
+});
+
+describe("deserializeFinanceTransaction", () => {
+  it("es el inverso exacto de serializeFinanceTransaction para las fechas", () => {
+    const roundTripped = deserializeFinanceTransaction(serializeFinanceTransaction(baseTransaction));
+
+    expect(roundTripped.occurredAt).toEqual(baseTransaction.occurredAt);
+    expect(roundTripped.createdAt).toEqual(baseTransaction.createdAt);
+    expect(roundTripped.updatedAt).toEqual(baseTransaction.updatedAt);
+  });
+
+  it("convierte migratedAt cuando está presente", () => {
+    const tx: FinanceTransaction = { ...baseTransaction, migratedAt: new Date("2026-08-13") };
+    const result = deserializeFinanceTransaction(serializeFinanceTransaction(tx));
+
+    expect(result.migratedAt).toEqual(tx.migratedAt);
+  });
+
+  it("deja migratedAt sin definir si no viene en el original", () => {
+    const result = deserializeFinanceTransaction(serializeFinanceTransaction(baseTransaction));
+    expect(result.migratedAt).toBeUndefined();
+  });
+
+  it("conserva el resto de campos sin transformar", () => {
+    const result = deserializeFinanceTransaction(serializeFinanceTransaction(baseTransaction));
+
+    expect(result.id).toBe(baseTransaction.id);
+    expect(result.status).toBe(baseTransaction.status);
     expect(result.accountId).toBe(baseTransaction.accountId);
     expect(result.categoryId).toBe(baseTransaction.categoryId);
   });

@@ -1,6 +1,10 @@
 import { CurrencyCode, isSafeAmountMinor } from "../../domain/money";
 import { Account } from "../../models/Account";
-import { FinanceTransaction, TransactionType } from "../../models/FinanceTransaction";
+import {
+  FinanceTransaction,
+  TransactionStatus,
+  TransactionType,
+} from "../../models/FinanceTransaction";
 import { Space } from "../../models/Space";
 import { SpaceCategory } from "../../models/SpaceCategory";
 
@@ -151,5 +155,29 @@ export const assertTransactionTypeNotLocked = (
     throw new Error(
       `No se puede cambiar el tipo de "${existing.type}" a "${nextType}": la transacción está vinculada a una obligación (bill/recurring).`
     );
+  }
+};
+
+const VALID_STATUS_TRANSITIONS: Record<TransactionStatus, TransactionStatus[]> = {
+  pending: ["posted", "void"],
+  posted: ["void"],
+  void: [],
+};
+
+// S-05.7 (plan §8.2/anexo §8.4: "estados pendiente/publicada/anulada con sus
+// transiciones"). Ninguna transacción nace "pending" hoy (S-05.4: toda
+// creación nace "posted"; "pending" queda para cuando PR-07 materialice
+// ocurrencias recurrentes sin publicar) — se valida igual para que el
+// detalle tenga una única fuente de verdad, no reglas distintas por
+// pantalla. "void" es terminal: a diferencia de `BillOccurrence` (plan §8.3,
+// que sí permite deshacer un pago), anular una transacción no tiene
+// deshacer en v1.
+export const assertValidStatusTransition = (
+  current: TransactionStatus,
+  next: TransactionStatus
+): void => {
+  if (current === next) return;
+  if (!VALID_STATUS_TRANSITIONS[current].includes(next)) {
+    throw new Error(`No se puede cambiar el estado de "${current}" a "${next}".`);
   }
 };

@@ -70,3 +70,18 @@ export const serializeFinanceTransaction = (
   createdAt: tx.createdAt.toISOString(),
   updatedAt: tx.updatedAt.toISOString(),
 });
+
+// Inverso de `serializeFinanceTransaction` (S-05.7): el detalle recibe una
+// `SerializedFinanceTransaction` por parámetros de navegación (igual que el
+// formulario de edición) pero necesita un `FinanceTransaction` real con
+// `Date` para mostrar la fecha y para construir un duplicado
+// (`duplicateTransaction.ts`).
+export const deserializeFinanceTransaction = (
+  tx: SerializedFinanceTransaction
+): FinanceTransaction => ({
+  ...tx,
+  occurredAt: new Date(tx.occurredAt),
+  migratedAt: tx.migratedAt ? new Date(tx.migratedAt) : undefined,
+  createdAt: new Date(tx.createdAt),
+  updatedAt: new Date(tx.updatedAt),
+});

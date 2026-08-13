@@ -487,6 +487,43 @@ describe("updateTransaction", () => {
     expect(mockedUpdateDoc).not.toHaveBeenCalled();
   });
 
+  it("permite anular una transacción publicada (posted -> void)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    const result = await updateTransaction("space-1", "tx-1", "u1", { status: "void" });
+
+    expect(result.id).toBe("tx-1");
+    const payload = mockedUpdateDoc.mock.calls[0][1];
+    expect(payload.status).toBe("void");
+  });
+
+  it("rechaza despublicar una transacción (posted -> pending)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      updateTransaction("space-1", "tx-1", "u1", { status: "pending" })
+    ).rejects.toThrow(/No se puede cambiar el estado/);
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza reactivar una transacción ya anulada (void -> posted)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome({ status: "void" }) });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      updateTransaction("space-1", "tx-1", "u1", { status: "posted" })
+    ).rejects.toThrow(/No se puede cambiar el estado/);
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
   it("cambia de income a transfer soltando accountId/categoryId con deleteField", async () => {
     mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
     mockedGetSpace.mockResolvedValue(SPACE_COP);

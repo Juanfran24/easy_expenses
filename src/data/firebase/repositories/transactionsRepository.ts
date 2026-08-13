@@ -24,6 +24,7 @@ import {
 } from "../../../models/FinanceTransaction";
 import {
   assertTransactionTypeNotLocked,
+  assertValidStatusTransition,
   TransactionCandidate,
   TransactionInvariantContext,
   validateTransactionInvariants,
@@ -214,6 +215,12 @@ export const updateTransaction = async (
 
   const nextType = patch.type ?? existing.type;
   assertTransactionTypeNotLocked(existing, nextType);
+  // S-05.7: "anular"/"confirmar" son transiciones de estado explícitas, no
+  // un campo más — mismo candado que el tipo arriba, antes de tocar
+  // cualquier otra cosa del patch.
+  if (patch.status !== undefined) {
+    assertValidStatusTransition(existing.status, patch.status);
+  }
 
   const resolveField = (
     patchValue: string | null | undefined,

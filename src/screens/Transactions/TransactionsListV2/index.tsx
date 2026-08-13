@@ -162,11 +162,14 @@ const TransactionsListV2 = () => {
     [allLoadedTransactions, searchText, accountNameById, categoryNameById]
   );
 
-  const handleEdit = useCallback(
+  // S-05.7/anexo §8.4: "abrir el menú de una fila no activa el detalle de la
+  // fila" implica que tocar la fila SÍ abre el detalle — editar ahora vive
+  // un nivel más adentro, como acción del detalle (S-05.7), no directo
+  // desde la lista (cambio frente a S-05.6, que enlazaba directo a editar
+  // porque el detalle todavía no existía).
+  const handleOpenDetail = useCallback(
     (transaction: FinanceTransaction) => {
-      navigation.navigate("CreateTransactionV2", {
-        type: transaction.type,
-        isEditing: true,
+      navigation.navigate("TransactionDetailV2", {
         transaction: serializeFinanceTransaction(transaction),
       });
     },
@@ -185,10 +188,10 @@ const TransactionsListV2 = () => {
         destinationAccountName={
           item.destinationAccountId ? accountNameById[item.destinationAccountId] : undefined
         }
-        onPress={handleEdit}
+        onPress={handleOpenDetail}
       />
     ),
-    [accountNameById, categoryNameById, handleEdit]
+    [accountNameById, categoryNameById, handleOpenDetail]
   );
 
   const handleEndReached = useCallback(() => {

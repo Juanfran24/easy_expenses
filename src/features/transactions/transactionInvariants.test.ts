@@ -1,6 +1,7 @@
 import { Space } from "../../models/Space";
 import {
   assertTransactionTypeNotLocked,
+  assertValidStatusTransition,
   TransactionCandidate,
   TransactionInvariantContext,
   validateTransactionInvariants,
@@ -292,5 +293,43 @@ describe("assertTransactionTypeNotLocked", () => {
         "transfer"
       )
     ).toThrow(/vinculada a una obligación/);
+  });
+});
+
+describe("assertValidStatusTransition", () => {
+  it("permite pending -> posted (confirmar)", () => {
+    expect(() => assertValidStatusTransition("pending", "posted")).not.toThrow();
+  });
+
+  it("permite pending -> void (anular sin publicar)", () => {
+    expect(() => assertValidStatusTransition("pending", "void")).not.toThrow();
+  });
+
+  it("permite posted -> void (anular)", () => {
+    expect(() => assertValidStatusTransition("posted", "void")).not.toThrow();
+  });
+
+  it("permite quedarse en el mismo estado (no-op)", () => {
+    expect(() => assertValidStatusTransition("posted", "posted")).not.toThrow();
+    expect(() => assertValidStatusTransition("pending", "pending")).not.toThrow();
+    expect(() => assertValidStatusTransition("void", "void")).not.toThrow();
+  });
+
+  it("rechaza posted -> pending (no se puede despublicar)", () => {
+    expect(() => assertValidStatusTransition("posted", "pending")).toThrow(
+      /No se puede cambiar el estado/
+    );
+  });
+
+  it("rechaza void -> posted (anular es terminal, sin deshacer en v1)", () => {
+    expect(() => assertValidStatusTransition("void", "posted")).toThrow(
+      /No se puede cambiar el estado/
+    );
+  });
+
+  it("rechaza void -> pending", () => {
+    expect(() => assertValidStatusTransition("void", "pending")).toThrow(
+      /No se puede cambiar el estado/
+    );
   });
 });

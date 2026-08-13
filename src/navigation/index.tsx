@@ -17,6 +17,7 @@ import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
 import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
+import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
@@ -70,6 +71,14 @@ export type RootStackParamList = {
   // pestaña de Transacciones (esa sigue mostrando v1) hasta el cutover de
   // S-05.8. `spaces/{spaceId}/transactions` todavía no tiene reglas propias.
   TransactionsListV2: undefined;
+  // S-05.7: detalle de transacción v2, mismo criterio ADR-0010. Tocar una
+  // fila de TransactionsListV2 navega aquí (no directo a editar, anexo §8.4:
+  // "abrir el menú de una fila no activa el detalle de la fila" implica que
+  // tocar la fila SÍ abre el detalle); editar/duplicar desde aquí navegan a
+  // CreateTransactionV2.
+  TransactionDetailV2: {
+    transaction: SerializedFinanceTransaction;
+  };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -231,6 +240,20 @@ const RootStack = () => {
           },
           headerShadowVisible: false,
           headerTitle: () => <Typography.H5.Regular>Movimientos</Typography.H5.Regular>,
+          headerLeft: () => <BackButtonHeader />,
+          headerTitleAlign: "center",
+          headerTintColor: colors.textsAndIcons.main,
+        }}
+      />
+      <Stack.Screen
+        name="TransactionDetailV2"
+        component={TransactionDetailV2}
+        options={{
+          headerStyle: {
+            backgroundColor: colors.backgrounds.light,
+          },
+          headerShadowVisible: false,
+          headerTitle: () => <Typography.H5.Regular>Detalle</Typography.H5.Regular>,
           headerLeft: () => <BackButtonHeader />,
           headerTitleAlign: "center",
           headerTintColor: colors.textsAndIcons.main,
