@@ -3,7 +3,6 @@ import {
   MigrationRunMode,
   MigrationRunSummary,
 } from "../../models/MigrationRun";
-import { DryRunReport } from "./dryRunReport";
 
 export interface BuildMigrationRunInput {
   id: string;
@@ -12,7 +11,7 @@ export interface BuildMigrationRunInput {
   startedAt: Date;
   finishedAt: Date;
   writesPerformed: number;
-  report: DryRunReport;
+  summary: MigrationRunSummary;
 }
 
 // Plan §12.1: toda corrida es auditable (`migrationRuns/{runId}`); el
@@ -26,16 +25,6 @@ export const buildMigrationRunRecord = (input: BuildMigrationRunInput): Migratio
     );
   }
 
-  const summary: MigrationRunSummary = {
-    usersCount: input.report.users.length,
-    documentCounts: input.report.documentCounts,
-    orphans: input.report.summary.orphans,
-    nonIntegerAmounts: input.report.summary.nonIntegerAmounts,
-    unresolvedCategories: input.report.summary.unresolvedCategories,
-    needsReview: input.report.summary.needsReview,
-    duplicateIds: input.report.summary.duplicateIds,
-  };
-
   return {
     id: input.id,
     mode: input.mode,
@@ -43,7 +32,7 @@ export const buildMigrationRunRecord = (input: BuildMigrationRunInput): Migratio
     startedAt: input.startedAt,
     finishedAt: input.finishedAt,
     writesPerformed: input.writesPerformed,
-    summary,
+    summary: input.summary,
     schemaVersion: 2,
   };
 };

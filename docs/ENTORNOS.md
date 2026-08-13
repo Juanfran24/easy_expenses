@@ -177,3 +177,10 @@ que no existen en Hermes/React Native, y nada bajo `src/` lo importa.
   colecciones legado, ni al árbol v2, ni a `migrationRuns`. El informe
   completo se guarda como JSON local en `migration-reports/` (ignorado por
   git) y un resumen se imprime en consola.
+
+**`npm run migration:categories`** (S-05.2, [[0008-space-category-y-alcance-aditivo-de-migracion]]) migra categorías legado a `spaces/{spaceId}/categories`. Por defecto corre en **preview** (mismo espíritu que el dry-run: calcula todo, no escribe nada); pasar `-- --apply` escribe de verdad:
+```
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:categories            # preview
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:categories -- --apply # escribe
+```
+Contra staging/producción, mismas variables que `migration:dry-run` (`GOOGLE_APPLICATION_CREDENTIALS` + `MIGRATION_PROJECT_ID`). Es idempotente (una categoría ya migrada, identificada por `legacyId`, se omite en corridas siguientes) y **aditivo únicamente**: nunca edita un documento `transactions`/`payments` existente, solo crea categorías v2 nuevas. Con `--apply`, además persiste su propio `MigrationRun` en `migrationRuns/{runId}` (primer script del repo que escribe ahí de verdad).

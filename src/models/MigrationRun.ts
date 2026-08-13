@@ -5,19 +5,13 @@
 // documento en Firestore vía Admin SDK.
 export type MigrationRunMode = "dry-run" | "apply";
 
-export interface MigrationRunSummary {
-  usersCount: number;
-  documentCounts: {
-    transactions: number;
-    payments: number;
-    categories: number;
-  };
-  orphans: number;
-  nonIntegerAmounts: number;
-  unresolvedCategories: number;
-  needsReview: number;
-  duplicateIds: number;
-}
+// Conteos libres por corrida (S-05.2, revisión de diseño sobre S-05.1): cada
+// tipo de migración (categorías, transacciones, obligaciones...) reporta
+// conteos distintos y relevantes solo a lo que migra — forzar una forma
+// fija de antemano (S-05.1 lo intentó con `documentCounts`/`orphans`/etc.
+// literales) obligaba a inventar campos sin sentido para el siguiente
+// consumidor real. Cada script arma su propio `Record<string, number>`.
+export type MigrationRunSummary = Record<string, number>;
 
 export interface MigrationRun {
   id: string;

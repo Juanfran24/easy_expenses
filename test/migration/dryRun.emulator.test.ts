@@ -96,7 +96,7 @@ describe("dry-run de migración contra el emulador real", () => {
       startedAt: new Date(),
       finishedAt: new Date(),
       writesPerformed: 0,
-      report,
+      summary: { usersCount: report.users.length, ...report.summary },
     });
     expect(runRecord.summary.usersCount).toBe(2);
     expect(runRecord.writesPerformed).toBe(0);

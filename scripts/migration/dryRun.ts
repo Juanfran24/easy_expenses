@@ -43,7 +43,17 @@ const run = async (): Promise<void> => {
     startedAt,
     finishedAt,
     writesPerformed: 0,
-    report,
+    summary: {
+      usersCount: report.users.length,
+      transactions: report.documentCounts.transactions,
+      payments: report.documentCounts.payments,
+      categories: report.documentCounts.categories,
+      orphans: report.summary.orphans,
+      nonIntegerAmounts: report.summary.nonIntegerAmounts,
+      unresolvedCategories: report.summary.unresolvedCategories,
+      needsReview: report.summary.needsReview,
+      duplicateIds: report.summary.duplicateIds,
+    },
   });
 
   console.log(`\nDry-run de migración — proyecto: ${targetProjectId}`);

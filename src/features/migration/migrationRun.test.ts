@@ -1,13 +1,11 @@
-import { buildDryRunReport } from "./dryRunReport";
-import { legacyFixtureDataset } from "./fixtures/legacyFixtures";
 import { buildMigrationRunRecord } from "./migrationRun";
 
-const report = buildDryRunReport(legacyFixtureDataset);
 const startedAt = new Date("2026-08-13T10:00:00Z");
 const finishedAt = new Date("2026-08-13T10:00:05Z");
+const summary = { usersCount: 2, orphans: 3 };
 
 describe("buildMigrationRunRecord", () => {
-  it("construye el registro a partir del informe, en modo dry-run con cero escrituras", () => {
+  it("construye el registro a partir del resumen, en modo dry-run con cero escrituras", () => {
     const run = buildMigrationRunRecord({
       id: "dry-run-1",
       mode: "dry-run",
@@ -15,7 +13,7 @@ describe("buildMigrationRunRecord", () => {
       startedAt,
       finishedAt,
       writesPerformed: 0,
-      report,
+      summary,
     });
 
     expect(run).toEqual({
@@ -26,15 +24,7 @@ describe("buildMigrationRunRecord", () => {
       finishedAt,
       writesPerformed: 0,
       schemaVersion: 2,
-      summary: {
-        usersCount: 2,
-        documentCounts: { transactions: 9, payments: 5, categories: 4 },
-        orphans: 3,
-        nonIntegerAmounts: 2,
-        unresolvedCategories: 2,
-        needsReview: 5,
-        duplicateIds: 0,
-      },
+      summary,
     });
   });
 
@@ -50,7 +40,7 @@ describe("buildMigrationRunRecord", () => {
         startedAt,
         finishedAt,
         writesPerformed: 3,
-        report,
+        summary,
       })
     ).toThrow(/dry-run/);
   });
@@ -63,7 +53,7 @@ describe("buildMigrationRunRecord", () => {
       startedAt,
       finishedAt,
       writesPerformed: 42,
-      report,
+      summary,
     });
 
     expect(run.writesPerformed).toBe(42);

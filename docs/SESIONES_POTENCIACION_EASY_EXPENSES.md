@@ -1265,10 +1265,45 @@ El PR de mayor riesgo del plan. Se ejecuta contra emulador y staging antes de cu
 
 **Siguiente sesión: S-05.2 — Migración de categorías** (`M`) — migrar las categorías por defecto de id sintético a categorías persistidas por espacio, resolviendo por nombre + tipo, incluyendo el pendiente heredado de la Sesión 2.2 (transacciones/pagos apuntando a un id `default-*`).
 
-### S-05.2 — Migración de categorías · `M`
+### S-05.2 — Migración de categorías · `M` (ejecutada 2026-08-13)
 - **Entrada**: migrar las categorías por defecto de id sintético a categorías persistidas por espacio, resolviendo por nombre + tipo y guardando ids reales; incluye el **pendiente heredado de la Sesión 2.2**: transacciones y pagos que puedan haber quedado apuntando a un id `default-*` en vez del id real de la categoría del usuario. Marcar como `needsReview` lo que no se pueda resolver.
 - **Salida**: referencias de categoría consistentes y reales.
 - **Cierre**: conteo de categorías resueltas y huérfanas reportado; ningún documento queda apuntando a un id sintético; los que necesitan revisión están listados.
+
+**Investigación previa a implementar**: se verificó si "el pendiente heredado de la Sesión 2.2" era teórico o real. **Es un bug activo hoy**: tanto Transacciones (`src/screens/Transactions/CreateAndEdit/index.tsx:79`) como Pagos (`src/screens/Payments/index.tsx:67`) ofrecen categorías por defecto en su selector (`mergeWithDefaultCategories`) y, si el usuario no tiene ya una categoría real con ese nombre+tipo, guardan el id sintético (`"default-Tipo-Nombre"`) literal en Firestore sin ninguna validación. Es plausible que ya existan documentos reales así.
+
+**Decisión de alcance, consultada con el usuario antes de implementar**: dado que corregir esto también podría significar editar `transactions`/`payments` v1 ya existentes (documentos financieros reales), se preguntó explícitamente si esta sesión debía hacerlo o quedarse en un alcance más seguro (solo crear categorías v2 nuevas). Se eligió **alcance aditivo únicamente** — documentado en [ADR-0008](adr/0008-space-category-y-alcance-aditivo-de-migracion.md). Esta sesión nunca edita un documento `transactions`/`payments` existente (verificado con una prueba dedicada); el bug de "Sin categoría" en pantalla sigue visible en v1 hasta que S-05.3 migre esas transacciones/pagos a v2 — riesgo conocido y aceptado, no oculto.
+
+**Acciones realizadas**:
+
+1. **`SpaceCategory`** (`src/models/SpaceCategory.ts`, [ADR-0008](adr/0008-space-category-y-alcance-aditivo-de-migracion.md)): el plan §9 no fija la forma del modelo v2 de categorías (vacío real, no una decisión ya tomada) — se definió `type: "income"|"expense"` (vía `Extract<TransactionType, ...>`, ligado en tiempo de compilación a `FinanceTransaction.type`, no `"Ingreso"|"Gasto"` como la `Category` v1 homónima) y `legacyId`/`migratedAt` para auditoría (plan §12.1) e idempotencia.
+2. **Lógica pura** (`src/features/migration/categoryMigrationPlan.ts`, `buildCategoryMigrationPlan`): migra cada categoría real 1:1 (preservando duplicados de nombre, marcados `needsReview` pero migrados igual — nunca fusiona/descarta datos reales del usuario sin preguntar); escanea `transactions.category` y `payments.categories[]` en busca de referencias `default-*` realmente en uso y materializa solo esas (deduplicadas por usuario), **saltando** las que ya tienen una categoría real con el mismo nombre+tipo (mismo criterio que `mergeWithDefaultCategories` en cliente — bug real encontrado y corregido durante el TDD: la primera versión no comprobaba esto y duplicaba). Reutiliza `resolveCategoryReference` de S-05.1 (mismo algoritmo que ya validaba el dry-run).
+3. **Refinamiento sobre S-05.1**: `MigrationRunSummary` pasa de una forma rígida (`documentCounts`/`orphans`/...) a `Record<string, number>` — la forma de S-05.1 encajaba con el dry-run pero no con esta migración (candidatos/creadas/yaMigradas/sinEspacio); cada script arma su propio resumen. El invariante "`dry-run` no puede reportar `writesPerformed !== 0`" se conserva. `scripts/migration/dryRun.ts` y su prueba de S-05.1 se actualizaron a la nueva firma (sin cambio de comportamiento, mismos 8 tests verdes).
+4. **Script Admin SDK** (`scripts/migration/`): `fetchPersonalSpaces.ts` (mapa ownerId→spaceId de los espacios personales de PR-04, nunca crea uno); `applyCategoryMigration.ts` (`runCategoryMigration`, compartido por la CLI y la prueba de integración: agrupa candidatos por espacio, comprueba idempotencia por `legacyId` antes de escribir, y solo escribe si `apply: true`); `writeMigrationRun.ts` (primer punto del repo que persiste `migrationRuns/{runId}` de verdad — ADR-0007 lo dejó pendiente exactamente para esto); `migrateCategories.ts` (CLI: **preview por defecto**, requiere `--apply` explícito para escribir — mismo principio de "dry-run primero" que el resto del plan).
+5. **Prueba de integración real contra el emulador** (`test/migration/migrateCategories.emulator.test.ts`, mismo patrón que S-05.1): preview sin escrituras; apply real (5 categorías creadas, campos verificados uno por uno — `legacyId` siempre un string no vacío, nunca queda un id sintético en el documento v2); segunda corrida idempotente (0 escrituras, 5 omitidas); nunca edita `transactions`/`payments` existentes (comparación byte a byte antes/después); usuario con datos legado pero sin espacio personal reportado en `missingSpace`, sin lanzar ni escribir. **Bug de aislamiento entre archivos de prueba encontrado y corregido**: este archivo y `dryRun.emulator.test.ts` corren como procesos de Jest separados contra el mismo emulador; compartir el mismo project id hacía que sus lecturas/escrituras se pisaran entre sí de forma no determinista. Se fija un project id propio (`GCLOUD_PROJECT`) por archivo, seteado antes de la primera llamada a `getAdminApp()` (que cachea la app).
+6. **`spaces/{spaceId}/categories` sigue sin reglas de Firestore propias**, deliberadamente — mismo patrón que S-04.4 (CRUD)/S-04.6 (reglas, sesión aparte): el Admin SDK no las necesita para escribir, y el deny-by-default protege la colección igual de bien hasta que una sesión futura construya el repositorio/UI cliente que sí las necesite.
+7. **`docs/ENTORNOS.md` §6**: sección nueva documentando `npm run migration:categories` (preview vs `-- --apply`).
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **52 suites / 293 pruebas** (284 previas + 9 nuevas: `categoryMigrationPlan.test.ts`; `migrationRun.test.ts` se reescribió para la nueva firma sin cambiar su conteo).
+4. `npm run test:migration` (emulador real vía Admin SDK) → verde, **6 pruebas** (2 de S-05.1 sin cambios de comportamiento + 4 nuevas de esta sesión, incluida la idempotencia y la persistencia real de `migrationRuns`).
+5. `npm run test:rules` → verde, **54 pruebas**, sin cambios (esta sesión no toca `firestore.rules`).
+6. `npx expo export --platform android` → bundle sin errores, **mismo hash exacto** que S-05.1 (`index-c66cb57359d5d5870f435803d335ab39.hbc`, 6.3 MB) — confirma que nada nuevo entró al bundle de la app.
+7. **Smoke test manual del CLI real**: `firebase emulators:exec --only firestore "npx tsx scripts/migration/migrateCategories.ts -- --apply"` contra el emulador vacío → corrió de punta a punta, imprimió el resumen (todo en cero) y persistió su `migrationRuns`; verificado y limpiado después (era un smoke test, no un artefacto real).
+
+**Despliegue**: ninguno — esta sesión no toca `firestore.rules` ni corre nada contra staging/producción (sin credenciales configuradas, decisión ya documentada en S-05.1).
+
+**Riesgos y pendientes**:
+
+1. **El bug de pantalla ("Sin categoría" cuando el id guardado es sintético) sigue sin corregirse en v1** hasta que S-05.3 migre esas transacciones/pagos a v2 — decisión de alcance explícita, no un olvido (ver ADR-0008).
+2. **Sin converter ni repositorio de lectura cliente para `SpaceCategory`**: nada bajo `src/` lee v2 categorías todavía; se construyen cuando exista un consumidor real (probablemente S-05.5+).
+3. **`spaces/{spaceId}/categories` sin reglas de Firestore**: pendiente explícito, mismo patrón que ya se usó para `accounts` (S-04.4→S-04.6).
+4. **No se corrió contra staging real** — mismo motivo que S-05.1 (falta un service account que el usuario debe generar; diferido explícitamente ya en esa sesión).
+
+**Siguiente sesión: S-05.3 — Migración de transacciones** (`L`) — aplica el mapeo completo del §12.2 (`amount`→`amountMinor`, `date`→`occurredAt`, tipos, cuenta "Sin asignar", `costNature`, resolución de categoría reutilizando el índice que esta sesión ya deja listo) con reconciliación de diferencias cero.
 
 ### S-05.3 — Migración de transacciones · `L`
 - **Entrada**: aplicar el mapeo del §12.2 — `amount` → `amountMinor` (para COP el redondeo debe ser exacto y todo valor no entero se reporta), `date` → `occurredAt` preservando el instante, `ingreso/gasto` → `income/expense`, asignación a la cuenta "Sin asignar", `localTypeTransaction` → `costNature` sin crear recurrencias, `paymentMethod` conservado como campo legado temporal, y `legacyId`/`migratedAt`/`schemaVersion` en cada documento. Idempotente: repetir no duplica.
