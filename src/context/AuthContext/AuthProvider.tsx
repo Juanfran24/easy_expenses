@@ -4,6 +4,7 @@ import { auth } from "../../database";
 import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
+import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
@@ -88,13 +89,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // el usuario todavía no tiene uno. Un fallo aquí no bloquea transacciones
   // ni pagos (Promise.all no espera a que se resuelva antes de continuar) y
   // se registra en consola en vez de silenciarse.
+  // S-04.4 (ADR-0004): "cada espacio recibe automáticamente una cuenta 'Sin
+  // asignar' al crearse" se encadena aquí, después de resolver el espacio
+  // (no dentro del mismo batch de `ensurePersonalSpace`): así también
+  // repara un espacio ya existente que no la tuviera, sin acoplar el
+  // repositorio de espacios al de cuentas.
   useEffect(() => {
     if (user) {
       Promise.all([
         loadTransactions(),
         loadPayments(),
         ensurePersonalSpace(user.uid, user.displayName ?? user.email ?? "Usuario")
-          .then(setActiveSpaceId)
+          .then(async (spaceId) => {
+            await ensureUnassignedAccount(spaceId, user.uid);
+            setActiveSpaceId(spaceId);
+          })
           .catch((error) => {
             console.error("No se pudo preparar el espacio personal:", error);
           }),

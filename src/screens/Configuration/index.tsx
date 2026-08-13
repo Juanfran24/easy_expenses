@@ -50,6 +50,10 @@ const Configuration = () => {
     navigation.navigate("CategoryManagement");
   };
 
+  const handleOpenAccounts = () => {
+    navigation.navigate("Accounts");
+  };
+
   const handleLogoutPress = () => {
     Alert.alert("Cerrar sesión", "¿Seguro que quieres cerrar sesión?", [
       { text: "Cancelar", style: "cancel" },
@@ -97,6 +101,25 @@ const Configuration = () => {
           }
         />
       </View>
+
+      <Typography.H5.SemiBold styles={{ marginTop: 36 }}>Cuentas</Typography.H5.SemiBold>
+      <TouchableOpacity onPressIn={handleOpenAccounts}>
+        <FlexBetween style={styles.cardCreateCategory}>
+          <FlexBetween style={{ gap: 8 }}>
+            <MaterialIcons
+              name="account-balance-wallet"
+              size={24}
+              color={colors.textsAndIcons.main}
+            />
+            <Typography.H6.SemiBold>Gestionar cuentas</Typography.H6.SemiBold>
+          </FlexBetween>
+          <MaterialIcons
+            name="keyboard-arrow-right"
+            size={30}
+            color={colors.primary.main}
+          />
+        </FlexBetween>
+      </TouchableOpacity>
 
       <Typography.H5.SemiBold styles={{ marginTop: 36 }}>Categorías</Typography.H5.SemiBold>
       <TouchableOpacity onPressIn={handleOpenCategories}>

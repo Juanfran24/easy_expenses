@@ -18,6 +18,7 @@ import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
+import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
 import { queryClient } from "../../data/react-query/queryClient";
 import { useStore } from "../../store";
 
@@ -45,6 +46,9 @@ jest.mock("../../services/payments", () => ({
 jest.mock("../../data/firebase/repositories/spacesRepository", () => ({
   ensurePersonalSpace: jest.fn().mockResolvedValue("space-1"),
 }));
+jest.mock("../../data/firebase/repositories/accountsRepository", () => ({
+  ensureUnassignedAccount: jest.fn().mockResolvedValue("unassigned"),
+}));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
@@ -60,6 +64,7 @@ const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
+const mockedEnsureUnassignedAccount = ensureUnassignedAccount as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
@@ -89,6 +94,7 @@ beforeEach(() => {
   mockedGetUserTransactions.mockReset().mockResolvedValue([]);
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
   mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
+  mockedEnsureUnassignedAccount.mockReset().mockResolvedValue("unassigned");
   useStore.getState().reset();
   mockedUseGoogleAuth.mockReset().mockReturnValue({
     handleGoogleAuth: jest.fn(),
@@ -237,6 +243,42 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
     });
 
     expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("u1", "Juan");
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    act(() => tree.unmount());
+  });
+
+  it("encadena ensureUnassignedAccount tras resolver el espacio, antes de fijar activeSpaceId (S-04.4, ADR-0004)", async () => {
+    const callOrder: string[] = [];
+    mockedEnsurePersonalSpace.mockImplementation(async () => {
+      callOrder.push("ensurePersonalSpace");
+      return "space-1";
+    });
+    mockedEnsureUnassignedAccount.mockImplementation(async () => {
+      callOrder.push("ensureUnassignedAccount");
+      return "unassigned";
+    });
+
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(mockedEnsureUnassignedAccount).toHaveBeenCalledWith("space-1", "u1");
+    expect(callOrder).toEqual(["ensurePersonalSpace", "ensureUnassignedAccount"]);
     expect(useStore.getState().activeSpaceId).toBe("space-1");
     act(() => tree.unmount());
   });

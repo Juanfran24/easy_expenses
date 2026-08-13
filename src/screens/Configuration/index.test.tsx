@@ -126,6 +126,21 @@ describe("Configuration", () => {
     act(() => tree.unmount());
   });
 
+  it("navega a la gestión de cuentas (S-04.4)", async () => {
+    const tree = await renderScreen();
+
+    const label = tree.root
+      .findAllByType(Text)
+      .find((t) => t.props.children === "Gestionar cuentas")!;
+    const card = findAncestorTouchable(label);
+    act(() => {
+      card.props.onPressIn();
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith("Accounts");
+    act(() => tree.unmount());
+  });
+
   it("la moneda deshabilitada refleja la moneda base del espacio activo, con explicación", async () => {
     const tree = await renderScreen();
 
