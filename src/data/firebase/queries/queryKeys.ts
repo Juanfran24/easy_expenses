@@ -15,4 +15,17 @@ export const queryKeys = {
   // (ADR-0006) — la key se ancla directo a spaceId, sin uid, siguiendo la
   // convención `["space", spaceId, "accounts"]` del plan §11.
   accounts: (spaceId: string) => ["space", spaceId, "accounts"] as const,
+  // S-05.5: primer consumidor real de lectura de `spaces/{spaceId}/categories`
+  // (ADR-0008 lo dejó pendiente para "cuando exista un consumidor real").
+  // Nombre distinto de `categories` (legado, anclado a uid) a propósito: son
+  // dos colecciones distintas con formas distintas, no la misma key con otro
+  // alcance.
+  spaceCategories: (spaceId: string) => ["space", spaceId, "categories"] as const,
+  // S-05.5: primer consumidor de lectura de `spaces/{spaceId}/transactions`
+  // (S-05.4 dejó el repositorio sin hook). `limitCount` entra en la key
+  // porque son consultas distintas (React Query las cachea aparte) — el
+  // formulario pide una cota chica para sugerencias recientes, una lista
+  // futura (S-05.6) pedirá el historial paginado con su propia key.
+  transactions: (spaceId: string, limitCount?: number) =>
+    ["space", spaceId, "transactions", limitCount ?? "all"] as const,
 };

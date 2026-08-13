@@ -71,9 +71,11 @@ const styles = StyleSheet.create({
   },
   radioContent: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     marginTop: 18,
-    gap: 32,
+    rowGap: 12,
+    columnGap: 24,
   },
 });
 

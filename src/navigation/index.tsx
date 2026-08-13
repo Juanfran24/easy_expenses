@@ -15,8 +15,10 @@ import CreateAccount from "../screens/Configuration/Accounts/CreateAccount";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
+import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
+import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
 
 // Definimos los tipos de las rutas
 export type RootStackParamList = {
@@ -50,6 +52,18 @@ export type RootStackParamList = {
     isEditing?: boolean;
     transaction?: SerializedTransaction;
   };
+  // S-05.5: pantalla v2, registrada para poder probarla y navegar a ella
+  // directamente, pero deliberadamente sin enlazar todavía desde el FAB ni
+  // la lista de Transacciones — esos siguen creando/editando v1 hasta el
+  // cutover con feature flag de S-05.8 (spaces/{spaceId}/transactions y
+  // spaces/{spaceId}/categories todavía no tienen reglas de Firestore
+  // propias, así que conectar el flujo principal ahora fallaría con
+  // permission-denied contra un backend real).
+  CreateTransactionV2: {
+    type?: TransactionType;
+    isEditing?: boolean;
+    transaction?: SerializedFinanceTransaction;
+  } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -179,8 +193,37 @@ const RootStack = () => {
           };
         }}
       />
+      <Stack.Screen
+        name="CreateTransactionV2"
+        component={CreateTransactionV2}
+        options={({ route }) => {
+          const { isEditing, type } = route.params ?? {};
+          const title = isEditing
+            ? "Editar transacción"
+            : type
+            ? `Nuevo(a) ${TRANSACTION_TYPE_LABELS[type]}`
+            : "Nueva transacción";
+
+          return {
+            headerStyle: {
+              backgroundColor: colors.backgrounds.light,
+            },
+            headerShadowVisible: false,
+            headerTitle: () => <Typography.H5.Regular>{title}</Typography.H5.Regular>,
+            headerLeft: () => <BackButtonHeader />,
+            headerTitleAlign: "center",
+            headerTintColor: colors.textsAndIcons.main,
+          };
+        }}
+      />
     </Stack.Navigator>
   );
+};
+
+const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
+  income: "ingreso",
+  expense: "gasto",
+  transfer: "transferencia",
 };
 
 export default RootStack;

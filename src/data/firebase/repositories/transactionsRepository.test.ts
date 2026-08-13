@@ -100,6 +100,18 @@ describe("listTransactions", () => {
     expect(transactions).toHaveLength(1);
     expect(transactions[0].id).toBe("tx-1");
   });
+
+  it("agrega una restricción de límite cuando se pasa limitCount (sugerencias recientes, S-05.5)", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactions("space-1");
+    const callWithoutLimit = (query as jest.Mock).mock.calls[0];
+
+    await listTransactions("space-1", 20);
+    const callWithLimit = (query as jest.Mock).mock.calls[1];
+
+    expect(callWithLimit.length).toBeGreaterThan(callWithoutLimit.length);
+  });
 });
 
 describe("createTransaction", () => {

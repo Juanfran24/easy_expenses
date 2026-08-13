@@ -5,8 +5,10 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit as firestoreLimit,
   orderBy,
   query,
+  QueryConstraint,
   updateDoc,
 } from "firebase/firestore";
 import { database } from "../../../database";
@@ -84,11 +86,19 @@ const resolveReferences = async (spaceId: string, candidate: TransactionCandidat
   return { account, sourceAccount, destinationAccount, category };
 };
 
-export const listTransactions = async (spaceId: string): Promise<FinanceTransaction[]> => {
-  const q = query(
-    collection(database, "spaces", spaceId, "transactions"),
-    orderBy("occurredAt", "desc")
-  );
+// `limitCount` (S-05.5): el formulario solo necesita las últimas N para
+// derivar sugerencias de cuenta/categoría recientes, no el historial
+// completo — la paginación real por rangos de `occurredAt` para la lista es
+// S-05.6, esto es una cota simple, no ese mecanismo.
+export const listTransactions = async (
+  spaceId: string,
+  limitCount?: number
+): Promise<FinanceTransaction[]> => {
+  const constraints: QueryConstraint[] = [orderBy("occurredAt", "desc")];
+  if (limitCount !== undefined) {
+    constraints.push(firestoreLimit(limitCount));
+  }
+  const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
   const snapshot = await getDocs(q);
   return snapshot.docs.map(financeTransactionFromFirestore);
 };

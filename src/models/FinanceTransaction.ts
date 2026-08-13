@@ -46,3 +46,27 @@ export interface FinanceTransaction {
   updatedAt: Date;
   schemaVersion: 2;
 }
+
+// Versión de FinanceTransaction con fechas como string ISO, para pasar una
+// transacción por parámetros de navegación al editarla (React Navigation
+// solo admite datos serializables) — mismo patrón que
+// models/Transaction.ts#SerializedTransaction (S-05.5, formulario v2).
+export type SerializedFinanceTransaction = Omit<
+  FinanceTransaction,
+  "occurredAt" | "migratedAt" | "createdAt" | "updatedAt"
+> & {
+  occurredAt: string;
+  migratedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const serializeFinanceTransaction = (
+  tx: FinanceTransaction
+): SerializedFinanceTransaction => ({
+  ...tx,
+  occurredAt: tx.occurredAt.toISOString(),
+  migratedAt: tx.migratedAt?.toISOString(),
+  createdAt: tx.createdAt.toISOString(),
+  updatedAt: tx.updatedAt.toISOString(),
+});
