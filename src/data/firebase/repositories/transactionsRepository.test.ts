@@ -1,0 +1,393 @@
+import {
+  addDoc,
+  collection,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  updateDoc,
+} from "firebase/firestore";
+import {
+  createTransaction,
+  listTransactions,
+  updateTransaction,
+} from "./transactionsRepository";
+import { getAccount } from "./accountsRepository";
+import { getSpaceCategory } from "./spaceCategoriesRepository";
+import { getSpace } from "./spacesRepository";
+import { Account } from "../../../models/Account";
+import { calculateSpaceBalance } from "../../../features/accounts/balanceSelector";
+
+jest.mock("../../../database", () => ({ database: {} }));
+
+jest.mock("firebase/firestore", () => ({
+  ...jest.requireActual("firebase/firestore"),
+  collection: jest.fn(() => ({ __type: "collection" })),
+  doc: jest.fn(() => ({ __type: "doc" })),
+  query: jest.fn((ref) => ref),
+  orderBy: jest.fn(),
+  addDoc: jest.fn(),
+  getDoc: jest.fn(),
+  getDocs: jest.fn(),
+  updateDoc: jest.fn(),
+  deleteField: jest.fn(() => "__deleteField__"),
+}));
+
+jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
+jest.mock("./accountsRepository", () => ({ getAccount: jest.fn() }));
+jest.mock("./spaceCategoriesRepository", () => ({ getSpaceCategory: jest.fn() }));
+
+const mockedAddDoc = addDoc as jest.Mock;
+const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocs = getDocs as jest.Mock;
+const mockedUpdateDoc = updateDoc as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+const mockedGetAccount = getAccount as jest.Mock;
+const mockedGetSpaceCategory = getSpaceCategory as jest.Mock;
+
+const SPACE_COP = { id: "space-1", baseCurrency: "COP" };
+
+const activeAccount = (id: string) => ({ id, currency: "COP", archivedAt: null });
+const archivedAccount = (id: string) => ({
+  id,
+  currency: "COP",
+  archivedAt: new Date("2026-01-01"),
+});
+const incomeCategory = (id: string) => ({ id, type: "income", archivedAt: null });
+const expenseCategory = (id: string) => ({ id, type: "expense", archivedAt: null });
+
+beforeEach(() => {
+  (collection as jest.Mock).mockClear();
+  (doc as jest.Mock).mockClear();
+  (query as jest.Mock).mockClear();
+  mockedAddDoc.mockReset();
+  mockedGetDoc.mockReset();
+  mockedGetDocs.mockReset();
+  mockedUpdateDoc.mockReset();
+  mockedGetSpace.mockReset();
+  mockedGetAccount.mockReset();
+  mockedGetSpaceCategory.mockReset();
+});
+
+describe("listTransactions", () => {
+  it("mapea los documentos a FinanceTransaction[]", async () => {
+    const now = new Date();
+    mockedGetDocs.mockResolvedValue({
+      docs: [
+        {
+          id: "tx-1",
+          data: () => ({
+            type: "income",
+            status: "posted",
+            amountMinor: 10_000,
+            currency: "COP",
+            occurredAt: now,
+            accountId: "acc-1",
+            categoryId: "cat-1",
+            createdBy: "u1",
+            updatedBy: "u1",
+            createdAt: now,
+            updatedAt: now,
+            schemaVersion: 2,
+          }),
+        },
+      ],
+    });
+
+    const transactions = await listTransactions("space-1");
+
+    expect(transactions).toHaveLength(1);
+    expect(transactions[0].id).toBe("tx-1");
+  });
+});
+
+describe("createTransaction", () => {
+  it("crea un ingreso válido como posted", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+    mockedAddDoc.mockResolvedValue({ id: "tx-new" });
+
+    const tx = await createTransaction("space-1", "u1", {
+      type: "income",
+      amountMinor: 50_000,
+      currency: "COP",
+      occurredAt: new Date("2026-08-13"),
+      accountId: "acc-1",
+      categoryId: "cat-1",
+    });
+
+    expect(tx.id).toBe("tx-new");
+    expect(mockedAddDoc).toHaveBeenCalledTimes(1);
+    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({
+      type: "income",
+      status: "posted",
+      createdBy: "u1",
+      updatedBy: "u1",
+      schemaVersion: 2,
+    });
+  });
+
+  it("crea una transferencia válida entre dos cuentas distintas", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockImplementation((_spaceId: string, accountId: string) =>
+      Promise.resolve(activeAccount(accountId))
+    );
+    mockedAddDoc.mockResolvedValue({ id: "tx-transfer" });
+
+    const tx = await createTransaction("space-1", "u1", {
+      type: "transfer",
+      amountMinor: 15_000,
+      currency: "COP",
+      occurredAt: new Date("2026-08-13"),
+      sourceAccountId: "acc-origin",
+      destinationAccountId: "acc-dest",
+    });
+
+    expect(tx.type).toBe("transfer");
+    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(payload.accountId).toBeUndefined();
+    expect(payload.categoryId).toBeUndefined();
+    expect(mockedGetSpaceCategory).not.toHaveBeenCalled();
+  });
+
+  it("una transferencia creada no cambia el patrimonio total del espacio (cierre S-05.4)", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockImplementation((_spaceId: string, accountId: string) =>
+      Promise.resolve(activeAccount(accountId))
+    );
+    mockedAddDoc.mockResolvedValue({ id: "tx-transfer" });
+
+    const tx = await createTransaction("space-1", "u1", {
+      type: "transfer",
+      amountMinor: 15_000,
+      currency: "COP",
+      occurredAt: new Date("2026-08-13"),
+      sourceAccountId: "acc-origin",
+      destinationAccountId: "acc-dest",
+    });
+
+    const makeAccount = (overrides: Partial<Account>): Account => ({
+      id: "acc",
+      name: "Cuenta",
+      type: "cash",
+      currency: "COP",
+      openingBalanceMinor: 0,
+      includeInTotal: true,
+      sortOrder: 0,
+      createdBy: "u1",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      schemaVersion: 2,
+      ...overrides,
+    });
+    const accounts = [
+      makeAccount({ id: "acc-origin", openingBalanceMinor: 50_000 }),
+      makeAccount({ id: "acc-dest", openingBalanceMinor: 10_000 }),
+    ];
+
+    expect(calculateSpaceBalance(accounts, [tx])).toBe(60_000);
+  });
+
+  it("rechaza un monto inválido antes de escribir", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "income",
+        amountMinor: -1,
+        currency: "COP",
+        occurredAt: new Date(),
+        accountId: "acc-1",
+        categoryId: "cat-1",
+      })
+    ).rejects.toThrow(/Monto inválido/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un ingreso sin accountId/categoryId", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "income",
+        amountMinor: 10_000,
+        currency: "COP",
+        occurredAt: new Date(),
+      })
+    ).rejects.toThrow(/requiere accountId/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una transferencia con la misma cuenta de origen y destino", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "transfer",
+        amountMinor: 10_000,
+        currency: "COP",
+        occurredAt: new Date(),
+        sourceAccountId: "acc-1",
+        destinationAccountId: "acc-1",
+      })
+    ).rejects.toThrow(/cuentas distintas/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una categoría que no corresponde al tipo de transacción", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-1"));
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "income",
+        amountMinor: 10_000,
+        currency: "COP",
+        occurredAt: new Date(),
+        accountId: "acc-1",
+        categoryId: "cat-1",
+      })
+    ).rejects.toThrow(/no corresponde al tipo/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una cuenta archivada en un registro nuevo", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(archivedAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "income",
+        amountMinor: 10_000,
+        currency: "COP",
+        occurredAt: new Date(),
+        accountId: "acc-1",
+        categoryId: "cat-1",
+      })
+    ).rejects.toThrow(/archivada/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una moneda distinta a la del espacio", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      createTransaction("space-1", "u1", {
+        type: "income",
+        amountMinor: 10_000,
+        currency: "USD",
+        occurredAt: new Date(),
+        accountId: "acc-1",
+        categoryId: "cat-1",
+      })
+    ).rejects.toThrow(/Moneda inválida/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateTransaction", () => {
+  const existingIncome = (overrides: Record<string, unknown> = {}) => ({
+    id: "tx-1",
+    data: () => ({
+      type: "income",
+      status: "posted",
+      amountMinor: 10_000,
+      currency: "COP",
+      occurredAt: new Date("2026-08-01"),
+      accountId: "acc-1",
+      categoryId: "cat-1",
+      createdBy: "u1",
+      updatedBy: "u1",
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-01"),
+      schemaVersion: 2,
+      ...overrides,
+    }),
+  });
+
+  it("lanza si la transacción no existe", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => false });
+
+    await expect(updateTransaction("space-1", "tx-missing", "u1", { note: "x" })).rejects.toThrow(
+      "Transacción no encontrada: tx-missing"
+    );
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza cambiar el tipo de una transacción vinculada a una obligación", async () => {
+    mockedGetDoc.mockResolvedValue({
+      exists: () => true,
+      ...existingIncome({ billOccurrenceId: "occ-1" }),
+    });
+
+    await expect(
+      updateTransaction("space-1", "tx-1", "u1", { type: "expense" })
+    ).rejects.toThrow(/vinculada a una obligación/);
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("permite editar note sin tocar accountId aunque la cuenta ya esté archivada (selección conservada)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(archivedAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    const result = await updateTransaction("space-1", "tx-1", "u1", { note: "Nuevo detalle" });
+
+    expect(result.id).toBe("tx-1");
+    expect(mockedUpdateDoc).toHaveBeenCalledTimes(1);
+    const payload = mockedUpdateDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({ note: "Nuevo detalle" });
+  });
+
+  it("rechaza seleccionar explícitamente una cuenta archivada", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockImplementation((_spaceId: string, accountId: string) =>
+      Promise.resolve(
+        accountId === "acc-archived" ? archivedAccount(accountId) : activeAccount(accountId)
+      )
+    );
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-1"));
+
+    await expect(
+      updateTransaction("space-1", "tx-1", "u1", { accountId: "acc-archived" })
+    ).rejects.toThrow(/archivada/);
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("cambia de income a transfer soltando accountId/categoryId con deleteField", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockImplementation((_spaceId: string, accountId: string) =>
+      Promise.resolve(activeAccount(accountId))
+    );
+
+    const result = await updateTransaction("space-1", "tx-1", "u1", {
+      type: "transfer",
+      accountId: null,
+      categoryId: null,
+      sourceAccountId: "acc-origin",
+      destinationAccountId: "acc-dest",
+    });
+
+    expect(result.id).toBe("tx-1");
+    const payload = mockedUpdateDoc.mock.calls[0][1];
+    expect(payload.type).toBe("transfer");
+    expect(payload.accountId).toBe("__deleteField__");
+    expect(payload.categoryId).toBe("__deleteField__");
+    expect(payload.sourceAccountId).toBe("acc-origin");
+    expect(payload.destinationAccountId).toBe("acc-dest");
+    expect(deleteField).toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,192 @@
+import {
+  addDoc,
+  collection,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  updateDoc,
+} from "firebase/firestore";
+import { database } from "../../../database";
+import { CurrencyCode } from "../../../domain/money";
+import { stripUndefined } from "../../../services/helpers";
+import {
+  FinanceTransaction,
+  TransactionStatus,
+  TransactionType,
+} from "../../../models/FinanceTransaction";
+import {
+  assertTransactionTypeNotLocked,
+  TransactionCandidate,
+  TransactionInvariantContext,
+  validateTransactionInvariants,
+} from "../../../features/transactions/transactionInvariants";
+import { financeTransactionFromFirestore } from "../converters/financeTransaction";
+import { getAccount } from "./accountsRepository";
+import { getSpaceCategory } from "./spaceCategoriesRepository";
+import { getSpace } from "./spacesRepository";
+
+export interface NewTransactionInput {
+  type: TransactionType;
+  amountMinor: number;
+  currency: CurrencyCode;
+  occurredAt: Date;
+  accountId?: string;
+  sourceAccountId?: string;
+  destinationAccountId?: string;
+  categoryId?: string;
+  payee?: string;
+  note?: string;
+  costNature?: "fixed" | "variable";
+  billOccurrenceId?: string;
+  recurringOccurrenceId?: string;
+  paidByMemberId?: string;
+}
+
+// accountId/sourceAccountId/destinationAccountId/categoryId aceptan `null`
+// explícito para retirar el campo (vía `deleteField()`, no un literal
+// `null`) cuando un cambio de tipo deja de necesitarlo — p. ej. de
+// "transfer" a "expense" hay que soltar source/destination y agregar
+// accountId/categoryId. Omitir un campo conserva su valor actual, igual que
+// el resto de repositorios (`stripUndefined`).
+export interface TransactionUpdateInput {
+  type?: TransactionType;
+  amountMinor?: number;
+  currency?: CurrencyCode;
+  occurredAt?: Date;
+  accountId?: string | null;
+  sourceAccountId?: string | null;
+  destinationAccountId?: string | null;
+  categoryId?: string | null;
+  payee?: string;
+  note?: string;
+  costNature?: "fixed" | "variable";
+  status?: TransactionStatus;
+  paidByMemberId?: string;
+}
+
+const REFERENCE_FIELDS = [
+  "accountId",
+  "sourceAccountId",
+  "destinationAccountId",
+  "categoryId",
+] as const;
+
+const resolveReferences = async (spaceId: string, candidate: TransactionCandidate) => {
+  const [account, sourceAccount, destinationAccount, category] = await Promise.all([
+    candidate.accountId ? getAccount(spaceId, candidate.accountId) : null,
+    candidate.sourceAccountId ? getAccount(spaceId, candidate.sourceAccountId) : null,
+    candidate.destinationAccountId ? getAccount(spaceId, candidate.destinationAccountId) : null,
+    candidate.categoryId ? getSpaceCategory(spaceId, candidate.categoryId) : null,
+  ]);
+  return { account, sourceAccount, destinationAccount, category };
+};
+
+export const listTransactions = async (spaceId: string): Promise<FinanceTransaction[]> => {
+  const q = query(
+    collection(database, "spaces", spaceId, "transactions"),
+    orderBy("occurredAt", "desc")
+  );
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map(financeTransactionFromFirestore);
+};
+
+// Salida de la ficha S-05.4: mover dinero entre cuentas deja de contarse
+// como gasto o ingreso — `type: "transfer"` es un tipo de primera clase que
+// este repositorio ya sabe validar y escribir. Toda transacción nueva nace
+// "posted" (v1 no tiene borradores, mismo criterio que ADR-0009 fijó para la
+// migración); anular es una transición explícita vía `updateTransaction`.
+export const createTransaction = async (
+  spaceId: string,
+  uid: string,
+  input: NewTransactionInput
+): Promise<FinanceTransaction> => {
+  const space = await getSpace(spaceId);
+  const references = await resolveReferences(spaceId, input);
+
+  validateTransactionInvariants(input, { space, ...references });
+
+  const now = new Date();
+  const payload = stripUndefined({
+    ...input,
+    status: "posted" as TransactionStatus,
+    createdBy: uid,
+    updatedBy: uid,
+    createdAt: now,
+    updatedAt: now,
+    schemaVersion: 2 as const,
+  });
+
+  const docRef = await addDoc(
+    collection(database, "spaces", spaceId, "transactions"),
+    payload
+  );
+  return { id: docRef.id, ...payload } as FinanceTransaction;
+};
+
+export const updateTransaction = async (
+  spaceId: string,
+  transactionId: string,
+  uid: string,
+  patch: TransactionUpdateInput
+): Promise<{ id: string }> => {
+  const transactionRef = doc(database, "spaces", spaceId, "transactions", transactionId);
+  const snapshot = await getDoc(transactionRef);
+  if (!snapshot.exists()) {
+    throw new Error(`Transacción no encontrada: ${transactionId}`);
+  }
+  const existing = financeTransactionFromFirestore(snapshot);
+
+  const nextType = patch.type ?? existing.type;
+  assertTransactionTypeNotLocked(existing, nextType);
+
+  const resolveField = (
+    patchValue: string | null | undefined,
+    existingValue: string | undefined
+  ): string | undefined =>
+    patchValue === null ? undefined : patchValue !== undefined ? patchValue : existingValue;
+
+  const candidate: TransactionCandidate = {
+    type: nextType,
+    amountMinor: patch.amountMinor ?? existing.amountMinor,
+    currency: patch.currency ?? existing.currency,
+    accountId: resolveField(patch.accountId, existing.accountId),
+    sourceAccountId: resolveField(patch.sourceAccountId, existing.sourceAccountId),
+    destinationAccountId: resolveField(patch.destinationAccountId, existing.destinationAccountId),
+    categoryId: resolveField(patch.categoryId, existing.categoryId),
+  };
+
+  const space = await getSpace(spaceId);
+  const references = await resolveReferences(spaceId, candidate);
+  // Plan §9.1: "no seleccionar [una cuenta/categoría archivada] en registros
+  // nuevos" no alcanza a una referencia que ya estaba guardada y este patch
+  // no toca — solo se exige "no archivada" en los campos que el patch
+  // selecciona de nuevo.
+  const context: TransactionInvariantContext = {
+    space,
+    ...references,
+    newSelections: {
+      account: patch.accountId !== undefined,
+      sourceAccount: patch.sourceAccountId !== undefined,
+      destinationAccount: patch.destinationAccountId !== undefined,
+      category: patch.categoryId !== undefined,
+    },
+  };
+  validateTransactionInvariants(candidate, context);
+
+  const payload: Record<string, unknown> = stripUndefined({
+    ...patch,
+    updatedBy: uid,
+    updatedAt: new Date(),
+  });
+  REFERENCE_FIELDS.forEach((field) => {
+    if (patch[field] === null) {
+      payload[field] = deleteField();
+    }
+  });
+
+  await updateDoc(transactionRef, payload);
+  return { id: transactionId };
+};

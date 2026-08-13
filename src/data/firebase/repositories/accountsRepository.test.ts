@@ -11,6 +11,7 @@ import {
 import {
   createAccount,
   ensureUnassignedAccount,
+  getAccount,
   listAccounts,
   UNASSIGNED_ACCOUNT_ID,
   updateAccount,
@@ -80,6 +81,41 @@ describe("listAccounts", () => {
 
     expect(accounts).toHaveLength(1);
     expect(accounts[0].id).toBe("acc-1");
+  });
+});
+
+describe("getAccount", () => {
+  it("lanza si la cuenta no existe", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => false });
+
+    await expect(getAccount("space-1", "acc-missing")).rejects.toThrow(
+      "Cuenta no encontrada: acc-missing"
+    );
+  });
+
+  it("mapea la cuenta cuando existe", async () => {
+    const now = new Date();
+    mockedGetDoc.mockResolvedValue({
+      exists: () => true,
+      id: "acc-1",
+      data: () => ({
+        name: "Nequi",
+        type: "wallet",
+        currency: "COP",
+        openingBalanceMinor: 200000,
+        includeInTotal: true,
+        sortOrder: 1,
+        createdBy: "u1",
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 2,
+      }),
+    });
+
+    const account = await getAccount("space-1", "acc-1");
+
+    expect(account.id).toBe("acc-1");
+    expect(account.name).toBe("Nequi");
   });
 });
 

@@ -65,6 +65,18 @@ export const listAccounts = async (spaceId: string): Promise<Account[]> => {
   return snapshot.docs.map(accountFromFirestore);
 };
 
+// Primer lector puntual por id (a diferencia de `listAccounts`, que trae
+// todas): S-05.4 lo necesita para resolver la cuenta real referenciada por
+// una FinanceTransaction y validar sus invariantes (moneda, archivada) antes
+// de escribir.
+export const getAccount = async (spaceId: string, accountId: string): Promise<Account> => {
+  const snapshot = await getDoc(doc(database, "spaces", spaceId, "accounts", accountId));
+  if (!snapshot.exists()) {
+    throw new Error(`Cuenta no encontrada: ${accountId}`);
+  }
+  return accountFromFirestore(snapshot);
+};
+
 export const createAccount = async (
   spaceId: string,
   uid: string,
