@@ -5,12 +5,16 @@ import {
   doc,
   getDoc,
   getDocs,
+  orderBy,
   query,
+  startAfter,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import {
   createTransaction,
   listTransactions,
+  listTransactionsPage,
   updateTransaction,
 } from "./transactionsRepository";
 import { getAccount } from "./accountsRepository";
@@ -27,6 +31,9 @@ jest.mock("firebase/firestore", () => ({
   doc: jest.fn(() => ({ __type: "doc" })),
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(),
+  where: jest.fn(),
+  documentId: jest.fn(() => "__name__"),
+  startAfter: jest.fn(),
   addDoc: jest.fn(),
   getDoc: jest.fn(),
   getDocs: jest.fn(),
@@ -45,6 +52,9 @@ const mockedUpdateDoc = updateDoc as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedGetAccount = getAccount as jest.Mock;
 const mockedGetSpaceCategory = getSpaceCategory as jest.Mock;
+const mockedWhere = where as jest.Mock;
+const mockedOrderBy = orderBy as jest.Mock;
+const mockedStartAfter = startAfter as jest.Mock;
 
 const SPACE_COP = { id: "space-1", baseCurrency: "COP" };
 
@@ -61,6 +71,9 @@ beforeEach(() => {
   (collection as jest.Mock).mockClear();
   (doc as jest.Mock).mockClear();
   (query as jest.Mock).mockClear();
+  mockedWhere.mockClear();
+  mockedOrderBy.mockClear();
+  mockedStartAfter.mockClear();
   mockedAddDoc.mockReset();
   mockedGetDoc.mockReset();
   mockedGetDocs.mockReset();
@@ -111,6 +124,102 @@ describe("listTransactions", () => {
     const callWithLimit = (query as jest.Mock).mock.calls[1];
 
     expect(callWithLimit.length).toBeGreaterThan(callWithoutLimit.length);
+  });
+});
+
+describe("listTransactionsPage", () => {
+  const makeDocSnap = (id: string, occurredAt: Date) => ({
+    id,
+    data: () => ({
+      type: "expense",
+      status: "posted",
+      amountMinor: 10_000,
+      currency: "COP",
+      occurredAt,
+      accountId: "acc-1",
+      categoryId: "cat-1",
+      createdBy: "u1",
+      updatedBy: "u1",
+      createdAt: occurredAt,
+      updatedAt: occurredAt,
+      schemaVersion: 2,
+    }),
+  });
+
+  it("ordena por occurredAt desc con documentId() desc como desempate", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactionsPage("space-1", {}, 20);
+
+    expect(mockedOrderBy).toHaveBeenNthCalledWith(1, "occurredAt", "desc");
+    expect(mockedOrderBy).toHaveBeenNthCalledWith(2, "__name__", "desc");
+  });
+
+  it("filtra por cuenta, categoría y rango de fecha con `where`", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactionsPage(
+      "space-1",
+      {
+        accountId: "acc-1",
+        categoryId: "cat-1",
+        startAt: new Date("2026-08-01"),
+        endAt: new Date("2026-08-31"),
+      },
+      20
+    );
+
+    expect(mockedWhere).toHaveBeenCalledWith("accountId", "==", "acc-1");
+    expect(mockedWhere).toHaveBeenCalledWith("categoryId", "==", "cat-1");
+    expect(mockedWhere).toHaveBeenCalledWith("occurredAt", ">=", new Date("2026-08-01"));
+    expect(mockedWhere).toHaveBeenCalledWith("occurredAt", "<=", new Date("2026-08-31"));
+  });
+
+  it("sin filtros no agrega restricciones `where`", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactionsPage("space-1", {}, 20);
+
+    expect(mockedWhere).not.toHaveBeenCalled();
+  });
+
+  it("agrega startAfter con el cursor cuando se pasa uno", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+    const cursor = { occurredAt: new Date("2026-08-01"), id: "tx-9" };
+
+    await listTransactionsPage("space-1", {}, 20, cursor);
+
+    expect(mockedStartAfter).toHaveBeenCalledWith(cursor.occurredAt, cursor.id);
+  });
+
+  it("no llama startAfter sin cursor (primera página)", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactionsPage("space-1", {}, 20);
+
+    expect(mockedStartAfter).not.toHaveBeenCalled();
+  });
+
+  it("nextCursor es null cuando la página trae menos documentos que pageSize", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [makeDocSnap("tx-1", new Date("2026-08-01"))] });
+
+    const page = await listTransactionsPage("space-1", {}, 20);
+
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("nextCursor apunta al último documento cuando la página está llena", async () => {
+    const lastDate = new Date("2026-07-20");
+    const docs = [
+      makeDocSnap("tx-1", new Date("2026-08-01")),
+      makeDocSnap("tx-2", lastDate),
+    ];
+    mockedGetDocs.mockResolvedValue({ docs });
+
+    const page = await listTransactionsPage("space-1", {}, 2);
+
+    expect(page.nextCursor).toEqual({ occurredAt: lastDate, id: "tx-2" });
   });
 });
 

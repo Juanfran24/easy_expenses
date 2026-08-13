@@ -28,4 +28,27 @@ export const queryKeys = {
   // futura (S-05.6) pedirá el historial paginado con su propia key.
   transactions: (spaceId: string, limitCount?: number) =>
     ["space", spaceId, "transactions", limitCount ?? "all"] as const,
+  // S-05.6: lista paginada real, key propia (no reutiliza `transactions`
+  // arriba: ese `limitCount` es una cota simple sin filtros, esto es una
+  // consulta filtrada+paginada, forma distinta de cachear). El preset de
+  // periodo entra como string (no como Date), igual que accountId/categoryId
+  // — evita fechas nuevas por render que romperían la identidad de la key.
+  // Ambas siguen bajo el prefijo `["space", spaceId, "transactions"]`, así
+  // que `useCreateTransaction`/`useUpdateTransaction` (invalidan ese prefijo
+  // completo) también invalidan esta lista.
+  transactionsList: (
+    spaceId: string,
+    filter: { accountId?: string; categoryId?: string; period: string },
+    pageSize: number
+  ) =>
+    [
+      "space",
+      spaceId,
+      "transactions",
+      "list",
+      filter.accountId ?? "all",
+      filter.categoryId ?? "all",
+      filter.period,
+      pageSize,
+    ] as const,
 };

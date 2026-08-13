@@ -16,6 +16,7 @@ import { NavigatorScreenParams } from "@react-navigation/native";
 import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
 import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
+import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
@@ -64,6 +65,11 @@ export type RootStackParamList = {
     isEditing?: boolean;
     transaction?: SerializedFinanceTransaction;
   } | undefined;
+  // S-05.6: mismo criterio que CreateTransactionV2 arriba — pantalla v2
+  // registrada para probarla y navegar directo, pero sin enlazar desde la
+  // pestaña de Transacciones (esa sigue mostrando v1) hasta el cutover de
+  // S-05.8. `spaces/{spaceId}/transactions` todavía no tiene reglas propias.
+  TransactionsListV2: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -214,6 +220,20 @@ const RootStack = () => {
             headerTitleAlign: "center",
             headerTintColor: colors.textsAndIcons.main,
           };
+        }}
+      />
+      <Stack.Screen
+        name="TransactionsListV2"
+        component={TransactionsListV2}
+        options={{
+          headerStyle: {
+            backgroundColor: colors.backgrounds.light,
+          },
+          headerShadowVisible: false,
+          headerTitle: () => <Typography.H5.Regular>Movimientos</Typography.H5.Regular>,
+          headerLeft: () => <BackButtonHeader />,
+          headerTitleAlign: "center",
+          headerTintColor: colors.textsAndIcons.main,
         }}
       />
     </Stack.Navigator>

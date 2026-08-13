@@ -3,13 +3,16 @@ import {
   collection,
   deleteField,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit as firestoreLimit,
   orderBy,
   query,
   QueryConstraint,
+  startAfter,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
@@ -101,6 +104,66 @@ export const listTransactions = async (
   const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
   const snapshot = await getDocs(q);
   return snapshot.docs.map(financeTransactionFromFirestore);
+};
+
+// S-05.6: filtro por cuenta/categoría/rango de fecha para la lista paginada.
+// `accountId` solo compara contra el campo `accountId` (ingreso/gasto) — una
+// transferencia no lo tiene, usa `sourceAccountId`/`destinationAccountId` en
+// su lugar, así que filtrar por cuenta no trae transferencias que la
+// involucren. Documentado como pendiente del cierre de esta sesión, no
+// resuelto aquí: cubrir eso exigiría una consulta OR sobre tres campos
+// (accountId, sourceAccountId, destinationAccountId) con su propio juego de
+// índices, fuera del alcance `M` de la ficha.
+export interface TransactionsPageFilter {
+  accountId?: string;
+  categoryId?: string;
+  startAt?: Date;
+  endAt?: Date;
+}
+
+export interface TransactionsPageCursor {
+  occurredAt: Date;
+  id: string;
+}
+
+export interface TransactionsPage {
+  items: FinanceTransaction[];
+  nextCursor: TransactionsPageCursor | null;
+}
+
+// Paginación real por rangos de `occurredAt` (plan §15): a diferencia de
+// `listTransactions`/`limitCount` (S-05.5, cota simple para sugerencias
+// recientes), esta consulta pagina de verdad con cursor y no descarga el
+// historial completo. Ordena por `occurredAt desc` con `documentId() desc`
+// como desempate estable — sin el segundo campo, varias transacciones con el
+// mismo `occurredAt` exacto podrían repetirse o saltarse entre páginas.
+// Los índices compuestos que este filtro necesita están versionados en
+// `firestore.indexes.json` (no desplegados esta sesión).
+export const listTransactionsPage = async (
+  spaceId: string,
+  filter: TransactionsPageFilter = {},
+  pageSize: number,
+  cursor?: TransactionsPageCursor
+): Promise<TransactionsPage> => {
+  const constraints: QueryConstraint[] = [];
+  if (filter.accountId) constraints.push(where("accountId", "==", filter.accountId));
+  if (filter.categoryId) constraints.push(where("categoryId", "==", filter.categoryId));
+  if (filter.startAt) constraints.push(where("occurredAt", ">=", filter.startAt));
+  if (filter.endAt) constraints.push(where("occurredAt", "<=", filter.endAt));
+  constraints.push(orderBy("occurredAt", "desc"), orderBy(documentId(), "desc"));
+  if (cursor) constraints.push(startAfter(cursor.occurredAt, cursor.id));
+  constraints.push(firestoreLimit(pageSize));
+
+  const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
+  const snapshot = await getDocs(q);
+  const items = snapshot.docs.map(financeTransactionFromFirestore);
+  const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+  const nextCursor: TransactionsPageCursor | null =
+    lastDoc && items.length === pageSize
+      ? { occurredAt: items[items.length - 1].occurredAt, id: lastDoc.id }
+      : null;
+
+  return { items, nextCursor };
 };
 
 // Salida de la ficha S-05.4: mover dinero entre cuentas deja de contarse
