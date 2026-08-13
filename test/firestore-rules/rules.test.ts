@@ -31,6 +31,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 
 const PROJECT_ID = "easy-expenses-rules-test";
@@ -77,6 +78,72 @@ const seedAsOwner = async (
 ) =>
   testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), collectionName, id), data);
+  });
+
+// ---- S-04.6: fixtures del modelo v2 (spaces/members/accounts/spaceRefs) --
+const NOW = new Date("2026-08-13T00:00:00Z");
+
+const spaceDoc = (overrides: Record<string, unknown> = {}) => ({
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: "America/Bogota",
+  ownerId: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const memberDoc = (overrides: Record<string, unknown> = {}) => ({
+  role: "owner",
+  displayNameSnapshot: "Alice",
+  joinedAt: NOW,
+  ...overrides,
+});
+
+const spaceRefDoc = (overrides: Record<string, unknown> = {}) => ({
+  role: "owner",
+  ...overrides,
+});
+
+const accountDoc = (overrides: Record<string, unknown> = {}) => ({
+  name: "Nequi",
+  type: "wallet",
+  currency: "COP",
+  openingBalanceMinor: 0,
+  includeInTotal: true,
+  sortOrder: 0,
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
+// Replica, con reglas desactivadas, el resultado del batch real de
+// `ensurePersonalSpace` (spacesRepository.ts): espacio + membresía owner +
+// spaceRef, para pruebas que parten de "el espacio ya existe".
+const seedSpaceWithOwner = async (spaceId: string, ownerUid: string = ALICE) =>
+  testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "spaces", spaceId), spaceDoc({ ownerId: ownerUid }));
+    await setDoc(
+      doc(db, "spaces", spaceId, "members", ownerUid),
+      memberDoc({ displayNameSnapshot: ownerUid })
+    );
+    await setDoc(doc(db, "users", ownerUid, "spaceRefs", spaceId), spaceRefDoc());
+  });
+
+// Simula un miembro editor/viewer añadido por una invitación (PR-11, todavía
+// sin backend real) directamente con reglas desactivadas, para poder probar
+// hoy la matriz de roles completa del plan §10.1 sobre accounts.
+const addMember = async (spaceId: string, uid: string, role: "editor" | "viewer") =>
+  testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), "spaces", spaceId, "members", uid),
+      memberDoc({ role, displayNameSnapshot: uid })
+    );
   });
 
 describe("transactions", () => {
@@ -326,5 +393,186 @@ describe("payments", () => {
     );
     const snapshot = await assertSucceeds(getDocs(q));
     expect(snapshot.docs.map((d) => d.id).sort()).toEqual(["alice-1", "alice-2"]);
+  });
+});
+
+describe("spaces", () => {
+  test("un usuario no autenticado no puede leer ni escribir", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(getDoc(doc(anonDb(), "spaces", "space-1")));
+    await assertFails(
+      setDoc(doc(anonDb(), "spaces", "space-2"), spaceDoc({ ownerId: "anon" }))
+    );
+  });
+
+  test("bootstrap real: un usuario crea su espacio personal, su membresía owner y su spaceRef en un solo batch", async () => {
+    const db = aliceDb();
+    const batch = writeBatch(db);
+    batch.set(doc(db, "spaces", "space-1"), spaceDoc());
+    batch.set(doc(db, "spaces", "space-1", "members", ALICE), memberDoc());
+    batch.set(doc(db, "users", ALICE, "spaceRefs", "space-1"), spaceRefDoc());
+
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDoc(doc(aliceDb(), "spaces", "space-1")));
+  });
+
+  test("el dueño puede leer su espacio; un no miembro no puede aunque conozca el id", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertSucceeds(getDoc(doc(aliceDb(), "spaces", "space-1")));
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1")));
+  });
+
+  test("un espacio no se puede editar ni borrar (ADR-0005: baseCurrency/timezone inmutables, sin flujo de edición todavía)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      updateDoc(doc(aliceDb(), "spaces", "space-1"), { name: "Otro nombre" })
+    );
+    await assertFails(deleteDoc(doc(aliceDb(), "spaces", "space-1")));
+  });
+
+  test.each([
+    ["ownerId distinto del usuario autenticado", spaceDoc({ ownerId: BOB })],
+    ["type fuera del enum", spaceDoc({ type: "empresa" })],
+    ["baseCurrency no soportada", spaceDoc({ baseCurrency: "ARS" })],
+    ["falta un campo requerido (timezone)", (() => {
+      const { timezone: _timezone, ...rest } = spaceDoc();
+      return rest;
+    })()],
+    ["trae un campo no permitido", spaceDoc({ extra: true })],
+  ])("rechaza creación de espacio inválida: %s", async (_label, invalidDoc) => {
+    await assertFails(setDoc(doc(aliceDb(), "spaces", "space-bad"), invalidDoc));
+  });
+});
+
+describe("spaces/{spaceId}/members", () => {
+  test("un no miembro no puede leer la lista de miembros", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "members", ALICE)));
+  });
+
+  test("un usuario no puede auto-otorgarse el rol owner de un espacio ajeno ya existente", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "members", BOB),
+        memberDoc({ displayNameSnapshot: "Bob" })
+      )
+    );
+  });
+
+  test("nadie puede actualizar ni borrar un documento de miembro (roles y bajas son PR-11)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      updateDoc(doc(aliceDb(), "spaces", "space-1", "members", ALICE), { role: "editor" })
+    );
+    await assertFails(deleteDoc(doc(aliceDb(), "spaces", "space-1", "members", ALICE)));
+  });
+});
+
+describe("spaces/{spaceId}/accounts", () => {
+  test("el owner puede crear, leer y actualizar una cuenta; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "accounts", "acc-1");
+
+    await assertSucceeds(setDoc(ref, accountDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { archivedAt: new Date(), updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar cuentas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "accounts", "acc-1");
+
+    await assertSucceeds(setDoc(ref, accountDoc({ createdBy: BOB })));
+    await assertSucceeds(updateDoc(ref, { sortOrder: 1, updatedAt: new Date() }));
+  });
+
+  test("un viewer puede leer cuentas pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/accounts", "acc-1", accountDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "accounts", "acc-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "accounts", "acc-2"), accountDoc({ createdBy: BOB }))
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "accounts", "acc-1"), {
+        sortOrder: 1,
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir cuentas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/accounts", "acc-1", accountDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "accounts", "acc-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "accounts", "acc-2"), accountDoc({ createdBy: BOB }))
+    );
+  });
+
+  test("no se puede crear una cuenta a nombre de otro usuario (createdBy distinto del autenticado)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "accounts", "acc-1"),
+        accountDoc({ createdBy: BOB })
+      )
+    );
+  });
+
+  test.each([
+    ["type fuera del enum", accountDoc({ type: "credit" })],
+    ["moneda no soportada", accountDoc({ currency: "ARS" })],
+    ["openingBalanceMinor negativo", accountDoc({ openingBalanceMinor: -1 })],
+    ["openingBalanceMinor no entero", accountDoc({ openingBalanceMinor: 10.5 })],
+    ["sortOrder no entero", accountDoc({ sortOrder: 1.5 })],
+    ["trae un campo no permitido", accountDoc({ notes: "extra" })],
+  ])("rechaza creación de cuenta inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "accounts", "acc-bad"), invalidDoc)
+    );
+  });
+
+  test("el owner no puede cambiar type, currency, createdBy ni createdAt al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/accounts", "acc-1", accountDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "accounts", "acc-1");
+
+    await assertFails(updateDoc(ref, { type: "cash" }));
+    await assertFails(updateDoc(ref, { currency: "USD" }));
+    await assertFails(updateDoc(ref, { createdBy: BOB }));
+    await assertFails(updateDoc(ref, { createdAt: new Date() }));
+  });
+});
+
+describe("users/{uid}/spaceRefs", () => {
+  test("el dueño puede leer sus spaceRefs; otro usuario no puede", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertSucceeds(getDoc(doc(aliceDb(), "users", ALICE, "spaceRefs", "space-1")));
+    await assertFails(getDoc(doc(bobDb(), "users", ALICE, "spaceRefs", "space-1")));
+  });
+
+  test("no se puede crear un spaceRef propio apuntando a un espacio ajeno ya existente", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(bobDb(), "users", BOB, "spaceRefs", "space-1"), spaceRefDoc())
+    );
+  });
+
+  test("no se puede editar ni borrar un spaceRef", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      updateDoc(doc(aliceDb(), "users", ALICE, "spaceRefs", "space-1"), { role: "editor" })
+    );
+    await assertFails(deleteDoc(doc(aliceDb(), "users", ALICE, "spaceRefs", "space-1")));
   });
 });

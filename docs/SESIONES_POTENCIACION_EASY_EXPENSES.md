@@ -1185,10 +1185,37 @@ Siguiente sesión: **S-04.5 — Selector de balances y vista de saldos**, el sel
 
 Siguiente sesión: **S-04.6 — Reglas e índices v2** 🔐, porque cierra el PR-04: adapta `firestore.rules`/`firestore.indexes.json` a `spaces`, `members`, `accounts` y `categories` (la estructura que S-04.3/S-04.4 ya escriben sin reglas propias todavía) antes de que el modelo v2 reciba tráfico real; requiere mi autorización explícita para desplegar a staging.
 
-### S-04.6 — Reglas e índices v2 🔐 · `M`
+### S-04.6 — Reglas e índices v2 🔐 · `M` (reglas y tests cerrados 2026-08-13; despliegue a staging pendiente de autorización)
 - **Entrada**: adaptar `firestore.rules` e `firestore.indexes.json` a la estructura del §10 para `spaces`, `members`, `accounts` y `categories`: lectura de membresía por `spaceId`, verificación de rol, `keys().hasOnly(...)`, protección de `createdBy` y timestamps, e imposibilidad de que el cliente se otorgue rol owner. Pruebas por rol.
 - **Salida**: el modelo v2 nace protegido, no se protege después.
 - **Cierre**: tests de reglas verdes para owner/editor/viewer y no miembro; desplegado a staging, no a producción.
+
+**Corrección de alcance frente a la entrada de la ficha**: la entrada original lista "categories" entre las colecciones a proteger, pero ADR-0006 (S-04.0, 2026-08-12) ya fijó que la migración de categorías a `spaces/{spaceId}/categories` es alcance de PR-05 — esa subcolección no existe todavía, ni tiene converter ni repositorio. La colección legado `categories` (raíz, por `userId`) sigue siendo la real y ya está protegida desde S-03.2. Se corrige aquí: esta sesión cubre `spaces`, `spaces/{spaceId}/members`, `spaces/{spaceId}/accounts` y `users/{uid}/spaceRefs`; `categories` v2 queda pendiente para cuando S-05.x la migre.
+
+**Acciones realizadas**:
+
+1. **`firestore.rules`**: añadidas reglas para las cuatro rutas reales de PR-04 (`spaces/{spaceId}`, `spaces/{spaceId}/members/{uid}`, `spaces/{spaceId}/accounts/{accountId}`, `users/{uid}/spaceRefs/{spaceId}`), siguiendo el mismo estilo que las reglas v1 existentes (`keys().hasOnly(...)`/`hasAll(...)`, `diff().affectedKeys()` en updates, enums explícitos por campo).
+2. **"Imposibilidad de que el cliente se otorgue rol owner" (plan §10.1), resuelto sin depender de visibilidad entre escrituras del mismo batch**: `get()`/`exists()` en las reglas de Firestore reflejan el estado de la base **antes** de la petición completa, incluso dentro de un mismo `writeBatch` — no ven escrituras hermanas todavía no confirmadas. Por eso `spaces/{spaceId}/members/{uid}` y `users/{uid}/spaceRefs/{spaceId}` no validan el `create` de rol `owner` comparando contra el documento del espacio (que sería una escritura hermana en el mismo batch y devolvería "no existe"), sino con `!exists(spaces/{spaceId})`: un usuario solo puede autodeclararse owner de un espacio que **no existía antes de esta petición** — exactamente "acabo de crear este espacio", nunca "me uno como owner a uno ajeno ya existente". **Verificado empíricamente contra el emulador real, no solo razonado**: el test "bootstrap real: un usuario crea su espacio personal, su membresía owner y su spaceRef en un solo batch" replica el `writeBatch` exacto de `ensurePersonalSpace` (spacesRepository.ts) y pasa; el test "un usuario no puede auto-otorgarse el rol owner de un espacio ajeno ya existente" prueba el caso contrario y se rechaza.
+3. **Matriz de roles del §10.1 aplicada a `accounts`** (único recurso con escritura real hoy más allá de la membresía inicial): owner/editor pueden crear y actualizar cuentas, viewer solo lee, no-miembro no accede a nada — probado con un helper `addMember(spaceId, uid, role)` que siembra un miembro editor/viewer con reglas desactivadas (simula lo que PR-11/invitaciones producirá; hoy no existe ningún flujo real que cree esos roles, así que la matriz completa se prueba por adelantado sin esperar a que exista ese backend).
+4. **Sin cambios en `firestore.indexes.json`**: se revisaron todas las queries reales contra las colecciones nuevas (`accountsRepository.listAccounts` hace `orderBy("sortOrder")` de un solo campo sobre `spaces/{spaceId}/accounts`; `spacesRepository.listUserSpaceRefs` no filtra ni ordena) — ninguna necesita índice compuesto todavía. Documentado aquí para que no se lea como un olvido: los índices compuestos llegan cuando PR-05/06 introduzcan queries con varios `where`/`orderBy` sobre `transactions`/`bills`.
+5. **Espacios no editables ni borrables por ahora** (`allow update, delete: if false` en `spaces/{spaceId}`): ADR-0005 fija `baseCurrency`/`timezone` como inmutables, y no existe ningún flujo cliente que edite `name`/`type` todavía. Abrir edición parcial (solo `name`) o el flujo de borrado controlado es PR-11 (S-11.1), no esta sesión.
+6. **Miembros sin `update`/`delete`** (cambiar de rol, expulsar, transferir propiedad): son PR-11 (S-11.1 rol y matriz completa, S-11.2 invitaciones). Hoy solo existe la creación del primer owner al bootstrapear un espacio.
+7. **Suite ampliada**: [test/firestore-rules/rules.test.ts](../test/firestore-rules/rules.test.ts) — 27 pruebas nuevas (54 en total, desde 27) en cuatro `describe` nuevos (`spaces`, `spaces/{spaceId}/members`, `spaces/{spaceId}/accounts`, `users/{uid}/spaceRefs`), con fixtures/helpers reutilizables (`seedSpaceWithOwner`, `addMember`) siguiendo el mismo patrón que `seedAsOwner` ya establecido en S-03.2.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **48 suites / 262 pruebas** (sin cambios de conteo: esta sesión no toca `src/**`). Un fallo intermitente por timeout en `Configuration/index.test.tsx` en una corrida aislada, reproducido como flaky (verde en la corrida completa siguiente, sin relación con los archivos tocados esta sesión) — mismo patrón ya documentado en S-04.2 ("worker process failed to exit gracefully").
+4. `npm run test:rules` → verde, **54 pruebas** (27 previas + 27 nuevas), incluida la prueba del batch real de bootstrap contra el emulador.
+5. `npx expo export --platform android` → bundle sin errores (`index-*.hbc`, 6.3 MB).
+
+**Riesgos y pendientes**:
+
+1. **Despliegue a staging NO ejecutado todavía**: la compuerta 🔐 y la instrucción permanente del usuario exigen autorización explícita antes de cualquier `firebase deploy` de reglas/índices, incluso a staging. Reglas y pruebas están listas y verdes localmente contra el emulador; falta el paso `firebase deploy --only firestore:rules,firestore:indexes --project staging` (o equivalente), pendiente de que el usuario lo autorice. Producción no se toca en ningún caso.
+2. **`categories` v2 fuera de esta ficha** (ver corrección de alcance arriba): cuando S-05.x migre categorías a `spaces/{spaceId}/categories`, esa subcolección necesitará sus propias reglas — no cubiertas aquí.
+3. **`spaces/{spaceId}` sin `update`**: si una sesión futura antes de PR-11 necesita editar `name` (p. ej. renombrar el espacio personal desde Configuración), esta regla lo bloqueará — deliberado, documentado para que no sorprenda.
+4. **Reglas de `transactions`/`bills`/`budgets`/`goals` v2 siguen sin existir**: esta sesión solo cierra PR-04 (`spaces`/`members`/`accounts`); cada colección nueva de PR-05 en adelante trae su propio endurecimiento en su propia sesión, como ya advertía el comentario de cabecera de `firestore.rules` desde S-03.2.
 
 ---
 

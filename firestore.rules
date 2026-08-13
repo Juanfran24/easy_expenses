@@ -10,9 +10,11 @@ rules_version = '2';
 // src/test/firestore-rules/rules.test.ts (Firebase Emulator Suite,
 // @firebase/rules-unit-testing).
 //
-// Lo que sigue sin cubrir a propósito, porque no es el esquema actual:
-// Money/Account/Space (PR-04 en adelante) traen su propio endurecimiento en
-// S-04.6.
+// S-04.6 añade el modelo v2 (spaces/members/accounts/spaceRefs, plan §10).
+// `categories` v2 (spaces/{spaceId}/categories) queda fuera a propósito:
+// ADR-0006 (S-04.0) fija que la migración de categorías es PR-05 — la
+// colección legado `categories` de arriba sigue siendo la real hasta
+// entonces, ya protegida desde S-03.2.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -33,6 +35,19 @@ service cloud.firestore {
 
     function isTimestampOrNull(value) {
       return value == null || value is timestamp;
+    }
+
+    // ---- v2: spaces / members / accounts (plan §10, §10.1) -----------
+    function memberDoc(spaceId) {
+      return /databases/$(database)/documents/spaces/$(spaceId)/members/$(request.auth.uid);
+    }
+
+    function isSpaceMember(spaceId) {
+      return isSignedIn() && exists(memberDoc(spaceId));
+    }
+
+    function isSpaceEditorOrOwner(spaceId) {
+      return isSpaceMember(spaceId) && get(memberDoc(spaceId)).data.role in ['owner', 'editor'];
     }
 
     match /{document=**} {
@@ -186,6 +201,145 @@ service cloud.firestore {
       allow create: if isSignedIn() && ownsIncoming() && paymentCreateValid();
       allow update: if ownsExisting() && paymentUpdateValid();
       allow delete: if ownsExisting();
+    }
+
+    // ---- spaces ------------------------------------------------------
+    // Solo `ensurePersonalSpace` (spacesRepository.ts) crea espacios hoy;
+    // `type` real es siempre "personal" en v1, pero el enum ya cubre
+    // household/group para no romper cuando PR-11 los habilite. Sin
+    // `allow update`: ADR-0005 fija baseCurrency/timezone como inmutables y
+    // no existe todavía ningún flujo que edite name/type — abrirlo es
+    // trabajo de PR-11 (S-11.1), no de esta sesión.
+    function spaceCreateValid() {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasOnly(
+          ['name', 'type', 'baseCurrency', 'timezone', 'ownerId', 'createdAt', 'updatedAt', 'schemaVersion']
+        )
+        && keys.hasAll(
+          ['name', 'type', 'baseCurrency', 'timezone', 'ownerId', 'createdAt', 'updatedAt', 'schemaVersion']
+        )
+        && data.name is string && data.name.size() > 0
+        && data.type in ['personal', 'household', 'group']
+        // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+        && data.baseCurrency in ['COP', 'USD', 'EUR']
+        && data.timezone is string && data.timezone.size() > 0
+        && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion == 2;
+    }
+
+    match /spaces/{spaceId} {
+      allow read: if isSpaceMember(spaceId);
+      allow create: if isSignedIn() && spaceCreateValid();
+      allow update: if false;
+      allow delete: if false;
+
+      // ---- spaces/{spaceId}/members ----------------------------------
+      // Un miembro solo puede crear SU PROPIO documento, con role "owner",
+      // y solo cuando el espacio todavía no existía antes de esta petición
+      // (`!exists`, evaluado contra el estado anterior a la escritura —
+      // válido incluso dentro del mismo batch atómico que crea `spaces/
+      // {spaceId}`, que es exactamente el batch real de
+      // `ensurePersonalSpace`). Así se cumple "imposibilidad de que el
+      // cliente se otorgue rol owner" (plan §10.1): un usuario no puede
+      // escribirse a sí mismo como owner de un espacio AJENO ya existente,
+      // solo puede reclamar la propiedad de uno que él mismo acaba de
+      // crear. Invitar editor/viewer y cambiar de rol es PR-11
+      // (S-11.1/S-11.2) — de momento cualquier otro create/update/delete
+      // se rechaza.
+      function memberCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(['role', 'displayNameSnapshot', 'joinedAt', 'invitedBy'])
+          && keys.hasAll(['role', 'displayNameSnapshot', 'joinedAt'])
+          && data.role in ['owner', 'editor', 'viewer']
+          && data.displayNameSnapshot is string && data.displayNameSnapshot.size() > 0
+          && data.joinedAt is timestamp
+          && (!('invitedBy' in keys) || (data.invitedBy is string && data.invitedBy.size() > 0));
+      }
+
+      match /members/{uid} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if request.auth.uid == uid
+          && request.resource.data.role == 'owner'
+          && !exists(/databases/$(database)/documents/spaces/$(spaceId))
+          && memberCreateValid();
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/accounts ---------------------------------
+      // accountsRepository.ts es la única escritura real hoy: createAccount
+      // manda las claves de `accountCreateValid` exactas (createdBy =
+      // uid autenticado); updateAccount manda un patch parcial + updatedAt.
+      // Sin `allow delete`: las cuentas se archivan (`archivedAt`), nunca se
+      // borran (plan §9.1).
+      function accountCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'type', 'currency', 'openingBalanceMinor', 'includeInTotal',
+             'sortOrder', 'color', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'type', 'currency', 'openingBalanceMinor', 'includeInTotal',
+             'sortOrder', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.name is string && data.name.size() > 0
+          && data.type in ['cash', 'checking', 'savings', 'wallet']
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.openingBalanceMinor is int && data.openingBalanceMinor >= 0
+          && data.includeInTotal is bool
+          && data.sortOrder is int
+          && (!('color' in keys) || (data.color is string && data.color.size() > 0))
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function accountUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'color', 'openingBalanceMinor', 'includeInTotal', 'sortOrder', 'archivedAt', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('openingBalanceMinor' in changed) || (data.openingBalanceMinor is int && data.openingBalanceMinor >= 0))
+          && (!('includeInTotal' in changed) || data.includeInTotal is bool)
+          && (!('sortOrder' in changed) || data.sortOrder is int)
+          && (!('archivedAt' in changed) || isTimestampOrNull(data.archivedAt));
+      }
+
+      match /accounts/{accountId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && accountCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && accountUpdateValid();
+        allow delete: if false;
+      }
+    }
+
+    // ---- users/{uid}/spaceRefs -----------------------------------------
+    // Índice denormalizado (plan §10) que solo lista espacios; nunca se lee
+    // como fuente de autorización (esa es `members/{uid}`). Mismo criterio
+    // que el `create` de members: solo se puede autoescribir "owner" de un
+    // espacio que no existía antes de esta petición — un usuario no puede
+    // fabricarse una entrada apuntando a un espacio ajeno ya existente.
+    // Aceptar invitaciones (roles editor/viewer sobre espacios existentes)
+    // es PR-11.
+    match /users/{uid}/spaceRefs/{spaceId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['role'])
+        && request.resource.data.role == 'owner'
+        && !exists(/databases/$(database)/documents/spaces/$(spaceId));
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }
