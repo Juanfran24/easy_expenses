@@ -1185,7 +1185,7 @@ Siguiente sesión: **S-04.5 — Selector de balances y vista de saldos**, el sel
 
 Siguiente sesión: **S-04.6 — Reglas e índices v2** 🔐, porque cierra el PR-04: adapta `firestore.rules`/`firestore.indexes.json` a `spaces`, `members`, `accounts` y `categories` (la estructura que S-04.3/S-04.4 ya escriben sin reglas propias todavía) antes de que el modelo v2 reciba tráfico real; requiere mi autorización explícita para desplegar a staging.
 
-### S-04.6 — Reglas e índices v2 🔐 · `M` (reglas y tests cerrados 2026-08-13; despliegue a staging pendiente de autorización)
+### S-04.6 — Reglas e índices v2 🔐 · `M` (ejecutada 2026-08-13)
 - **Entrada**: adaptar `firestore.rules` e `firestore.indexes.json` a la estructura del §10 para `spaces`, `members`, `accounts` y `categories`: lectura de membresía por `spaceId`, verificación de rol, `keys().hasOnly(...)`, protección de `createdBy` y timestamps, e imposibilidad de que el cliente se otorgue rol owner. Pruebas por rol.
 - **Salida**: el modelo v2 nace protegido, no se protege después.
 - **Cierre**: tests de reglas verdes para owner/editor/viewer y no miembro; desplegado a staging, no a producción.
@@ -1210,12 +1210,15 @@ Siguiente sesión: **S-04.6 — Reglas e índices v2** 🔐, porque cierra el PR
 4. `npm run test:rules` → verde, **54 pruebas** (27 previas + 27 nuevas), incluida la prueba del batch real de bootstrap contra el emulador.
 5. `npx expo export --platform android` → bundle sin errores (`index-*.hbc`, 6.3 MB).
 
+**Despliegue**: autorizado explícitamente por el usuario y ejecutado — `npx firebase deploy --only firestore:rules,firestore:indexes --project staging` contra `easy-expenses-staging` (alias `staging` en `.firebaserc`, distinto de `default`/`easy-expenses-api`). Salida de la CLI: `cloud.firestore: rules file firestore.rules compiled successfully`, `firestore: deployed indexes ... successfully`, `firestore: released rules firestore.rules to cloud.firestore`, `Deploy complete!`. Producción (`easy-expenses-api`) no se tocó.
+
 **Riesgos y pendientes**:
 
-1. **Despliegue a staging NO ejecutado todavía**: la compuerta 🔐 y la instrucción permanente del usuario exigen autorización explícita antes de cualquier `firebase deploy` de reglas/índices, incluso a staging. Reglas y pruebas están listas y verdes localmente contra el emulador; falta el paso `firebase deploy --only firestore:rules,firestore:indexes --project staging` (o equivalente), pendiente de que el usuario lo autorice. Producción no se toca en ningún caso.
-2. **`categories` v2 fuera de esta ficha** (ver corrección de alcance arriba): cuando S-05.x migre categorías a `spaces/{spaceId}/categories`, esa subcolección necesitará sus propias reglas — no cubiertas aquí.
-3. **`spaces/{spaceId}` sin `update`**: si una sesión futura antes de PR-11 necesita editar `name` (p. ej. renombrar el espacio personal desde Configuración), esta regla lo bloqueará — deliberado, documentado para que no sorprenda.
-4. **Reglas de `transactions`/`bills`/`budgets`/`goals` v2 siguen sin existir**: esta sesión solo cierra PR-04 (`spaces`/`members`/`accounts`); cada colección nueva de PR-05 en adelante trae su propio endurecimiento en su propia sesión, como ya advertía el comentario de cabecera de `firestore.rules` desde S-03.2.
+1. **`categories` v2 fuera de esta ficha** (ver corrección de alcance arriba): cuando S-05.x migre categorías a `spaces/{spaceId}/categories`, esa subcolección necesitará sus propias reglas — no cubiertas aquí.
+2. **`spaces/{spaceId}` sin `update`**: si una sesión futura antes de PR-11 necesita editar `name` (p. ej. renombrar el espacio personal desde Configuración), esta regla lo bloqueará — deliberado, documentado para que no sorprenda.
+3. **Reglas de `transactions`/`bills`/`budgets`/`goals` v2 siguen sin existir**: esta sesión solo cierra PR-04 (`spaces`/`members`/`accounts`); cada colección nueva de PR-05 en adelante trae su propio endurecimiento en su propia sesión, como ya advertía el comentario de cabecera de `firestore.rules` desde S-03.2.
+
+**PR-04 cerrado.** Siguiente sesión: **S-05.1 — Fixtures y `dry-run` de migración**, primera sesión de PR-05 (el de mayor riesgo del plan) — fixtures del esquema legado y un script de migración en modo `dry-run` que reporte sin escribir nada, antes de tocar cualquier dato real.
 
 ---
 
