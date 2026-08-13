@@ -142,3 +142,38 @@ dejó de soportar Java 8). Verificado en esta máquina de desarrollo:
 5. El emulador de Firestore no persiste datos entre reinicios salvo que se use
    `--export-on-exit`/`--import` (no configurado todavía; cada sesión local
    arranca con datos vacíos).
+
+## 6. Scripts de migración (Admin SDK, S-05.1)
+
+`scripts/migration/` es la única parte del repo que usa **Firebase Admin
+SDK** en vez del SDK cliente ([[0007-admin-sdk-y-migrationruns-para-migracion]]):
+necesita leer las colecciones legado de *todos* los usuarios a la vez
+(`transactions`/`payments`/`categories` completas), algo que el SDK cliente
+no puede hacer porque las Security Rules limitan cada usuario a sus propios
+documentos. Vive fuera de `src/` a propósito — Admin SDK usa APIs de Node
+que no existen en Hermes/React Native, y nada bajo `src/` lo importa.
+
+- **Contra el emulador**: con `npm run emulators` corriendo en otra
+  terminal, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:dry-run`.
+  No hace falta ninguna credencial: el Admin SDK detecta la variable y
+  enruta al emulador sin pedir un token real. `npm run test:migration`
+  hace esto mismo de forma automática (levanta el emulador, siembra
+  fixtures, corre las pruebas, lo apaga) — no requiere pasos manuales.
+- **Contra staging o producción**: hace falta un *service account* con
+  acceso al proyecto (Firebase Console → Configuración del proyecto →
+  Cuentas de servicio → Generar nueva clave privada). Guardar el JSON
+  **fuera del repo** (o en una ruta ya cubierta por `.gitignore`, ver
+  `*serviceAccountKey*.json`) y exportar:
+  ```
+  GOOGLE_APPLICATION_CREDENTIALS=/ruta/al/service-account.json
+  MIGRATION_PROJECT_ID=easy-expenses-staging
+  npm run migration:dry-run
+  ```
+  Sin `GOOGLE_APPLICATION_CREDENTIALS` el script se niega a correr fuera
+  del emulador — no hay forma de que use accidentalmente las credenciales
+  del `.env` de la app (que hoy apunta a producción, `easy-expenses-api`;
+  ver sección 3).
+- El dry-run (`mode: "dry-run"`) nunca escribe en Firestore — ni a las
+  colecciones legado, ni al árbol v2, ni a `migrationRuns`. El informe
+  completo se guarda como JSON local en `migration-reports/` (ignorado por
+  git) y un resumen se imprime en consola.

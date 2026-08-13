@@ -41,5 +41,11 @@ firestore-debug.log
 ui-debug.log
 .firebase/
 
+# Migración (S-05.1): informes locales del dry-run y credenciales de
+# service account del Admin SDK — nunca versionados.
+migration-reports/
+*serviceAccountKey*.json
+*service-account*.json
+
 app-example
 android

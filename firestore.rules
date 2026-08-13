@@ -15,6 +15,12 @@ rules_version = '2';
 // ADR-0006 (S-04.0) fija que la migración de categorías es PR-05 — la
 // colección legado `categories` de arriba sigue siendo la real hasta
 // entonces, ya protegida desde S-03.2.
+//
+// `migrationRuns/{runId}` (plan §10/§12.1, S-05.1) NO tiene bloque `match`
+// propio a propósito: cae en el deny-by-default de `{document=**}` de abajo
+// y así se queda. Solo el Admin SDK (scripts/migration, ADR-0007) escribe
+// ahí, y el Admin SDK ignora las reglas por diseño — ningún cliente debe
+// poder leer ni escribir esta colección jamás.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
