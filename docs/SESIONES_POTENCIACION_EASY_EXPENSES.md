@@ -1155,10 +1155,35 @@ Siguiente sesión: **S-04.4 — CRUD de cuentas**, que introduce `Account` (cash
 
 Siguiente sesión: **S-04.5 — Selector de balances y vista de saldos**, el selector puro de balance por cuenta y total del espacio (plan §9.1) que por fin usa `Account.openingBalanceMinor` como punto de partida.
 
-### S-04.5 — Selector de balances y vista de saldos · `M`
+### S-04.5 — Selector de balances y vista de saldos · `M` (ejecutada 2026-08-13)
 - **Entrada**: selector puro que calcula el balance según la fórmula del §9.1 (saldo inicial + ingresos publicados − gastos publicados + transferencias recibidas − transferencias enviadas), excluyendo ocurrencias pendientes, obligaciones no pagadas y transacciones anuladas; saldo por cuenta y total del espacio; historial filtrado por cuenta.
 - **Salida**: "saldo" deja de ser ingreso histórico menos gasto histórico.
 - **Cierre**: pruebas de balance con ingreso, gasto, transferencia y anulación; no se suman monedas distintas; la acción "Transferir" queda enlazada pero se habilita en S-05.4.
+
+**Acciones realizadas**:
+
+1. **Modelo**: [src/models/FinanceTransaction.ts](../src/models/FinanceTransaction.ts) — `TransactionType`, `TransactionStatus` y `FinanceTransaction` tal como el plan §9, sin variación. **Decisión de diseño explícita**: el repositorio, converter y pantallas de `FinanceTransaction` son alcance de S-05.x (PR-05, todavía no arrancado); esta ficha solo necesitaba un tipo de entrada real para el selector puro. Se optó por declarar ya el modelo completo del plan en vez de un tipo ad hoc reducido a los campos que el selector usa, para no crear una segunda forma que S-05.4 tuviera que reconciliar con la real — mismo criterio que ya se usó con `Account` (declarado sin filas de UI todavía en sesiones previas). No trae converter ni repositorio: no hay colección `transactions` v2 en Firestore todavía, ni la habrá hasta S-05.x.
+2. **Selector puro**: [src/features/accounts/balanceSelector.ts](../src/features/accounts/balanceSelector.ts) (+ [.test.ts](../src/features/accounts/balanceSelector.test.ts), 14 casos) — `calculateAccountBalance(account, transactions)` aplica la fórmula del §9.1 exacta: solo cuenta transacciones `status: "posted"` (pendientes y anuladas quedan fuera) y solo las de la misma moneda que la cuenta (`no se suman monedas distintas`, un caso de prueba dedicado); `income`/`expense` afectan `accountId`, `transfer` resta de `sourceAccountId` y suma en `destinationAccountId`. `calculateSpaceBalance(accounts, transactions)` suma `calculateAccountBalance` de las cuentas no archivadas con `includeInTotal: true`, y tiene su propio caso de prueba verificando que una transferencia entre dos cuentas del espacio no cambia el total (el patrimonio no se mueve, solo cambia de cuenta). `transactionsForAccount(transactions, accountId)` filtra el "historial filtrado por cuenta" del §9.1 — incluye una transferencia en el historial de ambas cuentas involucradas — y ordena por `occurredAt` descendente.
+3. **Sin obligaciones no pagadas que filtrar explícitamente**: el selector no necesita lógica adicional para "excluir obligaciones no pagadas" porque, por diseño del modelo (§9), una obligación (`BillOccurrence`) solo genera una `FinanceTransaction` cuando se marca pagada (S-06.5); una obligación pendiente simplemente no tiene transacción vinculada todavía, así que no hay nada que filtrar a este nivel. Documentado aquí para que no se lea como un punto de la entrada sin resolver.
+4. **Exportado** desde [features/accounts/index.ts](../src/features/accounts/index.ts) junto al resto de helpers de cuentas.
+5. **Sin consumidor de UI todavía, decisión explícita**: no se tocó la pantalla `Accounts` más allá de actualizar el comentario que S-04.4 dejó apuntando aquí ([Accounts/index.tsx](../src/screens/Configuration/Accounts/index.tsx)). Razón: sin transacciones v2 reales (PR-05 no ha arrancado), la única entrada disponible para el selector sería un arreglo vacío — el resultado sería siempre idéntico al `openingBalanceMinor` que la fila ya muestra como "Saldo inicial", así que pintarlo como "Saldo" sería redundante y, peor, leería como un balance real cuando no lo es. Mismo patrón que `domain/money` (S-04.1) y `selectableAccounts` (S-04.4): selector puro, probado, listo para su consumidor real. No se añadió ninguna acción "Transferir" enlazada por la prohibición explícita de "no dejes botones sin acción" — un botón sin destino funcional habría violado esa regla; la UI de transferencias llega con S-05.4/S-05.5.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **48 suites / 262 pruebas** (248 previas + 14 nuevas de `balanceSelector.test.ts`).
+4. `npm run test:rules` → verde, **27 pruebas** (sin cambios en reglas esta sesión, colección `transactions` v2 no existe todavía).
+5. `npx expo export --platform android` → bundle sin errores (`index-*.hbc`, 6.3 MB).
+
+**Riesgos y pendientes**:
+
+1. **Sin evidencia visual §12.3 en esta ficha**: no lleva 🎨, no se tocó ninguna pantalla más allá de un comentario explicativo.
+2. **`calculateSpaceBalance` asume que todas las cuentas y transacciones de la lista pertenecen al mismo espacio**: no valida `spaceId` porque el modelo `Account`/`FinanceTransaction` no lo trae como campo propio (vive implícito en la ruta `spaces/{spaceId}/...`); quien llame al selector es responsable de pasarle solo los datos de un espacio. Documentado como límite conocido, mismo criterio que ya aplica a `useAccounts(spaceId)`.
+3. **Sigue sin haber consumidor real**: `calculateAccountBalance`/`calculateSpaceBalance`/`transactionsForAccount` no se usan desde ninguna pantalla todavía. El primer consumidor real llega con S-05.x (transacciones v2 persistidas) y, más adelante, con la UI pulida de cuentas (U-04.5).
+4. **`FinanceTransaction` declarado sin repositorio ni converter**: cualquier intento de persistir un documento con esta forma hoy no tiene puerta de escritura (ni reglas de Firestore, que S-04.6 tampoco cubre para `transactions` — ver su propia ficha). Es solo un tipo TypeScript hasta S-05.x.
+
+Siguiente sesión: **S-04.6 — Reglas e índices v2** 🔐, porque cierra el PR-04: adapta `firestore.rules`/`firestore.indexes.json` a `spaces`, `members`, `accounts` y `categories` (la estructura que S-04.3/S-04.4 ya escriben sin reglas propias todavía) antes de que el modelo v2 reciba tráfico real; requiere mi autorización explícita para desplegar a staging.
 
 ### S-04.6 — Reglas e índices v2 🔐 · `M`
 - **Entrada**: adaptar `firestore.rules` e `firestore.indexes.json` a la estructura del §10 para `spaces`, `members`, `accounts` y `categories`: lectura de membresía por `spaceId`, verificación de rol, `keys().hasOnly(...)`, protección de `createdBy` y timestamps, e imposibilidad de que el cliente se otorgue rol owner. Pruebas por rol.

@@ -33,12 +33,14 @@ const ACCOUNT_TYPE_ICONS: Record<Account["type"], MaterialIconName> = {
   wallet: "account-balance-wallet",
 };
 
-// anexo §8.1/plan §9: listado + archivar (nunca eliminar). "Saldo por
-// cuenta y total del espacio", "historial filtrado por cuenta" y
-// "Transferir" quedan fuera a propósito — dependen del selector de balance
-// real (S-04.5) y de transacciones v2 (PR-05), que todavía no existen; lo
-// único real hoy es el saldo INICIAL declarado al crear la cuenta, por eso
-// se muestra así etiquetado, no como "saldo" a secas.
+// anexo §8.1/plan §9: listado + archivar (nunca eliminar). El selector puro
+// de balance ya existe (features/accounts/balanceSelector, S-04.5), pero
+// "Saldo por cuenta y total del espacio", "historial filtrado por cuenta" y
+// "Transferir" siguen fuera de esta pantalla a propósito: sin transacciones
+// v2 (PR-05) el selector solo tiene el saldo inicial como entrada, así que
+// mostrarlo aquí sería redundante con el campo "Saldo inicial" de abajo, no
+// un balance real. Lo único real hoy sigue siendo ese saldo INICIAL
+// declarado al crear la cuenta, por eso se muestra así etiquetado.
 const Accounts = () => {
   const navigation = Navigation();
   const { data: accounts = [], isLoading, isError, refetch } = useAccounts();
