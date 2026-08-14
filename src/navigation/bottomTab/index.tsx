@@ -9,8 +9,8 @@ import colors from "@/src/constants/colors";
 
 export type BottomTabParamList = {
   Inicio: undefined;
-  Transacciones: undefined;
-  Pagos: undefined;
+  Movimientos: undefined;
+  Plan: undefined;
   Reportes: undefined;
 };
 
@@ -55,7 +55,7 @@ const BottomTabStack = () => {
         }}
       />
       <Tab.Screen
-        name="Transacciones"
+        name="Movimientos"
         component={TransactionsGate}
         options={{
           tabBarIcon: ({ color }) => (
@@ -64,18 +64,17 @@ const BottomTabStack = () => {
         }}
       />
       <Tab.Screen
-        name="Pagos"
+        name="Plan"
         component={PaymentsGate}
         options={{
-          // S-06.3/U-06.1: renombra la vista a "Obligaciones" (plan §8.3,
-          // anexo §8.5). La route key interna se deja como "Pagos" a
-          // propósito: la pantalla v1 (Payments/index.tsx) se autonavega con
-          // `navigation.navigate("Home", { screen: "Pagos" })" y sigue
-          // sirviendo a los usuarios sin cutover a v2 — renombrar la key
-          // exigiría tocar ese código legado sin necesidad. El tab "Plan"
-          // con segmentos Presupuestos/Metas (anexo §4.1) es U-05.1, todavía
-          // sin ejecutar.
-          tabBarLabel: "Obligaciones",
+          // U-05.1 (anexo §4.1): tab renombrado de "Pagos"/"Obligaciones" a
+          // "Plan", ruta técnica `planning`. Hoy solo contiene Obligaciones
+          // (PaymentsGate); los segmentos Presupuestos/Metas del anexo §4.1
+          // se añaden cuando PR-08/PR-10 existan (U-06.1 los dejó pendientes
+          // de esta reestructura, ver su ficha). La route key interna ya
+          // puede renombrarse de "Pagos" a "Plan" sin riesgo: no hay tests
+          // que la referencien por string y las dos autonavegaciones a
+          // "Pagos" (v1 Payments/index.tsx) se actualizan junto con esto.
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="payments" color={color} size={24} />
           ),

@@ -101,7 +101,7 @@ const Payments = () => {
       setCurrentPaymentId(undefined);
 
       // Navegación de regreso
-      navigation.navigate("Home", { screen: "Pagos" });
+      navigation.navigate("Home", { screen: "Plan" });
     } catch (error) {
       console.error("Error al guardar el pago:", error);
       Alert.alert("Error", "No se pudo guardar el pago");

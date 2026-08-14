@@ -1,4 +1,5 @@
 import colors from "@/src/constants/colors";
+import { useState } from "react";
 import { Animated, ButtonProps, Pressable, StyleSheet } from "react-native";
 import Typography from "../Typography";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -23,8 +24,17 @@ export const AppButton = (props: AppButtonProps) => {
 
   //#region Animation
   const backgroundColorRef = new Animated.Value(0);
+  // S-06.5, riesgo 4 (no corregido ahí): en "outlined" el fondo interpola
+  // hacia `toneColor` al presionar mientras el texto se quedaba fijo en ese
+  // mismo `toneColor`, así que en el pico del press el texto era ilegible
+  // contra su propio fondo. `isPressed` se deriva de los mismos disparadores
+  // que ya animaban el fondo (handlePress/handleRelease) para que el texto
+  // nunca coincida con el color de relleno, sin animar `color` directamente
+  // (Typography renderiza un `Text` plano, no `Animated.Text`).
+  const [isPressed, setIsPressed] = useState(false);
 
   const handlePress = () => {
+    setIsPressed(true);
     Animated.timing(backgroundColorRef, {
       toValue: 1,
       duration: 60,
@@ -32,6 +42,7 @@ export const AppButton = (props: AppButtonProps) => {
     }).start();
   };
   const handleRelease = () => {
+    setIsPressed(false);
     Animated.timing(backgroundColorRef, {
       toValue: 0,
       duration: 60,
@@ -91,7 +102,12 @@ export const AppButton = (props: AppButtonProps) => {
           >
             <Typography.H6.SemiBold
               styles={{
-                color: variant === "outlined" ? toneColor : colors.backgrounds.base,
+                color:
+                  variant === "outlined"
+                    ? isPressed
+                      ? colors.backgrounds.base
+                      : toneColor
+                    : colors.backgrounds.base,
               }}
             >
               {rest.title}

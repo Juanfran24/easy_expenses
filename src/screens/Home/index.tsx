@@ -329,7 +329,7 @@ const Home = () => {
                 title="Ver más"
                 onPress={() => {
                   navigation.navigate("Home", {
-                    screen: "Transacciones",
+                    screen: "Movimientos",
                   });
                 }}
               />

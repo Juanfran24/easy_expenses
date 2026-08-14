@@ -7,6 +7,7 @@ import { Alert } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import Typography from "@/src/components/Typography";
+import { FlexBox } from "@/src/components/FlexBox";
 import { AppButton } from "@/src/components/AppButton";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -471,6 +472,21 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
       "No se pudo deshacer el pago. Inténtalo de nuevo."
     );
     expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
+
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — layout responsivo", () => {
+  it('el encabezado ("Obligaciones" + "Agregar obligación") permite wrap para no recortarse a 360dp o con texto ampliado (S-06.5, riesgo 3)', async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    const header = tree.root.findAllByType(FlexBox)[0];
+    const flatStyle = Array.isArray(header.props.style)
+      ? Object.assign({}, ...header.props.style)
+      : header.props.style;
+    expect(flatStyle.flexWrap).toBe("wrap");
 
     act(() => tree.unmount());
   });

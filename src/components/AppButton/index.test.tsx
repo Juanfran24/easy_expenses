@@ -7,6 +7,7 @@ import React from "react";
 import { Animated, Pressable, Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "./index";
+import colors from "@/src/constants/colors";
 
 // Desde RN 0.81 (S-01.3), `Pressable` es `React.memo(...)` sin `compare`
 // custom. React resuelve ese caso como `SimpleMemoComponent` y expone el
@@ -76,6 +77,32 @@ describe("AppButton", () => {
     const pressable = tree.root.findAllByType(PressableType)[0];
 
     expect(pressable.props.disabled).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("variante outlined cambia el color del texto al presionar para no perderse contra el fondo (S-06.5, riesgo 4)", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<AppButton title="Agregar obligación" variant="outlined" />);
+    });
+    const pressable = tree.root.findAllByType(PressableType)[0];
+    const findLabel = () =>
+      tree.root
+        .findAllByType(Text)
+        .find((t) => t.props.children === "Agregar obligación")!;
+
+    expect(findLabel().props.style.color).toBe(colors.primary.main);
+
+    act(() => {
+      pressable.props.onPress({});
+    });
+    expect(findLabel().props.style.color).toBe(colors.backgrounds.base);
+
+    act(() => {
+      pressable.props.onPressOut();
+    });
+    expect(findLabel().props.style.color).toBe(colors.primary.main);
+
     act(() => tree.unmount());
   });
 

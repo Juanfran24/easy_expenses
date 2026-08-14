@@ -104,7 +104,7 @@ const CreateAndEditTransactions = () => {
       }
 
       navigation.navigate("Home", {
-        screen: "Transacciones",
+        screen: "Movimientos",
       });
     } catch (error) {
       console.error("Error al guardar la transacción:", error);
