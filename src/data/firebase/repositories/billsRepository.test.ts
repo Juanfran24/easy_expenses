@@ -1,0 +1,242 @@
+import { addDoc, collection, doc, getDoc, getDocs, query, updateDoc } from "firebase/firestore";
+import { createBill, getBill, listBills, updateBill } from "./billsRepository";
+import { getAccount } from "./accountsRepository";
+import { getSpaceCategory } from "./spaceCategoriesRepository";
+import { getSpace } from "./spacesRepository";
+
+jest.mock("../../../database", () => ({ database: {} }));
+
+jest.mock("firebase/firestore", () => ({
+  ...jest.requireActual("firebase/firestore"),
+  collection: jest.fn(() => ({ __type: "collection" })),
+  doc: jest.fn(() => ({ __type: "doc" })),
+  query: jest.fn((ref) => ref),
+  orderBy: jest.fn(),
+  addDoc: jest.fn(),
+  getDoc: jest.fn(),
+  getDocs: jest.fn(),
+  updateDoc: jest.fn(),
+}));
+
+jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
+jest.mock("./accountsRepository", () => ({ getAccount: jest.fn() }));
+jest.mock("./spaceCategoriesRepository", () => ({ getSpaceCategory: jest.fn() }));
+
+const mockedAddDoc = addDoc as jest.Mock;
+const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocs = getDocs as jest.Mock;
+const mockedUpdateDoc = updateDoc as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+const mockedGetAccount = getAccount as jest.Mock;
+const mockedGetSpaceCategory = getSpaceCategory as jest.Mock;
+
+const SPACE_COP = { id: "space-1", baseCurrency: "COP" };
+const expenseCategory = (id: string) => ({ id, type: "expense", archivedAt: null });
+const incomeCategory = (id: string) => ({ id, type: "income", archivedAt: null });
+const activeAccount = (id: string) => ({ id, currency: "COP", archivedAt: null });
+
+beforeEach(() => {
+  (collection as jest.Mock).mockClear();
+  (doc as jest.Mock).mockClear();
+  (query as jest.Mock).mockClear();
+  mockedAddDoc.mockReset();
+  mockedGetDoc.mockReset();
+  mockedGetDocs.mockReset();
+  mockedUpdateDoc.mockReset();
+  mockedGetSpace.mockReset();
+  mockedGetAccount.mockReset();
+  mockedGetSpaceCategory.mockReset();
+});
+
+describe("listBills", () => {
+  it("mapea los documentos a Bill[]", async () => {
+    const now = new Date();
+    mockedGetDocs.mockResolvedValue({
+      docs: [
+        {
+          id: "bill-1",
+          data: () => ({
+            name: "Arriendo",
+            defaultAmountMinor: 1_500_000,
+            currency: "COP",
+            categoryId: "cat-expense",
+            recurrence: null,
+            reminderOffsetsDays: [],
+            timezone: "America/Bogota",
+            active: true,
+            createdBy: "u1",
+            createdAt: now,
+            updatedAt: now,
+            schemaVersion: 2,
+          }),
+        },
+      ],
+    });
+
+    const bills = await listBills("space-1");
+
+    expect(bills).toHaveLength(1);
+    expect(bills[0].id).toBe("bill-1");
+  });
+});
+
+describe("getBill", () => {
+  it("lanza si la obligación no existe", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => false });
+
+    await expect(getBill("space-1", "bill-missing")).rejects.toThrow(
+      "Obligación no encontrada: bill-missing"
+    );
+  });
+});
+
+describe("createBill", () => {
+  const validInput = {
+    name: "Arriendo",
+    defaultAmountMinor: 1_500_000,
+    currency: "COP",
+    categoryId: "cat-expense",
+    recurrence: null,
+    reminderOffsetsDays: [7, 3, 1],
+    timezone: "America/Bogota",
+  };
+
+  it("rechaza un monto no seguro antes de escribir", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+
+    await expect(
+      createBill("space-1", "u1", { ...validInput, defaultAmountMinor: 0 })
+    ).rejects.toThrow(/Monto inválido/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una categoría que no es de gasto", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(incomeCategory("cat-income"));
+
+    await expect(
+      createBill("space-1", "u1", { ...validInput, categoryId: "cat-income" })
+    ).rejects.toThrow(/categoría de gasto/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+
+  it("crea la obligación activa con los datos provistos", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedAddDoc.mockResolvedValue({ id: "bill-new" });
+
+    const bill = await createBill("space-1", "u1", validInput);
+
+    expect(bill.id).toBe("bill-new");
+    expect(mockedAddDoc).toHaveBeenCalledTimes(1);
+    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({
+      name: "Arriendo",
+      active: true,
+      createdBy: "u1",
+      schemaVersion: 2,
+    });
+  });
+
+  it("acepta una cuenta predeterminada activa", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedAddDoc.mockResolvedValue({ id: "bill-new" });
+
+    const bill = await createBill("space-1", "u1", { ...validInput, defaultAccountId: "acc-1" });
+
+    expect(bill.id).toBe("bill-new");
+    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({ defaultAccountId: "acc-1" });
+  });
+
+  it("rechaza una cuenta predeterminada archivada", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedGetAccount.mockResolvedValue({
+      id: "acc-archived",
+      currency: "COP",
+      archivedAt: new Date("2026-01-01"),
+    });
+
+    await expect(
+      createBill("space-1", "u1", { ...validInput, defaultAccountId: "acc-archived" })
+    ).rejects.toThrow(/archivada/);
+    expect(mockedAddDoc).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateBill", () => {
+  const existingBill = (overrides: Record<string, unknown> = {}) => ({
+    id: "bill-1",
+    data: () => ({
+      name: "Arriendo",
+      defaultAmountMinor: 1_500_000,
+      currency: "COP",
+      categoryId: "cat-expense",
+      recurrence: null,
+      reminderOffsetsDays: [],
+      timezone: "America/Bogota",
+      active: true,
+      createdBy: "u1",
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-01"),
+      schemaVersion: 2,
+      ...overrides,
+    }),
+  });
+
+  it("lanza si la obligación no existe", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => false });
+
+    await expect(updateBill("space-1", "bill-missing", { note: "x" })).rejects.toThrow(
+      "Obligación no encontrada: bill-missing"
+    );
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("permite editar note sin tocar categoryId aunque ya esté archivada (selección conservada)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue({
+      id: "cat-expense",
+      type: "expense",
+      archivedAt: new Date("2026-01-01"),
+    });
+
+    const result = await updateBill("space-1", "bill-1", { note: "Nueva nota" });
+
+    expect(result.id).toBe("bill-1");
+    const payload = mockedUpdateDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({ note: "Nueva nota" });
+  });
+
+  it("rechaza seleccionar explícitamente una categoría archivada", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue({
+      id: "cat-otra",
+      type: "expense",
+      archivedAt: new Date("2026-01-01"),
+    });
+
+    await expect(
+      updateBill("space-1", "bill-1", { categoryId: "cat-otra" })
+    ).rejects.toThrow(/archivada/);
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it("puede desactivar la obligación (active: false)", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+
+    const result = await updateBill("space-1", "bill-1", { active: false });
+
+    expect(result.id).toBe("bill-1");
+    const payload = mockedUpdateDoc.mock.calls[0][1];
+    expect(payload).toMatchObject({ active: false });
+  });
+});

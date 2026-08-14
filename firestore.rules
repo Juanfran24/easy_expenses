@@ -28,6 +28,13 @@ rules_version = '2';
 // más abajo) sigue el mismo criterio para la escritura, pero SÍ necesita un
 // bloque `match` propio porque, a diferencia de `migrationRuns`, el cliente
 // sí necesita leerlo (para decidir v1 vs v2).
+//
+// S-06.1 añade `spaces/{spaceId}/bills` y `spaces/{spaceId}/billOccurrences`
+// (plan §9/§8.3, PR-06): el modelo v2 de obligaciones nace protegido, no se
+// protege después, mismo criterio que S-05.8a. `billOccurrences` nunca
+// exige `createdBy` porque el modelo no lo tiene (models/BillOccurrence.ts)
+// — la titularidad de la escritura es la membresía del espacio, igual que
+// `spaces/{spaceId}/categories`.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -484,6 +491,156 @@ service cloud.firestore {
         allow read: if isSpaceMember(spaceId);
         allow create: if isSpaceEditorOrOwner(spaceId) && financeTransactionCreateValid();
         allow update: if isSpaceEditorOrOwner(spaceId) && financeTransactionUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/bills (S-06.1, plan §9/§8.3) ----------------
+      // billsRepository.ts: createBill manda las claves exactas de
+      // `billCreateValid` (active siempre true al crear: desactivar es un
+      // update explícito, no un create con active:false); updateBill manda
+      // un patch parcial + updatedAt. currency/timezone/createdBy quedan
+      // fuera de `billUpdateValid` a propósito: inmutables, mismo criterio
+      // que accountCreateValid/accountUpdateValid (S-04.6) con currency.
+      // Sin `allow delete`: una obligación se desactiva (`active: false`),
+      // nunca se borra.
+      function billCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'defaultAccountId',
+             'recurrence', 'reminderOffsetsDays', 'timezone', 'active', 'note',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'recurrence',
+             'reminderOffsetsDays', 'timezone', 'active', 'createdBy', 'createdAt',
+             'updatedAt', 'schemaVersion']
+          )
+          && data.name is string && data.name.size() > 0
+          && data.defaultAmountMinor is int && data.defaultAmountMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.categoryId is string && data.categoryId.size() > 0
+          && (!('defaultAccountId' in keys) || data.defaultAccountId == null
+              || (data.defaultAccountId is string && data.defaultAccountId.size() > 0))
+          && (data.recurrence == null || data.recurrence is map)
+          && data.reminderOffsetsDays is list
+          && data.timezone is string && data.timezone.size() > 0
+          && data.active == true
+          && (!('note' in keys) || data.note is string)
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function billUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'defaultAmountMinor', 'categoryId', 'defaultAccountId', 'recurrence',
+             'reminderOffsetsDays', 'active', 'note', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+          && (!('defaultAmountMinor' in changed)
+              || (data.defaultAmountMinor is int && data.defaultAmountMinor > 0))
+          && (!('categoryId' in changed) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('defaultAccountId' in changed) || data.defaultAccountId == null
+              || (data.defaultAccountId is string && data.defaultAccountId.size() > 0))
+          && (!('recurrence' in changed) || data.recurrence == null || data.recurrence is map)
+          && (!('reminderOffsetsDays' in changed) || data.reminderOffsetsDays is list)
+          && (!('active' in changed) || data.active is bool)
+          && (!('note' in changed) || data.note is string);
+      }
+
+      match /bills/{billId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && billCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && billUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/billOccurrences (S-06.1, plan §9/§8.3) ------
+      // billOccurrencesRepository.ts: createBillOccurrence siempre crea con
+      // status "scheduled" (los otros dos estados solo se alcanzan
+      // actualizando); updateBillOccurrence manda un patch parcial +
+      // updatedAt y usa `deleteField()` en paidAt/paidFromAccountId/
+      // linkedTransactionId al deshacer un pago (mismo patrón que
+      // accountId/categoryId en financeTransactionUpdateValid). Sin
+      // `createdBy`: a diferencia de Bill, una ocurrencia no se atribuye a
+      // un usuario (models/BillOccurrence.ts). Sin `allow delete`: deshacer
+      // es una transición de estado (paid -> scheduled), no un borrado.
+      function billOccurrenceCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['billId', 'dueAt', 'amountMinor', 'status', 'notificationIds',
+             'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['billId', 'dueAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.billId is string && data.billId.size() > 0
+          && data.dueAt is timestamp
+          && data.amountMinor is int && data.amountMinor > 0
+          && data.status == 'scheduled'
+          && (!('notificationIds' in keys) || data.notificationIds is list)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // Plan §8.3: solo tres estados persistidos. "scheduled -> paid" cubre
+      // "pago anticipado" y "confirmar pago" desde due/overdue (en disco
+      // ambos son "scheduled", due/overdue son derivados — nunca llegan
+      // aquí como valor de `status`). "paid -> scheduled" es el "deshacer
+      // con confirmación" del diagrama (el arco dibujado va a "due", pero
+      // ese estado no se escribe). "skipped" no tiene ninguna salida en el
+      // diagrama: terminal, mismo criterio que "void" en
+      // isValidStatusTransition (transacciones). Misma tabla que
+      // assertValidBillOccurrenceStatusTransition (billInvariants.ts),
+      // reforzada aquí como segunda barrera del lado del servidor.
+      function isValidBillOccurrenceStatusTransition(current, next) {
+        return current == next
+          || (current == 'scheduled' && (next == 'paid' || next == 'skipped'))
+          || (current == 'paid' && next == 'scheduled');
+      }
+
+      function billOccurrenceUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['dueAt', 'amountMinor', 'status', 'paidAt', 'paidFromAccountId',
+             'linkedTransactionId', 'notificationIds', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('dueAt' in changed) || data.dueAt is timestamp)
+          && (!('amountMinor' in changed) || (data.amountMinor is int && data.amountMinor > 0))
+          && (!('status' in changed) || (data.status in ['scheduled', 'paid', 'skipped']
+              && isValidBillOccurrenceStatusTransition(resource.data.status, data.status)))
+          && (!('paidAt' in changed) || !('paidAt' in data) || data.paidAt is timestamp)
+          && (!('paidFromAccountId' in changed) || !('paidFromAccountId' in data)
+              || (data.paidFromAccountId is string && data.paidFromAccountId.size() > 0))
+          // Plan §9.1: "un BillOccurrence pagado solo puede tener una
+          // transacción vinculada" — si linkedTransactionId cambia y sigue
+          // presente en el resultado, solo es válido cuando NO existía ya
+          // en el documento anterior (primera vez que se vincula); si el
+          // campo se retira (deleteField, deshacer) no hay nada más que
+          // validar sobre su forma.
+          && (!('linkedTransactionId' in changed) || !('linkedTransactionId' in data)
+              || (
+                !('linkedTransactionId' in resource.data)
+                && data.linkedTransactionId is string
+                && data.linkedTransactionId.size() > 0
+              ))
+          && (!('notificationIds' in changed) || data.notificationIds is list);
+      }
+
+      match /billOccurrences/{occurrenceId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && billOccurrenceCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && billOccurrenceUpdateValid();
         allow delete: if false;
       }
     }

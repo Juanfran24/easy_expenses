@@ -122,6 +122,34 @@ const accountDoc = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// ---- S-06.1: fixtures de bills/billOccurrences (plan §9/§8.3) -------------
+const billDoc = (overrides: Record<string, unknown> = {}) => ({
+  name: "Arriendo",
+  defaultAmountMinor: 1_500_000,
+  currency: "COP",
+  categoryId: "cat-1",
+  recurrence: null,
+  reminderOffsetsDays: [7, 3, 1],
+  timezone: "America/Bogota",
+  active: true,
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const billOccurrenceDoc = (overrides: Record<string, unknown> = {}) => ({
+  billId: "bill-1",
+  dueAt: NOW,
+  amountMinor: 1_500_000,
+  status: "scheduled",
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
 // Replica, con reglas desactivadas, el resultado del batch real de
 // `ensurePersonalSpace` (spacesRepository.ts): espacio + membresía owner +
 // spaceRef, para pruebas que parten de "el espacio ya existe".
@@ -812,6 +840,215 @@ describe("spaces/{spaceId}/transactions", () => {
         updatedBy: ALICE,
         updatedAt: new Date(),
       })
+    );
+  });
+});
+
+// S-06.1 (plan §9/§8.3, PR-06): el modelo v2 de obligaciones nace protegido.
+describe("spaces/{spaceId}/bills", () => {
+  test("el owner puede crear, leer y actualizar una obligación; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "bills", "bill-1");
+
+    await assertSucceeds(setDoc(ref, billDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { active: false, updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar obligaciones", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "bills", "bill-1");
+
+    await assertSucceeds(setDoc(ref, billDoc({ createdBy: BOB })));
+    await assertSucceeds(
+      updateDoc(ref, { defaultAmountMinor: 200000, updatedAt: new Date() })
+    );
+  });
+
+  test("un viewer puede leer obligaciones pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/bills", "bill-1", billDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-2"), billDoc({ createdBy: BOB }))
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-1"), {
+        active: false,
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir obligaciones", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/bills", "bill-1", billDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-2"), billDoc({ createdBy: BOB }))
+    );
+  });
+
+  test("no se puede crear una obligación a nombre de otro usuario (createdBy distinto del autenticado)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "bills", "bill-1"), billDoc({ createdBy: BOB }))
+    );
+  });
+
+  test.each([
+    ["defaultAmountMinor no positivo", billDoc({ defaultAmountMinor: 0 })],
+    ["defaultAmountMinor no entero", billDoc({ defaultAmountMinor: 10.5 })],
+    ["currency no soportada", billDoc({ currency: "ARS" })],
+    ["active distinto de true al crear", billDoc({ active: false })],
+    ["recurrence con forma inválida (no map ni null)", billDoc({ recurrence: "mensual" })],
+    ["trae un campo no permitido", billDoc({ notes: "extra" })],
+  ])("rechaza creación de obligación inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "bills", "bill-bad"), invalidDoc)
+    );
+  });
+
+  test("el owner no puede cambiar currency, timezone, createdBy ni createdAt al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/bills", "bill-1", billDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "bills", "bill-1");
+
+    await assertFails(updateDoc(ref, { currency: "USD" }));
+    await assertFails(updateDoc(ref, { timezone: "America/Mexico_City" }));
+    await assertFails(updateDoc(ref, { createdBy: BOB }));
+    await assertFails(updateDoc(ref, { createdAt: new Date() }));
+  });
+});
+
+// S-06.1 (plan §8.3): solo tres estados persistidos (scheduled/paid/skipped);
+// due/overdue son derivados y nunca llegan a Firestore.
+describe("spaces/{spaceId}/billOccurrences", () => {
+  test("el owner puede crear, leer y actualizar una ocurrencia; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+
+    await assertSucceeds(setDoc(ref, billOccurrenceDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { status: "paid", updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar ocurrencias", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+
+    await assertSucceeds(setDoc(ref, billOccurrenceDoc()));
+    await assertSucceeds(updateDoc(ref, { status: "skipped", updatedAt: new Date() }));
+  });
+
+  test("un viewer puede leer ocurrencias pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-1", billOccurrenceDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-2"), billOccurrenceDoc())
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-1"), {
+        status: "skipped",
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir ocurrencias", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-1", billOccurrenceDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "billOccurrences", "occ-2"), billOccurrenceDoc())
+    );
+  });
+
+  test.each([
+    ["amountMinor no positivo", billOccurrenceDoc({ amountMinor: 0 })],
+    ["status distinto de scheduled al crear", billOccurrenceDoc({ status: "paid" })],
+    ["status derivado (due) nunca se persiste", billOccurrenceDoc({ status: "due" })],
+    ["trae linkedTransactionId al crear (solo se fija al pagar)", billOccurrenceDoc({ linkedTransactionId: "tx-1" })],
+    ["trae un campo no permitido", billOccurrenceDoc({ notes: "extra" })],
+  ])("rechaza creación de ocurrencia inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-bad"), invalidDoc)
+    );
+  });
+
+  test("una ocurrencia programada puede pagarse u omitirse, pero una omitida es terminal", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-skip", billOccurrenceDoc());
+    const skipRef = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-skip");
+    await assertSucceeds(updateDoc(skipRef, { status: "skipped", updatedAt: new Date() }));
+    await assertFails(updateDoc(skipRef, { status: "paid", updatedAt: new Date() }));
+
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-pay", billOccurrenceDoc());
+    const payRef = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-pay");
+    await assertSucceeds(
+      updateDoc(payRef, {
+        status: "paid",
+        paidAt: new Date(),
+        paidFromAccountId: "acc-1",
+        linkedTransactionId: "tx-1",
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("deshacer un pago (paid -> scheduled) suelta paidAt/paidFromAccountId/linkedTransactionId", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner(
+      "spaces/space-1/billOccurrences",
+      "occ-1",
+      billOccurrenceDoc({
+        status: "paid",
+        paidAt: NOW,
+        paidFromAccountId: "acc-1",
+        linkedTransactionId: "tx-1",
+      })
+    );
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+
+    await assertSucceeds(
+      updateDoc(ref, {
+        status: "scheduled",
+        paidAt: deleteField(),
+        paidFromAccountId: deleteField(),
+        linkedTransactionId: deleteField(),
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("no se puede vincular una segunda transacción a una ocurrencia ya pagada", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner(
+      "spaces/space-1/billOccurrences",
+      "occ-1",
+      billOccurrenceDoc({ status: "paid", linkedTransactionId: "tx-1" })
+    );
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+
+    await assertFails(
+      updateDoc(ref, { linkedTransactionId: "tx-2", updatedAt: new Date() })
     );
   });
 });

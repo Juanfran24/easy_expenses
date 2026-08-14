@@ -48,6 +48,14 @@
         { "fieldPath": "userId", "order": "ASCENDING" },
         { "fieldPath": "expirationDate", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "billOccurrences",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "billId", "order": "ASCENDING" },
+        { "fieldPath": "dueAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []
