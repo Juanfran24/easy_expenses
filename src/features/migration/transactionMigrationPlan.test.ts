@@ -13,6 +13,7 @@ const SHARED_CONTEXT: OwnerMigrationContextByOwner = new Map([
     ALICE_UID,
     {
       spaceBaseCurrency: "COP",
+      spaceTimezone: "America/Bogota",
       categories: [
         { id: "v2-cat-alice-salario", legacyId: "cat-alice-salario", name: "Salario", type: "income" },
         { id: "v2-cat-alice-comida", legacyId: "cat-alice-comida", name: "Alimentación", type: "expense" },
@@ -35,6 +36,7 @@ const SHARED_CONTEXT: OwnerMigrationContextByOwner = new Map([
     BOB_UID,
     {
       spaceBaseCurrency: "COP",
+      spaceTimezone: "America/Bogota",
       categories: [
         { id: "v2-cat-bob-otros", legacyId: "default-Ingreso-Otros", name: "Otros", type: "income" },
       ],
@@ -120,6 +122,7 @@ describe("buildTransactionMigrationPlan — resolución de categoría cuando el 
       ALICE_UID,
       {
         spaceBaseCurrency: "COP",
+        spaceTimezone: "America/Bogota",
         categories: [
           { id: "v2-cat-real-otros", legacyId: "cat-alice-otros-real", name: "Otros", type: "income" },
         ],
@@ -179,7 +182,7 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
 
   it("reporta invalidType para un type que no es ingreso/gasto", () => {
     const context: OwnerMigrationContextByOwner = new Map([
-      [ALICE_UID, { spaceBaseCurrency: "COP", categories: [] }],
+      [ALICE_UID, { spaceBaseCurrency: "COP", spaceTimezone: "America/Bogota", categories: [] }],
     ]);
     const plan = buildTransactionMigrationPlan(
       {
@@ -201,7 +204,7 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
 
   it("reporta invalidDate cuando date no es una fecha real ni un Timestamp", () => {
     const context: OwnerMigrationContextByOwner = new Map([
-      [ALICE_UID, { spaceBaseCurrency: "COP", categories: [] }],
+      [ALICE_UID, { spaceBaseCurrency: "COP", spaceTimezone: "America/Bogota", categories: [] }],
     ]);
     const plan = buildTransactionMigrationPlan(
       {
@@ -222,7 +225,11 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
     const context: OwnerMigrationContextByOwner = new Map([
       [
         ALICE_UID,
-        { spaceBaseCurrency: "COP", categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }] },
+        {
+          spaceBaseCurrency: "COP",
+          spaceTimezone: "America/Bogota",
+          categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }],
+        },
       ],
     ]);
     const occurredAt = new Date("2026-02-01T12:00:00Z");
@@ -257,7 +264,14 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
 
   it("usa occurredAt como fallback de createdAt/updatedAt cuando el legado no los tiene", () => {
     const context: OwnerMigrationContextByOwner = new Map([
-      [ALICE_UID, { spaceBaseCurrency: "COP", categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }] }],
+      [
+        ALICE_UID,
+        {
+          spaceBaseCurrency: "COP",
+          spaceTimezone: "America/Bogota",
+          categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }],
+        },
+      ],
     ]);
     const occurredAt = new Date("2026-03-05T00:00:00Z");
     const plan = buildTransactionMigrationPlan(
@@ -277,7 +291,14 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
 
   it("escala amountMinor según el exponente de la moneda del espacio (USD, exponente 2)", () => {
     const context: OwnerMigrationContextByOwner = new Map([
-      [ALICE_UID, { spaceBaseCurrency: "USD", categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }] }],
+      [
+        ALICE_UID,
+        {
+          spaceBaseCurrency: "USD",
+          spaceTimezone: "America/Bogota",
+          categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }],
+        },
+      ],
     ]);
     const plan = buildTransactionMigrationPlan(
       {
@@ -296,7 +317,14 @@ describe("buildTransactionMigrationPlan — casos límite adicionales", () => {
 
   it("conserva name→payee, description→note y paymentMethod tal cual", () => {
     const context: OwnerMigrationContextByOwner = new Map([
-      [ALICE_UID, { spaceBaseCurrency: "COP", categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }] }],
+      [
+        ALICE_UID,
+        {
+          spaceBaseCurrency: "COP",
+          spaceTimezone: "America/Bogota",
+          categories: [{ id: "v2-cat", legacyId: "cat-x", name: "X", type: "expense" }],
+        },
+      ],
     ]);
     const plan = buildTransactionMigrationPlan(
       {

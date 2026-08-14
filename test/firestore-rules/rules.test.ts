@@ -927,6 +927,16 @@ describe("spaces/{spaceId}/bills", () => {
     await assertFails(updateDoc(ref, { createdBy: BOB }));
     await assertFails(updateDoc(ref, { createdAt: new Date() }));
   });
+
+  test("acepta legacyId/migratedAt al crear (S-06.2, migración de Payments) y son inmutables al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "bills", "bill-migrated");
+
+    await assertSucceeds(
+      setDoc(ref, billDoc({ legacyId: "pay-1", migratedAt: NOW }))
+    );
+    await assertFails(updateDoc(ref, { legacyId: "pay-2" }));
+  });
 });
 
 // S-06.1 (plan §8.3): solo tres estados persistidos (scheduled/paid/skipped);
@@ -990,6 +1000,15 @@ describe("spaces/{spaceId}/billOccurrences", () => {
     await seedSpaceWithOwner("space-1");
     await assertFails(
       setDoc(doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-bad"), invalidDoc)
+    );
+  });
+
+  test("acepta legacyId/migratedAt al crear (S-06.2, migración de Payments)", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-migrated");
+
+    await assertSucceeds(
+      setDoc(ref, billOccurrenceDoc({ legacyId: "pay-1", migratedAt: NOW }))
     );
   });
 

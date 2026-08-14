@@ -1,31 +1,19 @@
 import { CurrencyCode, getCurrencyExponent, isSafeAmountMinor } from "../../domain/money";
 import { TransactionType } from "../../models/FinanceTransaction";
-import { SpaceCategoryType } from "../../models/SpaceCategory";
-import { DEFAULT_CATEGORIES } from "../categories/defaultCategories";
-import { buildCategoryIndex, resolveCategoryReference } from "./categoryResolution";
+import {
+  buildCategoryIndex,
+  OwnerMigrationContext,
+  OwnerMigrationContextByOwner,
+  resolveV2CategoryId,
+  V2CategoryIndexEntry,
+} from "./categoryResolution";
 import { LegacyDataset } from "./legacyDocs";
 
-// Categoría v2 ya persistida (S-05.2) que esta sesión necesita para
-// resolver `Transaction.category` legado a un `categoryId` real. Forma
-// mínima: solo lo que hace falta para la resolución, no `SpaceCategory`
-// completo (nada aquí necesita `icon`/`color`/`archivedAt`).
-export interface V2CategoryIndexEntry {
-  id: string;
-  legacyId?: string;
-  name: string;
-  type: SpaceCategoryType;
-}
-
-export interface OwnerMigrationContext {
-  spaceBaseCurrency: CurrencyCode;
-  categories: V2CategoryIndexEntry[];
-}
-
-// ownerUserId -> contexto de SU espacio personal. Solo contiene una entrada
-// para usuarios que YA TIENEN espacio (PR-04); un usuario ausente de este
-// mapa se reporta como `missingSpace` y ninguna de sus transacciones se
-// intenta resolver.
-export type OwnerMigrationContextByOwner = Map<string, OwnerMigrationContext>;
+// Re-exportadas para no romper a los consumidores existentes (S-05.3) que
+// las importaban desde este archivo antes de que S-06.2/ADR-0011 las
+// moviera a categoryResolution.ts (su nuevo hogar real, compartido con
+// billMigrationPlan.ts).
+export type { OwnerMigrationContext, OwnerMigrationContextByOwner, V2CategoryIndexEntry };
 
 export interface TransactionMigrationCandidate {
   ownerUserId: string;
@@ -68,12 +56,6 @@ const mapLegacyType = (
 ): Extract<TransactionType, "income" | "expense"> | undefined =>
   type === "ingreso" ? "income" : type === "gasto" ? "expense" : undefined;
 
-const mapLegacyCategoryType = (type: unknown): SpaceCategoryType | undefined =>
-  type === "Ingreso" ? "income" : type === "Gasto" ? "expense" : undefined;
-
-const findDefaultCategory = (id: string) =>
-  DEFAULT_CATEGORIES.find((category) => category.id === id);
-
 // Duck-typing deliberado (sin `instanceof Timestamp`): este módulo vive bajo
 // `src/features/migration`, sin ningún import de Firebase (ni cliente ni
 // Admin SDK), para que Metro nunca tenga que resolverlo y para que las
@@ -87,62 +69,6 @@ const coerceLegacyDate = (value: unknown): Date | undefined => {
     return (value as { toDate: () => Date }).toDate();
   }
   return undefined;
-};
-
-// Resuelve `Transaction.category` (legado) contra las categorías v2 YA
-// migradas del espacio del usuario (S-05.2). No basta con reutilizar
-// `resolveCategoryReference` (que solo dice "es una categoría real de este
-// usuario" o "es un id default- conocido"): S-05.2 solo materializó una
-// categoría v2 con `legacyId` = id sintético cuando el usuario NO tenía ya
-// una categoría real con el mismo nombre+tipo — si sí la tenía, esa real es
-// la que existe en v2 (con su propio `legacyId` real), y hay que encontrarla
-// por nombre+tipo, exactamente el mismo criterio que
-// `categoryMigrationPlan.ts` usó para decidir no duplicarla.
-const resolveV2CategoryId = (
-  legacyCategoryId: string | undefined,
-  ownerUserId: string,
-  legacyCategoryIndex: ReturnType<typeof buildCategoryIndex>,
-  v2Categories: V2CategoryIndexEntry[]
-): { resolved: true; categoryId: string } | { resolved: false; reason: string } => {
-  const resolution = resolveCategoryReference(legacyCategoryId, ownerUserId, legacyCategoryIndex);
-  if (!resolution.resolved) {
-    return { resolved: false, reason: resolution.reason };
-  }
-
-  if (resolution.via === "real") {
-    const match = v2Categories.find((category) => category.legacyId === legacyCategoryId);
-    return match
-      ? { resolved: true, categoryId: match.id }
-      : {
-          resolved: false,
-          reason: `categoría real "${legacyCategoryId}" del usuario aún no está migrada a v2`,
-        };
-  }
-
-  // via "default"
-  const definition = findDefaultCategory(legacyCategoryId as string);
-  const definitionType = definition ? mapLegacyCategoryType(definition.type) : undefined;
-  if (!definition || !definitionType) {
-    return {
-      resolved: false,
-      reason: `catálogo de categorías por defecto sin "${legacyCategoryId}"`,
-    };
-  }
-
-  const nameTypeMatch = v2Categories.find(
-    (category) =>
-      category.type === definitionType &&
-      category.name.trim().toLowerCase() === definition.name.trim().toLowerCase()
-  );
-  if (nameTypeMatch) return { resolved: true, categoryId: nameTypeMatch.id };
-
-  const syntheticMatch = v2Categories.find((category) => category.legacyId === legacyCategoryId);
-  if (syntheticMatch) return { resolved: true, categoryId: syntheticMatch.id };
-
-  return {
-    resolved: false,
-    reason: `categoría por defecto "${legacyCategoryId}" aún no está migrada a v2`,
-  };
 };
 
 // Plan §12.2: aplica el mapeo completo de `Transaction` legado a

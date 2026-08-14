@@ -18,6 +18,7 @@ const billSchema = z.object({
   timezone: z.string().min(1),
   active: z.boolean(),
   note: z.string().min(1).optional(),
+  legacyId: z.string().min(1).optional(),
   createdBy: z.string().min(1),
   schemaVersion: z.literal(2),
 });
@@ -52,6 +53,7 @@ export const billFromFirestore = (
     ...parsed,
     defaultAccountId: parsed.defaultAccountId ?? null,
     recurrence: parseRecurrence(raw.recurrence),
+    migratedAt: toOptionalDate(raw.migratedAt) ?? undefined,
     createdAt: toDate(raw.createdAt),
     updatedAt: toDate(raw.updatedAt),
   };

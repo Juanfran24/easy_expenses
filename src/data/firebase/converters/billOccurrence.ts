@@ -13,6 +13,7 @@ const billOccurrenceSchema = z.object({
   paidFromAccountId: z.string().min(1).optional().nullable(),
   linkedTransactionId: z.string().min(1).optional().nullable(),
   notificationIds: z.array(z.string().min(1)).optional(),
+  legacyId: z.string().min(1).optional(),
   schemaVersion: z.literal(2),
 });
 
@@ -29,6 +30,7 @@ export const billOccurrenceFromFirestore = (
     linkedTransactionId: parsed.linkedTransactionId ?? null,
     dueAt: toDate(raw.dueAt),
     paidAt: toOptionalDate(raw.paidAt) ?? null,
+    migratedAt: toOptionalDate(raw.migratedAt) ?? undefined,
     createdAt: toDate(raw.createdAt),
     updatedAt: toDate(raw.updatedAt),
   };

@@ -298,6 +298,26 @@ export const legacyPaymentFixtures = [
       updatedAt: NOW,
     },
   },
+  // Limpio y ya pagado: ejercita isPaid=true -> BillOccurrence.status="paid"
+  // (S-06.2). Reutiliza "cat-alice-comida" (misma categoría real que pay-1)
+  // a propósito: no añade ningún hallazgo nuevo a dryRunReport/
+  // categoryMigrationPlan, que ya cuentan esa referencia como resuelta.
+  {
+    id: "pay-6",
+    data: {
+      name: "Seguro de auto",
+      amount: 180000,
+      expirationDate: NOW,
+      paymentSources: [],
+      categories: ["cat-alice-comida"],
+      alertDaysBefore: 7,
+      userId: ALICE_UID,
+      isPaid: true,
+      paidDate: NOW,
+      createdAt: NOW,
+      updatedAt: NOW,
+    },
+  },
 ];
 
 export const legacyFixtureDataset: LegacyDataset = {

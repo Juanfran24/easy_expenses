@@ -79,7 +79,7 @@ describe("dry-run de migración contra el emulador real", () => {
     const dataset = await fetchAllLegacyCollections();
     const report = buildDryRunReport(dataset);
 
-    expect(report.documentCounts).toEqual({ transactions: 9, payments: 5, categories: 4 });
+    expect(report.documentCounts).toEqual({ transactions: 9, payments: 6, categories: 4 });
     expect(report.users.map((user) => user.userId).sort()).toEqual(["alice-uid", "bob-uid"]);
     expect(report.summary).toEqual({
       orphans: 3,
@@ -104,7 +104,7 @@ describe("dry-run de migración contra el emulador real", () => {
     // Cero escrituras: las colecciones legado no cambiaron tras el dry-run...
     const afterCounts = await fetchAllLegacyCollections();
     expect(afterCounts.transactions).toHaveLength(9);
-    expect(afterCounts.payments).toHaveLength(5);
+    expect(afterCounts.payments).toHaveLength(6);
     expect(afterCounts.categories).toHaveLength(4);
 
     // ...y migrationRuns sigue vacío: el dry-run nunca escribe su propio registro.

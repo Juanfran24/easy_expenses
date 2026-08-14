@@ -142,4 +142,53 @@ describe("billFromFirestore", () => {
 
     expect(() => billFromFirestore(snapshot)).toThrow();
   });
+
+  it("mapea legacyId/migratedAt cuando el documento viene de la migración de Payments (S-06.2)", () => {
+    const now = new Date();
+    const migratedAt = Timestamp.fromDate(new Date("2026-08-14T00:00:00.000Z"));
+    const snapshot = fakeSnapshot("bill-migrated", {
+      name: "Netflix",
+      defaultAmountMinor: 32900,
+      currency: "COP",
+      categoryId: "cat-expense",
+      recurrence: null,
+      reminderOffsetsDays: [3],
+      timezone: "America/Bogota",
+      active: true,
+      legacyId: "pay-1",
+      createdBy: "u1",
+      createdAt: now,
+      updatedAt: now,
+      migratedAt,
+      schemaVersion: 2,
+    });
+
+    const bill = billFromFirestore(snapshot);
+
+    expect(bill.legacyId).toBe("pay-1");
+    expect(bill.migratedAt).toEqual(new Date("2026-08-14T00:00:00.000Z"));
+  });
+
+  it("acepta un documento sin legacyId/migratedAt (obligación creada directamente en v2)", () => {
+    const now = new Date();
+    const snapshot = fakeSnapshot("bill-native", {
+      name: "Arriendo",
+      defaultAmountMinor: 1_500_000,
+      currency: "COP",
+      categoryId: "cat-expense",
+      recurrence: null,
+      reminderOffsetsDays: [],
+      timezone: "America/Bogota",
+      active: true,
+      createdBy: "u1",
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 2,
+    });
+
+    const bill = billFromFirestore(snapshot);
+
+    expect(bill.legacyId).toBeUndefined();
+    expect(bill.migratedAt).toBeUndefined();
+  });
 });

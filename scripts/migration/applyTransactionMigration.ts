@@ -1,16 +1,15 @@
 import { Firestore, getFirestore } from "firebase-admin/firestore";
 import {
   buildTransactionMigrationPlan,
-  OwnerMigrationContextByOwner,
   TransactionMigrationCandidate,
   TransactionMigrationPlan,
-  V2CategoryIndexEntry,
 } from "../../src/features/migration/transactionMigrationPlan";
 import { UNASSIGNED_ACCOUNT_ID } from "../../src/models/Account";
 import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { getAdminApp } from "./adminApp";
 import { ensureLegacyUserSpace } from "./ensureLegacyUserSpace";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
+import { fetchOwnerMigrationContext } from "./fetchOwnerMigrationContext";
 import { fetchPersonalSpacesByOwner } from "./fetchPersonalSpaces";
 
 export interface TransactionMigrationRunOptions {
@@ -29,45 +28,6 @@ export interface TransactionMigrationRunResult {
   skippedAlreadyMigrated: TransactionMigrationCandidate[];
   writesPerformed: number;
 }
-
-// Contexto por dueño (moneda del espacio + categorías v2 ya migradas por
-// S-05.2) que `buildTransactionMigrationPlan` necesita para resolver cada
-// referencia de categoría. Solo incluye a los usuarios que ya tienen espacio
-// personal — los demás quedan fuera del mapa a propósito, así el plan puro
-// los reporta como `missingSpace` sin que este orquestador tenga que
-// duplicar esa lógica.
-const fetchContextByOwner = async (
-  db: Firestore,
-  spacesByOwner: Map<string, string>
-): Promise<OwnerMigrationContextByOwner> => {
-  const contextByOwner: OwnerMigrationContextByOwner = new Map();
-
-  await Promise.all(
-    Array.from(spacesByOwner.entries()).map(async ([ownerId, spaceId]) => {
-      const [spaceDoc, categoriesSnapshot] = await Promise.all([
-        db.collection("spaces").doc(spaceId).get(),
-        db.collection("spaces").doc(spaceId).collection("categories").get(),
-      ]);
-
-      const baseCurrency = spaceDoc.data()?.baseCurrency;
-      if (typeof baseCurrency !== "string" || baseCurrency.length === 0) return;
-
-      const categories: V2CategoryIndexEntry[] = categoriesSnapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          legacyId: typeof data.legacyId === "string" ? data.legacyId : undefined,
-          name: typeof data.name === "string" ? data.name : "",
-          type: data.type === "income" || data.type === "expense" ? data.type : "expense",
-        };
-      });
-
-      contextByOwner.set(ownerId, { spaceBaseCurrency: baseCurrency, categories });
-    })
-  );
-
-  return contextByOwner;
-};
 
 const fetchExistingTransactionLegacyIds = async (
   db: Firestore,
@@ -103,7 +63,7 @@ export const runTransactionMigration = async (
     : fullDataset;
   const spacesByOwner = await fetchPersonalSpacesByOwner();
   const db = getFirestore(getAdminApp());
-  const contextByOwner = await fetchContextByOwner(db, spacesByOwner);
+  const contextByOwner = await fetchOwnerMigrationContext(db, spacesByOwner);
   const plan = buildTransactionMigrationPlan(dataset, contextByOwner);
 
   const created: TransactionMigrationCandidate[] = [];

@@ -11,7 +11,7 @@ describe("buildDryRunReport", () => {
   it("cuenta los documentos por colección", () => {
     expect(report.documentCounts).toEqual({
       transactions: 9,
-      payments: 5,
+      payments: 6,
       categories: 4,
     });
   });
@@ -21,7 +21,7 @@ describe("buildDryRunReport", () => {
       {
         userId: ALICE_UID,
         transactionCount: 7, // tx-1,2,3,4,6,7,8 (tx-5 es huérfana)
-        paymentCount: 4, // pay-1,2,3,4 (pay-5 es huérfano)
+        paymentCount: 5, // pay-1,2,3,4,6 (pay-5 es huérfano)
         categoryCount: 3, // cat-alice-salario, cat-alice-comida, cat-alice-comida-dup
       },
       {
@@ -43,8 +43,8 @@ describe("buildDryRunReport", () => {
     });
   });
 
-  it("no genera hallazgos para documentos limpios (tx-1, tx-2, tx-8, tx-bob-1, pay-1)", () => {
-    const cleanIds = new Set(["tx-1", "tx-2", "tx-8", "tx-bob-1", "pay-1"]);
+  it("no genera hallazgos para documentos limpios (tx-1, tx-2, tx-8, tx-bob-1, pay-1, pay-6)", () => {
+    const cleanIds = new Set(["tx-1", "tx-2", "tx-8", "tx-bob-1", "pay-1", "pay-6"]);
     const issuesOnCleanDocs = report.issues.filter((issue) => cleanIds.has(issue.docId));
     expect(issuesOnCleanDocs).toEqual([]);
   });

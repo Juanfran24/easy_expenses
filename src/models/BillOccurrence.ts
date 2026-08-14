@@ -25,6 +25,10 @@ export interface BillOccurrence {
   paidFromAccountId?: string | null;
   linkedTransactionId?: string | null;
   notificationIds?: string[];
+  // S-06.2, mismo criterio y mismo motivo que Bill.legacyId/migratedAt (ver
+  // models/Bill.ts): auditabilidad de la migración de Payments (plan §12.1).
+  legacyId?: string;
+  migratedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   schemaVersion: 2;

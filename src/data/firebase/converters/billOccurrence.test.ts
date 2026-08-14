@@ -93,4 +93,25 @@ describe("billOccurrenceFromFirestore", () => {
 
     expect(() => billOccurrenceFromFirestore(snapshot)).toThrow();
   });
+
+  it("mapea legacyId/migratedAt cuando la ocurrencia viene de la migración de Payments (S-06.2)", () => {
+    const now = new Date();
+    const migratedAt = Timestamp.fromDate(new Date("2026-08-14T00:00:00.000Z"));
+    const snapshot = fakeSnapshot("occ-migrated", {
+      billId: "bill-1",
+      dueAt: now,
+      amountMinor: 32900,
+      status: "paid",
+      legacyId: "pay-1",
+      createdAt: now,
+      updatedAt: now,
+      migratedAt,
+      schemaVersion: 2,
+    });
+
+    const occurrence = billOccurrenceFromFirestore(snapshot);
+
+    expect(occurrence.legacyId).toBe("pay-1");
+    expect(occurrence.migratedAt).toEqual(new Date("2026-08-14T00:00:00.000Z"));
+  });
 });

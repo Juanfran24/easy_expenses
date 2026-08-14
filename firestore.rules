@@ -35,6 +35,11 @@ rules_version = '2';
 // exige `createdBy` porque el modelo no lo tiene (models/BillOccurrence.ts)
 // — la titularidad de la escritura es la membresía del espacio, igual que
 // `spaces/{spaceId}/categories`.
+//
+// S-06.2 añade `legacyId`/`migratedAt` opcionales a `bills`/`billOccurrences`
+// (ADR-0011, extensión aditiva igual que ADR-0008/ADR-0009): la migración
+// de Payments los necesita para auditabilidad e idempotencia. Inmutables
+// tras crear (ausentes de los `update` correspondientes).
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -502,14 +507,19 @@ service cloud.firestore {
       // fuera de `billUpdateValid` a propósito: inmutables, mismo criterio
       // que accountCreateValid/accountUpdateValid (S-04.6) con currency.
       // Sin `allow delete`: una obligación se desactiva (`active: false`),
-      // nunca se borra.
+      // nunca se borra. `legacyId`/`migratedAt` (S-06.2, extensión aditiva
+      // igual que spaceCategoryCreateValid/financeTransactionCreateValid):
+      // solo el Admin SDK de migración los escribe (ignora las reglas), pero
+      // el modelo v2 nace protegido igual, no se protege después. Ausentes
+      // en `billUpdateValid`: inmutables, ninguna obligación cambia de
+      // origen legado después de creada.
       function billCreateValid() {
         let data = request.resource.data;
         let keys = data.keys();
         return keys.hasOnly(
             ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'defaultAccountId',
              'recurrence', 'reminderOffsetsDays', 'timezone', 'active', 'note',
-             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+             'legacyId', 'migratedAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
           )
           && keys.hasAll(
             ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'recurrence',
@@ -528,6 +538,8 @@ service cloud.firestore {
           && data.timezone is string && data.timezone.size() > 0
           && data.active == true
           && (!('note' in keys) || data.note is string)
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
           && data.createdBy == request.auth.uid
           && data.createdAt is timestamp
           && data.updatedAt is timestamp
@@ -571,12 +583,17 @@ service cloud.firestore {
       // `createdBy`: a diferencia de Bill, una ocurrencia no se atribuye a
       // un usuario (models/BillOccurrence.ts). Sin `allow delete`: deshacer
       // es una transición de estado (paid -> scheduled), no un borrado.
+      // `legacyId`/`migratedAt` (S-06.2, mismo criterio que Bill arriba):
+      // la migración de Payments escribe ocurrencias ya `paid` directo vía
+      // Admin SDK (bypassa `data.status == 'scheduled'` de abajo, que solo
+      // rige escrituras de cliente) — este bloque solo deja el modelo listo
+      // para que el cliente también pueda crear/leer con esa forma.
       function billOccurrenceCreateValid() {
         let data = request.resource.data;
         let keys = data.keys();
         return keys.hasOnly(
             ['billId', 'dueAt', 'amountMinor', 'status', 'notificationIds',
-             'createdAt', 'updatedAt', 'schemaVersion']
+             'legacyId', 'migratedAt', 'createdAt', 'updatedAt', 'schemaVersion']
           )
           && keys.hasAll(
             ['billId', 'dueAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
@@ -586,6 +603,8 @@ service cloud.firestore {
           && data.amountMinor is int && data.amountMinor > 0
           && data.status == 'scheduled'
           && (!('notificationIds' in keys) || data.notificationIds is list)
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
           && data.createdAt is timestamp
           && data.updatedAt is timestamp
           && data.schemaVersion == 2;
