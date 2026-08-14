@@ -3,10 +3,12 @@
 // de prueba.
 
 import React from "react";
+import { Alert } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -26,6 +28,10 @@ import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCateg
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
 import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import {
+  payBillOccurrence,
+  undoBillOccurrencePayment,
+} from "@/src/data/firebase/repositories/billPaymentsRepository";
 import BillsListV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -52,6 +58,10 @@ jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
 }));
+jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
+  payBillOccurrence: jest.fn(),
+  undoBillOccurrencePayment: jest.fn(),
+}));
 // storeTestHelpers importa el store real, que importa services/transactions
 // y services/payments a nivel de módulo (mismo motivo documentado en
 // TransactionsListV2/index.test.tsx): sin mockearlos, arrastran
@@ -69,6 +79,8 @@ const mockedListBills = listBills as jest.Mock;
 const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
+const mockedPayBillOccurrence = payBillOccurrence as jest.Mock;
+const mockedUndoBillOccurrencePayment = undoBillOccurrencePayment as jest.Mock;
 
 const SPACE_ID = "space-1";
 const TZ = "America/Bogota";
@@ -159,6 +171,8 @@ beforeEach(() => {
   mockedListBillOccurrences.mockReset().mockResolvedValue([]);
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([testSpaceRef]);
   mockedGetSpace.mockReset().mockResolvedValue(testSpace);
+  mockedPayBillOccurrence.mockReset();
+  mockedUndoBillOccurrencePayment.mockReset();
   mockNavigation.navigate.mockReset();
 });
 
@@ -303,6 +317,161 @@ describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
       bill: serializeBill(bill),
       occurrence: serializeBillOccurrence(occurrence),
     });
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
+  it('"Marcar pagado" en una ocurrencia scheduled ejecuta el batch directo, sin abrir ConfirmDialog', async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    mockedPayBillOccurrence.mockResolvedValue({ occurrenceId: "occ-1", transactionId: "tx-1" });
+
+    const tree = await renderScreen();
+    await settle();
+
+    const payButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Marcar pagado")!;
+    await act(async () => {
+      payButton.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(mockedPayBillOccurrence).toHaveBeenCalledWith("space-1", "u1", {
+      occurrenceId: "occ-1",
+    });
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it('un fallo al marcar pagado muestra una alerta y conserva la obligación como programada', async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    mockedPayBillOccurrence.mockRejectedValue(new Error("boom"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    const payButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Marcar pagado")!;
+    await act(async () => {
+      payButton.props.onPress();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Error",
+      "No se pudo marcar como pagada. Inténtalo de nuevo."
+    );
+    act(() => tree.unmount());
+  });
+
+  it('"Deshacer pago" abre ConfirmDialog nombrando la obligación y el monto, sin ejecutar el batch hasta confirmar', async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
+    ]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const undoButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Deshacer pago")!;
+    act(() => undoButton.props.onPress());
+
+    const dialog = tree.root.findByType(ConfirmDialog);
+    expect(dialog.props.visible).toBe(true);
+    expect(dialog.props.message).toContain("Arriendo");
+    expect(dialog.props.message).toContain("anulará la transacción vinculada");
+    expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
+
+    act(() => tree.unmount());
+  });
+
+  it("confirmar el diálogo ejecuta el batch de deshacer pago y lo cierra", async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
+    ]);
+    mockedUndoBillOccurrencePayment.mockResolvedValue({
+      occurrenceId: "occ-1",
+      transactionId: "tx-1",
+    });
+
+    const tree = await renderScreen();
+    await settle();
+
+    const undoButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Deshacer pago")!;
+    act(() => undoButton.props.onPress());
+
+    const dialog = tree.root.findByType(ConfirmDialog);
+    await act(async () => {
+      dialog.props.onConfirm();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledWith("space-1", "u1", {
+      occurrenceId: "occ-1",
+    });
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+
+    act(() => tree.unmount());
+  });
+
+  it("cancelar el diálogo lo cierra sin ejecutar el batch", async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
+    ]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const undoButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Deshacer pago")!;
+    act(() => undoButton.props.onPress());
+
+    const dialog = tree.root.findByType(ConfirmDialog);
+    act(() => dialog.props.onCancel());
+
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
+
+    act(() => tree.unmount());
+  });
+
+  it("un fallo al deshacer muestra una alerta y mantiene el diálogo abierto", async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
+    ]);
+    mockedUndoBillOccurrencePayment.mockRejectedValue(new Error("boom"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    const undoButton = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Deshacer pago")!;
+    act(() => undoButton.props.onPress());
+
+    const dialog = tree.root.findByType(ConfirmDialog);
+    await act(async () => {
+      dialog.props.onConfirm();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Error",
+      "No se pudo deshacer el pago. Inténtalo de nuevo."
+    );
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
+
     act(() => tree.unmount());
   });
 });

@@ -86,7 +86,6 @@ jest.mock("@/src/services/payments", () => ({
   createPayment: jest.fn(),
   updatePayment: jest.fn(),
   deletePayment: jest.fn(),
-  markAsPaid: jest.fn(),
 }));
 // S-05.8a: el FAB (SpeedFabView, renderizado por esta pantalla) ahora llama
 // a useDataVersion(), que lee este repositorio — sin mockear, arrastraría

@@ -61,6 +61,16 @@ jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
   createBillOccurrence: jest.fn(),
   updateBillOccurrence: jest.fn(),
 }));
+// S-06.5: usePayBillOccurrence/useUndoBillOccurrencePayment se exportan
+// desde el mismo barril `@/src/features/bills` que este archivo importa
+// (para useCreateBill/useUpdateBill/...); sin mockear su repositorio,
+// arrastra `../../../database` (AsyncStorage nativo) igual que
+// billsRepository/billOccurrencesRepository arriba, aunque esta pantalla no
+// use pagar/deshacer directamente.
+jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
+  payBillOccurrence: jest.fn(),
+  undoBillOccurrencePayment: jest.fn(),
+}));
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),

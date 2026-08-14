@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import OfflineBanner from "@/src/components/OfflineBanner";
@@ -9,14 +10,18 @@ import Typography from "@/src/components/Typography";
 import { FlexBox } from "@/src/components/FlexBox";
 import BillCard from "@/src/components/BillCard";
 import colors from "@/src/constants/colors";
+import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useUserSpaces } from "@/src/features/spaces";
 import {
   BILL_GROUP_LABELS,
   BILL_GROUP_ORDER,
+  BillOccurrenceWithBill,
   groupBillOccurrences,
   joinBillOccurrencesWithBills,
+  usePayBillOccurrence,
+  useUndoBillOccurrencePayment,
   useBillOccurrences,
   useBills,
 } from "@/src/features/bills";
@@ -36,18 +41,24 @@ const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 // S-06.3/U-06.1: reemplaza la pantalla `Payments` (v1) para usuarios con
 // `dataVersion === "v2"` (ver PaymentsGate.tsx). Separa definitivamente
 // listado y formulario (anexo §8.5): "Agregar obligación" y tocar una
-// tarjeta (S-06.4) navegan a `CreateBillV2`. Sin "Marcar pagado" todavía —
-// ese es el batch atómico de S-06.5, que no existe.
+// tarjeta (S-06.4) navegan a `CreateBillV2`. "Marcar pagado" (S-06.5) ejecuta
+// el batch atómico directo al tocar el botón de la tarjeta — no es una
+// acción destructiva, no pasa por `ConfirmDialog` (anexo/U-06.3 solo lo pide
+// para "deshacer pago"). "Deshacer pago" sí abre `ConfirmDialog` porque
+// anula una transacción ya registrada.
 const BillsListV2 = () => {
   const navigation = Navigation();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const [refreshing, setRefreshing] = useState(false);
+  const [undoTarget, setUndoTarget] = useState<BillOccurrenceWithBill | null>(null);
 
   const userSpacesQuery = useUserSpaces();
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const billsQuery = useBills();
   const occurrencesQuery = useBillOccurrences();
+  const payMutation = usePayBillOccurrence();
+  const undoMutation = useUndoBillOccurrencePayment();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
@@ -107,6 +118,33 @@ const BillsListV2 = () => {
     await refetchAll();
     setRefreshing(false);
   }, [refetchAll]);
+
+  const handleMarkPaid = useCallback(
+    (occurrence: BillOccurrenceWithBill) => {
+      payMutation.mutate(
+        { occurrenceId: occurrence.id },
+        {
+          onError: () => {
+            Alert.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
+          },
+        }
+      );
+    },
+    [payMutation]
+  );
+
+  const handleConfirmUndo = useCallback(() => {
+    if (!undoTarget) return;
+    undoMutation.mutate(
+      { occurrenceId: undoTarget.id },
+      {
+        onSuccess: () => setUndoTarget(null),
+        onError: () => {
+          Alert.alert("Error", "No se pudo deshacer el pago. Inténtalo de nuevo.");
+        },
+      }
+    );
+  }, [undoMutation, undoTarget]);
 
   if (hasBlockingError) {
     return (
@@ -194,6 +232,14 @@ const BillsListV2 = () => {
                         occurrence: serializeBillOccurrence(rawOccurrence),
                       });
                     }}
+                    onMarkPaid={() => handleMarkPaid(occurrence)}
+                    onUndo={() => setUndoTarget(occurrence)}
+                    isMutating={
+                      (payMutation.isPending &&
+                        payMutation.variables?.occurrenceId === occurrence.id) ||
+                      (undoMutation.isPending &&
+                        undoMutation.variables?.occurrenceId === occurrence.id)
+                    }
                   />
                 ))}
               </FlexBox>
@@ -201,6 +247,24 @@ const BillsListV2 = () => {
           );
         })
       )}
+
+      <ConfirmDialog
+        visible={!!undoTarget}
+        title="Deshacer pago"
+        message={
+          undoTarget
+            ? `¿Deshacer el pago de "${undoTarget.billName}" por ${formatMoney(
+                undoTarget.amountMinor,
+                undoTarget.currency
+              )}? Se anulará la transacción vinculada y la obligación volverá a estar programada.`
+            : ""
+        }
+        confirmLabel="Deshacer pago"
+        tone="destructive"
+        loading={undoMutation.isPending}
+        onConfirm={handleConfirmUndo}
+        onCancel={() => setUndoTarget(null)}
+      />
     </ScrollView>
   );
 };

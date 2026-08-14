@@ -18,3 +18,5 @@ export { useCreateBill } from "./hooks/useCreateBill";
 export { useUpdateBill } from "./hooks/useUpdateBill";
 export { useCreateBillOccurrence } from "./hooks/useCreateBillOccurrence";
 export { useUpdateBillOccurrence } from "./hooks/useUpdateBillOccurrence";
+export { usePayBillOccurrence } from "./hooks/usePayBillOccurrence";
+export { useUndoBillOccurrencePayment } from "./hooks/useUndoBillOccurrencePayment";

@@ -74,7 +74,6 @@ jest.mock("@/src/services/payments", () => ({
   createPayment: jest.fn(),
   updatePayment: jest.fn(),
   deletePayment: jest.fn(),
-  markAsPaid: jest.fn(),
 }));
 
 const mockedCreatePayment = createPayment as jest.Mock;

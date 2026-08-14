@@ -6,12 +6,20 @@ import { FlexBox } from "../FlexBox";
 
 interface AppButtonProps extends ButtonProps {
   variant?: "contained" | "outlined" | "text-icon";
+  // S-06.5/U-06.3 (ConfirmDialog, anexo §7.3): "el CTA destructivo usa texto
+  // explícito" — el texto ya lo resuelve el caller (`title`), pero además no
+  // debe compartir tono visual con una acción normal. `tone` solo tiñe
+  // borde/fondo/texto de "contained"/"outlined" (colors.primary.main por
+  // defecto, sin cambiar nada para quien no lo pasa); "text-icon" sigue
+  // resolviendo su color aparte vía `textAndIconColor`, sin tocar.
+  tone?: "primary" | "destructive";
   textAndIconColor?: string;
   nameIcon?: string;
 }
 
 export const AppButton = (props: AppButtonProps) => {
-  const { variant, ...rest } = props;
+  const { variant, tone = "primary", ...rest } = props;
+  const toneColor = tone === "destructive" ? colors.error.main : colors.primary.main;
 
   //#region Animation
   const backgroundColorRef = new Animated.Value(0);
@@ -33,12 +41,12 @@ export const AppButton = (props: AppButtonProps) => {
 
   const backgroundColorContained = backgroundColorRef.interpolate({
     inputRange: [0, 1],
-    outputRange: [colors.primary.main, "transparent"],
+    outputRange: [toneColor, "transparent"],
   });
 
   const backgroundColorOutlined = backgroundColorRef.interpolate({
     inputRange: [0, 1],
-    outputRange: ["transparent", colors.primary.main],
+    outputRange: ["transparent", toneColor],
   });
   //#endregion
 
@@ -73,20 +81,17 @@ export const AppButton = (props: AppButtonProps) => {
               variant === "outlined"
                 ? [
                     styles.buttonOutlined,
-                    { backgroundColor: backgroundColorOutlined },
+                    { backgroundColor: backgroundColorOutlined, borderColor: toneColor },
                   ]
                 : [
                     styles.buttonContained,
-                    { backgroundColor: backgroundColorContained },
+                    { backgroundColor: backgroundColorContained, borderColor: toneColor },
                   ]
             }
           >
             <Typography.H6.SemiBold
               styles={{
-                color:
-                  variant === "outlined"
-                    ? colors.primary.main
-                    : colors.backgrounds.base,
+                color: variant === "outlined" ? toneColor : colors.backgrounds.base,
               }}
             >
               {rest.title}

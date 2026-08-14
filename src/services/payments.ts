@@ -89,6 +89,3 @@ export const deletePayment = async (paymentId: string) => {
         throw error;
     }
 }
-
-export const markAsPaid = async (paymentId: string, isPaid: boolean) =>
-    updatePayment(paymentId, { isPaid, paidDate: isPaid ? new Date() : null });
