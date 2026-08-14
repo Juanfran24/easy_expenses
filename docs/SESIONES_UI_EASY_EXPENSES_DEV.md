@@ -338,12 +338,24 @@ Criterio de cierre añadido a S-03.2: los errores de autorización de Firestore 
 
 ## PR-06 · Plan y obligaciones
 
-### U-06.1 — Plan: navegación y listado 🎨 · `L`
+### U-06.1 — Plan: navegación y listado 🎨 · `L` (ejecutada 2026-08-14, junto a S-06.3 — parcial, ver bloqueo)
 - **Nodos**: `17:1066`, `17:1309`.
 - **Entrada**: transformar `Pagos` en `Plan` con segmentos progresivos Obligaciones, Presupuestos y Metas, mostrando solo los disponibles por feature flag; resumen con vencido, vence esta semana y total próximo; grupos Vencidas, Próximas, Futuras, Pagadas y Omitidas; CTA "Agregar obligación"; `BillCard` con nombre, monto, fecha de vencimiento, estado textual con icono, cuenta prevista y categoría, y acción "Marcar pagado" cuando corresponda. Separar definitivamente formulario y listado, que hoy conviven en la misma pantalla.
 - **Salida**: la pantalla responde "qué debo y cuándo" en el primer scroll.
 - **Cierre**: `PaymentCard` retirado; ninguna tarjeta muestra `createdAt` como si fuera el vencimiento.
 - **Se ejecuta junto a**: S-06.3.
+
+**Bloqueo real, cerrada parcial**: esta ficha depende de U-05.1 (reestructura de navegación a 4 tabs, incluyendo "Plan"), que **no se ha ejecutado**. Se construyó lo que no depende de esa reestructura — ver el detalle completo de acciones realizadas y validación en la ficha de S-06.3 (`SESIONES_POTENCIACION_EASY_EXPENSES.md`), que documenta ambas sesiones juntas (mismo código, mismo commit). Resumen de lo que quedó fuera de esta ejecución:
+
+- **Sin tab "Plan" ni segmentos** Obligaciones/Presupuestos/Metas: se renombró solo la etiqueta visible del tab existente ("Pagos" → "Obligaciones"); la barra de 4 tabs completa es U-05.1.
+- **Sin resumen** (vencido / vence esta semana / total próximo): necesita un umbral de días ("dentro de N días") que no existe en ningún lado del plan ni de `billInvariants.ts` — se prefirió no inventarlo antes de que el usuario lo confirme.
+- **Sin CTA "Agregar obligación"** ni acción **"Marcar pagado"** en `BillCard`: ninguna tiene un flujo real detrás todavía (formulario = S-06.4/U-06.2; batch de pago = S-06.5/U-06.3) y el plan §4 prohíbe botones sin acción.
+- **`PaymentCard` no se retiró**: sigue siendo la tarjeta real de la pantalla v1 (`Payments/index.tsx`), que todos los usuarios reales siguen viendo (ningún `Payment` real migrado a `Bill` todavía, S-06.2). Retirarla habría roto v1.
+- **Sin evidencia visual capturada**: sin dispositivo/emulador ni Metro corriendo en esta sesión (plan §4: no arrancar Metro por cuenta propia) — pendiente de una corrida con el usuario.
+
+Lo que sí se completó del alcance de esta ficha: grupos Vencidas/Próximas/Futuras/Pagadas/Omitidas, `BillCard` con nombre/monto/vencimiento/estado con icono/cuenta/categoría (sin la acción de pago), y separación definitiva de listado (`BillsListV2`) y formulario (el formulario en sí es S-06.4/U-06.2, todavía no existe — pero ya no comparten pantalla con el listado, que es justamente la separación que pedía la entrada).
+
+Siguiente sesión de este track: **U-05.1** (para desbloquear el tab "Plan" completo) o **U-06.2** (formulario y `StatusBadge`, junto a S-06.4) — cualquiera de las dos es válida como siguiente; ninguna depende de la otra.
 
 ### U-06.2 — Formulario de obligación y estados 🎨 · `M`
 - **Entrada**: formulario con los nueve campos del anexo §8.5, con los campos de recurrencia condicionados a la repetición elegida y recordatorios múltiples; `StatusBadge` implementando la tabla de estados: Programado (neutral), Vence hoy (warning), Vencido (negative), Pagado (positive), Omitido (muted) — cada uno con texto e icono, nunca solo color.

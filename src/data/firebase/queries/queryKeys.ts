@@ -55,4 +55,10 @@ export const queryKeys = {
   // spaceId — es una decisión de cuenta ("¿este usuario ya está en v2?"), no
   // de espacio.
   cutoverFlag: (uid: string) => ["cutoverFlag", uid] as const,
+  // S-06.3: primer consumidor de lectura de `spaces/{spaceId}/bills` y
+  // `spaces/{spaceId}/billOccurrences` (S-06.1 dejó los repositorios sin
+  // hook). Mismo criterio que `accounts`/`spaceCategories`: ancladas a
+  // spaceId, sin uid — ambas colecciones ya nacieron bajo `spaces/{spaceId}`.
+  bills: (spaceId: string) => ["space", spaceId, "bills"] as const,
+  billOccurrences: (spaceId: string) => ["space", spaceId, "billOccurrences"] as const,
 };

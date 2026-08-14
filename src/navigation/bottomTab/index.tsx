@@ -2,7 +2,7 @@ import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Home from "@/src/screens/Home";
-import Payments from "@/src/screens/Payments";
+import PaymentsGate from "@/src/screens/Payments/PaymentsGate";
 import Reports from "@/src/screens/Reports";
 import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
 import colors from "@/src/constants/colors";
@@ -65,8 +65,17 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Pagos"
-        component={Payments}
+        component={PaymentsGate}
         options={{
+          // S-06.3/U-06.1: renombra la vista a "Obligaciones" (plan §8.3,
+          // anexo §8.5). La route key interna se deja como "Pagos" a
+          // propósito: la pantalla v1 (Payments/index.tsx) se autonavega con
+          // `navigation.navigate("Home", { screen: "Pagos" })" y sigue
+          // sirviendo a los usuarios sin cutover a v2 — renombrar la key
+          // exigiría tocar ese código legado sin necesidad. El tab "Plan"
+          // con segmentos Presupuestos/Metas (anexo §4.1) es U-05.1, todavía
+          // sin ejecutar.
+          tabBarLabel: "Obligaciones",
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="payments" color={color} size={24} />
           ),

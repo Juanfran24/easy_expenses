@@ -1,0 +1,297 @@
+// S-06.3/U-06.1: mismo patrón de pruebas que TransactionsListV2/index.test.tsx
+// (S-05.6) — repositorios mockeados, no los hooks; store/QueryClient reales
+// de prueba.
+
+import React from "react";
+import renderer, { act, ReactTestInstance } from "react-test-renderer";
+import { FirebaseError } from "firebase/app";
+import Typography from "@/src/components/Typography";
+import { createNavigationMock } from "@/src/test/navigationMock";
+import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { ErrorState } from "@/src/components/ErrorState";
+import { EmptyState } from "@/src/components/EmptyState";
+import Skeleton from "@/src/components/Skeleton";
+import BillCard from "@/src/components/BillCard";
+import OfflineBanner from "@/src/components/OfflineBanner";
+import { Account } from "@/src/models/Account";
+import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { Space } from "@/src/models/Space";
+import { SpaceRef } from "@/src/models/Space";
+import { Bill } from "@/src/models/Bill";
+import { BillOccurrence } from "@/src/models/BillOccurrence";
+import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
+import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
+import { listBills } from "@/src/data/firebase/repositories/billsRepository";
+import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
+import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import BillsListV2 from "./index";
+
+const mockNavigation = createNavigationMock();
+jest.mock("@/src/utils", () => ({
+  ...jest.requireActual("@/src/utils"),
+  Navigation: () => mockNavigation,
+}));
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({
+  listAccounts: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
+  listSpaceCategories: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
+  listBills: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
+  listBillOccurrences: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
+}));
+// storeTestHelpers importa el store real, que importa services/transactions
+// y services/payments a nivel de módulo (mismo motivo documentado en
+// TransactionsListV2/index.test.tsx): sin mockearlos, arrastran
+// src/database y su AsyncStorage nativo.
+jest.mock("@/src/services/transactions", () => ({
+  getUserTransactions: jest.fn(),
+}));
+jest.mock("@/src/services/payments", () => ({
+  getUserPayments: jest.fn(),
+}));
+
+const mockedListAccounts = listAccounts as jest.Mock;
+const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
+const mockedListBills = listBills as jest.Mock;
+const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
+const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+
+const SPACE_ID = "space-1";
+const TZ = "America/Bogota";
+
+const testSpace: Space = {
+  id: SPACE_ID,
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: TZ,
+  ownerId: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+};
+
+const testSpaceRef: SpaceRef = { spaceId: SPACE_ID, role: "owner" };
+
+const makeAccount = (overrides: Partial<Account> = {}): Account => ({
+  id: "acc-1",
+  name: "Nequi",
+  type: "wallet",
+  currency: "COP",
+  openingBalanceMinor: 0,
+  includeInTotal: true,
+  sortOrder: 0,
+  createdBy: "u1",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeCategory = (overrides: Partial<SpaceCategory> = {}): SpaceCategory => ({
+  id: "cat-1",
+  name: "Vivienda",
+  type: "expense",
+  icon: "home",
+  color: "#37CAA0",
+  createdBy: "u1",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeBill = (overrides: Partial<Bill> = {}): Bill => ({
+  id: "bill-1",
+  name: "Arriendo",
+  defaultAmountMinor: 1_500_000,
+  currency: "COP",
+  categoryId: "cat-1",
+  defaultAccountId: "acc-1",
+  recurrence: null,
+  reminderOffsetsDays: [],
+  timezone: TZ,
+  active: true,
+  createdBy: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeOccurrence = (overrides: Partial<BillOccurrence> = {}): BillOccurrence => ({
+  id: "occ-1",
+  billId: "bill-1",
+  dueAt: new Date("2026-08-20T17:00:00.000Z"),
+  amountMinor: 1_500_000,
+  status: "scheduled",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
+beforeEach(() => {
+  act(() => {
+    resetStore();
+    seedStore({ activeSpaceId: SPACE_ID });
+  });
+  queryClient = createTestQueryClient();
+  mockedListAccounts.mockReset().mockResolvedValue([makeAccount()]);
+  mockedListSpaceCategories.mockReset().mockResolvedValue([makeCategory()]);
+  mockedListBills.mockReset().mockResolvedValue([makeBill()]);
+  mockedListBillOccurrences.mockReset().mockResolvedValue([]);
+  mockedListUserSpaceRefs.mockReset().mockResolvedValue([testSpaceRef]);
+  mockedGetSpace.mockReset().mockResolvedValue(testSpace);
+});
+
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<BillsListV2 />, queryClient));
+  });
+  return tree;
+};
+
+const settle = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+const groupHeadingTexts = (tree: renderer.ReactTestRenderer): React.ReactNode[] =>
+  tree.root
+    .findAllByType(Typography.H6.SemiBold)
+    .map((instance: ReactTestInstance) => instance.props.children);
+
+describe("BillsListV2 — estados de carga", () => {
+  it("muestra skeleton mientras cargan espacio, cuentas, categorías, bills y ocurrencias", async () => {
+    mockedListUserSpaceRefs.mockReturnValue(new Promise(() => {}));
+    const tree = await renderScreen();
+
+    expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it("muestra ErrorState con reintento si falla la carga de ocurrencias", async () => {
+    mockedListBillOccurrences.mockRejectedValue(new Error("boom"));
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it('sin obligaciones muestra "No tienes pagos programados."', async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    const empty = tree.root.findAllByType(EmptyState);
+    expect(empty).toHaveLength(1);
+    expect(empty[0].props.title).toBe("No tienes pagos programados.");
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — agrupación", () => {
+  it("agrupa por Vencidas/Próximas/Futuras/Pagadas/Omitidas usando la zona horaria del espacio", async () => {
+    const now = new Date("2026-08-14T12:00:00Z");
+    jest.useFakeTimers().setSystemTime(now);
+
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ id: "occ-overdue", dueAt: new Date("2026-08-10T12:00:00Z") }),
+      makeOccurrence({ id: "occ-due", dueAt: now }),
+      makeOccurrence({ id: "occ-scheduled", dueAt: new Date("2026-09-01T12:00:00Z") }),
+      makeOccurrence({ id: "occ-paid", status: "paid", paidAt: now }),
+      makeOccurrence({ id: "occ-skipped", status: "skipped" }),
+    ]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const texts = groupHeadingTexts(tree);
+    expect(texts).toContain("Vencidas (1)");
+    expect(texts).toContain("Próximas (1)");
+    expect(texts).toContain("Futuras (1)");
+    expect(texts).toContain("Pagadas (1)");
+    expect(texts).toContain("Omitidas (1)");
+
+    const cards = tree.root.findAllByType(BillCard);
+    expect(cards).toHaveLength(5);
+
+    act(() => tree.unmount());
+    jest.useRealTimers();
+  });
+
+  it("no renderiza un encabezado de grupo sin ocurrencias", async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ id: "occ-scheduled", dueAt: new Date("2026-09-01T12:00:00Z") }),
+    ]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const texts = groupHeadingTexts(tree);
+    expect(texts).toContain("Futuras (1)");
+    expect(texts).not.toContain("Vencidas (0)");
+    expect(tree.root.findAllByType(BillCard)).toHaveLength(1);
+
+    act(() => tree.unmount());
+  });
+
+  it("pasa el nombre de cuenta y categoría resueltos a BillCard", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const card = tree.root.findByType(BillCard);
+    expect(card.props.accountName).toBe("Nequi");
+    expect(card.props.categoryName).toBe("Vivienda");
+    expect(card.props.timezone).toBe(TZ);
+
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — offline", () => {
+  it("con caché disponible muestra OfflineBanner en vez de bloquear la pantalla", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ id: "occ-1" })]);
+    const tree = await renderScreen();
+    await settle();
+
+    // Segunda carga (refetch) falla por conectividad; los datos previos se
+    // conservan (anexo §7.1: "offline con caché: mostrar banner y datos
+    // guardados").
+    const offlineError = new FirebaseError("unavailable", "The service is currently unavailable.");
+    mockedListBillOccurrences.mockRejectedValue(offlineError);
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
+    expect(tree.root.findAllByType(BillCard).length).toBeGreaterThan(0);
+
+    act(() => tree.unmount());
+  });
+});
