@@ -51,4 +51,8 @@ export const queryKeys = {
       filter.period,
       pageSize,
     ] as const,
+  // S-05.8a: `cutoverFlags/{uid}` (plan §12.3 pasos 6/8) se ancla a uid, no a
+  // spaceId — es una decisión de cuenta ("¿este usuario ya está en v2?"), no
+  // de espacio.
+  cutoverFlag: (uid: string) => ["cutoverFlag", uid] as const,
 };

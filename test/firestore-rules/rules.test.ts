@@ -23,6 +23,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -554,6 +555,267 @@ describe("spaces/{spaceId}/accounts", () => {
   });
 });
 
+// S-05.8a: cierra la deuda arrastrada desde S-05.2/S-05.4/S-05.5
+// ("spaces/{spaceId}/categories sigue sin reglas propias, deny-by-default
+// bloquea cualquier lectura real"). Mismo patrón que "spaces/{spaceId}/
+// accounts" arriba.
+describe("spaces/{spaceId}/categories", () => {
+  const spaceCategoryDoc = (overrides: Record<string, unknown> = {}) => ({
+    name: "Comida",
+    type: "expense",
+    icon: "restaurant",
+    color: "#FF0000",
+    createdBy: ALICE,
+    createdAt: NOW,
+    updatedAt: NOW,
+    schemaVersion: 2,
+    ...overrides,
+  });
+
+  test("el owner puede crear, leer y actualizar una categoría; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "categories", "cat-1");
+
+    await assertSucceeds(setDoc(ref, spaceCategoryDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { color: "#00FF00", updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar categorías", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "categories", "cat-1");
+
+    await assertSucceeds(setDoc(ref, spaceCategoryDoc({ createdBy: BOB })));
+    await assertSucceeds(updateDoc(ref, { name: "Transporte", updatedAt: new Date() }));
+  });
+
+  test("un viewer puede leer categorías pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/categories", "cat-1", spaceCategoryDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "categories", "cat-1")));
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "categories", "cat-2"),
+        spaceCategoryDoc({ createdBy: BOB })
+      )
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "categories", "cat-1"), {
+        name: "Otra",
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir categorías", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/categories", "cat-1", spaceCategoryDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "categories", "cat-1")));
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "categories", "cat-2"),
+        spaceCategoryDoc({ createdBy: BOB })
+      )
+    );
+  });
+
+  test("no se puede crear una categoría a nombre de otro usuario (createdBy distinto del autenticado)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "categories", "cat-1"),
+        spaceCategoryDoc({ createdBy: BOB })
+      )
+    );
+  });
+
+  test.each([
+    ["type fuera del enum (no usa Ingreso/Gasto v1)", spaceCategoryDoc({ type: "Gasto" })],
+    ["name vacío", spaceCategoryDoc({ name: "" })],
+    ["trae un campo no permitido", spaceCategoryDoc({ emoji: "🍔" })],
+  ])("rechaza creación de categoría inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "categories", "cat-bad"), invalidDoc)
+    );
+  });
+
+  test("el owner no puede cambiar type, createdBy ni createdAt al actualizar (solo name/icon/color/archivedAt)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/categories", "cat-1", spaceCategoryDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "categories", "cat-1");
+
+    await assertFails(updateDoc(ref, { type: "income" }));
+    await assertFails(updateDoc(ref, { createdBy: BOB }));
+    await assertFails(updateDoc(ref, { createdAt: new Date() }));
+    await assertSucceeds(updateDoc(ref, { archivedAt: new Date(), updatedAt: new Date() }));
+  });
+});
+
+// S-05.8a: cierra la deuda arrastrada desde S-05.4/S-05.5/S-05.6/S-05.7
+// ("spaces/{spaceId}/transactions sigue sin reglas propias").
+describe("spaces/{spaceId}/transactions", () => {
+  const financeTransactionDoc = (overrides: Record<string, unknown> = {}) => ({
+    type: "expense",
+    status: "posted",
+    amountMinor: 50000,
+    currency: "COP",
+    occurredAt: NOW,
+    accountId: "acc-1",
+    categoryId: "cat-1",
+    createdBy: ALICE,
+    updatedBy: ALICE,
+    createdAt: NOW,
+    updatedAt: NOW,
+    schemaVersion: 2,
+    ...overrides,
+  });
+
+  test("el owner puede crear, leer y actualizar una transacción; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+
+    await assertSucceeds(setDoc(ref, financeTransactionDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { amountMinor: 60000, updatedBy: ALICE, updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar transacciones", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "transactions", "tx-1");
+
+    await assertSucceeds(
+      setDoc(ref, financeTransactionDoc({ createdBy: BOB, updatedBy: BOB }))
+    );
+    await assertSucceeds(
+      updateDoc(ref, { amountMinor: 1000, updatedBy: BOB, updatedAt: new Date() })
+    );
+  });
+
+  test("un viewer puede leer transacciones pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1")));
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "transactions", "tx-2"),
+        financeTransactionDoc({ createdBy: BOB, updatedBy: BOB })
+      )
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1"), {
+        amountMinor: 1,
+        updatedBy: BOB,
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir transacciones", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1")));
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "transactions", "tx-2"),
+        financeTransactionDoc({ createdBy: BOB, updatedBy: BOB })
+      )
+    );
+  });
+
+  test("no se puede crear una transacción a nombre de otro usuario (createdBy/updatedBy distinto del autenticado)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1"),
+        financeTransactionDoc({ createdBy: BOB })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "transactions", "tx-2"),
+        financeTransactionDoc({ updatedBy: BOB })
+      )
+    );
+  });
+
+  test.each([
+    ["amountMinor no positivo", financeTransactionDoc({ amountMinor: 0 })],
+    ["amountMinor no entero", financeTransactionDoc({ amountMinor: 10.5 })],
+    ["currency no soportada", financeTransactionDoc({ currency: "ARS" })],
+    ["type fuera del enum", financeTransactionDoc({ type: "ahorro" })],
+    ["status fuera del enum", financeTransactionDoc({ status: "draft" })],
+    ["trae un campo no permitido", financeTransactionDoc({ notes: "extra" })],
+  ])("rechaza creación de transacción inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "transactions", "tx-bad"), invalidDoc)
+    );
+  });
+
+  test("el owner no puede cambiar createdBy, createdAt ni schemaVersion al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+
+    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { schemaVersion: 1, updatedAt: new Date() }));
+  });
+
+  test("una transacción pendiente puede publicarse o anularse, pero una anulada es terminal", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner(
+      "spaces/space-1/transactions",
+      "tx-pending",
+      financeTransactionDoc({ status: "pending" })
+    );
+    const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-pending");
+
+    await assertSucceeds(
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+    );
+    await assertSucceeds(
+      updateDoc(ref, { status: "void", updatedBy: ALICE, updatedAt: new Date() })
+    );
+    await assertFails(
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+    );
+  });
+
+  test("una transferencia puede soltar accountId/categoryId y tomar cuentas de origen/destino (deleteField)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+
+    await assertSucceeds(
+      updateDoc(ref, {
+        type: "transfer",
+        accountId: deleteField(),
+        categoryId: deleteField(),
+        sourceAccountId: "acc-1",
+        destinationAccountId: "acc-2",
+        updatedBy: ALICE,
+        updatedAt: new Date(),
+      })
+    );
+  });
+});
+
 describe("users/{uid}/spaceRefs", () => {
   test("el dueño puede leer sus spaceRefs; otro usuario no puede", async () => {
     await seedSpaceWithOwner("space-1");
@@ -574,5 +836,38 @@ describe("users/{uid}/spaceRefs", () => {
       updateDoc(doc(aliceDb(), "users", ALICE, "spaceRefs", "space-1"), { role: "editor" })
     );
     await assertFails(deleteDoc(doc(aliceDb(), "users", ALICE, "spaceRefs", "space-1")));
+  });
+});
+
+// S-05.8a (plan §12.3 pasos 6/8): solo el Admin SDK de migración escribe
+// `cutoverFlags/{uid}` (ignora las reglas) — desde el cliente, ni siquiera
+// el propio dueño puede escribirlo, para que nadie pueda autoactivarse v2
+// sin pasar por la migración real.
+describe("cutoverFlags", () => {
+  const cutoverFlagDoc = (overrides: Record<string, unknown> = {}) => ({
+    uid: ALICE,
+    schemaVersion: 2,
+    activatedAt: NOW,
+    ...overrides,
+  });
+
+  test("el dueño puede leer su propio flag; otro usuario no puede", async () => {
+    await seedAsOwner("cutoverFlags", ALICE, cutoverFlagDoc());
+    await assertSucceeds(getDoc(doc(aliceDb(), "cutoverFlags", ALICE)));
+    await assertFails(getDoc(doc(bobDb(), "cutoverFlags", ALICE)));
+  });
+
+  test("un usuario no autenticado no puede leer un flag", async () => {
+    await seedAsOwner("cutoverFlags", ALICE, cutoverFlagDoc());
+    await assertFails(getDoc(doc(anonDb(), "cutoverFlags", ALICE)));
+  });
+
+  test("nadie puede escribir un flag desde el cliente, ni siquiera el propio dueño con forma válida", async () => {
+    await assertFails(setDoc(doc(aliceDb(), "cutoverFlags", ALICE), cutoverFlagDoc()));
+    await seedAsOwner("cutoverFlags", ALICE, cutoverFlagDoc({ schemaVersion: 1 }));
+    await assertFails(
+      updateDoc(doc(aliceDb(), "cutoverFlags", ALICE), { schemaVersion: 2 })
+    );
+    await assertFails(deleteDoc(doc(aliceDb(), "cutoverFlags", ALICE)));
   });
 });

@@ -4,6 +4,7 @@ import {
   CategoryMigrationCandidate,
   CategoryMigrationPlan,
 } from "../../src/features/migration/categoryMigrationPlan";
+import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { getAdminApp } from "./adminApp";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
 import { fetchPersonalSpacesByOwner } from "./fetchPersonalSpaces";
@@ -12,6 +13,11 @@ export interface CategoryMigrationRunOptions {
   // false (default de la CLI): calcula qué pasaría sin escribir nada.
   // true: escribe de verdad en `spaces/{spaceId}/categories`.
   apply: boolean;
+  // S-05.8a (plan §12.3 paso 5: "migrar un usuario interno"): sin `uid`,
+  // corre sobre todos los usuarios legado (comportamiento previo, sin
+  // cambios). Con `uid`, acota el dataset a ese usuario antes de construir
+  // el plan — el resto de usuarios ni siquiera entra al cálculo.
+  uid?: string;
 }
 
 export interface CategoryMigrationRunResult {
@@ -44,7 +50,10 @@ const fetchExistingCategoryLegacyIds = async (
 export const runCategoryMigration = async (
   options: CategoryMigrationRunOptions
 ): Promise<CategoryMigrationRunResult> => {
-  const dataset = await fetchLegacyDataset();
+  const fullDataset = await fetchLegacyDataset();
+  const dataset = options.uid
+    ? filterLegacyDatasetByUid(fullDataset, options.uid)
+    : fullDataset;
   const plan = buildCategoryMigrationPlan(dataset);
   const spacesByOwner = await fetchPersonalSpacesByOwner();
   const db = getFirestore(getAdminApp());

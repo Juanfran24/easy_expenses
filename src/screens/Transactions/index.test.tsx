@@ -88,6 +88,14 @@ jest.mock("@/src/services/payments", () => ({
   deletePayment: jest.fn(),
   markAsPaid: jest.fn(),
 }));
+// S-05.8a: el FAB (SpeedFabView, renderizado por esta pantalla) ahora llama
+// a useDataVersion(), que lee este repositorio — sin mockear, arrastraría
+// src/database (Firebase real) igual que services/transactions arriba.
+// null = sin CutoverFlag = v1, el comportamiento que esta pantalla ya
+// prueba.
+jest.mock("@/src/data/firebase/repositories/cutoverFlagsRepository", () => ({
+  getCutoverFlag: jest.fn().mockResolvedValue(null),
+}));
 
 const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedDeleteTransaction = deleteTransaction as jest.Mock;

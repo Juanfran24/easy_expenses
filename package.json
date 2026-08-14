@@ -16,6 +16,8 @@
     "migration:dry-run": "tsx scripts/migration/dryRun.ts",
     "migration:categories": "tsx scripts/migration/migrateCategories.ts",
     "migration:transactions": "tsx scripts/migration/migrateTransactions.ts",
+    "migration:export-backup": "tsx scripts/migration/exportBackup.ts",
+    "migration:set-cutover-flag": "tsx scripts/migration/setCutoverFlag.ts",
     "emulators": "node ./scripts/emulators.js",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",

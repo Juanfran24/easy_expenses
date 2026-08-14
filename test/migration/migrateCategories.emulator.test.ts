@@ -196,4 +196,21 @@ describe("migración de categorías contra el emulador real", () => {
     expect(result.missingSpace[0].ownerUserId).toBe("user-sin-espacio");
     expect(result.writesPerformed).toBe(0);
   });
+
+  it("con uid, acota la migración a un solo usuario interno sin arrastrar al resto (S-05.8a, plan §12.3 paso 5)", async () => {
+    await seedLegacyFixtures();
+    await seedPersonalSpace(ALICE_SPACE_ID, ALICE_UID);
+    await seedPersonalSpace(BOB_SPACE_ID, BOB_UID);
+
+    const result = await runCategoryMigration({ apply: true, uid: ALICE_UID });
+
+    expect(result.created.every((c) => c.ownerUserId === ALICE_UID)).toBe(true);
+    expect(result.writesPerformed).toBe(4); // salario, comida, comida-dup, entretenimiento
+
+    const db = getFirestore(getAdminApp());
+    const aliceCategories = await db.collection("spaces").doc(ALICE_SPACE_ID).collection("categories").get();
+    const bobCategories = await db.collection("spaces").doc(BOB_SPACE_ID).collection("categories").get();
+    expect(aliceCategories.docs).toHaveLength(4);
+    expect(bobCategories.empty).toBe(true);
+  });
 });

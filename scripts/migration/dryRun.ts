@@ -12,9 +12,13 @@
 //                         FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:dry-run
 //   Contra staging/prod:  GOOGLE_APPLICATION_CREDENTIALS=<ruta-service-account.json> \
 //                         MIGRATION_PROJECT_ID=easy-expenses-staging npm run migration:dry-run
+//   Acotado a un usuario (S-05.8a, plan §12.3 paso 5): añadir --uid=<uid> a
+//   cualquiera de los usos de arriba — reporta solo los documentos de ese
+//   usuario, sin arrastrar al resto.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildDryRunReport } from "../../src/features/migration/dryRunReport";
+import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { buildMigrationRunRecord } from "../../src/features/migration/migrationRun";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
 
@@ -29,9 +33,14 @@ const resolveTargetProjectId = (): string => {
   );
 };
 
+const parseUidArg = (): string | undefined =>
+  process.argv.find((arg) => arg.startsWith("--uid="))?.slice("--uid=".length);
+
 const run = async (): Promise<void> => {
+  const uid = parseUidArg();
   const startedAt = new Date();
-  const dataset = await fetchLegacyDataset();
+  const fullDataset = await fetchLegacyDataset();
+  const dataset = uid ? filterLegacyDatasetByUid(fullDataset, uid) : fullDataset;
   const report = buildDryRunReport(dataset);
   const finishedAt = new Date();
   const targetProjectId = resolveTargetProjectId();
@@ -56,7 +65,9 @@ const run = async (): Promise<void> => {
     },
   });
 
-  console.log(`\nDry-run de migración — proyecto: ${targetProjectId}`);
+  console.log(
+    `\nDry-run de migración — proyecto: ${targetProjectId}${uid ? ` — uid: ${uid}` : ""}`
+  );
   console.log(formatLine("Usuarios encontrados:", report.users.length));
   console.log(formatLine("Transacciones:", report.documentCounts.transactions));
   console.log(formatLine("Pagos:", report.documentCounts.payments));

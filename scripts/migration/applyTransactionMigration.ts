@@ -7,6 +7,7 @@ import {
   V2CategoryIndexEntry,
 } from "../../src/features/migration/transactionMigrationPlan";
 import { UNASSIGNED_ACCOUNT_ID } from "../../src/models/Account";
+import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { getAdminApp } from "./adminApp";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
 import { fetchPersonalSpacesByOwner } from "./fetchPersonalSpaces";
@@ -15,6 +16,10 @@ export interface TransactionMigrationRunOptions {
   // false (default de la CLI): calcula qué pasaría sin escribir nada.
   // true: escribe de verdad en `spaces/{spaceId}/transactions`.
   apply: boolean;
+  // S-05.8a (plan §12.3 paso 5), mismo criterio que
+  // CategoryMigrationRunOptions.uid: acota el dataset a un solo usuario
+  // antes de construir el plan.
+  uid?: string;
 }
 
 export interface TransactionMigrationRunResult {
@@ -86,7 +91,10 @@ const fetchExistingTransactionLegacyIds = async (
 export const runTransactionMigration = async (
   options: TransactionMigrationRunOptions
 ): Promise<TransactionMigrationRunResult> => {
-  const dataset = await fetchLegacyDataset();
+  const fullDataset = await fetchLegacyDataset();
+  const dataset = options.uid
+    ? filterLegacyDatasetByUid(fullDataset, options.uid)
+    : fullDataset;
   const spacesByOwner = await fetchPersonalSpacesByOwner();
   const db = getFirestore(getAdminApp());
   const contextByOwner = await fetchContextByOwner(db, spacesByOwner);

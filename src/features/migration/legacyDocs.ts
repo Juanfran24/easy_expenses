@@ -16,3 +16,22 @@ export interface LegacyDataset {
   payments: RawLegacyDoc[];
   categories: RawLegacyDoc[];
 }
+
+// S-05.8a (plan §12.3 paso 5: "migrar un usuario interno"): hasta esta
+// sesión, `fetchLegacyDataset` (Admin SDK) siempre traía TODOS los usuarios
+// a la vez — correcto para el dry-run agregado de S-05.1, pero un cutover
+// real necesita poder acotar un run a un solo uid, sin arrastrar al resto.
+// Puro y testeable sin Firestore: filtra un dataset ya leído, no cambia
+// cómo se lee. Un documento sin `userId` (huérfano, plan §12.2) nunca
+// pertenece a ningún uid, así que queda fuera de cualquier filtro.
+export const filterLegacyDatasetByUid = (
+  dataset: LegacyDataset,
+  uid: string
+): LegacyDataset => {
+  const ownedByUid = (raw: RawLegacyDoc) => raw.data.userId === uid;
+  return {
+    transactions: dataset.transactions.filter(ownedByUid),
+    payments: dataset.payments.filter(ownedByUid),
+    categories: dataset.categories.filter(ownedByUid),
+  };
+};

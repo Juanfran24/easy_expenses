@@ -191,3 +191,15 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions           
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions -- --apply # escribe
 ```
 Idempotente por `legacyId`. Solo migra `transactions` — `payments` → `Bill`/`BillOccurrence` es `migration:payments`, S-06.2. Una transacción cuya categoría no se puede resolver, cuyo `userId`/`type`/`date`/`amount` sea inválido, o cuyo dueño no tenga espacio personal, no se migra: queda reportada como hallazgo (`migration-reports/`) y solo en v1 hasta resolverse a mano.
+
+**Acotar cualquiera de los tres scripts de arriba (`migration:dry-run`/`migration:categories`/`migration:transactions`) a un solo usuario** (S-05.8a, plan §12.3 paso 5: "migrar un usuario interno"): añadir `-- --uid=<uid>` (junto a `--apply` si corresponde). Sin `--uid`, corren sobre todos los usuarios legado, comportamiento sin cambios:
+```
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions -- --apply --uid=abc123
+```
+
+**`npm run migration:export-backup`** (S-05.8a, plan §12.3 paso 4: "exportar respaldo antes de cualquier escritura real"). Solo lectura, cero escrituras — a diferencia del dry-run (que reporta conteos/hallazgos), esto vuelca los documentos legado **completos** (`transactions`/`payments`/`categories`, o acotado con `-- --uid=<uid>`) a un JSON en `migration-reports/` (gitignorado), la fotografía de restauración manual antes de cualquier cutover real:
+```
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:export-backup -- --uid=abc123
+```
+
+**`npm run migration:set-cutover-flag -- --uid=<uid> --version=<1|2>`** (S-05.8a, plan §12.3 pasos 6/8). Único camino de escritura de `cutoverFlags/{uid}` — `firestore.rules` niega cualquier escritura de cliente a esa colección, incluso al propio dueño. `--version=2` activa v2 para ese uid (la app, vía `useDataVersion`, empieza a mostrarle `TransactionsListV2`/`CreateTransactionV2` en vez de las pantallas v1); `--version=1` revierte (rollback). Mismas variables de entorno que los demás scripts (emulador vs `GOOGLE_APPLICATION_CREDENTIALS`+`MIGRATION_PROJECT_ID`). **No usar contra un proyecto real sin haber corrido antes `migration:export-backup` y comparado agregados** — activar el flag cambia lo que un usuario real ve y escribe.

@@ -4,7 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Home from "@/src/screens/Home";
 import Payments from "@/src/screens/Payments";
 import Reports from "@/src/screens/Reports";
-import Transactions from "@/src/screens/Transactions";
+import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
 import colors from "@/src/constants/colors";
 
 export type BottomTabParamList = {
@@ -56,7 +56,7 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Transacciones"
-        component={Transactions}
+        component={TransactionsGate}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="sync-alt" color={color} size={24} />

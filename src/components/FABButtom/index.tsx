@@ -5,22 +5,25 @@ import { View, StyleSheet, TouchableOpacity, Modal } from "react-native";
 import Typography from "../Typography";
 import Divider from "../Divider";
 import { Navigation } from "@/src/utils";
+import { useDataVersion } from "@/src/features/migration/hooks/useDataVersion";
+
+// S-05.8a (plan §12.3 paso 8): traduce el tipo v1 ("ingreso"/"gasto") al
+// tipo v2 (FinanceTransaction.type) solo para el destino de navegación del
+// FAB — el diálogo sigue mostrando las mismas dos opciones de siempre
+// (nunca "transferencia": eso es alcance de U-05.x, no de este cutover).
+const V1_TO_V2_TYPE = { ingreso: "income", gasto: "expense" } as const;
 
 const SpeedFabView = () => {
   const [showSpeedDial, setSpeedDial] = useState(false);
   const openSpeedDial = () => setSpeedDial(!showSpeedDial);
   const navigation = Navigation();
+  const { dataVersion } = useDataVersion();
 
-  const handleNewTransaction = (type: string) => {
-    // // Handle new transaction logic here
-    if (type === "ingreso") {
-      navigation.navigate("CreateAndEditTransactions", {
-        type: "ingreso",
-      });
-    } else if (type === "gasto") {
-      navigation.navigate("CreateAndEditTransactions", {
-        type: "gasto",
-      });
+  const handleNewTransaction = (type: "ingreso" | "gasto") => {
+    if (dataVersion === "v2") {
+      navigation.navigate("CreateTransactionV2", { type: V1_TO_V2_TYPE[type] });
+    } else {
+      navigation.navigate("CreateAndEditTransactions", { type });
     }
     // Close the speed dial after selecting an option
     setSpeedDial(false);

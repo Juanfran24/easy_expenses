@@ -16,11 +16,18 @@ rules_version = '2';
 // colección legado `categories` de arriba sigue siendo la real hasta
 // entonces, ya protegida desde S-03.2.
 //
+// S-05.8a añade `spaces/{spaceId}/categories`, `spaces/{spaceId}/transactions`
+// y `cutoverFlags/{uid}` — deuda arrastrada desde S-05.2/S-05.4 ("sin reglas
+// propias, bloquea cualquier enlace real"), cerrada aquí antes del cutover.
+//
 // `migrationRuns/{runId}` (plan §10/§12.1, S-05.1) NO tiene bloque `match`
 // propio a propósito: cae en el deny-by-default de `{document=**}` de abajo
 // y así se queda. Solo el Admin SDK (scripts/migration, ADR-0007) escribe
 // ahí, y el Admin SDK ignora las reglas por diseño — ningún cliente debe
-// poder leer ni escribir esta colección jamás.
+// poder leer ni escribir esta colección jamás. `cutoverFlags/{uid}` (S-05.8a,
+// más abajo) sigue el mismo criterio para la escritura, pero SÍ necesita un
+// bloque `match` propio porque, a diferencia de `migrationRuns`, el cliente
+// sí necesita leerlo (para decidir v1 vs v2).
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -328,6 +335,157 @@ service cloud.firestore {
         allow update: if isSpaceEditorOrOwner(spaceId) && accountUpdateValid();
         allow delete: if false;
       }
+
+      // ---- spaces/{spaceId}/categories (S-05.8a, ADR-0008) --------------
+      // Hoy solo el Admin SDK de migración escribe aquí (ignora las reglas
+      // por diseño) — spaceCategoriesRepository.ts (S-05.2/S-05.5) todavía
+      // es solo lectura, sin ningún flujo cliente de creación/edición. Se
+      // define create/update igual de completos que accounts (mismo
+      // criterio que ADR de S-04.6: "el modelo v2 nace protegido, no se
+      // protege después") para que un futuro flujo cliente no tenga que
+      // esperar otra sesión de reglas. Sin `allow delete`: igual que
+      // accounts, se archivan (`archivedAt`), nunca se borran.
+      function spaceCategoryCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'type', 'icon', 'color', 'archivedAt', 'legacyId',
+             'migratedAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'type', 'icon', 'color', 'createdBy', 'createdAt',
+             'updatedAt', 'schemaVersion']
+          )
+          && data.name is string && data.name.size() > 0
+          // "income"/"expense" (no "Ingreso"/"Gasto" como categories v1):
+          // mismo literal que FinanceTransaction.type (ADR-0008).
+          && data.type in ['income', 'expense']
+          && data.icon is string && data.icon.size() > 0
+          && data.color is string && data.color.size() > 0
+          && (!('archivedAt' in keys) || isTimestampOrNull(data.archivedAt))
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function spaceCategoryUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['name', 'icon', 'color', 'archivedAt', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+          && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('archivedAt' in changed) || isTimestampOrNull(data.archivedAt));
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && spaceCategoryCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && spaceCategoryUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/transactions (S-05.8a, plan §9) -------------
+      // transactionsRepository.ts (S-05.4/S-05.5/S-05.7) es la escritura
+      // real: createTransaction manda las claves exactas de
+      // `financeTransactionCreateValid` (stripUndefined solo quita las
+      // opcionales ausentes); updateTransaction manda un patch parcial +
+      // updatedBy/updatedAt, y usa `deleteField()` en accountId/
+      // sourceAccountId/destinationAccountId/categoryId al cambiar de tipo
+      // (por eso esos cuatro campos aceptan explícitamente "ya no está" en
+      // el update, no solo "cambió de valor"). Sin `allow delete`: anular
+      // es una transición de estado (`status: "void"`), no un borrado
+      // (S-05.7).
+      function financeTransactionCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['type', 'status', 'amountMinor', 'currency', 'occurredAt',
+             'accountId', 'sourceAccountId', 'destinationAccountId', 'categoryId',
+             'payee', 'note', 'costNature', 'billOccurrenceId', 'recurringOccurrenceId',
+             'paidByMemberId', 'legacyId', 'migratedAt', 'paymentMethod',
+             'createdBy', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['type', 'status', 'amountMinor', 'currency', 'occurredAt',
+             'createdBy', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.type in ['income', 'expense', 'transfer']
+          && data.status in ['pending', 'posted', 'void']
+          && data.amountMinor is int && data.amountMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.occurredAt is timestamp
+          && (!('accountId' in keys) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('sourceAccountId' in keys) || (data.sourceAccountId is string && data.sourceAccountId.size() > 0))
+          && (!('destinationAccountId' in keys) || (data.destinationAccountId is string && data.destinationAccountId.size() > 0))
+          && (!('categoryId' in keys) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('payee' in keys) || data.payee is string)
+          && (!('note' in keys) || data.note is string)
+          && (!('costNature' in keys) || data.costNature in ['fixed', 'variable'])
+          && (!('billOccurrenceId' in keys) || (data.billOccurrenceId is string && data.billOccurrenceId.size() > 0))
+          && (!('recurringOccurrenceId' in keys) || (data.recurringOccurrenceId is string && data.recurringOccurrenceId.size() > 0))
+          && (!('paidByMemberId' in keys) || (data.paidByMemberId is string && data.paidByMemberId.size() > 0))
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && (!('paymentMethod' in keys) || data.paymentMethod in ['cash', 'electronic'])
+          && data.createdBy == request.auth.uid
+          && data.updatedBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // "pending"->"posted"|"void", "posted"->"void", "void" terminal —
+      // misma tabla que assertValidStatusTransition (S-05.7,
+      // transactionInvariants.ts), reforzada aquí como segunda barrera del
+      // lado del servidor, no solo del cliente.
+      function isValidStatusTransition(current, next) {
+        return current == next
+          || (current == 'pending' && (next == 'posted' || next == 'void'))
+          || (current == 'posted' && next == 'void');
+      }
+
+      function financeTransactionUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['type', 'amountMinor', 'currency', 'occurredAt', 'accountId',
+             'sourceAccountId', 'destinationAccountId', 'categoryId', 'payee',
+             'note', 'costNature', 'status', 'paidByMemberId', 'updatedBy', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && data.updatedBy == request.auth.uid
+          && (!('type' in changed) || data.type in ['income', 'expense', 'transfer'])
+          && (!('amountMinor' in changed) || (data.amountMinor is int && data.amountMinor > 0))
+          && (!('currency' in changed) || data.currency in ['COP', 'USD', 'EUR'])
+          && (!('occurredAt' in changed) || data.occurredAt is timestamp)
+          // accountId/sourceAccountId/destinationAccountId/categoryId pueden
+          // llegar como `deleteField()` (cambio de tipo, ver comentario de
+          // arriba) — `!('x' in data)` cubre ese caso (el campo ya no existe
+          // en el documento resultante, la eliminación siempre es válida).
+          && (!('accountId' in changed) || !('accountId' in data) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('sourceAccountId' in changed) || !('sourceAccountId' in data) || (data.sourceAccountId is string && data.sourceAccountId.size() > 0))
+          && (!('destinationAccountId' in changed) || !('destinationAccountId' in data) || (data.destinationAccountId is string && data.destinationAccountId.size() > 0))
+          && (!('categoryId' in changed) || !('categoryId' in data) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('payee' in changed) || data.payee is string)
+          && (!('note' in changed) || data.note is string)
+          && (!('costNature' in changed) || data.costNature in ['fixed', 'variable'])
+          && (!('status' in changed) || (data.status in ['pending', 'posted', 'void']
+              && isValidStatusTransition(resource.data.status, data.status)))
+          && (!('paidByMemberId' in changed) || (data.paidByMemberId is string && data.paidByMemberId.size() > 0));
+      }
+
+      match /transactions/{transactionId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && financeTransactionCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && financeTransactionUpdateValid();
+        allow delete: if false;
+      }
     }
 
     // ---- users/{uid}/spaceRefs -----------------------------------------
@@ -346,6 +504,19 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/spaces/$(spaceId));
       allow update: if false;
       allow delete: if false;
+    }
+
+    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8) -------------
+    // "activar v2 con feature flag para ese usuario" / "cambiar la lectura
+    // principal a v2". El dueño puede LEER su propio flag (para decidir qué
+    // pantallas mostrar); nadie puede escribirlo desde el cliente, ni
+    // siquiera el propio dueño — solo el Admin SDK de migración
+    // (scripts/migration/setCutoverFlag.ts, S-05.8b) lo activa, y el Admin
+    // SDK ignora las reglas por diseño. Sin esto, cualquier usuario podría
+    // autoactivarse v2 sin haber pasado por la migración real.
+    match /cutoverFlags/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
     }
   }
 }

@@ -17,6 +17,8 @@
 //   Aplicar (emulador):   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions -- --apply
 //   Contra staging/prod:  GOOGLE_APPLICATION_CREDENTIALS=<ruta> MIGRATION_PROJECT_ID=<proyecto> \
 //                         npm run migration:transactions [-- --apply]
+//   Acotado a un usuario (S-05.8a, plan §12.3 paso 5): añadir -- --uid=<uid>
+//   (junto a --apply si corresponde) a cualquiera de los usos de arriba.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildMigrationRunRecord } from "../../src/features/migration/migrationRun";
@@ -34,10 +36,14 @@ const resolveTargetProjectId = (): string => {
   );
 };
 
+const parseUidArg = (): string | undefined =>
+  process.argv.find((arg) => arg.startsWith("--uid="))?.slice("--uid=".length);
+
 const run = async (): Promise<void> => {
   const apply = process.argv.includes("--apply");
+  const uid = parseUidArg();
   const startedAt = new Date();
-  const result = await runTransactionMigration({ apply });
+  const result = await runTransactionMigration({ apply, uid });
   const finishedAt = new Date();
   const targetProjectId = resolveTargetProjectId();
 
@@ -66,7 +72,7 @@ const run = async (): Promise<void> => {
   });
 
   console.log(
-    `\n${apply ? "Migración de transacciones (APLICANDO)" : "Preview de migración de transacciones (sin escribir)"} — proyecto: ${targetProjectId}`
+    `\n${apply ? "Migración de transacciones (APLICANDO)" : "Preview de migración de transacciones (sin escribir)"} — proyecto: ${targetProjectId}${uid ? ` — uid: ${uid}` : ""}`
   );
   console.log(formatLine("Transacciones candidatas:", result.plan.candidates.length));
   console.log(formatLine(apply ? "Creadas:" : "Se crearían:", result.created.length));

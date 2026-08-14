@@ -241,4 +241,19 @@ describe("migración de transacciones contra el emulador real", () => {
     );
     expect(result.writesPerformed).toBe(0);
   });
+
+  it("con uid, acota la migración a un solo usuario interno sin arrastrar al resto (S-05.8a, plan §12.3 paso 5)", async () => {
+    await seedLegacyFixtures();
+    await seedSpacesAndMigratedCategories();
+
+    const result = await runTransactionMigration({ apply: true, uid: ALICE_UID });
+
+    expect(result.created.every((c) => c.ownerUserId === ALICE_UID)).toBe(true);
+    expect(result.writesPerformed).toBe(5); // tx-1, tx-2, tx-6, tx-7, tx-8
+
+    const aliceTx = await fetchTransactions(ALICE_SPACE_ID);
+    const bobTx = await fetchTransactions(BOB_SPACE_ID);
+    expect(aliceTx).toHaveLength(5);
+    expect(bobTx).toHaveLength(0);
+  });
 });
