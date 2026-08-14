@@ -33,3 +33,39 @@ export interface BillOccurrence {
   updatedAt: Date;
   schemaVersion: 2;
 }
+
+// Versión de BillOccurrence con fechas como string ISO, para pasar una
+// ocurrencia por parámetros de navegación al editarla — mismo patrón que
+// models/FinanceTransaction.ts#SerializedFinanceTransaction (S-05.7).
+export type SerializedBillOccurrence = Omit<
+  BillOccurrence,
+  "dueAt" | "paidAt" | "migratedAt" | "createdAt" | "updatedAt"
+> & {
+  dueAt: string;
+  paidAt?: string | null;
+  migratedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const serializeBillOccurrence = (
+  occurrence: BillOccurrence
+): SerializedBillOccurrence => ({
+  ...occurrence,
+  dueAt: occurrence.dueAt.toISOString(),
+  paidAt: occurrence.paidAt == null ? occurrence.paidAt : occurrence.paidAt.toISOString(),
+  migratedAt: occurrence.migratedAt?.toISOString(),
+  createdAt: occurrence.createdAt.toISOString(),
+  updatedAt: occurrence.updatedAt.toISOString(),
+});
+
+export const deserializeBillOccurrence = (
+  occurrence: SerializedBillOccurrence
+): BillOccurrence => ({
+  ...occurrence,
+  dueAt: new Date(occurrence.dueAt),
+  paidAt: occurrence.paidAt == null ? occurrence.paidAt : new Date(occurrence.paidAt),
+  migratedAt: occurrence.migratedAt ? new Date(occurrence.migratedAt) : undefined,
+  createdAt: new Date(occurrence.createdAt),
+  updatedAt: new Date(occurrence.updatedAt),
+});

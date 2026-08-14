@@ -18,6 +18,9 @@ import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
 import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
+import CreateBillV2 from "../screens/Payments/CreateBillV2";
+import { SerializedBill } from "../models/Bill";
+import { SerializedBillOccurrence } from "../models/BillOccurrence";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
@@ -79,6 +82,13 @@ export type RootStackParamList = {
   TransactionDetailV2: {
     transaction: SerializedFinanceTransaction;
   };
+  // S-06.4: crear (sin params) o editar. Recibe el Bill/BillOccurrence
+  // COMPLETOS serializados (mismo patrón que CreateTransactionV2/
+  // TransactionDetailV2, S-05.7) — buscarlos por id contra
+  // useBills()/useBillOccurrences() no sirve: esas queries siguen en vuelo
+  // en el primer render y los `useState` iniciales del formulario solo leen
+  // su valor una vez, en el montaje.
+  CreateBillV2: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -258,6 +268,24 @@ const RootStack = () => {
           headerTitleAlign: "center",
           headerTintColor: colors.textsAndIcons.main,
         }}
+      />
+      <Stack.Screen
+        name="CreateBillV2"
+        component={CreateBillV2}
+        options={({ route }) => ({
+          headerStyle: {
+            backgroundColor: colors.backgrounds.light,
+          },
+          headerShadowVisible: false,
+          headerTitle: () => (
+            <Typography.H5.Regular>
+              {route.params ? "Editar obligación" : "Nueva obligación"}
+            </Typography.H5.Regular>
+          ),
+          headerLeft: () => <BackButtonHeader />,
+          headerTitleAlign: "center",
+          headerTintColor: colors.textsAndIcons.main,
+        })}
       />
     </Stack.Navigator>
   );

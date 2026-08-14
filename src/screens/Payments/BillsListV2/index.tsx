@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { AppButton } from "@/src/components/AppButton";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import OfflineBanner from "@/src/components/OfflineBanner";
@@ -19,8 +20,10 @@ import {
   useBillOccurrences,
   useBills,
 } from "@/src/features/bills";
+import { serializeBill } from "@/src/models/Bill";
+import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { useStore } from "@/src/store";
-import { classifyLoadError } from "@/src/utils";
+import { classifyLoadError, Navigation } from "@/src/utils";
 
 // Sin Space cargado todavía (primer render, antes de que useUserSpaces
 // resuelva), no hay forma de saber la zona horaria real del espacio. Se usa
@@ -32,11 +35,11 @@ const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // S-06.3/U-06.1: reemplaza la pantalla `Payments` (v1) para usuarios con
 // `dataVersion === "v2"` (ver PaymentsGate.tsx). Separa definitivamente
-// listado y formulario (anexo §8.5) — crear/editar es S-06.4, esta pantalla
-// es de solo lectura. Sin CTA "Agregar obligación" ni acción "Marcar
-// pagado" todavía: ninguna de las dos tiene un flujo real detrás en esta
-// sesión (S-06.4/S-06.5), y el plan §4 prohíbe botones sin acción.
+// listado y formulario (anexo §8.5): "Agregar obligación" y tocar una
+// tarjeta (S-06.4) navegan a `CreateBillV2`. Sin "Marcar pagado" todavía —
+// ese es el batch atómico de S-06.5, que no existe.
 const BillsListV2 = () => {
+  const navigation = Navigation();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -139,7 +142,14 @@ const BillsListV2 = () => {
         />
       }
     >
-      <Typography.H5.SemiBold>Obligaciones</Typography.H5.SemiBold>
+      <FlexBox style={styles.header}>
+        <Typography.H5.SemiBold>Obligaciones</Typography.H5.SemiBold>
+        <AppButton
+          variant="outlined"
+          title="Agregar obligación"
+          onPress={() => navigation.navigate("CreateBillV2", undefined)}
+        />
+      </FlexBox>
       {offline && (
         <View style={{ marginTop: 16 }}>
           <OfflineBanner />
@@ -173,6 +183,17 @@ const BillsListV2 = () => {
                         : undefined
                     }
                     categoryName={categoryNameById[occurrence.categoryId]}
+                    onPress={() => {
+                      const bill = bills.find((candidate) => candidate.id === occurrence.billId);
+                      const rawOccurrence = occurrences.find(
+                        (candidate) => candidate.id === occurrence.id
+                      );
+                      if (!bill || !rawOccurrence) return;
+                      navigation.navigate("CreateBillV2", {
+                        bill: serializeBill(bill),
+                        occurrence: serializeBillOccurrence(rawOccurrence),
+                      });
+                    }}
                   />
                 ))}
               </FlexBox>
@@ -187,6 +208,12 @@ const BillsListV2 = () => {
 export default BillsListV2;
 
 const styles = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.backgrounds.base,

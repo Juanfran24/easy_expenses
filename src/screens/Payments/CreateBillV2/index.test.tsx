@@ -1,0 +1,452 @@
+// S-06.4/U-06.2: crear/editar obligación. Mismo patrón que CreateAccount
+// (S-04.4)/CreateTransactionV2 (S-05.5) — repositorios mockeados, no los
+// hooks; store/QueryClient reales de prueba. Al editar, la pantalla recibe
+// el Bill/BillOccurrence completos serializados por parámetros de
+// navegación (mismo motivo que CreateTransactionV2/TransactionDetailV2,
+// S-05.7): no hay lookup contra useBills()/useBillOccurrences() aquí.
+
+import React from "react";
+import { Alert } from "react-native";
+import renderer, { act } from "react-test-renderer";
+import { createNavigationMock } from "@/src/test/navigationMock";
+import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { AppButton } from "@/src/components/AppButton";
+import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
+import { AppSelect } from "@/src/components/Inputs/AppSelect";
+import AppRadio from "@/src/components/Inputs/AppRadio";
+import MultiSelectWithChips from "@/src/components/MultiSelect";
+import { ErrorState } from "@/src/components/ErrorState";
+import { Account } from "@/src/models/Account";
+import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { Space } from "@/src/models/Space";
+import { Bill, SerializedBill, serializeBill } from "@/src/models/Bill";
+import { BillOccurrence, SerializedBillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
+import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
+import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
+import { createBill, updateBill } from "@/src/data/firebase/repositories/billsRepository";
+import {
+  createBillOccurrence,
+  updateBillOccurrence,
+} from "@/src/data/firebase/repositories/billOccurrencesRepository";
+import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import CreateBillV2 from "./index";
+
+const mockNavigation = createNavigationMock();
+jest.mock("@/src/utils", () => ({
+  ...jest.requireActual("@/src/utils"),
+  Navigation: () => mockNavigation,
+}));
+jest.mock("@/src/context/AuthContext/useAuth", () => ({
+  useAuth: () => ({ user: { uid: "u1" } }),
+}));
+
+let mockRouteParams: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
+jest.mock("@react-navigation/native", () => ({
+  ...jest.requireActual("@react-navigation/native"),
+  useRoute: () => ({ params: mockRouteParams }),
+}));
+
+jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({
+  listAccounts: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
+  listSpaceCategories: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
+  createBill: jest.fn(),
+  updateBill: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
+  createBillOccurrence: jest.fn(),
+  updateBillOccurrence: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
+}));
+jest.mock("@/src/services/transactions", () => ({
+  getUserTransactions: jest.fn(),
+}));
+jest.mock("@/src/services/payments", () => ({
+  getUserPayments: jest.fn(),
+}));
+
+const mockedListAccounts = listAccounts as jest.Mock;
+const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
+const mockedCreateBill = createBill as jest.Mock;
+const mockedUpdateBill = updateBill as jest.Mock;
+const mockedCreateBillOccurrence = createBillOccurrence as jest.Mock;
+const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
+const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+
+const SPACE_ID = "space-1";
+const TZ = "America/Bogota";
+
+const testSpace: Space = {
+  id: SPACE_ID,
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: TZ,
+  ownerId: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+};
+
+const account: Account = {
+  id: "acc-1",
+  name: "Nequi",
+  type: "wallet",
+  currency: "COP",
+  openingBalanceMinor: 0,
+  includeInTotal: true,
+  sortOrder: 0,
+  createdBy: "u1",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  schemaVersion: 2,
+};
+
+const category: SpaceCategory = {
+  id: "cat-1",
+  name: "Vivienda",
+  type: "expense",
+  icon: "home",
+  color: "#37CAA0",
+  createdBy: "u1",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  schemaVersion: 2,
+};
+
+const makeBill = (overrides: Partial<Bill> = {}): Bill => ({
+  id: "bill-1",
+  name: "Arriendo",
+  defaultAmountMinor: 1_500_000,
+  currency: "COP",
+  categoryId: "cat-1",
+  defaultAccountId: "acc-1",
+  recurrence: null,
+  reminderOffsetsDays: [],
+  timezone: TZ,
+  active: true,
+  createdBy: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeOccurrence = (overrides: Partial<BillOccurrence> = {}): BillOccurrence => ({
+  id: "occ-1",
+  billId: "bill-1",
+  dueAt: new Date("2026-08-20T17:00:00.000Z"),
+  amountMinor: 1_500_000,
+  status: "scheduled",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const routeParamsFor = (bill: Bill, occurrence: BillOccurrence) => ({
+  bill: serializeBill(bill),
+  occurrence: serializeBillOccurrence(occurrence),
+});
+
+let queryClient: ReturnType<typeof createTestQueryClient>;
+
+beforeEach(() => {
+  mockRouteParams = undefined;
+  act(() => {
+    resetStore();
+    seedStore({ activeSpaceId: SPACE_ID });
+  });
+  queryClient = createTestQueryClient();
+  mockedListAccounts.mockReset().mockResolvedValue([account]);
+  mockedListSpaceCategories.mockReset().mockResolvedValue([category]);
+  mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: SPACE_ID, role: "owner" }]);
+  mockedGetSpace.mockReset().mockResolvedValue(testSpace);
+  mockedCreateBill.mockReset();
+  mockedUpdateBill.mockReset();
+  mockedCreateBillOccurrence.mockReset();
+  mockedUpdateBillOccurrence.mockReset();
+  mockNavigation.goBack.mockReset();
+});
+
+const renderScreen = async () => {
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(withQueryClient(<CreateBillV2 />, queryClient));
+  });
+  return tree;
+};
+
+const settle = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+const inputByLabel = (tree: ReturnType<typeof renderer.create>, label: string) =>
+  tree.root.findAllByType(AppTextInput).find((i) => i.props.label === label)!;
+const selectByLabel = (tree: ReturnType<typeof renderer.create>, label: string) =>
+  tree.root.findAllByType(AppSelect).find((i) => i.props.label === label)!;
+const buttonByTitle = (tree: ReturnType<typeof renderer.create>, title: string) =>
+  tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!;
+
+describe("CreateBillV2 — creación", () => {
+  it("bloquea un nombre vacío y no llama al repositorio", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith("Error", "El nombre de la obligación es obligatorio.");
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("bloquea sin categoría seleccionada", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith("Error", "Selecciona una categoría de gasto.");
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("crea el Bill y su primera BillOccurrence con los datos del formulario", async () => {
+    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
+    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(mockedCreateBill).toHaveBeenCalledWith(
+      SPACE_ID,
+      "u1",
+      expect.objectContaining({
+        name: "Arriendo",
+        defaultAmountMinor: 1_500_000,
+        currency: "COP",
+        categoryId: "cat-1",
+        recurrence: null,
+        reminderOffsetsDays: [],
+        timezone: TZ,
+      })
+    );
+    expect(mockedCreateBillOccurrence).toHaveBeenCalledWith(
+      SPACE_ID,
+      expect.objectContaining({ billId: "bill-new", amountMinor: 1_500_000 })
+    );
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("repetición semanal sin día seleccionado bloquea guardar", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => {
+      tree.root.findByType(AppRadio).props.onValueChange("weekly");
+    });
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Error",
+      "Selecciona el día de la semana de la repetición."
+    );
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("guarda una recurrencia semanal completa con weekday e intervalo", async () => {
+    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
+    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => tree.root.findByType(AppRadio).props.onValueChange("weekly"));
+    act(() => selectByLabel(tree, "Día de la semana").props.onValueChange("1"));
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(mockedCreateBill).toHaveBeenCalledWith(
+      SPACE_ID,
+      "u1",
+      expect.objectContaining({
+        recurrence: expect.objectContaining({
+          frequency: "weekly",
+          interval: 1,
+          weekday: 1,
+          endsAt: null,
+          count: null,
+        }),
+      })
+    );
+    act(() => tree.unmount());
+  });
+
+  it("los recordatorios seleccionados se envían como reminderOffsetsDays numéricos", async () => {
+    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
+    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => {
+      tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3", "7"]);
+    });
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(mockedCreateBill).toHaveBeenCalledWith(
+      SPACE_ID,
+      "u1",
+      expect.objectContaining({ reminderOffsetsDays: [3, 7] })
+    );
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateBillV2 — edición", () => {
+  beforeEach(() => {
+    mockRouteParams = routeParamsFor(makeBill(), makeOccurrence());
+  });
+
+  it("precarga nombre, monto, categoría y cuenta desde el Bill/BillOccurrence recibidos", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(inputByLabel(tree, "Nombre").props.value).toBe("Arriendo");
+    expect(selectByLabel(tree, "Categoría de gasto").props.value).toBe("cat-1");
+    expect(selectByLabel(tree, "Cuenta predeterminada (opcional)").props.value).toBe("acc-1");
+    act(() => tree.unmount());
+  });
+
+  it("guarda cambios llamando a updateBill y updateBillOccurrence, nunca a create", async () => {
+    mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
+    mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo apto"));
+
+    await act(async () => {
+      buttonByTitle(tree, "Guardar cambios").props.onPress();
+    });
+
+    expect(mockedUpdateBill).toHaveBeenCalledWith(
+      SPACE_ID,
+      "bill-1",
+      expect.objectContaining({ name: "Arriendo apto" })
+    );
+    const billPatch = mockedUpdateBill.mock.calls[0][2];
+    expect(billPatch.recurrence).toBeNull();
+    // El patch nunca debe incluir `status` — es lo que impide que editar
+    // reabra una obligación pagada (S-06.5 es dueño de esa transición).
+    expect(mockedUpdateBillOccurrence).toHaveBeenCalledWith(
+      SPACE_ID,
+      "occ-1",
+      expect.objectContaining({ amountMinor: 1_500_000 })
+    );
+    expect(mockedUpdateBillOccurrence.mock.calls[0][2].status).toBeUndefined();
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+    expect(mockedCreateBillOccurrence).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("una ocurrencia pagada bloquea el monto y no llama a updateBillOccurrence (no reabre el pago)", async () => {
+    mockRouteParams = routeParamsFor(
+      makeBill(),
+      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-15T13:00:00.000Z") })
+    );
+    mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+
+    expect(inputByLabel(tree, "Monto").props.disabled).toBe(true);
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo apto"));
+    await act(async () => {
+      buttonByTitle(tree, "Guardar cambios").props.onPress();
+    });
+
+    expect(mockedUpdateBill).toHaveBeenCalled();
+    expect(mockedUpdateBillOccurrence).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("una ocurrencia omitida también bloquea el monto", async () => {
+    mockRouteParams = routeParamsFor(makeBill(), makeOccurrence({ status: "skipped" }));
+    const tree = await renderScreen();
+    await settle();
+
+    expect(inputByLabel(tree, "Monto").props.disabled).toBe(true);
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateBillV2 — errores de carga", () => {
+  it("muestra ErrorState con reintento si falla la carga de cuentas", async () => {
+    mockedListAccounts.mockRejectedValue(new Error("boom"));
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+});

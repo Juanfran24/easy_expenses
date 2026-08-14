@@ -355,13 +355,21 @@ Criterio de cierre añadido a S-03.2: los errores de autorización de Firestore 
 
 Lo que sí se completó del alcance de esta ficha: grupos Vencidas/Próximas/Futuras/Pagadas/Omitidas, `BillCard` con nombre/monto/vencimiento/estado con icono/cuenta/categoría (sin la acción de pago), y separación definitiva de listado (`BillsListV2`) y formulario (el formulario en sí es S-06.4/U-06.2, todavía no existe — pero ya no comparten pantalla con el listado, que es justamente la separación que pedía la entrada).
 
-Siguiente sesión de este track: **U-05.1** (para desbloquear el tab "Plan" completo) o **U-06.2** (formulario y `StatusBadge`, junto a S-06.4) — cualquiera de las dos es válida como siguiente; ninguna depende de la otra.
+Siguiente sesión de este track (actualizado tras cerrar U-06.2): **U-05.1** (para desbloquear el tab "Plan" completo) o **U-06.3** (`ConfirmDialog`, junto a S-06.5) — cualquiera de las dos es válida; ninguna depende de la otra.
 
-### U-06.2 — Formulario de obligación y estados 🎨 · `M`
+### U-06.2 — Formulario de obligación y estados 🎨 · `M` (ejecutada 2026-08-14, junto a S-06.4)
 - **Entrada**: formulario con los nueve campos del anexo §8.5, con los campos de recurrencia condicionados a la repetición elegida y recordatorios múltiples; `StatusBadge` implementando la tabla de estados: Programado (neutral), Vence hoy (warning), Vencido (negative), Pagado (positive), Omitido (muted) — cada uno con texto e icono, nunca solo color.
 - **Salida**: estado de una obligación legible de un vistazo y accesible.
 - **Cierre**: editar nombre o nota no reabre un pago; la UI cambia de estado **solo después** de confirmar la mutación, no de forma optimista.
 - **Se ejecuta junto a**: S-06.4.
+
+Construida junto con S-06.4 — el detalle completo de acciones/validación vive en esa ficha (`SESIONES_POTENCIACION_EASY_EXPENSES.md`, mismo código, mismo commit). Resumen desde el ángulo visual:
+
+- **`StatusBadge`** ([StatusBadge/index.tsx](../src/components/StatusBadge/index.tsx)) construido como primitiva compartida real (anexo §6.1), no como código inline — extraído de `BillCard`, que lo consume ahora en vez de su propia copia de la tabla de estados. Los 9 campos del formulario siguen el orden exacto del anexo §8.5; recurrencia (intervalo, día de semana/mes, fin) solo aparece cuando se elige una repetición distinta de "Ninguna", y desaparece al volver a "Ninguna".
+- **"Editar nombre/nota no reabre un pago"**: verificado por construcción, no por un candado añadido — el patch que el formulario envía a `updateBillOccurrence` nunca incluye el campo `status`, así que no hay ninguna ruta de código que pudiera reabrirlo. Extendido más allá del pedido explícito: cuando la ocurrencia ya es `paid`/`skipped`, el monto y el vencimiento se muestran deshabilitados/como texto estático en vez de campos editables (decisión propia, documentada en S-06.4).
+- **"La UI cambia de estado solo después de confirmar la mutación"**: cumplido — no hay actualización optimista en ningún punto; `handleSave` espera (`await`) cada `mutateAsync` antes de mostrar el `Alert` de éxito y volver atrás.
+- **`ConfirmDialog`** (anexo §6.1) sigue sin construirse — es U-06.3, junto a S-06.5, no esta ficha.
+- **Sin evidencia visual todavía**: mismo bloqueo que S-06.3/U-06.1 (sin dispositivo/emulador ni Metro corriendo durante la construcción) — pendiente de una corrida con el usuario antes de dar esta ficha por visualmente cerrada.
 
 ### U-06.3 — Confirmaciones y acciones destructivas · `M`
 - **Entrada**: `ConfirmDialog` según el anexo §7.3 — `Eliminar` deja de compartir jerarquía visual con `Editar` en un popover genérico; para históricos financieros se prefiere anular, cancelar o archivar; la confirmación nombra el elemento y explica la consecuencia; el CTA destructivo usa texto explícito ("Archivar cuenta", "Anular movimiento", "Deshacer pago"). Aplicar al deshacer pago de S-06.5.

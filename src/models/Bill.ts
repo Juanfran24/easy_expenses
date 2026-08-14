@@ -42,3 +42,51 @@ export interface Bill {
   updatedAt: Date;
   schemaVersion: 2;
 }
+
+// Versión de RecurrenceRule/Bill con fechas como string ISO, para pasar una
+// obligación por parámetros de navegación al editarla — React Navigation
+// solo admite datos serializables, mismo patrón que
+// models/FinanceTransaction.ts#SerializedFinanceTransaction (S-05.7).
+export type SerializedRecurrenceRule = Omit<RecurrenceRule, "startsAt" | "endsAt"> & {
+  startsAt: string;
+  endsAt?: string | null;
+};
+
+export type SerializedBill = Omit<
+  Bill,
+  "recurrence" | "migratedAt" | "createdAt" | "updatedAt"
+> & {
+  recurrence: SerializedRecurrenceRule | null;
+  migratedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const serializeBill = (bill: Bill): SerializedBill => ({
+  ...bill,
+  recurrence: bill.recurrence
+    ? {
+        ...bill.recurrence,
+        startsAt: bill.recurrence.startsAt.toISOString(),
+        endsAt:
+          bill.recurrence.endsAt == null ? bill.recurrence.endsAt : bill.recurrence.endsAt.toISOString(),
+      }
+    : null,
+  migratedAt: bill.migratedAt?.toISOString(),
+  createdAt: bill.createdAt.toISOString(),
+  updatedAt: bill.updatedAt.toISOString(),
+});
+
+export const deserializeBill = (bill: SerializedBill): Bill => ({
+  ...bill,
+  recurrence: bill.recurrence
+    ? {
+        ...bill.recurrence,
+        startsAt: new Date(bill.recurrence.startsAt),
+        endsAt: bill.recurrence.endsAt == null ? bill.recurrence.endsAt : new Date(bill.recurrence.endsAt),
+      }
+    : null,
+  migratedAt: bill.migratedAt ? new Date(bill.migratedAt) : undefined,
+  createdAt: new Date(bill.createdAt),
+  updatedAt: new Date(bill.updatedAt),
+});

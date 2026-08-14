@@ -6,6 +6,7 @@ import React from "react";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import Typography from "@/src/components/Typography";
+import { AppButton } from "@/src/components/AppButton";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -18,8 +19,8 @@ import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { Space } from "@/src/models/Space";
 import { SpaceRef } from "@/src/models/Space";
-import { Bill } from "@/src/models/Bill";
-import { BillOccurrence } from "@/src/models/BillOccurrence";
+import { Bill, serializeBill } from "@/src/models/Bill";
+import { BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
@@ -158,6 +159,7 @@ beforeEach(() => {
   mockedListBillOccurrences.mockReset().mockResolvedValue([]);
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([testSpaceRef]);
   mockedGetSpace.mockReset().mockResolvedValue(testSpace);
+  mockNavigation.navigate.mockReset();
 });
 
 const renderScreen = async () => {
@@ -268,6 +270,39 @@ describe("BillsListV2 — agrupación", () => {
     expect(card.props.categoryName).toBe("Vivienda");
     expect(card.props.timezone).toBe(TZ);
 
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
+  it('"Agregar obligación" navega a CreateBillV2 sin parámetros (modo creación)', async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    const cta = tree.root
+      .findAllByType(AppButton)
+      .find((b) => b.props.title === "Agregar obligación")!;
+    act(() => cta.props.onPress());
+
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", undefined);
+    act(() => tree.unmount());
+  });
+
+  it("tocar una tarjeta navega a CreateBillV2 con el Bill/BillOccurrence serializados", async () => {
+    const bill = makeBill();
+    const occurrence = makeOccurrence();
+    mockedListBillOccurrences.mockResolvedValue([occurrence]);
+
+    const tree = await renderScreen();
+    await settle();
+
+    const card = tree.root.findByType(BillCard);
+    act(() => card.props.onPress());
+
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", {
+      bill: serializeBill(bill),
+      occurrence: serializeBillOccurrence(occurrence),
+    });
     act(() => tree.unmount());
   });
 });

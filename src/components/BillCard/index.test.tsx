@@ -1,11 +1,12 @@
 // S-06.3/U-06.1: reemplaza PaymentCard (anexo §6.4 — "muestra createdAt, no
 // vencimiento/estado"). A diferencia de PaymentCard, BillCard es puramente
 // de presentación: recibe la ocurrencia ya cruzada con su Bill
-// (BillOccurrenceWithBill, ver billGrouping.ts) y no tiene ningún control
-// propio todavía (sin "Marcar pagado": el batch atómico es S-06.5).
+// (BillOccurrenceWithBill, ver billGrouping.ts). Sin "Marcar pagado" (batch
+// atómico de S-06.5, todavía no existe); `onPress` (S-06.4) abre el
+// formulario para revisar/editar.
 
 import React from "react";
-import { Text } from "react-native";
+import { Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { BillOccurrenceWithBill } from "@/src/features/bills";
 import BillCard from "./index";
@@ -120,6 +121,32 @@ describe("BillCard", () => {
     });
 
     expect(allTexts(tree)).toContain(longName);
+    act(() => tree.unmount());
+  });
+
+  it("sin onPress no es interactiva (revisión de solo lectura)", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
+    });
+
+    expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("con onPress, tocar la tarjeta lo dispara", () => {
+    const onPress = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <BillCard occurrence={baseOccurrence} timezone={TZ} onPress={onPress} />
+      );
+    });
+
+    act(() => {
+      tree.root.findByType(TouchableOpacity).props.onPress();
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

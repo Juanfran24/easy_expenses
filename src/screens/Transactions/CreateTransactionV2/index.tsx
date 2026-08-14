@@ -30,7 +30,7 @@ import {
   TransactionUpdateInput,
 } from "@/src/data/firebase/repositories/transactionsRepository";
 import { useStore } from "@/src/store";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { classifyLoadError, combineDateKeepingTime, Navigation } from "@/src/utils";
 import { RootStackParamList } from "@/src/navigation";
 import { TransactionType } from "@/src/models/FinanceTransaction";
 
@@ -53,22 +53,6 @@ const COST_NATURE_OPTIONS = [
 // Sugerencias recientes (anexo §7.2): no hace falta el historial completo,
 // solo lo último para encontrar la cuenta/categoría más reciente por tipo.
 const RECENT_LOOKBACK = 20;
-
-// Combina la fecha elegida en AppDateField (solo día) con la hora que ya
-// tenía `occurredAt` — AppDateField no ofrece selector de hora todavía
-// (DateTimeField, anexo §6.1, sigue sin construirse); "Fecha y hora" queda
-// satisfecho usando la hora de creación/edición en vez de una elegida a
-// mano, decisión de alcance explícita para no adelantar esa primitiva aquí.
-const combineDateKeepingTime = (datePart: Date, timeSource: Date): Date => {
-  const combined = new Date(datePart);
-  combined.setHours(
-    timeSource.getHours(),
-    timeSource.getMinutes(),
-    timeSource.getSeconds(),
-    timeSource.getMilliseconds()
-  );
-  return combined;
-};
 
 const CreateTransactionV2 = () => {
   const navigation = Navigation();

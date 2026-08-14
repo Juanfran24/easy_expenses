@@ -32,6 +32,23 @@ export const toOptionalDate = (
 export const asDate = (value: Date | string): Date =>
   value instanceof Date ? value : new Date(value);
 
+// Combina la fecha elegida en AppDateField (solo día) con la hora que ya
+// tenía el valor previo — AppDateField no ofrece selector de hora todavía
+// (DateTimeField, anexo §6.1, sigue sin construirse). Extraído de
+// CreateTransactionV2 (S-05.5) a este módulo compartido en S-06.4, segundo
+// consumidor real (CreateBillV2, donde "fecha y hora de vencimiento" tiene
+// el mismo límite).
+export const combineDateKeepingTime = (datePart: Date, timeSource: Date): Date => {
+  const combined = new Date(datePart);
+  combined.setHours(
+    timeSource.getHours(),
+    timeSource.getMinutes(),
+    timeSource.getSeconds(),
+    timeSource.getMilliseconds()
+  );
+  return combined;
+};
+
 export const transformToCurrency = (value: string) => {
   // Elimina todo lo que no sea dígito
   const digitsOnly = value.replace(/\D/g, "");
