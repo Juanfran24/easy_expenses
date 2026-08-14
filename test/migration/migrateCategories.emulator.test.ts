@@ -9,6 +9,7 @@
 // necesitan revisión están listados, y la migración es idempotente
 // (repetir no duplica, plan §12.1).
 import { deleteApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { legacyFixtureDataset, ALICE_UID, BOB_UID } from "../../src/features/migration/fixtures/legacyFixtures";
 import { buildMigrationRunRecord } from "../../src/features/migration/migrationRun";
@@ -212,5 +213,31 @@ describe("migración de categorías contra el emulador real", () => {
     const bobCategories = await db.collection("spaces").doc(BOB_SPACE_ID).collection("categories").get();
     expect(aliceCategories.docs).toHaveLength(4);
     expect(bobCategories.empty).toBe(true);
+  });
+
+  it("con uid + apply, crea el espacio personal solo (bootstrap S-05.8b) cuando el usuario legado todavía no tiene uno", async () => {
+    await seedLegacyFixtures();
+    // Deliberadamente SIN seedPersonalSpace: reproduce el caso real
+    // encontrado contra producción (usuario con datos legado, sin
+    // `spaces/{spaceId}` porque nunca abrió la app v2).
+    await getAuth(getAdminApp()).createUser({ uid: ALICE_UID, email: "alice@example.com", displayName: "Alice" });
+
+    const result = await runCategoryMigration({ apply: true, uid: ALICE_UID });
+
+    expect(result.missingSpace).toHaveLength(0);
+    expect(result.writesPerformed).toBe(4);
+
+    const spacesSnapshot = await getFirestore(getAdminApp())
+      .collection("spaces")
+      .where("ownerId", "==", ALICE_UID)
+      .get();
+    expect(spacesSnapshot.docs).toHaveLength(1);
+    const bootstrappedSpaceId = spacesSnapshot.docs[0].id;
+    const categories = await getFirestore(getAdminApp())
+      .collection("spaces")
+      .doc(bootstrappedSpaceId)
+      .collection("categories")
+      .get();
+    expect(categories.docs).toHaveLength(4);
   });
 });

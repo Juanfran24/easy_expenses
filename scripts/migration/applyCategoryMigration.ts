@@ -6,6 +6,7 @@ import {
 } from "../../src/features/migration/categoryMigrationPlan";
 import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { getAdminApp } from "./adminApp";
+import { ensureLegacyUserSpace } from "./ensureLegacyUserSpace";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
 import { fetchPersonalSpacesByOwner } from "./fetchPersonalSpaces";
 
@@ -50,6 +51,14 @@ const fetchExistingCategoryLegacyIds = async (
 export const runCategoryMigration = async (
   options: CategoryMigrationRunOptions
 ): Promise<CategoryMigrationRunResult> => {
+  // Bootstrap real (S-05.8b): un uid acotado + apply real es exactamente
+  // "migrar un usuario interno" (plan §12.3 paso 5) — si ese usuario nunca
+  // abrió la app v2 real, no tiene `spaces/{spaceId}` todavía. Fuera de ese
+  // caso (preview, o el run masivo sin uid) no se crea nada: seguir
+  // reportando `missingSpace` ahí es la lectura honesta de lo que existe.
+  if (options.uid && options.apply) {
+    await ensureLegacyUserSpace(options.uid);
+  }
   const fullDataset = await fetchLegacyDataset();
   const dataset = options.uid
     ? filterLegacyDatasetByUid(fullDataset, options.uid)

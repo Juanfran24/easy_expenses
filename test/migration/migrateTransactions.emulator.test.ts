@@ -12,6 +12,7 @@
 // corre `runCategoryMigration({ apply: true })` primero, igual que ocurriría
 // en staging/producción.
 import { deleteApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { calculateAccountBalance } from "../../src/features/accounts/balanceSelector";
 import {
@@ -240,6 +241,29 @@ describe("migración de transacciones contra el emulador real", () => {
       expect.objectContaining({ legacyId: "tx-no-space", kind: "missingSpace" })
     );
     expect(result.writesPerformed).toBe(0);
+  });
+
+  it("con uid + apply, migra categorías y transacciones de un usuario legado que nunca tuvo espacio (bootstrap S-05.8b de punta a punta)", async () => {
+    await seedLegacyFixtures();
+    // Deliberadamente SIN seedSpacesAndMigratedCategories: reproduce la
+    // secuencia real contra producción — ni espacio ni categorías v2
+    // existen todavía para este usuario.
+    await getAuth(getAdminApp()).createUser({ uid: ALICE_UID, email: "alice@example.com", displayName: "Alice" });
+
+    const categoryRun = await runCategoryMigration({ apply: true, uid: ALICE_UID });
+    expect(categoryRun.missingSpace).toHaveLength(0);
+    expect(categoryRun.writesPerformed).toBe(4);
+
+    const transactionRun = await runTransactionMigration({ apply: true, uid: ALICE_UID });
+    expect(transactionRun.writesPerformed).toBe(5); // tx-1, tx-2, tx-6, tx-7, tx-8
+
+    const spacesSnapshot = await getFirestore(getAdminApp())
+      .collection("spaces")
+      .where("ownerId", "==", ALICE_UID)
+      .get();
+    expect(spacesSnapshot.docs).toHaveLength(1);
+    const aliceTx = await fetchTransactions(spacesSnapshot.docs[0].id);
+    expect(aliceTx).toHaveLength(5);
   });
 
   it("con uid, acota la migración a un solo usuario interno sin arrastrar al resto (S-05.8a, plan §12.3 paso 5)", async () => {

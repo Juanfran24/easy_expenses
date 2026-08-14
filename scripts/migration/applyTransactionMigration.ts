@@ -9,6 +9,7 @@ import {
 import { UNASSIGNED_ACCOUNT_ID } from "../../src/models/Account";
 import { filterLegacyDatasetByUid } from "../../src/features/migration/legacyDocs";
 import { getAdminApp } from "./adminApp";
+import { ensureLegacyUserSpace } from "./ensureLegacyUserSpace";
 import { fetchLegacyDataset } from "./fetchLegacyCollections";
 import { fetchPersonalSpacesByOwner } from "./fetchPersonalSpaces";
 
@@ -91,6 +92,11 @@ const fetchExistingTransactionLegacyIds = async (
 export const runTransactionMigration = async (
   options: TransactionMigrationRunOptions
 ): Promise<TransactionMigrationRunResult> => {
+  // Mismo bootstrap y mismo criterio que runCategoryMigration (S-05.8b):
+  // solo con uid acotado + apply real, y solo entonces.
+  if (options.uid && options.apply) {
+    await ensureLegacyUserSpace(options.uid);
+  }
   const fullDataset = await fetchLegacyDataset();
   const dataset = options.uid
     ? filterLegacyDatasetByUid(fullDataset, options.uid)

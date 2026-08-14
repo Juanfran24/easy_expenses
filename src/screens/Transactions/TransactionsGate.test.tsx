@@ -17,14 +17,36 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 jest.mock("@/src/data/firebase/repositories/cutoverFlagsRepository", () => ({
   getCutoverFlag: jest.fn(),
 }));
-// Los factories de jest.mock no pueden referenciar variables externas, salvo
-// las que empiezan con "mock" (Jest las trata como excepción explícita) —
-// por eso estos dos stands-in llevan ese prefijo en vez de un require()
-// inline dentro del factory.
-const mockV1Screen = () => <Text>pantalla-v1</Text>;
-const mockV2Screen = () => <Text>pantalla-v2</Text>;
-jest.mock("./index", () => mockV1Screen);
-jest.mock("./TransactionsListV2", () => mockV2Screen);
+// Los factories de jest.mock se hoistean por encima de TODO el código de
+// nivel superior del archivo, incluidas las declaraciones `const` locales —
+// no solo por encima de los imports. Un factory que devuelve una variable
+// local (p. ej. `const mockV1Screen = ...; jest.mock(p, () => mockV1Screen)`)
+// se ejecuta antes de que esa constante exista de verdad (el `import
+// TransactionsGate` de arriba ya dispara `require("./index")` durante la
+// fase de imports, antes de que corra el resto del archivo) — el
+// componente mockeado llega `undefined` en tiempo de ejecución aunque
+// TypeScript no lo detecte. `require()` dentro del propio factory sí
+// funciona, porque solo se evalúa cuando Jest invoca el factory.
+jest.mock("./index", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createElement } = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text: RNText } = require("react-native");
+  function MockTransactionsV1() {
+    return createElement(RNText, null, "pantalla-v1");
+  }
+  return MockTransactionsV1;
+});
+jest.mock("./TransactionsListV2", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createElement } = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text: RNText } = require("react-native");
+  function MockTransactionsListV2() {
+    return createElement(RNText, null, "pantalla-v2");
+  }
+  return MockTransactionsListV2;
+});
 
 const mockedGetCutoverFlag = getCutoverFlag as jest.Mock;
 

@@ -12,4 +12,10 @@ module.exports = {
   testEnvironment: "node",
   testMatch: ["<rootDir>/test/migration/**/*.test.ts"],
   testTimeout: 30000,
+  // S-05.8b: ensureLegacyUserSpace.ts importa firebase-admin/auth (necesita
+  // el uid de Firebase Auth real, no solo Firestore, para bootstrapear el
+  // espacio de un usuario legado). `firebase-admin/auth` arrastra `jose`
+  // (ESM puro, sin build CJS) — sin este permiso explícito, Jest lo trata
+  // como node_modules opaco y falla con "Unexpected token 'export'".
+  transformIgnorePatterns: ["/node_modules/(?!(jose)/)"],
 };
