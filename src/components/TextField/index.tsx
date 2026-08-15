@@ -1,0 +1,199 @@
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardTypeOptions,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  TextInputProps,
+  View,
+} from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
+import Typography from "../Typography";
+import { color } from "@/src/shared/theme/colors";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
+import { typography } from "@/src/shared/theme/typography";
+import { resolveFieldTone } from "@/src/shared/theme/fieldTone";
+
+export type TextFieldType = "text" | "email" | "password" | "number" | "decimal";
+
+export interface TextFieldProps {
+  label: string;
+  value?: string;
+  onChangeText?: (text: string) => void;
+  placeholder?: string;
+  type?: TextFieldType;
+  helperText?: string;
+  errorText?: string;
+  error?: boolean;
+  disabled?: boolean;
+  // Anexo §6.3 "read-only para rol viewer": no editable, pero a diferencia
+  // de disabled conserva el tono normal — un dato real no debe leerse como
+  // atenuado/inactivo solo porque el rol no puede editarlo.
+  readOnly?: boolean;
+  loading?: boolean;
+  prefix?: string;
+  suffix?: string;
+  maxLength?: number;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  autoComplete?: TextInputProps["autoComplete"];
+  testID?: string;
+}
+
+const KEYBOARD_BY_TYPE: Record<TextFieldType, KeyboardTypeOptions> = {
+  text: "default",
+  email: "email-address",
+  password: "default",
+  number: "numeric",
+  decimal: "decimal-pad",
+};
+
+const INPUT_MODE_BY_TYPE: Record<TextFieldType, TextInputProps["inputMode"]> = {
+  text: "text",
+  email: "email",
+  password: "text",
+  number: "numeric",
+  decimal: "decimal",
+};
+
+// Anexo §6.1/§6.4: label, ayuda, error, disabled, prefijos/sufijos y
+// teclado correcto — reemplaza el color de texto igual al muted y el ícono
+// de contraseña sin `accessibilityLabel` que arrastraba `AppTextInput`.
+export const TextField = ({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  type = "text",
+  helperText,
+  errorText,
+  error = false,
+  disabled = false,
+  readOnly = false,
+  loading = false,
+  prefix,
+  suffix,
+  maxLength,
+  onFocus,
+  onBlur,
+  autoCapitalize,
+  autoComplete,
+  testID,
+}: TextFieldProps) => {
+  const [isFocused, setIsFocused] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const isInert = disabled || readOnly || loading;
+  const hasError = error || Boolean(errorText);
+  const tone = resolveFieldTone({ error: hasError, focused: isFocused, disabled });
+
+  const handleFocus = () => {
+    setIsFocused(true);
+    onFocus?.();
+  };
+  const handleBlur = () => {
+    setIsFocused(false);
+    onBlur?.();
+  };
+
+  const helperMessage = hasError ? errorText : helperText;
+
+  return (
+    <View>
+      <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
+        {label}
+      </Typography.LabelMedium>
+      <View
+        style={[
+          styles.box,
+          { borderColor: tone.border },
+          disabled && styles.disabledBox,
+        ]}
+      >
+        {prefix ? (
+          <Typography.BodyLarge styles={{ color: tone.icon, marginRight: spacing[8] }}>
+            {prefix}
+          </Typography.BodyLarge>
+        ) : null}
+        <TextInput
+          testID={testID}
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          placeholder={placeholder}
+          placeholderTextColor={color.textMuted}
+          editable={!isInert}
+          keyboardType={KEYBOARD_BY_TYPE[type]}
+          inputMode={INPUT_MODE_BY_TYPE[type]}
+          secureTextEntry={type === "password" && !showPassword}
+          maxLength={maxLength}
+          autoCapitalize={autoCapitalize ?? (type === "email" ? "none" : "sentences")}
+          autoComplete={autoComplete}
+          accessibilityLabel={label}
+          accessibilityHint={helperMessage}
+          accessibilityState={{ disabled }}
+          selectionColor={color.brand}
+          style={[typography.bodyLarge, styles.input, { color: tone.text }]}
+        />
+        {loading ? <ActivityIndicator size="small" color={tone.icon} /> : null}
+        {!loading && type === "password" ? (
+          <Pressable
+            onPress={() => setShowPassword((current) => !current)}
+            disabled={disabled}
+            // Anexo §5.4: área táctil mínima 48×48 dp aunque el glifo (20)
+            // sea menor — el hitSlop nunca reduce el tamaño visual.
+            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+            style={({ pressed }) => pressed && styles.pressedOpacity}
+          >
+            <MaterialIcons
+              name={showPassword ? "visibility-off" : "visibility"}
+              size={20}
+              color={tone.icon}
+            />
+          </Pressable>
+        ) : null}
+        {!loading && type !== "password" && suffix ? (
+          <Typography.BodyLarge styles={{ color: tone.icon, marginLeft: spacing[8] }}>
+            {suffix}
+          </Typography.BodyLarge>
+        ) : null}
+      </View>
+      {helperMessage ? (
+        <Typography.Caption
+          accessibilityLiveRegion={hasError ? "polite" : "none"}
+          styles={{ color: tone.helper, marginTop: spacing[4] }}
+        >
+          {helperMessage}
+        </Typography.Caption>
+      ) : null}
+    </View>
+  );
+};
+
+export default TextField;
+
+const styles = StyleSheet.create({
+  box: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: radius.control,
+    minHeight: 48,
+    paddingHorizontal: spacing[16],
+  },
+  disabledBox: {
+    opacity: 0.5,
+  },
+  input: {
+    flex: 1,
+    paddingVertical: spacing[12],
+  },
+  pressedOpacity: {
+    opacity: 0.5,
+  },
+});

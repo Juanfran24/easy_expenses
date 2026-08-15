@@ -1,0 +1,120 @@
+// U-04.3 — AmountField nuevo (anexo §6.1: "edición en unidad canónica,
+// formato visual y moneda derivada"). Compone TextField; usa
+// formatMoney/parseMoneyInput (ADR-0003) en vez de reimplementar el parseo.
+
+import React from "react";
+import { Text, TextInput } from "react-native";
+import renderer, { act } from "react-test-renderer";
+import { AmountField } from "./index";
+import { formatMoney } from "@/src/domain/money";
+
+const findInput = (tree: ReturnType<typeof renderer.create>) => tree.root.findByType(TextInput);
+
+describe("AmountField", () => {
+  it("muestra el monto formateado cuando no está enfocado", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={150000} currency="COP" onChangeAmount={jest.fn()} />
+      );
+    });
+    expect(findInput(tree).props.value).toBe(formatMoney(150000, "COP"));
+    act(() => tree.unmount());
+  });
+
+  it("amountMinor null muestra el campo vacío, no '0'", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={null} currency="COP" onChangeAmount={jest.fn()} />
+      );
+    });
+    expect(findInput(tree).props.value).toBe("");
+    act(() => tree.unmount());
+  });
+
+  it("muestra la moneda como sufijo derivado", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={1000} currency="USD" onChangeAmount={jest.fn()} />
+      );
+    });
+    const texts = tree.root.findAllByType(Text);
+    expect(texts.some((t) => t.props.children === "USD")).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("onChangeAmount recibe el entero canónico, no la cadena formateada", () => {
+    const onChangeAmount = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={0} currency="COP" onChangeAmount={onChangeAmount} />
+      );
+    });
+    act(() => findInput(tree).props.onChangeText("150.000"));
+    expect(onChangeAmount).toHaveBeenCalledWith(150000);
+    act(() => tree.unmount());
+  });
+
+  it("texto vacío entrega amountMinor null, no NaN ni 0", () => {
+    const onChangeAmount = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={1000} currency="COP" onChangeAmount={onChangeAmount} />
+      );
+    });
+    act(() => findInput(tree).props.onChangeText(""));
+    expect(onChangeAmount).toHaveBeenCalledWith(null);
+    act(() => tree.unmount());
+  });
+
+  it("teclado decimal-pad para captura numérica", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={0} currency="COP" onChangeAmount={jest.fn()} />
+      );
+    });
+    expect(findInput(tree).props.keyboardType).toBe("decimal-pad");
+    act(() => tree.unmount());
+  });
+
+  it("reformatea al perder el foco con el amountMinor vigente", () => {
+    const onChangeAmount = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={150000} currency="COP" onChangeAmount={onChangeAmount} />
+      );
+    });
+    act(() => findInput(tree).props.onFocus());
+    act(() => findInput(tree).props.onChangeText("150.000"));
+    act(() => findInput(tree).props.onBlur());
+    expect(findInput(tree).props.value).toBe(formatMoney(150000, "COP"));
+    act(() => tree.unmount());
+  });
+
+  it("propaga disabled/error/helperText a TextField", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField
+          label="Monto"
+          amountMinor={1000}
+          currency="COP"
+          onChangeAmount={jest.fn()}
+          error
+          errorText="El monto debe ser mayor a cero"
+          disabled
+        />
+      );
+    });
+    expect(findInput(tree).props.editable).toBe(false);
+    const texts = tree.root.findAllByType(Text);
+    expect(texts.some((t) => t.props.children === "El monto debe ser mayor a cero")).toBe(true);
+    act(() => tree.unmount());
+  });
+});
