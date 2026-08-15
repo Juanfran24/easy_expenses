@@ -48,7 +48,7 @@ export const EmptyState = ({
       ) : null}
       {actionLabel && onAction ? (
         <View style={{ marginTop: 8 }}>
-          <AppButton variant="outlined" title={actionLabel} onPress={onAction} />
+          <AppButton variant="secondary" title={actionLabel} onPress={onAction} />
         </View>
       ) : null}
     </FlexBox>

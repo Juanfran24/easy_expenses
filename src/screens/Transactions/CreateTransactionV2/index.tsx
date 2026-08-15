@@ -385,8 +385,8 @@ const CreateTransactionV2 = () => {
         <AppButton
           title={isSaving ? "Guardando..." : isEditing ? "Guardar cambios" : "Agregar transacción"}
           onPress={handleSave}
-          disabled={isSaving}
-          variant="contained"
+          loading={isSaving}
+          variant="primary"
         />
       </FlexBox>
     </ScrollView>

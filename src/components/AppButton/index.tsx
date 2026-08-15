@@ -1,141 +1,154 @@
-import colors from "@/src/constants/colors";
-import { useState } from "react";
-import { Animated, ButtonProps, Pressable, StyleSheet } from "react-native";
-import Typography from "../Typography";
+import React from "react";
+import { ActivityIndicator, GestureResponderEvent, Pressable, StyleSheet } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
+import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
+import { color } from "@/src/shared/theme/colors";
+import { radius } from "@/src/shared/theme/radius";
 
-interface AppButtonProps extends ButtonProps {
-  variant?: "contained" | "outlined" | "text-icon";
-  // S-06.5/U-06.3 (ConfirmDialog, anexo §7.3): "el CTA destructivo usa texto
-  // explícito" — el texto ya lo resuelve el caller (`title`), pero además no
-  // debe compartir tono visual con una acción normal. `tone` solo tiñe
-  // borde/fondo/texto de "contained"/"outlined" (colors.primary.main por
-  // defecto, sin cambiar nada para quien no lo pasa); "text-icon" sigue
-  // resolviendo su color aparte vía `textAndIconColor`, sin tocar.
-  tone?: "primary" | "destructive";
+export type AppButtonVariant = "primary" | "secondary" | "text" | "destructive";
+
+interface AppButtonProps {
+  title: string;
+  onPress?: (event: GestureResponderEvent) => void;
+  variant?: AppButtonVariant;
+  disabled?: boolean;
+  // Anexo §6.3 ("Loading cuando realice una mutación") y U-04.2 cierre
+  // ("doble tap bloqueado durante mutaciones con progreso visible en el
+  // CTA"): bloquea onPress igual que `disabled` y además dibuja un spinner.
+  loading?: boolean;
+  // Solo tiene efecto en variant="text" — las tres variantes con fondo/borde
+  // (primary/secondary/destructive) resuelven su propio color por tono.
   textAndIconColor?: string;
   nameIcon?: string;
+  accessibilityLabel?: string;
 }
 
-export const AppButton = (props: AppButtonProps) => {
-  const { variant, tone = "primary", ...rest } = props;
-  const toneColor = tone === "destructive" ? colors.error.main : colors.primary.main;
+// Colores por variante y estado `pressed` (anexo §6.3: default/pressed son
+// estados obligatorios). primary/secondary/destructive comparten un mismo
+// lenguaje: relleno en reposo, contorno al presionar (o viceversa para
+// secondary) — así el texto nunca queda del mismo color que su propio fondo
+// en ningún estado. Arregla de raíz, para las tres variantes con relleno (no
+// solo la que S-06.5 parcheó), el bug real que tenía la versión anterior:
+// animaba el fondo de "contained" hacia transparent mientras el texto se
+// quedaba fijo en el mismo tono oscuro, invisible durante todo el press.
+function resolveColors(variant: AppButtonVariant, pressed: boolean) {
+  switch (variant) {
+    case "primary":
+      return pressed
+        ? { background: "transparent", border: color.brand, text: color.brand }
+        : { background: color.brand, border: color.brand, text: color.onBrand };
+    case "destructive":
+      return pressed
+        ? { background: "transparent", border: color.negative, text: color.negative }
+        : { background: color.negative, border: color.negative, text: color.onBrand };
+    case "secondary":
+      return pressed
+        ? { background: color.brand, border: color.brand, text: color.onBrand }
+        : { background: "transparent", border: color.brand, text: color.brand };
+    case "text":
+    default:
+      return { background: "transparent", border: "transparent", text: color.brand };
+  }
+}
 
-  //#region Animation
-  const backgroundColorRef = new Animated.Value(0);
-  // S-06.5, riesgo 4 (no corregido ahí): en "outlined" el fondo interpola
-  // hacia `toneColor` al presionar mientras el texto se quedaba fijo en ese
-  // mismo `toneColor`, así que en el pico del press el texto era ilegible
-  // contra su propio fondo. `isPressed` se deriva de los mismos disparadores
-  // que ya animaban el fondo (handlePress/handleRelease) para que el texto
-  // nunca coincida con el color de relleno, sin animar `color` directamente
-  // (Typography renderiza un `Text` plano, no `Animated.Text`).
-  const [isPressed, setIsPressed] = useState(false);
+export const AppButton = ({
+  title,
+  onPress,
+  variant = "primary",
+  disabled = false,
+  loading = false,
+  textAndIconColor,
+  nameIcon,
+  accessibilityLabel,
+}: AppButtonProps) => {
+  const isInert = disabled || loading;
 
-  const handlePress = () => {
-    setIsPressed(true);
-    Animated.timing(backgroundColorRef, {
-      toValue: 1,
-      duration: 60,
-      useNativeDriver: true,
-    }).start();
+  const handlePress = (event: GestureResponderEvent) => {
+    if (isInert) return;
+    onPress?.(event);
   };
-  const handleRelease = () => {
-    setIsPressed(false);
-    Animated.timing(backgroundColorRef, {
-      toValue: 0,
-      duration: 60,
-      useNativeDriver: true,
-    }).start();
-  };
 
-  const backgroundColorContained = backgroundColorRef.interpolate({
-    inputRange: [0, 1],
-    outputRange: [toneColor, "transparent"],
-  });
-
-  const backgroundColorOutlined = backgroundColorRef.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["transparent", toneColor],
-  });
-  //#endregion
+  if (variant === "text") {
+    const textColor = textAndIconColor ?? color.brand;
+    return (
+      <Pressable
+        onPress={handlePress}
+        disabled={isInert}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? title}
+        accessibilityState={{ disabled: isInert, busy: loading }}
+        // §5.5: "preferir el estado pressed de Pressable para botones
+        // sencillos" — sin Animated.Value, un cambio de opacidad instantáneo
+        // basta como feedback de una variante sin fondo/borde propios.
+        style={({ pressed }) => [
+          styles.textVariant,
+          (pressed || isInert) && styles.pressedOpacity,
+        ]}
+      >
+        <FlexBox style={styles.textIconRow}>
+          {loading ? <ActivityIndicator size="small" color={textColor} /> : null}
+          <Typography.LabelLarge styles={{ color: textColor }}>{title}</Typography.LabelLarge>
+          {!loading && nameIcon ? (
+            <MaterialIcons
+              name={nameIcon as unknown as keyof typeof MaterialIcons.glyphMap}
+              size={20}
+              color={textColor}
+            />
+          ) : null}
+        </FlexBox>
+      </Pressable>
+    );
+  }
 
   return (
-    <>
-      <Pressable
-        onPress={(e) => {
-          handlePress();
-          rest.onPress && rest.onPress(e);
-        }}
-        onPressOut={handleRelease}
-        disabled={rest.disabled}
-      >
-        {variant === "text-icon" ? (
-          <FlexBox
-            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-          >
-            <Typography.H6.SemiBold styles={{ color: props.textAndIconColor }}>
-              {props.title}
-            </Typography.H6.SemiBold>
-            <MaterialIcons
-              name={
-                props.nameIcon as unknown as keyof typeof MaterialIcons.glyphMap
-              }
-              size={24}
-              color={props.textAndIconColor}
-            />
+    <Pressable
+      onPress={handlePress}
+      disabled={isInert}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: isInert, busy: loading }}
+      style={({ pressed }) => {
+        const { background, border } = resolveColors(variant, pressed);
+        return [
+          styles.filledBase,
+          { backgroundColor: background, borderColor: border },
+          isInert && styles.pressedOpacity,
+        ];
+      }}
+    >
+      {({ pressed }) => {
+        const { text } = resolveColors(variant, pressed);
+        return (
+          <FlexBox style={styles.textIconRow}>
+            {loading ? <ActivityIndicator size="small" color={text} /> : null}
+            <Typography.LabelLarge styles={{ color: text }}>{title}</Typography.LabelLarge>
           </FlexBox>
-        ) : (
-          <Animated.View
-            style={
-              variant === "outlined"
-                ? [
-                    styles.buttonOutlined,
-                    { backgroundColor: backgroundColorOutlined, borderColor: toneColor },
-                  ]
-                : [
-                    styles.buttonContained,
-                    { backgroundColor: backgroundColorContained, borderColor: toneColor },
-                  ]
-            }
-          >
-            <Typography.H6.SemiBold
-              styles={{
-                color:
-                  variant === "outlined"
-                    ? isPressed
-                      ? colors.backgrounds.base
-                      : toneColor
-                    : colors.backgrounds.base,
-              }}
-            >
-              {rest.title}
-            </Typography.H6.SemiBold>
-          </Animated.View>
-        )}
-      </Pressable>
-    </>
+        );
+      }}
+    </Pressable>
   );
 };
 
 const styles = StyleSheet.create({
-  buttonContained: {
+  filledBase: {
     borderWidth: 1,
-    borderColor: colors.primary.main,
-    borderRadius: 8,
+    borderRadius: radius.control,
     paddingVertical: 14,
     paddingHorizontal: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonOutlined: {
-    borderWidth: 1,
-    borderColor: colors.primary.main,
-    borderRadius: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
+  textVariant: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+  },
+  textIconRow: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 8,
+  },
+  pressedOpacity: {
+    opacity: 0.5,
   },
 });

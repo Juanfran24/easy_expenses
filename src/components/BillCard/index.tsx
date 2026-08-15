@@ -88,9 +88,9 @@ export const BillCard = ({
       {occurrence.status === "scheduled" && onMarkPaid && (
         <View style={{ marginTop: 12 }}>
           <AppButton
-            variant="outlined"
+            variant="secondary"
             title={isMutating ? "Marcando..." : "Marcar pagado"}
-            disabled={isMutating}
+            loading={isMutating}
             onPress={onMarkPaid}
           />
         </View>
@@ -98,10 +98,9 @@ export const BillCard = ({
       {occurrence.status === "paid" && onUndo && (
         <View style={{ marginTop: 12 }}>
           <AppButton
-            variant="outlined"
-            tone="destructive"
+            variant="destructive"
             title={isMutating ? "Deshaciendo..." : "Deshacer pago"}
-            disabled={isMutating}
+            loading={isMutating}
             onPress={onUndo}
           />
         </View>

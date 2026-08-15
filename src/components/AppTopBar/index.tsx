@@ -1,0 +1,88 @@
+import React from "react";
+import { StyleSheet, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
+import Typography from "../Typography";
+import { FlexBox } from "../FlexBox";
+import { IconButton } from "../IconButton";
+import { color } from "@/src/shared/theme/colors";
+import { spacing } from "@/src/shared/theme/spacing";
+
+export interface AppTopBarAction {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  onPress: () => void;
+  accessibilityLabel: string;
+  accessibilityHint?: string;
+}
+
+interface AppTopBarProps {
+  title: string;
+  // Sin handler → no se muestra el botón volver (pantalla raíz de un tab).
+  onBack?: () => void;
+  // U-04.4 (selector de espacio) resuelve de dónde sale este texto — aquí
+  // solo se expone el slot para pintarlo; ningún dato real todavía.
+  activeSpaceLabel?: string;
+  actions?: AppTopBarAction[];
+}
+
+// Anexo §6.1: "Volver, título, espacio activo y acciones accesibles". No
+// aplica su propio inset de safe-area-top — se asume montado dentro de
+// `ScreenScaffold` (que sí la reserva) o como header nativo de navegación
+// (que ya inserta la suya); aplicarla aquí también la contaría dos veces
+// (mismo error ya documentado para el tab bar en navigation/bottomTab).
+export const AppTopBar = ({ title, onBack, activeSpaceLabel, actions = [] }: AppTopBarProps) => {
+  return (
+    <FlexBox style={styles.row}>
+      <FlexBox style={styles.leading}>
+        {onBack ? (
+          <IconButton name="arrow-back" onPress={onBack} accessibilityLabel="Volver" />
+        ) : null}
+        <View style={onBack ? undefined : styles.noBackPadding}>
+          <Typography.TitleMedium numberOfLines={1}>{title}</Typography.TitleMedium>
+          {activeSpaceLabel ? (
+            <Typography.Caption styles={{ color: color.textMuted }} numberOfLines={1}>
+              {activeSpaceLabel}
+            </Typography.Caption>
+          ) : null}
+        </View>
+      </FlexBox>
+      {actions.length > 0 ? (
+        <FlexBox style={styles.actions}>
+          {actions.map((action) => (
+            <IconButton
+              key={action.accessibilityLabel}
+              name={action.icon}
+              onPress={action.onPress}
+              accessibilityLabel={action.accessibilityLabel}
+              accessibilityHint={action.accessibilityHint}
+            />
+          ))}
+        </FlexBox>
+      ) : null}
+    </FlexBox>
+  );
+};
+
+export default AppTopBar;
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 56,
+    paddingHorizontal: spacing[8],
+  },
+  leading: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 1,
+    gap: spacing[8],
+  },
+  noBackPadding: {
+    paddingLeft: spacing[16],
+  },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+});

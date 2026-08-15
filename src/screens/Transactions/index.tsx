@@ -267,12 +267,12 @@ const Transactions = () => {
               <AppButton
                 title="Cancelar"
                 onPress={() => setIsModalVisible(false)}
-                variant="outlined"
+                variant="secondary"
               />
               <AppButton
                 title="Eliminar"
                 onPress={handleConfirmDelete}
-                variant="contained"
+                variant="destructive"
               />
             </FlexBox>
           </View>

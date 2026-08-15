@@ -341,7 +341,7 @@ const Payments = () => {
                 {isEditing && (
                   <View>
                     <AppButton
-                      variant="outlined"
+                      variant="secondary"
                       title="Cancelar"
                       onPress={() => {
                         formikRef.current?.resetForm(); // Limpiar los campos del formulario
@@ -353,7 +353,7 @@ const Payments = () => {
                 )}
                 <View style={{ flex: 1 }}>
                   <AppButton
-                    variant="contained"
+                    variant="primary"
                     title={isEditing ? "Actualizar pago" : "Agregar pago"}
                     onPress={() => handleSubmit()}
                   />

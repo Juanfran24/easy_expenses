@@ -323,7 +323,7 @@ const Home = () => {
             )}
             {recentTransactions.length > 0 && (
               <AppButton
-                variant="text-icon"
+                variant="text"
                 nameIcon="chevron-right"
                 textAndIconColor={colors.primary.main}
                 title="Ver más"

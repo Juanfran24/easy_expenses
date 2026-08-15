@@ -54,7 +54,7 @@ export const ConfirmDialog = ({
           <FlexBox style={styles.actions}>
             <View style={{ flex: 1 }}>
               <AppButton
-                variant="outlined"
+                variant="secondary"
                 title={cancelLabel}
                 onPress={onCancel}
                 disabled={loading}
@@ -62,11 +62,10 @@ export const ConfirmDialog = ({
             </View>
             <View style={{ flex: 1 }}>
               <AppButton
-                variant="contained"
-                tone={tone === "destructive" ? "destructive" : "primary"}
+                variant={tone === "destructive" ? "destructive" : "primary"}
                 title={loading ? "Procesando..." : confirmLabel}
                 onPress={onConfirm}
-                disabled={loading}
+                loading={loading}
               />
             </View>
           </FlexBox>

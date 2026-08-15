@@ -220,20 +220,20 @@ const TransactionDetailV2 = () => {
           <AppButton
             title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
             onPress={handleConfirm}
-            disabled={updateTransactionMutation.isPending}
-            variant="contained"
+            loading={updateTransactionMutation.isPending}
+            variant="primary"
           />
         )}
         {canEdit && (
-          <AppButton title="Editar" onPress={handleEdit} variant="outlined" />
+          <AppButton title="Editar" onPress={handleEdit} variant="secondary" />
         )}
-        <AppButton title="Duplicar" onPress={handleDuplicate} variant="outlined" />
+        <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" />
         {canVoid && (
           <AppButton
             title={updateTransactionMutation.isPending ? "Anulando..." : "Anular"}
             onPress={handleVoid}
-            disabled={updateTransactionMutation.isPending}
-            variant="text-icon"
+            loading={updateTransactionMutation.isPending}
+            variant="text"
             nameIcon="block"
             textAndIconColor={colors.error.main}
           />

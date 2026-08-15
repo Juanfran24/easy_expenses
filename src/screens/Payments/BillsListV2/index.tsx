@@ -183,7 +183,7 @@ const BillsListV2 = () => {
       <FlexBox style={styles.header}>
         <Typography.H5.SemiBold>Obligaciones</Typography.H5.SemiBold>
         <AppButton
-          variant="outlined"
+          variant="secondary"
           title="Agregar obligación"
           onPress={() => navigation.navigate("CreateBillV2", undefined)}
         />

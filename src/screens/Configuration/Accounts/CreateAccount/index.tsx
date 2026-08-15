@@ -207,7 +207,7 @@ const CreateAccount = () => {
       <View style={{ marginBottom: 30 }}>
         <AppButton
           title={isEditing ? "Guardar cambios" : "Crear cuenta"}
-          variant="contained"
+          variant="primary"
           onPress={handleSave}
         />
       </View>

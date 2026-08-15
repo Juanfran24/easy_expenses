@@ -57,7 +57,7 @@ const ResetPassword = () => {
         <FlexBox style={{ width: "100%", gap: 16 }}>
           <AppButton
             title="Enviar a correo"
-            variant="contained"
+            variant="primary"
             onPress={handlePasswordReset}
           />
         </FlexBox>

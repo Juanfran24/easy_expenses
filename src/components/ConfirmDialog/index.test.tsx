@@ -100,7 +100,7 @@ describe("ConfirmDialog", () => {
 
     const buttons = tree.root.findAllByType(AppButton);
     const confirmButton = buttons.find((b) => b.props.title === "Deshacer pago")!;
-    expect(confirmButton.props.tone).toBe("destructive");
+    expect(confirmButton.props.variant).toBe("destructive");
     act(() => {
       confirmButton.props.onPress();
     });
@@ -127,7 +127,7 @@ describe("ConfirmDialog", () => {
     });
 
     const buttons = tree.root.findAllByType(AppButton);
-    expect(buttons.every((b) => b.props.disabled)).toBe(true);
+    expect(buttons.every((b) => b.props.disabled || b.props.loading)).toBe(true);
     expect(allTexts(tree)).toContain("Procesando...");
     act(() => tree.unmount());
   });

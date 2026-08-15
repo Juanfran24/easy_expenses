@@ -195,7 +195,7 @@ describe("BillCard", () => {
 
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Deshacer pago")!;
     expect(button).toBeDefined();
-    expect(button.props.tone).toBe("destructive");
+    expect(button.props.variant).toBe("destructive");
     act(() => button.props.onPress());
     expect(onUndo).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
@@ -240,7 +240,7 @@ describe("BillCard", () => {
 
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Marcando...")!;
     expect(button).toBeDefined();
-    expect(button.props.disabled).toBe(true);
+    expect(button.props.loading).toBe(true);
     act(() => tree.unmount());
   });
 });

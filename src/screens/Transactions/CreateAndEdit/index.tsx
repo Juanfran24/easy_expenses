@@ -277,7 +277,7 @@ const CreateAndEditTransactions = () => {
               onPress={() => {
                 handleSubmit();
               }}
-              variant="outlined"
+              variant="secondary"
             />
           </FlexBox>
         )}

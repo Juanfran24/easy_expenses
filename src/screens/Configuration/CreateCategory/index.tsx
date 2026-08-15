@@ -195,7 +195,7 @@ const CreateCategory = () => {
       <View style={{ marginBottom: 30 }}>
         <AppButton
           title={isEditing ? "Guardar cambios" : "Crear categoría"}
-          variant="contained"
+          variant="primary"
           onPress={handleCreateCategory}
         />
       </View>

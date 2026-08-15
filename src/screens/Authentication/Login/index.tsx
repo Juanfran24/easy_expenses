@@ -119,18 +119,18 @@ const Login = () => {
         <FlexBox style={{ width: "100%", gap: 16 }}>
           <AppButton
             title="Iniciar sesión"
-            variant="contained"
+            variant="primary"
             onPress={onLogin}
           />
           <Divider style={{ marginHorizontal: 0, marginVertical: 0 }} />
           <AppButton
             title="Registrarse"
-            variant="outlined"
+            variant="secondary"
             onPress={() => navigation.navigate("Register")}
           />
           <AppButton
             title="Continuar con Google"
-            variant="outlined"
+            variant="secondary"
             onPress={() => handleGoogleLogin()}
           />
         </FlexBox>

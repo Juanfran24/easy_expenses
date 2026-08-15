@@ -30,14 +30,14 @@ const Landing = () => {
       <FlexBox style={{ width: "100%", gap: 16 }}>
         <AppButton
           title="Crear cuenta"
-          variant="contained"
+          variant="primary"
           onPress={() => {
             navigation.navigate("Register");
           }}
         />
         <AppButton
           title="Iniciar sesión"
-          variant="outlined"
+          variant="secondary"
           onPress={() => {
             navigation.navigate("Login");
           }}

@@ -38,7 +38,7 @@ export const ErrorState = ({
         {message}
       </Typography.P2.SemiBold>
       <View style={{ marginTop: 8 }}>
-        <AppButton variant="outlined" title={retryLabel} onPress={onRetry} />
+        <AppButton variant="secondary" title={retryLabel} onPress={onRetry} />
       </View>
     </FlexBox>
   );

@@ -175,7 +175,7 @@ const Configuration = () => {
         />
         <View style={{ marginTop: 24 }}>
           <AppButton
-            variant="text-icon"
+            variant="text"
             textAndIconColor={colors.error.main}
             title="Eliminar cuenta"
             nameIcon="delete"
@@ -187,7 +187,7 @@ const Configuration = () => {
       <View style={{ marginTop: 36, gap: 16 }}>
         <Typography.H5.SemiBold>Sesión</Typography.H5.SemiBold>
         <AppButton
-          variant="text-icon"
+          variant="text"
           textAndIconColor={colors.textsAndIcons.main}
           title="Cerrar sesión"
           nameIcon="logout"
