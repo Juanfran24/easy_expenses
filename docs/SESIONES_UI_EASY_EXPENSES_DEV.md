@@ -43,6 +43,16 @@ Toda desviación frente a Figma se registra en el PR. Nunca se corrige en silenc
 
 ---
 
+## 1.3 Skills de apoyo (añadido 2026-08-15)
+
+Dos skills de Claude Code instaladas el 2026-08-15 (`ui-ux-pro-max`, búsqueda local de patrones
+UI/UX; `vercel-react-native-skills`, reglas de React Native/Expo) apoyan — nunca sustituyen — al
+anexo. `design-system/easy-expenses/MASTER.md` documenta la primera pasada de diseño reconciliada
+contra este proyecto (qué aplica y qué no de la salida genérica de la skill). Para cada sesión `U-`
+pendiente, [SKILLS_UI_UX_EASY_EXPENSES_DEV.md](SKILLS_UI_UX_EASY_EXPENSES_DEV.md) indica la
+consulta concreta a lanzar contra cada skill y el archivo de regla a leer, en vez de reinventarla
+al retomar la sesión.
+
 ## 2. Qué NO está en este documento
 
 Este documento **no repite** el contenido normativo del anexo. Los tokens, la tipografía, el espaciado, los contratos de componentes, los copys, las tablas de estados y los criterios de aceptación por pantalla viven **solo** en `ANEXO_UI_UX_EASY_EXPENSES_DEV.md`, que es la fuente de verdad visual. Aquí únicamente se agenda el trabajo y se cita la sección del anexo que lo gobierna.

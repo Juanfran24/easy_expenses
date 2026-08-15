@@ -49,3 +49,10 @@ migration-reports/
 
 app-example
 android
+
+# Claude Code skill cache (installed via `npx skills add`): vendored third-party
+# skill content (scripts/data/rules), reproducible from skills-lock.json — not
+# project content, not committed. .claude/skills/ only holds symlinks into it.
+.agents/
+.claude/skills/
+.claude/settings.local.json
