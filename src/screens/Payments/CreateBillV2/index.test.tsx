@@ -57,9 +57,17 @@ jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
   createBill: jest.fn(),
   updateBill: jest.fn(),
 }));
+// S-07.1: useMaterializeBillOccurrences (llamado tras guardar cuando hay
+// recurrencia) importa listBillOccurrences/createBillOccurrenceWithId de
+// este mismo módulo — se mockean aunque ningún caso de esta suite dependa
+// de su resultado (mockedCreateBill solo resuelve `{ id }`, así que
+// materializeBillOccurrences hace no-op por `recurrence`/`active`
+// ausentes), mismo motivo que billPaymentsRepository abajo.
 jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
   createBillOccurrence: jest.fn(),
   updateBillOccurrence: jest.fn(),
+  listBillOccurrences: jest.fn().mockResolvedValue([]),
+  createBillOccurrenceWithId: jest.fn(),
 }));
 // S-06.5: usePayBillOccurrence/useUndoBillOccurrencePayment se exportan
 // desde el mismo barril `@/src/features/bills` que este archivo importa

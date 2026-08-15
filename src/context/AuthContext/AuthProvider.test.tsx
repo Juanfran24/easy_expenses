@@ -19,6 +19,7 @@ import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
+import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { queryClient } from "../../data/react-query/queryClient";
 import { useStore } from "../../store";
 
@@ -49,6 +50,12 @@ jest.mock("../../data/firebase/repositories/spacesRepository", () => ({
 jest.mock("../../data/firebase/repositories/accountsRepository", () => ({
   ensureUnassignedAccount: jest.fn().mockResolvedValue("unassigned"),
 }));
+// S-07.1 (plan §8.4): "materializa... al abrir la app", encadenado tras
+// ensureUnassignedAccount/setActiveSpaceId — mockeado aquí para que estas
+// pruebas de ciclo de vida de sesión no arrastren Firestore real.
+jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
+  materializeSpaceRecurrences: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
@@ -65,6 +72,7 @@ const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
 const mockedEnsureUnassignedAccount = ensureUnassignedAccount as jest.Mock;
+const mockedMaterializeSpaceRecurrences = materializeSpaceRecurrences as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
@@ -95,6 +103,7 @@ beforeEach(() => {
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
   mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
   mockedEnsureUnassignedAccount.mockReset().mockResolvedValue("unassigned");
+  mockedMaterializeSpaceRecurrences.mockReset().mockResolvedValue(undefined);
   useStore.getState().reset();
   mockedUseGoogleAuth.mockReset().mockReturnValue({
     handleGoogleAuth: jest.fn(),
@@ -280,6 +289,62 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
     expect(mockedEnsureUnassignedAccount).toHaveBeenCalledWith("space-1", "u1");
     expect(callOrder).toEqual(["ensurePersonalSpace", "ensureUnassignedAccount"]);
     expect(useStore.getState().activeSpaceId).toBe("space-1");
+    act(() => tree.unmount());
+  });
+
+  it("materializa las recurrencias del espacio tras fijar activeSpaceId (S-07.1, plan §8.4)", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(mockedMaterializeSpaceRecurrences).toHaveBeenCalledWith("space-1");
+    act(() => tree.unmount());
+  });
+
+  it("un fallo de materializeSpaceRecurrences no impide fijar activeSpaceId (se reporta a consola)", async () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedMaterializeSpaceRecurrences.mockRejectedValueOnce(new Error("permission-denied"));
+
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudieron materializar las recurrencias del espacio:",
+      expect.any(Error)
+    );
+    consoleErrorSpy.mockRestore();
     act(() => tree.unmount());
   });
 

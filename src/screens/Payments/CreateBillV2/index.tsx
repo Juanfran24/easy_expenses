@@ -19,6 +19,7 @@ import { useUserSpaces } from "@/src/features/spaces";
 import {
   useCreateBill,
   useCreateBillOccurrence,
+  useMaterializeBillOccurrences,
   useUpdateBill,
   useUpdateBillOccurrence,
 } from "@/src/features/bills";
@@ -118,6 +119,7 @@ const CreateBillV2 = () => {
   const updateBillMutation = useUpdateBill();
   const createOccurrenceMutation = useCreateBillOccurrence();
   const updateOccurrenceMutation = useUpdateBillOccurrence();
+  const materializeOccurrencesMutation = useMaterializeBillOccurrences();
 
   const recurrence = editingBill?.recurrence ?? null;
 
@@ -178,7 +180,8 @@ const CreateBillV2 = () => {
     createBillMutation.isPending ||
     updateBillMutation.isPending ||
     createOccurrenceMutation.isPending ||
-    updateOccurrenceMutation.isPending;
+    updateOccurrenceMutation.isPending ||
+    materializeOccurrencesMutation.isPending;
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -251,6 +254,23 @@ const CreateBillV2 = () => {
             patch: { dueAt, amountMinor },
           });
         }
+        // S-07.1 (plan §8.4): "materializa... al crear/editar." La
+        // ocurrencia editada arriba ya cubre la fecha vigente; esto solo
+        // agrega las que falten dentro del horizonte de 90 días — nunca
+        // toca ocurrencias ya materializadas (features/recurrence/
+        // materializeBillOccurrences.ts).
+        if (newRecurrence) {
+          await materializeOccurrencesMutation.mutateAsync({
+            ...editingBill,
+            name: name.trim(),
+            defaultAmountMinor: amountMinor,
+            categoryId,
+            defaultAccountId: accountId || null,
+            recurrence: newRecurrence,
+            reminderOffsetsDays: reminderOffsets.map(Number),
+            note: note.trim() || undefined,
+          });
+        }
         Alert.alert("Éxito", "Obligación actualizada correctamente.");
       } else {
         const newBill = await createBillMutation.mutateAsync({
@@ -269,6 +289,9 @@ const CreateBillV2 = () => {
           dueAt,
           amountMinor,
         });
+        if (newRecurrence) {
+          await materializeOccurrencesMutation.mutateAsync(newBill);
+        }
         Alert.alert("Éxito", "Obligación creada correctamente.");
       }
       navigation.goBack();

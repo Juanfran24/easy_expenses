@@ -1,0 +1,183 @@
+import { Bill } from "../../models/Bill";
+import {
+  materializeBillOccurrences,
+  planBillOccurrenceMaterialization,
+} from "./materializeBillOccurrences";
+import {
+  createBillOccurrenceWithId,
+  listBillOccurrences,
+} from "../../data/firebase/repositories/billOccurrencesRepository";
+
+jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
+  createBillOccurrenceWithId: jest.fn(),
+  listBillOccurrences: jest.fn(),
+}));
+
+const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
+const mockedCreateBillOccurrenceWithId = createBillOccurrenceWithId as jest.Mock;
+
+beforeEach(() => {
+  mockedListBillOccurrences.mockReset();
+  mockedCreateBillOccurrenceWithId.mockReset();
+});
+
+const billBase = {
+  id: "bill-1",
+  timezone: "America/Bogota",
+  defaultAmountMinor: 50_000,
+};
+
+describe("planBillOccurrenceMaterialization", () => {
+  it("no genera nada si la obligación no tiene recurrencia", () => {
+    const plan = planBillOccurrenceMaterialization(
+      { ...billBase, recurrence: null },
+      [],
+      { horizonEnd: new Date("2027-01-01") }
+    );
+    expect(plan).toEqual([]);
+  });
+
+  it("genera candidatos con id determinista para fechas sin ocurrencia existente", () => {
+    const bill = {
+      ...billBase,
+      recurrence: {
+        frequency: "monthly" as const,
+        interval: 1,
+        dayOfMonth: 15,
+        startsAt: new Date("2026-01-15T15:00:00.000Z"),
+        endsAt: null,
+        count: null,
+      },
+    };
+
+    const plan = planBillOccurrenceMaterialization(bill, [], {
+      horizonEnd: new Date("2026-04-01T00:00:00Z"),
+    });
+
+    expect(plan).toHaveLength(3); // ene, feb, mar
+    expect(plan[0]).toMatchObject({ billId: "bill-1", amountMinor: 50_000 });
+    expect(plan[0].id).toBe("bill-1_2026-01-15");
+    expect(plan[1].id).toBe("bill-1_2026-02-15");
+  });
+
+  it("no duplica la fecha ya cubierta por la primera ocurrencia creada a mano (id aleatorio, misma fecha)", () => {
+    const startsAt = new Date("2026-01-15T15:00:00.000Z");
+    const bill = {
+      ...billBase,
+      recurrence: {
+        frequency: "monthly" as const,
+        interval: 1,
+        dayOfMonth: 15,
+        startsAt,
+        endsAt: null,
+        count: null,
+      },
+    };
+    // Ocurrencia con id aleatorio (creada por CreateBillV2), misma fecha que
+    // el primer cálculo del generador (startsAt).
+    const existing = [{ dueAt: startsAt }];
+
+    const plan = planBillOccurrenceMaterialization(bill, existing, {
+      horizonEnd: new Date("2026-04-01T00:00:00Z"),
+    });
+
+    expect(plan).toHaveLength(2); // feb y mar; enero ya existe
+    expect(plan.every((c) => c.dueAt > startsAt)).toBe(true);
+  });
+
+  it("ejecutar el plan dos veces sobre el mismo estado produce el mismo resultado (idempotente)", () => {
+    const bill = {
+      ...billBase,
+      recurrence: {
+        frequency: "weekly" as const,
+        interval: 1,
+        weekday: 3,
+        startsAt: new Date("2026-01-07T13:00:00.000Z"),
+        endsAt: null,
+        count: null,
+      },
+    };
+    const params = { horizonEnd: new Date("2026-02-01T00:00:00Z") };
+
+    const first = planBillOccurrenceMaterialization(bill, [], params);
+    const second = planBillOccurrenceMaterialization(bill, [], params);
+
+    expect(first).toEqual(second);
+  });
+});
+
+describe("materializeBillOccurrences", () => {
+  const recurringBill: Bill = {
+    id: "bill-1",
+    name: "Arriendo",
+    defaultAmountMinor: 50_000,
+    currency: "COP",
+    categoryId: "cat-1",
+    defaultAccountId: null,
+    recurrence: {
+      frequency: "monthly",
+      interval: 1,
+      dayOfMonth: 15,
+      startsAt: new Date("2026-01-15T15:00:00.000Z"),
+      endsAt: null,
+      count: null,
+    },
+    reminderOffsetsDays: [],
+    timezone: "America/Bogota",
+    active: true,
+    createdBy: "u1",
+    createdAt: new Date("2026-01-01"),
+    updatedAt: new Date("2026-01-01"),
+    schemaVersion: 2,
+  };
+
+  it("no consulta ni escribe nada si la obligación no tiene recurrencia", async () => {
+    const bill: Bill = { ...recurringBill, recurrence: null };
+    const result = await materializeBillOccurrences("space-1", bill);
+
+    expect(result).toEqual([]);
+    expect(mockedListBillOccurrences).not.toHaveBeenCalled();
+    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+  });
+
+  it("no genera ocurrencias para una obligación inactiva", async () => {
+    const bill: Bill = { ...recurringBill, active: false };
+    const result = await materializeBillOccurrences("space-1", bill);
+
+    expect(result).toEqual([]);
+    expect(mockedListBillOccurrences).not.toHaveBeenCalled();
+  });
+
+  it("crea con createBillOccurrenceWithId solo las ocurrencias faltantes dentro del horizonte", async () => {
+    mockedListBillOccurrences.mockResolvedValue([]);
+    mockedCreateBillOccurrenceWithId.mockImplementation((_spaceId, id) =>
+      Promise.resolve({ id, billId: "bill-1", status: "scheduled" })
+    );
+
+    const result = await materializeBillOccurrences("space-1", recurringBill, 60);
+
+    expect(mockedListBillOccurrences).toHaveBeenCalledWith("space-1", "bill-1");
+    expect(mockedCreateBillOccurrenceWithId).toHaveBeenCalled();
+    expect(result.length).toBe(mockedCreateBillOccurrenceWithId.mock.calls.length);
+  });
+
+  it("ejecutar la materialización dos veces no duplica: la segunda vez no hay nada nuevo que crear", async () => {
+    // Primera corrida: no hay ocurrencias, se generan candidatos.
+    mockedListBillOccurrences.mockResolvedValueOnce([]);
+    mockedCreateBillOccurrenceWithId.mockImplementation((_spaceId, id, input) =>
+      Promise.resolve({ id, billId: input.billId, dueAt: input.dueAt, status: "scheduled" })
+    );
+    const firstRun = await materializeBillOccurrences("space-1", recurringBill, 60);
+    expect(firstRun.length).toBeGreaterThan(0);
+
+    // Segunda corrida: ahora el repositorio "ya tiene" esas ocurrencias.
+    mockedListBillOccurrences.mockResolvedValueOnce(
+      firstRun.map((occurrence) => ({ dueAt: occurrence.dueAt }))
+    );
+    mockedCreateBillOccurrenceWithId.mockClear();
+    const secondRun = await materializeBillOccurrences("space-1", recurringBill, 60);
+
+    expect(secondRun).toEqual([]);
+    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+  });
+});

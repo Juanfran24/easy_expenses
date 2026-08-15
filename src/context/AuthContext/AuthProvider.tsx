@@ -5,6 +5,7 @@ import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
+import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
@@ -94,6 +95,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // (no dentro del mismo batch de `ensurePersonalSpace`): así también
   // repara un espacio ya existente que no la tuviera, sin acoplar el
   // repositorio de espacios al de cuentas.
+  // S-07.1 (plan §8.4): "materializa... al abrir la app" se encadena en el
+  // mismo punto de arranque de espacio, después de fijar `activeSpaceId`
+  // (no antes: no bloquea la activación del espacio ni la primera pintura
+  // de las pantallas que dependen de él). `materializeSpaceRecurrences`
+  // nunca lanza por diseño (reporta a consola internamente), pero se le
+  // agrega `.catch` igual, mismo criterio defensivo que `ensurePersonalSpace`
+  // arriba.
   useEffect(() => {
     if (user) {
       Promise.all([
@@ -103,6 +111,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           .then(async (spaceId) => {
             await ensureUnassignedAccount(spaceId, user.uid);
             setActiveSpaceId(spaceId);
+            materializeSpaceRecurrences(spaceId).catch((error) => {
+              console.error("No se pudieron materializar las recurrencias del espacio:", error);
+            });
           })
           .catch((error) => {
             console.error("No se pudo preparar el espacio personal:", error);

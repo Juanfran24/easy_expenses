@@ -813,8 +813,8 @@ Criterios de aceptación:
 
 ### PR-07: Recurrencias y notificaciones
 
-- [ ] Implementar `RecurringRule` y ocurrencias idempotentes.
-- [ ] Materializar horizonte de 90 días.
+- [x] Implementar `RecurringRule` y ocurrencias idempotentes. (S-07.1)
+- [x] Materializar horizonte de 90 días. (S-07.1)
 - [ ] Instalar/configurar `expo-notifications` compatible con SDK objetivo.
 - [ ] Solicitar permiso en contexto, no al primer lanzamiento sin explicación.
 - [ ] Programar, reprogramar y cancelar alertas.

@@ -150,6 +150,41 @@ const billOccurrenceDoc = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// ---- S-07.1: fixtures de recurringRules/recurringOccurrences (plan §8.4/§9) --
+const recurringRuleDoc = (overrides: Record<string, unknown> = {}) => ({
+  type: "expense",
+  amountMinor: 50_000,
+  currency: "COP",
+  categoryId: "cat-1",
+  accountId: "acc-1",
+  recurrence: {
+    frequency: "monthly",
+    interval: 1,
+    dayOfMonth: 5,
+    startsAt: NOW,
+    endsAt: null,
+    count: null,
+  },
+  timezone: "America/Bogota",
+  active: true,
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const recurringOccurrenceDoc = (overrides: Record<string, unknown> = {}) => ({
+  ruleId: "rule-1",
+  occurredAt: NOW,
+  amountMinor: 50_000,
+  status: "pending",
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
 // Replica, con reglas desactivadas, el resultado del batch real de
 // `ensurePersonalSpace` (spacesRepository.ts): espacio + membresía owner +
 // spaceRef, para pruebas que parten de "el espacio ya existe".
@@ -1069,6 +1104,185 @@ describe("spaces/{spaceId}/billOccurrences", () => {
     await assertFails(
       updateDoc(ref, { linkedTransactionId: "tx-2", updatedAt: new Date() })
     );
+  });
+});
+
+describe("spaces/{spaceId}/recurringRules", () => {
+  test("el owner puede crear, leer y actualizar una regla; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "recurringRules", "rule-1");
+
+    await assertSucceeds(setDoc(ref, recurringRuleDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(updateDoc(ref, { active: false, updatedAt: new Date() }));
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar reglas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-1");
+
+    await assertSucceeds(setDoc(ref, recurringRuleDoc({ createdBy: BOB })));
+    await assertSucceeds(updateDoc(ref, { amountMinor: 200000, updatedAt: new Date() }));
+  });
+
+  test("un viewer puede leer reglas pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/recurringRules", "rule-1", recurringRuleDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-2"), recurringRuleDoc({ createdBy: BOB }))
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-1"), {
+        active: false,
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir reglas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/recurringRules", "rule-1", recurringRuleDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "recurringRules", "rule-2"), recurringRuleDoc({ createdBy: BOB }))
+    );
+  });
+
+  test("no se puede crear una regla a nombre de otro usuario (createdBy distinto del autenticado)", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "recurringRules", "rule-1"),
+        recurringRuleDoc({ createdBy: BOB })
+      )
+    );
+  });
+
+  test.each([
+    ["type distinto de income/expense (v1 no admite transferencia recurrente)", recurringRuleDoc({ type: "transfer" })],
+    ["amountMinor no positivo", recurringRuleDoc({ amountMinor: 0 })],
+    ["currency no soportada", recurringRuleDoc({ currency: "ARS" })],
+    ["recurrence ausente (obligatoria, a diferencia de Bill.recurrence)", recurringRuleDoc({ recurrence: null })],
+    ["active distinto de true al crear", recurringRuleDoc({ active: false })],
+    ["trae un campo no permitido", recurringRuleDoc({ notes: "extra" })],
+  ])("rechaza creación de regla inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "recurringRules", "rule-bad"), invalidDoc)
+    );
+  });
+
+  test("el owner no puede cambiar type, currency, timezone, createdBy ni createdAt al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/recurringRules", "rule-1", recurringRuleDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "recurringRules", "rule-1");
+
+    await assertFails(updateDoc(ref, { type: "income" }));
+    await assertFails(updateDoc(ref, { currency: "USD" }));
+    await assertFails(updateDoc(ref, { timezone: "America/Mexico_City" }));
+    await assertFails(updateDoc(ref, { createdBy: BOB }));
+    await assertFails(updateDoc(ref, { createdAt: new Date() }));
+  });
+});
+
+// S-07.1 (plan §8.4): solo tres estados persistidos (pending/confirmed/
+// skipped); a diferencia de BillOccurrence, "confirmed" no tiene salida
+// todavía (S-07.2 decide si abre un deshacer).
+describe("spaces/{spaceId}/recurringOccurrences", () => {
+  test("el owner puede crear, leer y actualizar una ocurrencia; no puede borrarla", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-1");
+
+    await assertSucceeds(setDoc(ref, recurringOccurrenceDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(updateDoc(ref, { status: "confirmed", updatedAt: new Date() }));
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar ocurrencias", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-1");
+
+    await assertSucceeds(setDoc(ref, recurringOccurrenceDoc()));
+    await assertSucceeds(updateDoc(ref, { status: "skipped", updatedAt: new Date() }));
+  });
+
+  test("un viewer puede leer ocurrencias pero no crearlas ni actualizarlas", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/recurringOccurrences", "occ-1", recurringOccurrenceDoc());
+
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-2"), recurringOccurrenceDoc())
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-1"), {
+        status: "skipped",
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir ocurrencias", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/recurringOccurrences", "occ-1", recurringOccurrenceDoc());
+
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-1")));
+    await assertFails(
+      setDoc(doc(bobDb(), "spaces", "space-1", "recurringOccurrences", "occ-2"), recurringOccurrenceDoc())
+    );
+  });
+
+  test.each([
+    ["amountMinor no positivo", recurringOccurrenceDoc({ amountMinor: 0 })],
+    ["status distinto de pending al crear", recurringOccurrenceDoc({ status: "confirmed" })],
+    ["trae linkedTransactionId al crear (solo se fija al confirmar)", recurringOccurrenceDoc({ linkedTransactionId: "tx-1" })],
+    ["trae un campo no permitido", recurringOccurrenceDoc({ notes: "extra" })],
+  ])("rechaza creación de ocurrencia inválida: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-bad"), invalidDoc)
+    );
+  });
+
+  test("una ocurrencia pendiente puede confirmarse u omitirse, pero ambas son terminales", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/recurringOccurrences", "occ-skip", recurringOccurrenceDoc());
+    const skipRef = doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-skip");
+    await assertSucceeds(updateDoc(skipRef, { status: "skipped", updatedAt: new Date() }));
+    await assertFails(updateDoc(skipRef, { status: "confirmed", updatedAt: new Date() }));
+
+    await seedAsOwner("spaces/space-1/recurringOccurrences", "occ-confirm", recurringOccurrenceDoc());
+    const confirmRef = doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-confirm");
+    await assertSucceeds(
+      updateDoc(confirmRef, {
+        status: "confirmed",
+        confirmedAt: new Date(),
+        linkedTransactionId: "tx-1",
+        updatedAt: new Date(),
+      })
+    );
+    await assertFails(updateDoc(confirmRef, { status: "pending", updatedAt: new Date() }));
+  });
+
+  test("no se puede vincular una segunda transacción a una ocurrencia ya confirmada", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner(
+      "spaces/space-1/recurringOccurrences",
+      "occ-1",
+      recurringOccurrenceDoc({ status: "confirmed", linkedTransactionId: "tx-1" })
+    );
+    const ref = doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-1");
+
+    await assertFails(updateDoc(ref, { linkedTransactionId: "tx-2", updatedAt: new Date() }));
   });
 });
 

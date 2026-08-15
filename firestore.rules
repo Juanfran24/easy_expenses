@@ -40,6 +40,14 @@ rules_version = '2';
 // (ADR-0011, extensión aditiva igual que ADR-0008/ADR-0009): la migración
 // de Payments los necesita para auditabilidad e idempotencia. Inmutables
 // tras crear (ausentes de los `update` correspondientes).
+//
+// S-07.1 añade `spaces/{spaceId}/recurringRules` y
+// `spaces/{spaceId}/recurringOccurrences` (plan §8.4/§9/§10, PR-07): mismo
+// criterio "nace protegido" que bills/billOccurrences. `RecurringOccurrence`
+// solo abre "pending -> confirmed/skipped" (S-07.2 decide si "confirmed"
+// admite deshacer). `Bill.recurrence` (embebida, S-06.1) no gana reglas
+// nuevas aquí — ya viaja dentro de `billCreateValid`/`billUpdateValid`
+// como `data.recurrence is map`.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -660,6 +668,131 @@ service cloud.firestore {
         allow read: if isSpaceMember(spaceId);
         allow create: if isSpaceEditorOrOwner(spaceId) && billOccurrenceCreateValid();
         allow update: if isSpaceEditorOrOwner(spaceId) && billOccurrenceUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/recurringRules (S-07.1, plan §8.4/§9/§10) ---
+      // recurringRulesRepository.ts: createRecurringRule manda las claves
+      // exactas de `recurringRuleCreateValid` (active siempre true al
+      // crear, mismo criterio que billCreateValid); updateRecurringRule
+      // manda un patch parcial + updatedAt. `type`/`currency`/`timezone`
+      // quedan fuera de `recurringRuleUpdateValid` a propósito: inmutables,
+      // mismo criterio que currency/timezone en billUpdateValid. Sin
+      // `allow delete`: una regla se desactiva (`active: false`), nunca se
+      // borra, mismo criterio que Bill.
+      function recurringRuleCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['type', 'amountMinor', 'currency', 'categoryId', 'accountId', 'payee', 'note',
+             'recurrence', 'timezone', 'active', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['type', 'amountMinor', 'currency', 'categoryId', 'accountId', 'recurrence',
+             'timezone', 'active', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.type in ['income', 'expense']
+          && data.amountMinor is int && data.amountMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.categoryId is string && data.categoryId.size() > 0
+          && data.accountId is string && data.accountId.size() > 0
+          && (!('payee' in keys) || data.payee is string)
+          && (!('note' in keys) || data.note is string)
+          // A diferencia de Bill.recurrence (nullable), aquí es obligatoria
+          // (models/RecurringRule.ts): sin ella la regla no tiene razón de
+          // existir.
+          && data.recurrence is map
+          && data.timezone is string && data.timezone.size() > 0
+          && data.active == true
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function recurringRuleUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['amountMinor', 'categoryId', 'accountId', 'payee', 'note', 'recurrence', 'active', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('amountMinor' in changed) || (data.amountMinor is int && data.amountMinor > 0))
+          && (!('categoryId' in changed) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('accountId' in changed) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('payee' in changed) || data.payee is string)
+          && (!('note' in changed) || data.note is string)
+          && (!('recurrence' in changed) || data.recurrence is map)
+          && (!('active' in changed) || data.active is bool);
+      }
+
+      match /recurringRules/{ruleId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && recurringRuleCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && recurringRuleUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/recurringOccurrences (S-07.1, plan §8.4/§9) -
+      // recurringOccurrencesRepository.ts: createRecurringOccurrence(WithId)
+      // siempre crea con status "pending" (plan §8.4: "no auto-publica
+      // dinero en v1"); updateRecurringOccurrence manda un patch parcial +
+      // updatedAt. Sin `createdBy`: igual que BillOccurrence, una ocurrencia
+      // no se atribuye a un usuario — la materializa el motor de
+      // recurrencia (features/recurrence/), no una acción directa. Sin
+      // `allow delete`: la única baja es la transición a "skipped".
+      function recurringOccurrenceCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['ruleId', 'occurredAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['ruleId', 'occurredAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.ruleId is string && data.ruleId.size() > 0
+          && data.occurredAt is timestamp
+          && data.amountMinor is int && data.amountMinor > 0
+          && data.status == 'pending'
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // Plan §8.4: "no auto-publica dinero en v1." "pending -> confirmed" y
+      // "pending -> skipped" son los únicos arcos abiertos en esta sesión
+      // (mismo criterio que assertValidRecurringOccurrenceStatusTransition,
+      // features/recurrence/recurringRuleInvariants.ts) — a diferencia de
+      // BillOccurrence, no hay "confirmed -> pending" todavía: esa decisión
+      // de ciclo de vida (deshacer una confirmación) es S-07.2.
+      function isValidRecurringOccurrenceStatusTransition(current, next) {
+        return current == next
+          || (current == 'pending' && (next == 'confirmed' || next == 'skipped'));
+      }
+
+      function recurringOccurrenceUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['status', 'confirmedAt', 'linkedTransactionId', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('status' in changed) || (data.status in ['pending', 'confirmed', 'skipped']
+              && isValidRecurringOccurrenceStatusTransition(resource.data.status, data.status)))
+          && (!('confirmedAt' in changed) || !('confirmedAt' in data) || data.confirmedAt is timestamp)
+          // Mismo criterio que linkedTransactionId en billOccurrenceUpdateValid:
+          // solo se puede fijar la primera vez (no existía antes).
+          && (!('linkedTransactionId' in changed) || !('linkedTransactionId' in data)
+              || (
+                !('linkedTransactionId' in resource.data)
+                && data.linkedTransactionId is string
+                && data.linkedTransactionId.size() > 0
+              ));
+      }
+
+      match /recurringOccurrences/{occurrenceId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && recurringOccurrenceCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && recurringOccurrenceUpdateValid();
         allow delete: if false;
       }
     }

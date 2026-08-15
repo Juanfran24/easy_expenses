@@ -7,6 +7,7 @@ import {
 } from "../../models/BillOccurrence";
 import { Space } from "../../models/Space";
 import { SpaceCategory } from "../../models/SpaceCategory";
+import { dateKeyInTimeZone } from "../../utils";
 
 // Plan §9.1: forma mínima de un Bill candidato a escribirse (creación) o
 // resultante de fusionar un patch sobre el existente (actualización) — solo
@@ -140,14 +141,6 @@ export const assertSingleLinkedTransaction = (
     );
   }
 };
-
-const dateKeyInTimeZone = (date: Date, timezone: string): string =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
 
 // Plan §8.3: "due y overdue son estados efectivos derivados de dueAt, la
 // zona horaria y el reloj; no requieren escribir un documento solo porque

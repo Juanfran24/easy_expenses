@@ -32,6 +32,20 @@ export const toOptionalDate = (
 export const asDate = (value: Date | string): Date =>
   value instanceof Date ? value : new Date(value);
 
+// Plan §9.1: "las fechas de periodo se calculan en la zona horaria del
+// espacio, no con el huso local implícito del dispositivo." Extraído de
+// features/bills/billInvariants.ts (S-06.1) a este módulo compartido en
+// S-07.1, segundo consumidor real (features/recurrence/recurrenceEngine.ts
+// necesita la misma clave de día calendario para IDs deterministas de
+// ocurrencia) — mismo criterio que combineDateKeepingTime arriba.
+export const dateKeyInTimeZone = (date: Date, timezone: string): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+
 // Combina la fecha elegida en AppDateField (solo día) con la hora que ya
 // tenía el valor previo — AppDateField no ofrece selector de hora todavía
 // (DateTimeField, anexo §6.1, sigue sin construirse). Extraído de

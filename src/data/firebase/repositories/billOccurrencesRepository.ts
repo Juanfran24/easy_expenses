@@ -8,6 +8,7 @@ import {
   orderBy,
   query,
   QueryConstraint,
+  setDoc,
   updateDoc,
   where,
 } from "firebase/firestore";
@@ -106,6 +107,36 @@ export const createBillOccurrence = async (
     payload
   );
   return { id: docRef.id, ...payload } as BillOccurrence;
+};
+
+// Variante con id determinista (plan §8.4: "identificadores deterministas
+// por regla y fecha para no duplicar") — la usa
+// features/recurrence/materializeBillOccurrences.ts (S-07.1) al generar la
+// serie de `Bill.recurrence`. `setDoc` (no `addDoc`): si el documento ya
+// existe con ese id (otra materialización concurrente lo creó primero),
+// sobrescribe con el mismo contenido en vez de fallar — inofensivo porque
+// el contenido es determinista para el mismo bill+fecha. La primera
+// ocurrencia de una obligación (creada a mano en CreateBillV2) sigue usando
+// `createBillOccurrence` con id aleatorio; solo las que genera el motor de
+// recurrencia usan esta variante.
+export const createBillOccurrenceWithId = async (
+  spaceId: string,
+  occurrenceId: string,
+  input: NewBillOccurrenceInput
+): Promise<BillOccurrence> => {
+  assertSafeAmount(input.amountMinor);
+
+  const now = new Date();
+  const payload = stripUndefined({
+    ...input,
+    status: "scheduled" as BillOccurrenceStatus,
+    createdAt: now,
+    updatedAt: now,
+    schemaVersion: 2 as const,
+  });
+
+  await setDoc(doc(database, "spaces", spaceId, "billOccurrences", occurrenceId), payload);
+  return { id: occurrenceId, ...payload } as BillOccurrence;
 };
 
 // Deja la máquina de estados (plan §8.3) y la invariante de vínculo único
