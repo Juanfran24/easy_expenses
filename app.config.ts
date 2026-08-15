@@ -7,7 +7,11 @@ export default {
     orientation: "portrait",
     icon: "./assets/images/icon.png",
     scheme: "myapp",
-    userInterfaceStyle: "automatic",
+    // Fijo en dark: la app solo tiene paleta dark (anexo §5.1, decisión de
+    // U-04.1). "automatic" heredaría el light mode del sistema sin que
+    // exista ningún token light — no publicar con "automatic" hasta que
+    // exista un light mode completo con tokens semánticos propios.
+    userInterfaceStyle: "dark",
     ios: {
       supportsTablet: true,
     },

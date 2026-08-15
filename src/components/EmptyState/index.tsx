@@ -4,7 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 interface EmptyStateProps {
   icon: keyof typeof MaterialIcons.glyphMap;
@@ -35,13 +35,13 @@ export const EmptyState = ({
         paddingHorizontal: 24,
       }}
     >
-      <MaterialIcons name={icon} size={50} color={colors.textsAndIcons.dark} />
+      <MaterialIcons name={icon} size={50} color={color.textMuted} />
       <Typography.P2.SemiBold styles={{ textAlign: "center" }}>
         {title}
       </Typography.P2.SemiBold>
       {description ? (
         <Typography.P4.Regular
-          styles={{ textAlign: "center", color: colors.textsAndIcons.dark }}
+          styles={{ textAlign: "center", color: color.textMuted }}
         >
           {description}
         </Typography.P4.Regular>

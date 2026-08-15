@@ -4,7 +4,7 @@
 // migrar a Pressable con estados (U-04.2); no corrige la deuda todavía.
 
 import React from "react";
-import { Animated, Pressable, Text, TouchableOpacity } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "./index";
 import colors from "@/src/constants/colors";
@@ -90,18 +90,19 @@ describe("AppButton", () => {
       tree.root
         .findAllByType(Text)
         .find((t) => t.props.children === "Agregar obligación")!;
+    const findLabelColor = () => StyleSheet.flatten(findLabel().props.style).color;
 
-    expect(findLabel().props.style.color).toBe(colors.primary.main);
+    expect(findLabelColor()).toBe(colors.primary.main);
 
     act(() => {
       pressable.props.onPress({});
     });
-    expect(findLabel().props.style.color).toBe(colors.backgrounds.base);
+    expect(findLabelColor()).toBe(colors.backgrounds.base);
 
     act(() => {
       pressable.props.onPressOut();
     });
-    expect(findLabel().props.style.color).toBe(colors.primary.main);
+    expect(findLabelColor()).toBe(colors.primary.main);
 
     act(() => tree.unmount());
   });

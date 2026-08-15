@@ -2,7 +2,7 @@ import React from "react";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 interface OfflineBannerProps {
   lastUpdatedAt?: Date | null;
@@ -28,7 +28,7 @@ export const OfflineBanner = ({
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        backgroundColor: colors.backgrounds.light,
+        backgroundColor: color.surfaceElevated,
         borderRadius: 8,
         padding: 12,
         marginHorizontal: 16,
@@ -38,14 +38,14 @@ export const OfflineBanner = ({
       <MaterialIcons
         name="cloud-off"
         size={20}
-        color={colors.textsAndIcons.dark}
+        color={color.textMuted}
       />
       <FlexBox style={{ flex: 1 }}>
-        <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
+        <Typography.P4.Regular styles={{ color: color.textMuted }}>
           {message}
         </Typography.P4.Regular>
         {lastUpdatedAt ? (
-          <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
+          <Typography.P4.Regular styles={{ color: color.textMuted }}>
             {`Última actualización: ${lastUpdatedAt.toLocaleString()}`}
           </Typography.P4.Regular>
         ) : null}

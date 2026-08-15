@@ -118,25 +118,31 @@ Fira Code / Fira Sans. **Rejected — project uses Sora exclusively.**
 
 ## 2. Reconciled color role → anexo token mapping
 
-To be filled in by **U-04.1** when `src/shared/theme/colors.ts` is built. Placeholder mapping
-between the tool's generic role names and the anexo §5.1 token names, so future sessions don't
-have to re-derive it:
+**Filled in by U-04.1 (2026-08-15)** — `src/shared/theme/colors.ts` is now the real source, built
+by re-exporting `constants/colors.ts` under the anexo §5.1 names (no new hex introduced). Two
+entries below correct the placeholder mapping this table originally guessed before the token file
+existed — the placeholder's hex didn't actually match the anexo §5.1 table for `brandStrong`/
+`textSecondary`; the exact source (verified against the literal hex in the anexo) is:
 
-| Generic role (tool) | Anexo §5.1 token | Source of truth for the actual hex |
+| Generic role (tool) | Anexo §5.1 token | Actual source in `constants/colors.ts` |
 |---|---|---|
-| Background | `canvas` | `constants/colors.ts` → `backgrounds.base` (`#18181B`) |
-| Card | `surface` / `surfaceElevated` | `constants/colors.ts` → `backgrounds.medium`/`.light` |
-| Primary / Accent | `brand` / `brandStrong` | `constants/colors.ts` → `primary.main`/`.medium` (`#67E8F9`) |
-| Foreground | `textPrimary` | `constants/colors.ts` → `textsAndIcons.main` |
-| Muted Foreground | `textSecondary` / `textMuted` | `constants/colors.ts` → `textsAndIcons.medium`/`.dark` |
-| Border | `border` | `constants/colors.ts` → `borders.main` |
-| Accent/CTA (green) | `positive` | `constants/colors.ts` → `success` (`#86EFAC`) |
-| Destructive | `negative` | `constants/colors.ts` → `error.main` (`#F87171`) |
-| *(no tool equivalent)* | `warning` | not yet defined in `constants/colors.ts` — **U-04.1 must pick one** |
-| On Primary/Accent | `onBrand` | `constants/colors.ts` → `textsAndIcons.onColor` (`#18181B`) |
+| Background | `canvas` | `backgrounds.base` (`#18181B`) |
+| Card | `surface` / `surfaceElevated` | `backgrounds.medium` (`#27272A`) / `backgrounds.light` (`#35353B`) |
+| Primary / Accent | `brand` | `primary.main` (`#67E8F9`) |
+| Accent surface/border | `brandStrong` | `backgrounds.primary` (`#155E75`) — **not** `primary.medium` as this table first guessed |
+| Foreground | `textPrimary` | `textsAndIcons.main` (`#FAFAFA`) |
+| Muted Foreground (secondary) | `textSecondary` | `textsAndIcons.inputsLabel` (`#E4E4E7`) — **not** `.medium` as this table first guessed |
+| Muted Foreground (tertiary) | `textMuted` | `textsAndIcons.dark` (`#A1A1AA`) |
+| Border | `border` | `borders.main` (`#71717A`) |
+| Accent/CTA (green) | `positive` | `success` (`#86EFAC`) |
+| Destructive | `negative` | `error.main` (`#F87171`) |
+| Warning | `warning` | `complements.yellow` (`#FDA23B`) |
+| On Primary/Accent | `onBrand` | `textsAndIcons.onColor` (`#18181B`) |
 
-This is a starting point, not a final decision — U-04.1's own cierre requires validating each
-pair in contrast at final size/weight, not just in theory.
+All pairs above are validated in contrast at their real usage (`src/shared/theme/colors.test.ts`):
+every text-on-surface pair clears WCAG AA normal text (≥4.5:1, `textMuted` is the tightest at
+4.75:1 on `surfaceElevated`), `onBrand` on `brand` clears 12.2:1, and `border` on `canvas` clears
+the 3:1 floor for non-text UI components.
 
 ---
 

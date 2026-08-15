@@ -4,7 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 interface ErrorStateProps {
   message: string;
@@ -31,9 +31,9 @@ export const ErrorState = ({
         paddingHorizontal: 24,
       }}
     >
-      <MaterialIcons name="error-outline" size={50} color={colors.error.main} />
+      <MaterialIcons name="error-outline" size={50} color={color.negative} />
       <Typography.P2.SemiBold
-        styles={{ textAlign: "center", color: colors.error.main }}
+        styles={{ textAlign: "center", color: color.negative }}
       >
         {message}
       </Typography.P2.SemiBold>

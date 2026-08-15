@@ -1,14 +1,9 @@
-// U-00.1 — baseline visual: cubre uno de los diez archivos con deuda del
-// anexo §6.4 ("fusiona estilos por spread y no conserva bien arrays").
-// Esta prueba no corrige eso; solo fija el comportamiento actual antes de
-// migrarlo a arrays de estilos con API semántica tipada (U-04.1).
-
 import React from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import Typography from "./index";
 
-describe("Typography", () => {
+describe("Typography — API legado (H1..P4)", () => {
   it("renderiza el texto de cada variante", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -18,13 +13,14 @@ describe("Typography", () => {
     expect(text.props.children).toBe("Título");
   });
 
-  it("aplica el estilo base de la variante", () => {
+  it("aplica el estilo base de la variante por array de estilos, no por spread", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<Typography.H6.SemiBold>Hola</Typography.H6.SemiBold>);
     });
     const text = tree.root.findByType(Text);
-    expect(text.props.style).toMatchObject({ fontFamily: "Sora_SemiBold", fontSize: 16 });
+    expect(Array.isArray(text.props.style)).toBe(true);
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ fontFamily: "Sora_SemiBold", fontSize: 16 });
   });
 
   it("sobrescribe el estilo base con el prop styles", () => {
@@ -37,7 +33,7 @@ describe("Typography", () => {
       );
     });
     const text = tree.root.findByType(Text);
-    expect(text.props.style).toMatchObject({ color: "#123456" });
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: "#123456" });
   });
 
   it("expone todas las variantes documentadas en el anexo §5.2 a través de los grupos existentes", () => {
@@ -46,5 +42,57 @@ describe("Typography", () => {
     expect(Typography.H5).toHaveProperty("Regular");
     expect(Typography.P3).toHaveProperty("Underline");
     expect(Typography.P4).toHaveProperty("Regular");
+  });
+});
+
+describe("Typography — API semántica (anexo §5.2, U-04.1)", () => {
+  it("renderiza el texto de cada variante semántica", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Typography.Display>Monto</Typography.Display>);
+    });
+    const text = tree.root.findByType(Text);
+    expect(text.props.children).toBe("Monto");
+  });
+
+  it.each([
+    ["Display", "display", { fontFamily: "Sora_ExtraBold", fontSize: 32, lineHeight: 40 }],
+    ["TitleLarge", "titleLarge", { fontFamily: "Sora_Bold", fontSize: 24, lineHeight: 32 }],
+    ["TitleMedium", "titleMedium", { fontFamily: "Sora_SemiBold", fontSize: 20, lineHeight: 28 }],
+    ["TitleSmall", "titleSmall", { fontFamily: "Sora_SemiBold", fontSize: 18, lineHeight: 24 }],
+    ["BodyLarge", "bodyLarge", { fontFamily: "Sora_Regular", fontSize: 16, lineHeight: 24 }],
+    ["BodyMedium", "bodyMedium", { fontFamily: "Sora_Regular", fontSize: 15, lineHeight: 22 }],
+    ["LabelLarge", "labelLarge", { fontFamily: "Sora_SemiBold", fontSize: 14, lineHeight: 20 }],
+    ["LabelMedium", "labelMedium", { fontFamily: "Sora_SemiBold", fontSize: 13, lineHeight: 18 }],
+    ["Caption", "caption", { fontFamily: "Sora_Regular", fontSize: 12, lineHeight: 16 }],
+  ] as const)("%s aplica el estilo del token typography.%s por array de estilos", (Variant, _token, expected) => {
+    const Component = Typography[Variant];
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Component>Texto</Component>);
+    });
+    const text = tree.root.findByType(Text);
+    expect(Array.isArray(text.props.style)).toBe(true);
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject(expected);
+  });
+
+  it("usa color.textPrimary por defecto", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<Typography.BodyLarge>Texto</Typography.BodyLarge>);
+    });
+    const text = tree.root.findByType(Text);
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: "#FAFAFA" });
+  });
+
+  it("sobrescribe el color por defecto con el prop styles", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <Typography.BodyLarge styles={{ color: "#F87171" }}>Texto</Typography.BodyLarge>
+      );
+    });
+    const text = tree.root.findByType(Text);
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: "#F87171" });
   });
 });
