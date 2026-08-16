@@ -39,10 +39,12 @@ describe("AppTopBar", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra el espacio activo cuando se pasa", () => {
+  it("muestra el slot de espacio activo cuando se pasa", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<AppTopBar title="Cuentas" activeSpaceLabel="Casa" />);
+      tree = renderer.create(
+        <AppTopBar title="Cuentas" activeSpaceSlot={<Text>Casa</Text>} />
+      );
     });
     expect(tree.root.findAllByType(Text).some((t) => t.props.children === "Casa")).toBe(true);
     act(() => tree.unmount());

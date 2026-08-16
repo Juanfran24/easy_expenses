@@ -4,7 +4,6 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
 import { IconButton } from "../IconButton";
-import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 
 export interface AppTopBarAction {
@@ -18,9 +17,13 @@ interface AppTopBarProps {
   title: string;
   // Sin handler → no se muestra el botón volver (pantalla raíz de un tab).
   onBack?: () => void;
-  // U-04.4 (selector de espacio) resuelve de dónde sale este texto — aquí
-  // solo se expone el slot para pintarlo; ningún dato real todavía.
-  activeSpaceLabel?: string;
+  // U-04.4: el slot que U-04.2 dejó pendiente ahora aloja un elemento ya
+  // completo — típicamente `<SpaceSwitcher />` (features/spaces/ui) — nunca
+  // texto plano: un string suelto fuera de `<Text>` revienta en RN. Este
+  // componente sigue sin conocer `features/spaces` (capa `shared` no debe
+  // importar código de feature, anexo §10); la pantalla que arme el header
+  // es quien compone `activeSpaceSlot={<SpaceSwitcher />}`.
+  activeSpaceSlot?: React.ReactNode;
   actions?: AppTopBarAction[];
 }
 
@@ -29,7 +32,7 @@ interface AppTopBarProps {
 // `ScreenScaffold` (que sí la reserva) o como header nativo de navegación
 // (que ya inserta la suya); aplicarla aquí también la contaría dos veces
 // (mismo error ya documentado para el tab bar en navigation/bottomTab).
-export const AppTopBar = ({ title, onBack, activeSpaceLabel, actions = [] }: AppTopBarProps) => {
+export const AppTopBar = ({ title, onBack, activeSpaceSlot, actions = [] }: AppTopBarProps) => {
   return (
     <FlexBox style={styles.row}>
       <FlexBox style={styles.leading}>
@@ -38,11 +41,7 @@ export const AppTopBar = ({ title, onBack, activeSpaceLabel, actions = [] }: App
         ) : null}
         <View style={onBack ? undefined : styles.noBackPadding}>
           <Typography.TitleMedium numberOfLines={1}>{title}</Typography.TitleMedium>
-          {activeSpaceLabel ? (
-            <Typography.Caption styles={{ color: color.textMuted }} numberOfLines={1}>
-              {activeSpaceLabel}
-            </Typography.Caption>
-          ) : null}
+          {activeSpaceSlot}
         </View>
       </FlexBox>
       {actions.length > 0 ? (
