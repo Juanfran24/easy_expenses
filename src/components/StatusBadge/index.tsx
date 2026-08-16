@@ -8,7 +8,7 @@ import { BillOccurrenceEffectiveStatus } from "@/src/models/BillOccurrence";
 
 interface StatusPresentation {
   label: string;
-  icon: keyof typeof MaterialIcons.glyphMap;
+  icon?: keyof typeof MaterialIcons.glyphMap;
   color: string;
 }
 
@@ -27,15 +27,35 @@ const STATUS_PRESENTATION: Record<BillOccurrenceEffectiveStatus, StatusPresentat
   skipped: { label: "Omitido", icon: "remove-circle-outline", color: colors.textsAndIcons.dark },
 };
 
-interface StatusBadgeProps {
-  status: BillOccurrenceEffectiveStatus;
-}
+export type StatusBadgeTone = "positive" | "negative" | "warning" | "neutral";
 
-export const StatusBadge = ({ status }: StatusBadgeProps) => {
-  const presentation = STATUS_PRESENTATION[status];
+const TONE_COLOR: Record<StatusBadgeTone, string> = {
+  positive: colors.success,
+  negative: colors.error.main,
+  warning: colors.complements.yellow,
+  neutral: colors.textsAndIcons.dark,
+};
+
+// U-04.5: el §6.1 del anexo describe esta primitiva como genérica ("estados
+// financieros"), pero hasta esta sesión el único caller (`BillCard`) la
+// dejó acoplada a `BillOccurrenceEffectiveStatus`. `AccountCard` necesita
+// un estado que ese enum no cubre ("Archivada"), así que se añade una
+// segunda forma aditiva `{label, tone, icon?}` — `BillCard` sigue pasando
+// solo `status` sin ningún cambio.
+type StatusBadgeProps =
+  | { status: BillOccurrenceEffectiveStatus }
+  | { label: string; tone: StatusBadgeTone; icon?: keyof typeof MaterialIcons.glyphMap };
+
+export const StatusBadge = (props: StatusBadgeProps) => {
+  const presentation: StatusPresentation =
+    "status" in props
+      ? STATUS_PRESENTATION[props.status]
+      : { label: props.label, icon: props.icon, color: TONE_COLOR[props.tone] };
   return (
     <FlexBox style={styles.pill}>
-      <MaterialIcons name={presentation.icon} size={16} color={presentation.color} />
+      {presentation.icon ? (
+        <MaterialIcons name={presentation.icon} size={16} color={presentation.color} />
+      ) : null}
       <Typography.P4.Regular styles={{ color: presentation.color }}>
         {presentation.label}
       </Typography.P4.Regular>

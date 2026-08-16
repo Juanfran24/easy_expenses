@@ -12,6 +12,8 @@ import CreateCategory from "../screens/Configuration/CreateCategory";
 import CategoryManagement from "../screens/Configuration/CategoryManagement";
 import Accounts from "../screens/Configuration/Accounts";
 import CreateAccount from "../screens/Configuration/Accounts/CreateAccount";
+import AccountDetail from "../screens/Configuration/Accounts/AccountDetail";
+import AccountTransfer from "../screens/Configuration/Accounts/Transfer";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import BackButtonHeader from "../components/BackButtonHeader";
 import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
@@ -51,6 +53,13 @@ export type RootStackParamList = {
       sortOrder: number;
     };
   } | undefined;
+  // U-04.5: primer módulo completo sobre ScreenScaffold/AppTopBar — estas
+  // cuatro rutas (Accounts/CreateAccount arriba + las dos de abajo) llevan
+  // `headerShown: false` porque cada pantalla arma su propio AppTopBar, en
+  // vez del header nativo con `Typography.H5.Regular`/`BackButtonHeader`
+  // que usan el resto de pantallas del stack.
+  AccountDetail: { accountId: string };
+  AccountTransfer: { sourceAccountId?: string } | undefined;
   CreateAndEditTransactions: {
     type: "ingreso" | "gasto";
     id?: string;
@@ -164,40 +173,10 @@ const RootStack = () => {
           headerTintColor: colors.textsAndIcons.main,
         })}
       />
-      <Stack.Screen
-        name="Accounts"
-        component={Accounts}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>Cuentas</Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        }}
-      />
-      <Stack.Screen
-        name="CreateAccount"
-        component={CreateAccount}
-        options={({ route }) => ({
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>
-              {route.params?.account ? "Editar cuenta" : "Crear cuenta"}
-            </Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        })}
-      />
+      <Stack.Screen name="Accounts" component={Accounts} options={{ headerShown: false }} />
+      <Stack.Screen name="CreateAccount" component={CreateAccount} options={{ headerShown: false }} />
+      <Stack.Screen name="AccountDetail" component={AccountDetail} options={{ headerShown: false }} />
+      <Stack.Screen name="AccountTransfer" component={AccountTransfer} options={{ headerShown: false }} />
       <Stack.Screen
         name="CreateAndEditTransactions"
         component={CreateAndEditTransactions}

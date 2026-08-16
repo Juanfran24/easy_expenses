@@ -1,285 +1,127 @@
-import { FlexBetween } from "@/src/components/FlexBox/FlexBetween";
-import { FlexBox } from "@/src/components/FlexBox";
-import Typography from "@/src/components/Typography";
+import React, { useState } from "react";
+import { ScrollView, View } from "react-native";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
+import AppTopBar from "@/src/components/AppTopBar";
+import { AppButton } from "@/src/components/AppButton";
+import { AccountCard } from "@/src/components/AccountCard";
+import { FilterChip } from "@/src/components/FilterChip";
 import EmptyState from "@/src/components/EmptyState";
 import ErrorState from "@/src/components/ErrorState";
-import colors from "@/src/constants/colors";
-import { Account } from "@/src/models/Account";
-import { formatMoney } from "@/src/domain/money";
+import Skeleton from "@/src/components/Skeleton";
+import Typography from "@/src/components/Typography";
+import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
+import { useActiveSpace } from "@/src/features/spaces";
 import {
+  ACCOUNT_TYPE_LABELS,
+  calculateAccountBalance,
+  calculateSpaceBalance,
+  groupAccountsByType,
   isAccountArchived,
-  isUnassignedAccount,
   useAccounts,
-  useUpdateAccount,
 } from "@/src/features/accounts";
+import { useTransactions } from "@/src/features/transactions";
+import { formatMoney } from "@/src/domain/money";
+import { color } from "@/src/shared/theme/colors";
+import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
-import { MaterialIcons } from "@expo/vector-icons";
-import React from "react";
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 
-type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
-
-const ACCOUNT_TYPE_LABELS: Record<Account["type"], string> = {
-  cash: "Efectivo",
-  checking: "Cuenta bancaria",
-  savings: "Ahorro",
-  wallet: "Billetera digital",
-};
-
-const ACCOUNT_TYPE_ICONS: Record<Account["type"], MaterialIconName> = {
-  cash: "payments",
-  checking: "account-balance",
-  savings: "savings",
-  wallet: "account-balance-wallet",
-};
-
-// anexo §8.1/plan §9: listado + archivar (nunca eliminar). El selector puro
-// de balance ya existe (features/accounts/balanceSelector, S-04.5), pero
-// "Saldo por cuenta y total del espacio", "historial filtrado por cuenta" y
-// "Transferir" siguen fuera de esta pantalla a propósito: sin transacciones
-// v2 (PR-05) el selector solo tiene el saldo inicial como entrada, así que
-// mostrarlo aquí sería redundante con el campo "Saldo inicial" de abajo, no
-// un balance real. Lo único real hoy sigue siendo ese saldo INICIAL
-// declarado al crear la cuenta, por eso se muestra así etiquetado.
+// Anexo §8.3: total del espacio, cuentas activas agrupadas por tipo, CTA
+// "Agregar cuenta" y archivadas fuera de la lista principal (accesibles con
+// un filtro). Reordenar manualmente por flechas (pantalla legada) se retira
+// a propósito: el anexo ofrece "agrupadas por tipo" como alternativa a "en
+// orden definido por el usuario" y el contrato de `AccountCard` (§6.2) solo
+// define una acción por tarjeta — decisión confirmada con el usuario.
 const Accounts = () => {
   const navigation = Navigation();
+  const { activeSpace } = useActiveSpace();
   const { data: accounts = [], isLoading, isError, refetch } = useAccounts();
-  const updateAccountMutation = useUpdateAccount();
+  // Balance real (S-04.5): el saldo inicial ya no basta una vez que existen
+  // transacciones v2 — `calculateAccountBalance`/`calculateSpaceBalance`
+  // pliegan el historial completo del espacio sobre ese punto de partida.
+  const { data: transactions = [] } = useTransactions();
+  const [showArchived, setShowArchived] = useState(false);
 
-  const sortedAccounts = [...accounts].sort((a, b) => a.sortOrder - b.sortOrder);
+  const currency = activeSpace?.space.baseCurrency ?? "COP";
+  const activeAccounts = accounts.filter((account) => !isAccountArchived(account));
+  const archivedAccounts = accounts.filter(isAccountArchived);
+  const visibleAccounts = showArchived ? archivedAccounts : activeAccounts;
+  const groups = groupAccountsByType(visibleAccounts);
+  const spaceBalanceMinor = calculateSpaceBalance(accounts, transactions);
 
-  const handleArchiveToggle = (account: Account) => {
-    const archiving = !isAccountArchived(account);
-    Alert.alert(
-      archiving ? "Archivar cuenta" : "Restaurar cuenta",
-      archiving
-        ? `"${account.name}" dejará de estar disponible para elegir en cuentas nuevas o movimientos futuros. La cuenta sigue siendo visible aquí.`
-        : `"${account.name}" volverá a estar disponible para elegir.`,
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: archiving ? "Archivar" : "Restaurar",
-          onPress: async () => {
-            try {
-              await updateAccountMutation.mutateAsync({
-                accountId: account.id,
-                patch: { archivedAt: archiving ? new Date() : null },
-              });
-            } catch (error) {
-              console.error("Error al archivar la cuenta:", error);
-              Alert.alert("Error", "No se pudo actualizar la cuenta");
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const handleMove = async (account: Account, direction: "up" | "down") => {
-    const index = sortedAccounts.findIndex((a) => a.id === account.id);
-    const swapWith = sortedAccounts[direction === "up" ? index - 1 : index + 1];
-    if (!swapWith) return;
-
-    try {
-      await Promise.all([
-        updateAccountMutation.mutateAsync({
-          accountId: account.id,
-          patch: { sortOrder: swapWith.sortOrder },
-        }),
-        updateAccountMutation.mutateAsync({
-          accountId: swapWith.id,
-          patch: { sortOrder: account.sortOrder },
-        }),
-      ]);
-    } catch (error) {
-      console.error("Error al reordenar las cuentas:", error);
-      Alert.alert("Error", "No se pudo reordenar la cuenta");
-    }
-  };
-
-  if (isError) {
-    return (
-      <View style={styles.container}>
-        <ErrorState message="No pudimos cargar tus cuentas." onRetry={() => refetch()} />
-      </View>
-    );
-  }
+  const openAccount = (accountId: string) => navigation.navigate("AccountDetail", { accountId });
 
   return (
-    <ScrollView style={styles.container}>
-      <FlexBox style={{ padding: 16, gap: 12 }}>
-        {sortedAccounts.map((account, index) => {
-          const archived = isAccountArchived(account);
-          const unassigned = isUnassignedAccount(account);
+    <ScreenScaffold scroll>
+      <AppTopBar title="Cuentas" onBack={() => navigation.goBack()} activeSpaceSlot={<SpaceSwitcher />} />
 
-          return (
-            <TouchableOpacity
-              key={account.id}
-              disabled={unassigned}
-              onPress={() =>
-                navigation.navigate("CreateAccount", {
-                  account: {
-                    id: account.id,
-                    name: account.name,
-                    type: account.type,
-                    color: account.color,
-                    openingBalanceMinor: account.openingBalanceMinor,
-                    includeInTotal: account.includeInTotal,
-                    sortOrder: account.sortOrder,
-                  },
-                })
-              }
-              style={styles.row}
-            >
-              <FlexBetween>
-                <FlexBox style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
-                  <View
-                    style={[
-                      styles.iconCircle,
-                      { backgroundColor: account.color ?? colors.backgrounds.light },
-                    ]}
-                  >
-                    <MaterialIcons
-                      name={ACCOUNT_TYPE_ICONS[account.type]}
-                      size={20}
-                      color={colors.textsAndIcons.onColor}
-                    />
-                  </View>
-                  <FlexBox style={{ flex: 1, gap: 4 }}>
-                    <Typography.H6.Regular
-                      styles={archived ? { color: colors.textsAndIcons.dark } : undefined}
-                    >
-                      {account.name}
-                    </Typography.H6.Regular>
-                    <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
-                      {ACCOUNT_TYPE_LABELS[account.type]} · Saldo inicial{" "}
-                      {formatMoney(account.openingBalanceMinor, account.currency)}
-                    </Typography.P4.Regular>
-                    {archived && <Badge label="Archivada" />}
-                  </FlexBox>
-                </FlexBox>
-                <FlexBox style={{ flexDirection: "row", alignItems: "center" }}>
-                  <TouchableOpacity
-                    disabled={index === 0}
-                    onPress={() => handleMove(account, "up")}
-                    style={styles.reorderButton}
-                    accessibilityRole="button"
-                    accessibilityLabel="Mover cuenta arriba"
-                  >
-                    <MaterialIcons
-                      name="keyboard-arrow-up"
-                      size={22}
-                      color={index === 0 ? colors.borders.dark : colors.textsAndIcons.dark}
-                    />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    disabled={index === sortedAccounts.length - 1}
-                    onPress={() => handleMove(account, "down")}
-                    style={styles.reorderButton}
-                    accessibilityRole="button"
-                    accessibilityLabel="Mover cuenta abajo"
-                  >
-                    <MaterialIcons
-                      name="keyboard-arrow-down"
-                      size={22}
-                      color={
-                        index === sortedAccounts.length - 1
-                          ? colors.borders.dark
-                          : colors.textsAndIcons.dark
-                      }
-                    />
-                  </TouchableOpacity>
-                  {!unassigned && (
-                    <TouchableOpacity
-                      onPress={() => handleArchiveToggle(account)}
-                      style={styles.archiveButton}
-                      accessibilityRole="button"
-                      accessibilityLabel={archived ? "Restaurar cuenta" : "Archivar cuenta"}
-                    >
-                      <MaterialIcons
-                        name={archived ? "unarchive" : "archive"}
-                        size={22}
-                        color={colors.textsAndIcons.dark}
-                      />
-                    </TouchableOpacity>
-                  )}
-                </FlexBox>
-              </FlexBetween>
-            </TouchableOpacity>
-          );
-        })}
-      </FlexBox>
-      {!isLoading && sortedAccounts.length === 0 && (
-        <EmptyState
-          icon="account-balance-wallet"
-          title="Aún no tienes cuentas."
-          description="Crea tu primera cuenta para empezar a ubicar tu dinero."
-        />
-      )}
-      <View style={{ paddingHorizontal: 16, paddingBottom: 32 }}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("CreateAccount", {})}
-          style={styles.newAccountButton}
-        >
-          <MaterialIcons name="add" size={20} color={colors.primary.main} />
-          <Typography.H6.SemiBold styles={{ color: colors.primary.main }}>
-            Nueva cuenta
-          </Typography.H6.SemiBold>
-        </TouchableOpacity>
+      <View style={{ marginTop: spacing[16], marginBottom: spacing[20] }}>
+        <Typography.Caption styles={{ color: color.textMuted }}>Total del espacio</Typography.Caption>
+        <Typography.TitleLarge>{formatMoney(spaceBalanceMinor, currency)}</Typography.TitleLarge>
       </View>
-    </ScrollView>
+
+      <FilterChip
+        label="Archivadas"
+        selected={showArchived}
+        count={archivedAccounts.length}
+        onPress={() => setShowArchived((current) => !current)}
+        onClear={() => setShowArchived(false)}
+        testID="filter-chip-archived"
+      />
+
+      {isError ? (
+        <View style={{ marginTop: spacing[24] }}>
+          <ErrorState message="No pudimos cargar tus cuentas." onRetry={() => refetch()} />
+        </View>
+      ) : isLoading ? (
+        <View style={{ marginTop: spacing[24], gap: spacing[12] }}>
+          <Skeleton height={72} borderRadius={12} />
+          <Skeleton height={72} borderRadius={12} />
+          <Skeleton height={72} borderRadius={12} />
+        </View>
+      ) : (
+        <ScrollView style={{ marginTop: spacing[24] }} scrollEnabled={false}>
+          {groups.map((group) => (
+            <View key={group.type} style={{ marginBottom: spacing[24] }}>
+              <Typography.LabelMedium styles={{ color: color.textMuted, marginBottom: spacing[12] }}>
+                {group.label}
+              </Typography.LabelMedium>
+              <View style={{ gap: spacing[12] }}>
+                {group.accounts.map((account) => (
+                  <AccountCard
+                    key={account.id}
+                    name={account.name}
+                    type={account.type}
+                    typeLabel={ACCOUNT_TYPE_LABELS[account.type]}
+                    balanceMinor={calculateAccountBalance(account, transactions)}
+                    currency={account.currency}
+                    includeInTotal={account.includeInTotal}
+                    archived={isAccountArchived(account)}
+                    accountColor={account.color}
+                    onPress={() => openAccount(account.id)}
+                  />
+                ))}
+              </View>
+            </View>
+          ))}
+          {visibleAccounts.length === 0 ? (
+            showArchived ? (
+              <EmptyState icon="archive" title="No tienes cuentas archivadas." />
+            ) : (
+              <EmptyState
+                icon="account-balance-wallet"
+                title="Aún no tienes cuentas."
+                description="Crea tu primera cuenta para empezar a ubicar tu dinero."
+              />
+            )
+          ) : null}
+        </ScrollView>
+      )}
+
+      <View style={{ marginTop: spacing[8], marginBottom: spacing[32] }}>
+        <AppButton title="Agregar cuenta" onPress={() => navigation.navigate("CreateAccount", {})} />
+      </View>
+    </ScreenScaffold>
   );
 };
 
 export default Accounts;
-
-const Badge = ({ label, color }: { label: string; color?: string }) => (
-  <View style={[styles.badge, color ? { borderColor: color } : null]}>
-    <Typography.P4.Regular styles={{ color: color ?? colors.textsAndIcons.dark }}>
-      {label}
-    </Typography.P4.Regular>
-  </View>
-);
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-  },
-  row: {
-    backgroundColor: colors.backgrounds.medium,
-    borderRadius: 10,
-    padding: 12,
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  reorderButton: {
-    padding: 4,
-  },
-  archiveButton: {
-    padding: 8,
-  },
-  badge: {
-    borderWidth: 1,
-    borderColor: colors.borders.dark,
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    alignSelf: "flex-start",
-  },
-  newAccountButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.primary.main,
-    borderRadius: 8,
-    paddingVertical: 14,
-  },
-});

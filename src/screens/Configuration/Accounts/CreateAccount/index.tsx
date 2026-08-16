@@ -1,35 +1,36 @@
+import React, { useState } from "react";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { RouteProp, useRoute } from "@react-navigation/native";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
+import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
-import { FlexBox } from "@/src/components/FlexBox";
-import AppRadio from "@/src/components/Inputs/AppRadio";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import AppSwitch from "@/src/components/Inputs/AppSwitch";
+import { TextField } from "@/src/components/TextField";
+import { AmountField } from "@/src/components/AmountField";
+import { SelectField } from "@/src/components/SelectField";
 import Typography from "@/src/components/Typography";
-import colors from "@/src/constants/colors";
-import { formatMoney, isSafeBalanceMinor, parseMoneyInput } from "@/src/domain/money";
-import { useAccounts, useCreateAccount, useUpdateAccount } from "@/src/features/accounts";
+import AppSwitch from "@/src/components/Inputs/AppSwitch";
+import { RootStackParamList } from "@/src/navigation";
+import { AccountType } from "@/src/models/Account";
+import { isSafeBalanceMinor } from "@/src/domain/money";
+import { ACCOUNT_TYPE_OPTIONS, useAccounts, useCreateAccount, useUpdateAccount } from "@/src/features/accounts";
 import { useUserSpaces } from "@/src/features/spaces";
 import { useStore } from "@/src/store";
-import { AccountType } from "@/src/models/Account";
 import { Navigation } from "@/src/utils";
-import { MaterialIcons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { RouteProp, useRoute } from "@react-navigation/native";
-import { RootStackParamList } from "@/src/navigation";
+import { color } from "@/src/shared/theme/colors";
+import { formFieldGap, spacing } from "@/src/shared/theme/spacing";
+import { radius } from "@/src/shared/theme/radius";
 
 type CreateAccountRouteProp = RouteProp<RootStackParamList, "CreateAccount">;
-
-const ACCOUNT_TYPE_OPTIONS: { label: string; value: AccountType }[] = [
-  { label: "Efectivo", value: "cash" },
-  { label: "Cuenta bancaria", value: "checking" },
-  { label: "Ahorro", value: "savings" },
-  { label: "Billetera digital", value: "wallet" },
-];
 
 // Misma paleta que CreateCategory (deuda ya señalada en U-00.2/§6.4: dos
 // copias divergentes entre esa pantalla y store/DEFAULT_CATEGORIES).
 // Unificarla es alcance de U-02.3, no de esta ficha — una tercera copia no
-// empeora la naturaleza del problema, solo lo deja igual de visible.
+// empeora la naturaleza del problema, solo lo deja igual de visible. El
+// anexo §8.3 también pide un ícono opcional, pero `Account` (S-04.4) no
+// declara ese campo — extenderlo es un cambio de modelo/repositorio fuera
+// de una sesión de UI; el ícono mostrado sigue derivándose del tipo
+// (`AccountCard`/`ACCOUNT_TYPE_ICONS`), documentado como pendiente al
+// cierre de esta sesión.
 const COLOR_PALETTE = [
   "#FAFAFA",
   "#37CAA0",
@@ -48,10 +49,7 @@ const CreateAccount = () => {
   const isEditing = !!editingAccount;
 
   // ADR-0004: la moneda de una cuenta siempre es la del espacio activo, sin
-  // selector propio. Primer formulario que usa domain/money end-to-end
-  // (formatMoney/parseMoneyInput/isSafeBalanceMinor) — S-04.1 lo dejó sin
-  // consumidor a propósito hasta que existiera Space (S-04.3) y Accounts
-  // (esta sesión).
+  // selector propio.
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const { data: userSpaces } = useUserSpaces();
   const currency =
@@ -60,47 +58,39 @@ const CreateAccount = () => {
   const { data: accounts = [] } = useAccounts();
   const createAccountMutation = useCreateAccount();
   const updateAccountMutation = useUpdateAccount();
+  const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending;
 
   const [type, setType] = useState<AccountType>(editingAccount?.type ?? "cash");
   const [name, setName] = useState(editingAccount?.name ?? "");
-  const [amountText, setAmountText] = useState(() =>
-    formatMoney(editingAccount?.openingBalanceMinor ?? 0, currency)
-  );
-  const [color, setColor] = useState(editingAccount?.color ?? COLOR_PALETTE[0]);
-  const [includeInTotal, setIncludeInTotal] = useState(
-    editingAccount?.includeInTotal ?? true
-  );
-
-  // Reformatea en cada tecla (mismo patrón que el `transformToCurrency`
-  // legado de Transactions, aplicado aquí sobre domain/money): el campo
-  // siempre muestra el valor canónico ya formateado, nunca lo que el
-  // usuario tecleó tal cual, y solo `parseMoneyInput` vuelve a convertirlo
-  // a `amountMinor` — nunca se persiste el string formateado (plan §9.1).
-  const handleAmountChange = (text: string) => {
-    const parsed = parseMoneyInput(text, currency);
-    setAmountText(Number.isNaN(parsed) ? "" : formatMoney(parsed, currency));
-  };
+  const [amountMinor, setAmountMinor] = useState<number | null>(editingAccount?.openingBalanceMinor ?? 0);
+  const [accountColor, setAccountColor] = useState(editingAccount?.color ?? COLOR_PALETTE[0]);
+  const [includeInTotal, setIncludeInTotal] = useState(editingAccount?.includeInTotal ?? true);
+  const [nameError, setNameError] = useState<string | undefined>();
+  const [amountError, setAmountError] = useState<string | undefined>();
 
   const handleSave = async () => {
+    let hasError = false;
     if (!name.trim()) {
-      Alert.alert("Error", "El nombre de la cuenta es obligatorio");
-      return;
+      setNameError("El nombre de la cuenta es obligatorio");
+      hasError = true;
+    } else {
+      setNameError(undefined);
     }
 
-    const openingBalanceMinor = parseMoneyInput(amountText, currency);
-    if (!isSafeBalanceMinor(openingBalanceMinor)) {
-      Alert.alert(
-        "Error",
-        "El saldo inicial debe ser un valor válido, mayor o igual a cero"
-      );
-      return;
+    if (amountMinor === null || !isSafeBalanceMinor(amountMinor)) {
+      setAmountError("El saldo inicial debe ser un valor válido, mayor o igual a cero");
+      hasError = true;
+    } else {
+      setAmountError(undefined);
     }
+
+    if (hasError) return;
 
     try {
       if (isEditing && editingAccount) {
         await updateAccountMutation.mutateAsync({
           accountId: editingAccount.id,
-          patch: { name, color, openingBalanceMinor, includeInTotal },
+          patch: { name, color: accountColor, openingBalanceMinor: amountMinor as number, includeInTotal },
         });
         Alert.alert("Éxito", `Cuenta ${name} actualizada correctamente`);
       } else {
@@ -108,10 +98,10 @@ const CreateAccount = () => {
           name,
           type,
           currency,
-          openingBalanceMinor,
+          openingBalanceMinor: amountMinor as number,
           includeInTotal,
           sortOrder: accounts.length,
-          color,
+          color: accountColor,
         });
         Alert.alert("Éxito", `Cuenta ${name} creada correctamente`);
       }
@@ -124,127 +114,98 @@ const CreateAccount = () => {
   };
 
   return (
-    <ScrollView style={styles.viewContainer}>
-      <View style={styles.backButtonAndTitle}>
-        <TouchableOpacity
-          onPressIn={() => navigation.goBack()}
-          style={{ marginLeft: 3, padding: 10 }}
-        >
-          <MaterialIcons
-            name="arrow-back-ios"
-            size={18}
-            color={colors.textsAndIcons.main}
+    <ScreenScaffold scroll>
+      <AppTopBar title={isEditing ? "Editar cuenta" : "Crear cuenta"} onBack={() => navigation.goBack()} />
+
+      <View style={{ marginTop: spacing[16], marginBottom: spacing[32], gap: formFieldGap }}>
+        {isEditing ? (
+          <View>
+            <Typography.LabelMedium styles={{ color: color.textSecondary, marginBottom: spacing[8] }}>
+              Tipo
+            </Typography.LabelMedium>
+            <Typography.BodyLarge>
+              {ACCOUNT_TYPE_OPTIONS.find((option) => option.value === type)?.label}
+            </Typography.BodyLarge>
+          </View>
+        ) : (
+          <SelectField
+            label="Tipo de cuenta"
+            value={type}
+            options={ACCOUNT_TYPE_OPTIONS}
+            onChange={(value) => setType(value as AccountType)}
           />
-        </TouchableOpacity>
-        <Typography.H5.SemiBold>
-          {isEditing ? "Editar cuenta" : "Crear cuenta"}
-        </Typography.H5.SemiBold>
-      </View>
+        )}
 
-      {isEditing ? (
-        <View style={{ marginTop: 8 }}>
-          <Typography.H6.Regular
-            styles={{ color: colors.textsAndIcons.inputsLabel, marginBottom: 6 }}
-          >
-            Tipo
-          </Typography.H6.Regular>
-          <Typography.H6.Regular>
-            {ACCOUNT_TYPE_OPTIONS.find((option) => option.value === type)?.label}
-          </Typography.H6.Regular>
-        </View>
-      ) : (
-        <AppRadio
-          label="Tipo de cuenta"
-          value={type}
-          onValueChange={(value) => setType(value as AccountType)}
-          items={ACCOUNT_TYPE_OPTIONS}
-        />
-      )}
-
-      <View style={{ marginTop: 24 }}>
-        <AppTextInput
+        <TextField
           label="Nombre de la cuenta"
           placeholder="Ejemplo: Bancolombia"
           value={name}
           onChangeText={setName}
           maxLength={30}
+          error={!!nameError}
+          errorText={nameError}
         />
-      </View>
 
-      <View style={{ marginTop: 24, marginBottom: 36 }}>
-        <AppTextInput
+        <AmountField
           label="Saldo inicial"
-          placeholder={formatMoney(0, currency)}
-          value={amountText}
-          type="number"
-          onChangeText={handleAmountChange}
+          amountMinor={amountMinor}
+          currency={currency}
+          onChangeAmount={setAmountMinor}
+          error={!!amountError}
+          errorText={amountError}
         />
+
+        <View>
+          <Typography.LabelMedium styles={{ color: color.textSecondary, marginBottom: spacing[8] }}>
+            Color
+          </Typography.LabelMedium>
+          <View style={styles.paletteRow}>
+            {COLOR_PALETTE.map((paletteColor) => (
+              <Pressable
+                key={paletteColor}
+                accessibilityRole="button"
+                accessibilityLabel={`Color ${paletteColor}`}
+                accessibilityState={{ selected: accountColor === paletteColor }}
+                onPress={() => setAccountColor(paletteColor)}
+                style={accountColor === paletteColor ? styles.swatchSelected : undefined}
+              >
+                <View style={[styles.swatch, { backgroundColor: paletteColor }]} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <AppSwitch label="Incluir en el total del espacio" value={includeInTotal} onValueChange={setIncludeInTotal} />
       </View>
 
-      <Typography.H5.SemiBold>Seleccionar color</Typography.H5.SemiBold>
-      <FlexBox style={styles.containerCircleColor}>
-        {COLOR_PALETTE.map((paletteColor) => (
-          <TouchableOpacity
-            key={paletteColor}
-            accessibilityRole="button"
-            accessibilityLabel={`Color ${paletteColor}`}
-            onPress={() => setColor(paletteColor)}
-            style={color === paletteColor ? styles.selectedColorContainer : null}
-          >
-            <View style={[styles.circleColor, { backgroundColor: paletteColor }]} />
-          </TouchableOpacity>
-        ))}
-      </FlexBox>
-
-      <View style={{ marginTop: 24, marginBottom: 36 }}>
-        <AppSwitch
-          label="Incluir en el total del espacio"
-          value={includeInTotal}
-          onValueChange={setIncludeInTotal}
-        />
-      </View>
-
-      <View style={{ marginBottom: 30 }}>
+      <View style={{ marginBottom: spacing[32] }}>
         <AppButton
           title={isEditing ? "Guardar cambios" : "Crear cuenta"}
-          variant="primary"
           onPress={handleSave}
+          loading={isSaving}
         />
       </View>
-    </ScrollView>
+    </ScreenScaffold>
   );
 };
 
 export default CreateAccount;
 
 const styles = StyleSheet.create({
-  viewContainer: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-    paddingHorizontal: 24,
-  },
-  backButtonAndTitle: {
+  paletteRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 24,
-    marginBottom: 36,
+    flexWrap: "wrap",
+    gap: spacing[12],
   },
-  containerCircleColor: {
-    flexDirection: "row",
-    marginTop: 24,
-    gap: 15,
-    marginBottom: 36,
-  },
-  circleColor: {
+  swatch: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: radius.full,
   },
-  selectedColorContainer: {
+  swatchSelected: {
     borderWidth: 2,
-    borderColor: colors.primary.main,
-    borderRadius: 14,
+    borderColor: color.brand,
+    borderRadius: radius.full + 2,
     padding: 2,
   },
 });

@@ -1,18 +1,19 @@
-// S-04.4: crear/editar cuenta. Mismo patrón que CreateCategory
-// (S-02.4/S-04.2): tipo no editable al editar, repositorio mockeado, no el
-// hook. `Saldo inicial` es el primer formulario real que usa
-// domain/money (formatMoney/parseMoneyInput/isSafeBalanceMinor) de punta a
-// punta — nunca se persiste el string formateado, solo `amountMinor`.
+// U-04.5: formulario de cuenta redisñado sobre TextField/AmountField/
+// SelectField (U-04.3). Mismo comportamiento que S-04.4: tipo no editable
+// al editar, moneda derivada del espacio activo, saldo inicial nunca
+// persiste el texto formateado.
 
 import React from "react";
 import { Alert, Switch } from "react-native";
 import renderer, { act } from "react-test-renderer";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import AppRadio from "@/src/components/Inputs/AppRadio";
+import { TextField } from "@/src/components/TextField";
+import { AmountField } from "@/src/components/AmountField";
+import { SelectField } from "@/src/components/SelectField";
 import { Account } from "@/src/models/Account";
 import {
   createAccount,
@@ -22,6 +23,8 @@ import {
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { Space } from "@/src/models/Space";
 import CreateAccount from "./index";
+
+jest.setTimeout(15000);
 
 const mockNavigation = createNavigationMock();
 jest.mock("@/src/utils", () => ({
@@ -97,6 +100,11 @@ const existingAccounts: Account[] = [
   },
 ];
 
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
+
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
@@ -117,7 +125,11 @@ beforeEach(() => {
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<CreateAccount />, queryClient));
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        {withQueryClient(<CreateAccount />, queryClient)}
+      </SafeAreaProvider>
+    );
   });
   return tree;
 };
@@ -130,20 +142,17 @@ const settle = async () => {
 
 describe("CreateAccount — creación", () => {
   it("bloquea un nombre vacío y no llama al repositorio", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
-    const submit = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Crear cuenta")!;
+    const submit = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Crear cuenta")!;
     await act(async () => {
       submit.props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Error", "El nombre de la cuenta es obligatorio");
+    const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+    expect(nameField.props.errorText).toBe("El nombre de la cuenta es obligatorio");
     expect(mockedCreateAccount).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
     act(() => tree.unmount());
   });
 
@@ -154,23 +163,19 @@ describe("CreateAccount — creación", () => {
     const tree = await renderScreen();
     await settle();
 
-    const nameInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Nombre de la cuenta")!;
+    const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
     act(() => {
-      nameInput.props.onChangeText("Nequi");
+      nameField.props.onChangeText("Nequi");
     });
 
-    const amountInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Saldo inicial")!;
+    const amountField = tree.root.findByType(AmountField);
     act(() => {
-      amountInput.props.onChangeText("200000");
+      amountField.props.onChangeAmount(200000);
     });
 
-    const typeRadio = tree.root.findByType(AppRadio);
+    const typeSelect = tree.root.findByType(SelectField);
     act(() => {
-      typeRadio.props.onValueChange("wallet");
+      typeSelect.props.onChange("wallet");
     });
 
     const submit = tree.root
@@ -196,21 +201,26 @@ describe("CreateAccount — creación", () => {
     act(() => tree.unmount());
   });
 
-  it("el campo de saldo muestra el valor formateado con domain/money, no el texto crudo", async () => {
+  it("un saldo vacío bloquea el guardado con un error de validación", async () => {
     const tree = await renderScreen();
     await settle();
 
-    const amountInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Saldo inicial")!;
+    const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
     act(() => {
-      amountInput.props.onChangeText("200000");
+      nameField.props.onChangeText("Nequi");
     });
 
-    const updated = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Saldo inicial")!;
-    expect(updated.props.value).toContain("200.000");
+    const amountField = tree.root.findByType(AmountField);
+    act(() => {
+      amountField.props.onChangeAmount(null);
+    });
+
+    const submit = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Crear cuenta")!;
+    await act(async () => {
+      submit.props.onPress();
+    });
+
+    expect(mockedCreateAccount).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });
@@ -234,11 +244,9 @@ describe("CreateAccount — edición", () => {
     const tree = await renderScreen();
     await settle();
 
-    const nameInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Nombre de la cuenta")!;
-    expect(nameInput.props.value).toBe("Nequi");
-    expect(tree.root.findAllByType(AppRadio)).toHaveLength(0);
+    const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+    expect(nameField.props.value).toBe("Nequi");
+    expect(tree.root.findAllByType(SelectField)).toHaveLength(0);
 
     const includeSwitch = tree.root.findByType(Switch);
     expect(includeSwitch.props.value).toBe(true);
@@ -252,16 +260,12 @@ describe("CreateAccount — edición", () => {
     const tree = await renderScreen();
     await settle();
 
-    const nameInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Nombre de la cuenta")!;
+    const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
     act(() => {
-      nameInput.props.onChangeText("Nequi personal");
+      nameField.props.onChangeText("Nequi personal");
     });
 
-    const submit = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Guardar cambios")!;
+    const submit = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Guardar cambios")!;
     await act(async () => {
       submit.props.onPress();
     });

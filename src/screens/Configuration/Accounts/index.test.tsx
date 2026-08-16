@@ -1,17 +1,21 @@
-// S-04.4: cubre el listado de cuentas — archivar pide confirmación y nunca
-// borra (plan §8.1/ADR-0004), la cuenta "Sin asignar" queda protegida
-// (igual que una categoría predeterminada: sin botón de archivar, fila no
-// editable) y reordenar intercambia `sortOrder` entre dos cuentas.
+// U-04.5: redisño de la lista de Cuentas sobre tokens/primitivas — cuentas
+// agrupadas por tipo (no reordenamiento manual, decisión confirmada con el
+// usuario), total del espacio con saldo real (S-04.5), filtro de
+// archivadas y tarjetas que navegan al detalle nuevo (AccountDetail).
 
 import React from "react";
-import { Alert, Text, TouchableOpacity } from "react-native";
-import renderer, { act, ReactTestInstance } from "react-test-renderer";
+import { Pressable, Text } from "react-native";
+import renderer, { act } from "react-test-renderer";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
 import { Account } from "@/src/models/Account";
-import { listAccounts, updateAccount } from "@/src/data/firebase/repositories/accountsRepository";
+import { Space, SpaceRef } from "@/src/models/Space";
+import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
+import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
+import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import Accounts from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -24,12 +28,14 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({
   listAccounts: jest.fn(),
-  updateAccount: jest.fn(),
 }));
-// storeTestHelpers importa el store real, que importa services/transactions
-// y services/payments a nivel de módulo (mismo motivo que
-// CategoryManagement/index.test.tsx): sin mockearlos, arrastran
-// src/database y su AsyncStorage nativo, no disponible bajo Jest.
+jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
+  listTransactions: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
+}));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
 }));
@@ -37,8 +43,31 @@ jest.mock("@/src/services/payments", () => ({
   getUserPayments: jest.fn(),
 }));
 
+// Primer render de este árbol (ScreenScaffold/AppTopBar/SpaceSwitcher/
+// AccountCard/FilterChip/EmptyState/ErrorState/Skeleton juntos): el costo
+// de transformar/requerir todo eso se atribuye al primer test que renderiza
+// la pantalla y supera el timeout por-test por defecto (5000ms) aunque el
+// archivo completo corra en unos segundos.
+jest.setTimeout(15000);
+
 const mockedListAccounts = listAccounts as jest.Mock;
-const mockedUpdateAccount = updateAccount as jest.Mock;
+const mockedListTransactions = listTransactions as jest.Mock;
+const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+
+const PressableType = (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ?? Pressable;
+
+const personalSpace: Space = {
+  id: "space-1",
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: "America/Bogota",
+  ownerId: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+};
 
 const makeAccount = (overrides: Partial<Account> = {}): Account => ({
   id: "acc-x",
@@ -56,16 +85,29 @@ const makeAccount = (overrides: Partial<Account> = {}): Account => ({
 });
 
 const accounts: Account[] = [
-  makeAccount({ id: "unassigned", name: "Sin asignar", sortOrder: 0 }),
-  makeAccount({ id: "acc-1", name: "Nequi", type: "wallet", sortOrder: 1, color: "#37CAA0" }),
+  makeAccount({ id: "unassigned", name: "Sin asignar", type: "cash", sortOrder: 0 }),
+  makeAccount({
+    id: "acc-1",
+    name: "Nequi",
+    type: "wallet",
+    sortOrder: 1,
+    color: "#37CAA0",
+    openingBalanceMinor: 100000,
+  }),
   makeAccount({
     id: "acc-2",
     name: "Ahorros",
     type: "savings",
     sortOrder: 2,
+    openingBalanceMinor: 50000,
     archivedAt: new Date("2026-02-01"),
   }),
 ];
+
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
 
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
@@ -76,159 +118,81 @@ beforeEach(() => {
   seedStore({ activeSpaceId: "space-1" });
   queryClient = createTestQueryClient();
   mockedListAccounts.mockReset().mockResolvedValue(accounts);
-  mockedUpdateAccount.mockReset();
+  mockedListTransactions.mockReset().mockResolvedValue([]);
+  mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" } as SpaceRef]);
+  mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
   mockNavigation.navigate.mockReset();
 });
 
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<Accounts />, queryClient));
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        {withQueryClient(<Accounts />, queryClient)}
+      </SafeAreaProvider>
+    );
   });
   return tree;
 };
 
-const findAncestorTouchable = (node: ReactTestInstance): ReactTestInstance => {
-  let current: ReactTestInstance | null = node;
-  while (current && current.type !== TouchableOpacity) {
-    current = current.parent;
-  }
-  if (!current) throw new Error("No se encontró un TouchableOpacity ancestro");
-  return current;
-};
-
 describe("Accounts", () => {
-  it("lista las cuentas ordenadas, con la etiqueta de archivada cuando aplica", async () => {
+  it("agrupa las cuentas activas por tipo y muestra el total del espacio", async () => {
     const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("Sin asignar");
     expect(texts).toContain("Nequi");
+    expect(texts).toContain("Efectivo"); // encabezado de grupo
+    expect(texts).toContain("Billetera digital"); // encabezado de grupo
+    // Total: solo cuentas activas con includeInTotal (unassigned=0 + Nequi=100000)
+    expect(texts.some((c) => typeof c === "string" && c.includes("100.000"))).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("las cuentas archivadas no aparecen por defecto", async () => {
+    const tree = await renderScreen();
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).not.toContain("Ahorros");
+    act(() => tree.unmount());
+  });
+
+  it("activar el filtro 'Archivadas' muestra solo las cuentas archivadas, con su contador", async () => {
+    const tree = await renderScreen();
+
+    const filterChip = tree.root.findByProps({ testID: "filter-chip-archived" });
+    await act(async () => {
+      filterChip.props.onPress();
+    });
+
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain("Archivadas (1)");
     expect(texts).toContain("Ahorros");
-    expect(texts).toContain("Archivada");
+    expect(texts).not.toContain("Nequi");
     act(() => tree.unmount());
   });
 
-  it("'Sin asignar' no tiene botón de archivar ni se puede tocar para editar (protegida, como una categoría predeterminada)", async () => {
+  it("tocar una tarjeta navega a AccountDetail con el id de la cuenta", async () => {
     const tree = await renderScreen();
 
-    const label = tree.root.findAllByType(Text).find((t) => t.props.children === "Sin asignar")!;
-    const row = findAncestorTouchable(label);
-    expect(row.props.disabled).toBe(true);
-
-    expect(
-      tree.root.findAllByProps({ accessibilityLabel: "Archivar cuenta" }, { deep: false })
-    ).toHaveLength(1); // solo "Nequi": "Sin asignar" no la tiene y "Ahorros" ya está archivada (dice "Restaurar")
-    act(() => tree.unmount());
-  });
-
-  it("archivar pide confirmación y llama a updateAccount con archivedAt, nunca borra", async () => {
-    mockedUpdateAccount.mockResolvedValue({ id: "acc-1", archivedAt: new Date() });
-    let confirmHandler: (() => void) | undefined;
-    jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
-      confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
-    });
-
-    const tree = await renderScreen();
-
-    const archiveButton = tree.root.findAllByProps(
-      { accessibilityLabel: "Archivar cuenta" },
-      { deep: false }
-    )[0];
-    act(() => {
-      archiveButton.props.onPress();
-    });
+    const label = tree.root.findAllByType(Text).find((t) => t.props.children === "Nequi")!;
+    let current = label.parent;
+    while (current && current.type !== PressableType) current = current.parent;
 
     await act(async () => {
-      confirmHandler?.();
+      current!.props.onPress();
     });
 
-    expect(mockedUpdateAccount).toHaveBeenCalledWith(
-      "space-1",
-      "acc-1",
-      expect.objectContaining({ archivedAt: expect.any(Date) })
-    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("AccountDetail", { accountId: "acc-1" });
     act(() => tree.unmount());
   });
 
-  it("restaurar una cuenta archivada llama a updateAccount con archivedAt: null", async () => {
-    mockedUpdateAccount.mockResolvedValue({ id: "acc-2", archivedAt: null });
-    let confirmHandler: (() => void) | undefined;
-    jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
-      confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
-    });
-
+  it("'Agregar cuenta' navega a CreateAccount sin parámetros", async () => {
     const tree = await renderScreen();
 
-    const restoreButton = tree.root.findAllByProps(
-      { accessibilityLabel: "Restaurar cuenta" },
-      { deep: false }
-    )[0];
-    act(() => {
-      restoreButton.props.onPress();
-    });
+    const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Agregar cuenta")!;
     await act(async () => {
-      confirmHandler?.();
-    });
-
-    expect(mockedUpdateAccount).toHaveBeenCalledWith(
-      "space-1",
-      "acc-2",
-      expect.objectContaining({ archivedAt: null })
-    );
-    act(() => tree.unmount());
-  });
-
-  it("mover una cuenta arriba intercambia sortOrder con la anterior", async () => {
-    mockedUpdateAccount.mockResolvedValue({});
-    const tree = await renderScreen();
-
-    const moveUpButtons = tree.root.findAllByProps(
-      { accessibilityLabel: "Mover cuenta arriba" },
-      { deep: false }
-    );
-    // "Nequi" es la segunda fila (índice 1): moverla arriba la intercambia
-    // con "Sin asignar" (índice 0).
-    await act(async () => {
-      moveUpButtons[1].props.onPress();
-    });
-
-    expect(mockedUpdateAccount).toHaveBeenCalledWith(
-      "space-1",
-      "acc-1",
-      expect.objectContaining({ sortOrder: 0 })
-    );
-    expect(mockedUpdateAccount).toHaveBeenCalledWith(
-      "space-1",
-      "unassigned",
-      expect.objectContaining({ sortOrder: 1 })
-    );
-    act(() => tree.unmount());
-  });
-
-  it("la primera cuenta no puede moverse más arriba ni la última más abajo", async () => {
-    const tree = await renderScreen();
-
-    const moveUpButtons = tree.root.findAllByProps(
-      { accessibilityLabel: "Mover cuenta arriba" },
-      { deep: false }
-    );
-    const moveDownButtons = tree.root.findAllByProps(
-      { accessibilityLabel: "Mover cuenta abajo" },
-      { deep: false }
-    );
-
-    expect(moveUpButtons[0].props.disabled).toBe(true);
-    expect(moveDownButtons[moveDownButtons.length - 1].props.disabled).toBe(true);
-    act(() => tree.unmount());
-  });
-
-  it("'Nueva cuenta' navega a CreateAccount sin parámetros", async () => {
-    const tree = await renderScreen();
-
-    const label = tree.root.findAllByType(Text).find((t) => t.props.children === "Nueva cuenta")!;
-    const button = findAncestorTouchable(label);
-    act(() => {
       button.props.onPress();
     });
 
@@ -236,42 +200,21 @@ describe("Accounts", () => {
     act(() => tree.unmount());
   });
 
-  it("un error de carga muestra ErrorState con reintento, no una lista vacía silenciosa", async () => {
+  it("un error de carga muestra ErrorState con reintento", async () => {
     mockedListAccounts.mockReset().mockRejectedValue(new Error("network"));
 
-    let tree!: ReturnType<typeof renderer.create>;
-    await act(async () => {
-      tree = renderer.create(withQueryClient(<Accounts />, queryClient));
-    });
+    const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain("No pudimos cargar tus cuentas.");
 
     mockedListAccounts.mockResolvedValue(accounts);
-    const retryButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Reintentar")!;
+    const retryButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Reintentar")!;
     await act(async () => {
       retryButton.props.onPress();
     });
 
     expect(mockedListAccounts).toHaveBeenCalledTimes(2);
-    act(() => tree.unmount());
-  });
-
-  it("tocar una cuenta editable navega a CreateAccount con sus datos", async () => {
-    const tree = await renderScreen();
-
-    const label = tree.root.findAllByType(Text).find((t) => t.props.children === "Nequi")!;
-    const row = findAncestorTouchable(label);
-    act(() => {
-      row.props.onPress();
-    });
-
-    expect(mockNavigation.navigate).toHaveBeenCalledWith(
-      "CreateAccount",
-      expect.objectContaining({ account: expect.objectContaining({ id: "acc-1", name: "Nequi" }) })
-    );
     act(() => tree.unmount());
   });
 });
