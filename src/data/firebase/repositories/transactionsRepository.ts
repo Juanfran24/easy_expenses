@@ -120,6 +120,13 @@ export interface TransactionsPageFilter {
   categoryId?: string;
   startAt?: Date;
   endAt?: Date;
+  // U-05.2 (anexo §8.4: "Orden con etiquetas 'Más recientes' y 'Más
+  // antiguas'"): ambos `orderBy` de abajo cambian de dirección juntos, nunca
+  // uno solo — es exactamente la lectura inversa del mismo índice compuesto
+  // que ya existe para "desc" (Firestore puede recorrer un índice compuesto
+  // en cualquier dirección sin necesitar uno nuevo), así que "asc" no agrega
+  // ningún índice a `firestore.indexes.json`.
+  order?: "asc" | "desc";
 }
 
 export interface TransactionsPageCursor {
@@ -146,12 +153,13 @@ export const listTransactionsPage = async (
   pageSize: number,
   cursor?: TransactionsPageCursor
 ): Promise<TransactionsPage> => {
+  const direction = filter.order ?? "desc";
   const constraints: QueryConstraint[] = [];
   if (filter.accountId) constraints.push(where("accountId", "==", filter.accountId));
   if (filter.categoryId) constraints.push(where("categoryId", "==", filter.categoryId));
   if (filter.startAt) constraints.push(where("occurredAt", ">=", filter.startAt));
   if (filter.endAt) constraints.push(where("occurredAt", "<=", filter.endAt));
-  constraints.push(orderBy("occurredAt", "desc"), orderBy(documentId(), "desc"));
+  constraints.push(orderBy("occurredAt", direction), orderBy(documentId(), direction));
   if (cursor) constraints.push(startAfter(cursor.occurredAt, cursor.id));
   constraints.push(firestoreLimit(pageSize));
 

@@ -1,5 +1,9 @@
 import { FinanceTransaction } from "../../models/FinanceTransaction";
-import { filterTransactionsBySearch, matchesTransactionSearch } from "./transactionListFilters";
+import {
+  filterTransactionsBySearch,
+  filterTransactionsList,
+  matchesTransactionSearch,
+} from "./transactionListFilters";
 
 const makeTransaction = (overrides: Partial<FinanceTransaction> = {}): FinanceTransaction => ({
   id: "tx-1",
@@ -91,5 +95,62 @@ describe("filterTransactionsBySearch", () => {
 
     expect(result.map((t) => t.id)).toEqual(["tx-4321"]);
     expect(elapsedMs).toBeLessThan(500);
+  });
+});
+
+describe("filterTransactionsList", () => {
+  const baseFilters = {
+    searchText: "",
+    type: "all" as const,
+    status: "all" as const,
+    accountNameById: {},
+    categoryNameById: {},
+  };
+
+  it("sin filtros activos devuelve todas las transacciones", () => {
+    const transactions = [
+      makeTransaction({ id: "tx-1", type: "income" }),
+      makeTransaction({ id: "tx-2", type: "expense" }),
+    ];
+    expect(filterTransactionsList(transactions, baseFilters).map((t) => t.id)).toEqual([
+      "tx-1",
+      "tx-2",
+    ]);
+  });
+
+  it("filtra por segmento de tipo (Ingresos/Gastos/Transferencias)", () => {
+    const transactions = [
+      makeTransaction({ id: "tx-income", type: "income" }),
+      makeTransaction({ id: "tx-expense", type: "expense" }),
+      makeTransaction({ id: "tx-transfer", type: "transfer" }),
+    ];
+    expect(
+      filterTransactionsList(transactions, { ...baseFilters, type: "transfer" }).map((t) => t.id)
+    ).toEqual(["tx-transfer"]);
+  });
+
+  it("filtra por estado (chip 'estado')", () => {
+    const transactions = [
+      makeTransaction({ id: "tx-posted", status: "posted" }),
+      makeTransaction({ id: "tx-void", status: "void" }),
+    ];
+    expect(
+      filterTransactionsList(transactions, { ...baseFilters, status: "void" }).map((t) => t.id)
+    ).toEqual(["tx-void"]);
+  });
+
+  it("combina tipo, estado y búsqueda en un solo recorrido", () => {
+    const transactions = [
+      makeTransaction({ id: "tx-1", type: "expense", status: "posted", payee: "Éxito" }),
+      makeTransaction({ id: "tx-2", type: "expense", status: "void", payee: "Éxito" }),
+      makeTransaction({ id: "tx-3", type: "income", status: "posted", payee: "Éxito" }),
+    ];
+    const result = filterTransactionsList(transactions, {
+      ...baseFilters,
+      type: "expense",
+      status: "posted",
+      searchText: "éxito",
+    });
+    expect(result.map((t) => t.id)).toEqual(["tx-1"]);
   });
 });

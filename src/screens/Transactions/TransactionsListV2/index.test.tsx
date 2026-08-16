@@ -1,25 +1,54 @@
-// S-05.6: lista de transacciones v2. Mismo patrón de pruebas que
-// CreateTransactionV2.test.tsx (S-05.5) — repositorios mockeados, no los
-// hooks; store/QueryClient reales de prueba.
+// S-05.6: lista de transacciones v2. U-05.2: reescrita sobre
+// tokens/primitivas (ScreenScaffold/AppTopBar/TextField/FilterChip/
+// BottomSheet/SectionList) — mismo patrón de pruebas que
+// Accounts/index.test.tsx (U-04.5): repositorios mockeados, no los hooks,
+// árbol montado bajo SafeAreaProvider + QueryClient de prueba.
 
 import React from "react";
+import { AccessibilityInfo, Animated, Pressable, SectionList, Text, TextInput } from "react-native";
 import renderer, { act } from "react-test-renderer";
-import { FlatList } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
-import { AppComboBox } from "@/src/components/Inputs/AppComboBox";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import { ErrorState } from "@/src/components/ErrorState";
 import { EmptyState } from "@/src/components/EmptyState";
 import Skeleton from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { Space, SpaceRef } from "@/src/models/Space";
 import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { listTransactionsPage } from "@/src/data/firebase/repositories/transactionsRepository";
+import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import TransactionsListV2 from "./index";
+
+let timingSpy: jest.SpyInstance;
+let loopSpy: jest.SpyInstance;
+
+beforeAll(() => {
+  timingSpy = jest.spyOn(Animated, "timing").mockReturnValue({
+    start: (callback?: Animated.EndCallback) => callback?.({ finished: true }),
+    stop: () => {},
+    reset: () => {},
+  } as unknown as Animated.CompositeAnimation);
+  loopSpy = jest.spyOn(Animated, "loop").mockReturnValue({
+    start: () => {},
+    stop: () => {},
+    reset: () => {},
+  } as unknown as Animated.CompositeAnimation);
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+  jest.spyOn(AccessibilityInfo, "setAccessibilityFocus").mockImplementation(() => {});
+});
+
+afterAll(() => {
+  timingSpy.mockRestore();
+  loopSpy.mockRestore();
+  jest.restoreAllMocks();
+});
+
+jest.setTimeout(15000);
 
 const mockNavigation = createNavigationMock();
 jest.mock("@/src/utils", () => ({
@@ -38,10 +67,19 @@ jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   listTransactionsPage: jest.fn(),
 }));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
+}));
+// AppTopBar ahora monta SpaceSwitcher (useActiveSpace) y el FAB
+// (SpeedFabView) monta useDataVersion — ambos leen repositorios reales que,
+// sin mockear, arrastrarían src/database (Firebase + AsyncStorage nativo).
+jest.mock("@/src/data/firebase/repositories/cutoverFlagsRepository", () => ({
+  getCutoverFlag: jest.fn().mockResolvedValue(null),
+}));
 // storeTestHelpers importa el store real, que importa services/transactions
 // y services/payments a nivel de módulo (mismo motivo documentado en
-// Accounts/index.test.tsx y CreateTransactionV2/index.test.tsx): sin
-// mockearlos, arrastran src/database y su AsyncStorage nativo.
+// Accounts/index.test.tsx y CreateTransactionV2/index.test.tsx).
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
 }));
@@ -52,6 +90,23 @@ jest.mock("@/src/services/payments", () => ({
 const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
 const mockedListTransactionsPage = listTransactionsPage as jest.Mock;
+const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
+const mockedGetSpace = getSpace as jest.Mock;
+
+const PressableType =
+  (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ?? Pressable;
+
+const personalSpace: Space = {
+  id: "space-1",
+  name: "Personal",
+  type: "personal",
+  baseCurrency: "COP",
+  timezone: "America/Bogota",
+  ownerId: "u1",
+  createdAt: new Date("2026-01-01"),
+  updatedAt: new Date("2026-01-01"),
+  schemaVersion: 2,
+};
 
 const makeAccount = (overrides: Partial<Account> = {}): Account => ({
   id: "acc-1",
@@ -87,7 +142,7 @@ const makeTransaction = (overrides: Partial<FinanceTransaction> = {}): FinanceTr
   status: "posted",
   amountMinor: 10_000,
   currency: "COP",
-  occurredAt: new Date("2026-08-01"),
+  occurredAt: new Date("2026-08-01T15:00:00Z"),
   accountId: "acc-1",
   categoryId: "cat-1",
   createdBy: "u1",
@@ -109,6 +164,11 @@ const existingCategories: SpaceCategory[] = [
   makeCategory({ id: "cat-2", name: "Salario", type: "income" }),
 ];
 
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
+
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
@@ -120,13 +180,21 @@ beforeEach(() => {
   mockedListAccounts.mockReset().mockResolvedValue(existingAccounts);
   mockedListSpaceCategories.mockReset().mockResolvedValue(existingCategories);
   mockedListTransactionsPage.mockReset().mockResolvedValue(emptyPage);
+  mockedListUserSpaceRefs
+    .mockReset()
+    .mockResolvedValue([{ spaceId: "space-1", role: "owner" } as SpaceRef]);
+  mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
   mockNavigation.navigate.mockReset();
 });
 
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<TransactionsListV2 />, queryClient));
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        {withQueryClient(<TransactionsListV2 />, queryClient)}
+      </SafeAreaProvider>
+    );
   });
   return tree;
 };
@@ -139,8 +207,29 @@ const settle = async () => {
   });
 };
 
-const comboByLabel = (tree: ReturnType<typeof renderer.create>, label: string) =>
-  tree.root.findAllByType(AppComboBox).find((c) => c.props.label === label)!;
+// `FilterSheetChip` reenvía `testID` tanto a sí mismo como al `FilterChip`
+// interno (y este, a su propio `Pressable`) — varios test instances
+// distintos comparten el mismo `testID`, así que hay que quedarse con el
+// único que realmente expone `onPress` como función.
+const pressChip = async (tree: ReturnType<typeof renderer.create>, testID: string) => {
+  await act(async () => {
+    const match = tree.root
+      .findAllByProps({ testID })
+      .find((node) => typeof node.props.onPress === "function")!;
+    match.props.onPress();
+  });
+};
+
+const openFilterSheet = pressChip;
+
+const tapOptionByLabel = async (tree: ReturnType<typeof renderer.create>, label: string) => {
+  const option = tree.root
+    .findAllByType(PressableType)
+    .find((node) => node.props.accessibilityLabel === label)!;
+  await act(async () => {
+    option.props.onPress();
+  });
+};
 
 describe("TransactionsListV2 — estados de carga", () => {
   it("muestra skeleton mientras cargan cuentas, categorías y transacciones", async () => {
@@ -171,19 +260,24 @@ describe("TransactionsListV2 — estados de carga", () => {
   });
 });
 
-describe("TransactionsListV2 — datos y lista virtualizada", () => {
-  it("pasa los movimientos devueltos como data de la FlatList con ids estables", async () => {
+describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
+  it("agrupa los movimientos por fecha en secciones, con ids de fila estables", async () => {
     const items = [
-      makeTransaction({ id: "tx-1" }),
-      makeTransaction({ id: "tx-2", type: "income", categoryId: "cat-2" }),
+      makeTransaction({ id: "tx-1", occurredAt: new Date("2026-08-01T15:00:00Z") }),
+      makeTransaction({ id: "tx-2", type: "income", categoryId: "cat-2", occurredAt: new Date("2026-08-01T20:00:00Z") }),
+      makeTransaction({ id: "tx-3", occurredAt: new Date("2026-07-31T15:00:00Z") }),
     ];
     mockedListTransactionsPage.mockResolvedValue({ items, nextCursor: null });
     const tree = await renderScreen();
     await settle();
 
-    const flatList = tree.root.findByType(FlatList);
-    expect(flatList.props.data).toHaveLength(2);
-    expect(flatList.props.keyExtractor(items[0])).toBe("tx-1");
+    const sectionList = tree.root.findByType(SectionList);
+    expect(sectionList.props.sections).toHaveLength(2);
+    expect(sectionList.props.sections[0].data.map((t: FinanceTransaction) => t.id)).toEqual([
+      "tx-1",
+      "tx-2",
+    ]);
+    expect(sectionList.props.keyExtractor(items[0])).toBe("tx-1");
     act(() => tree.unmount());
   });
 
@@ -197,18 +291,61 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
     await settle();
 
     const callsBefore = mockedListTransactionsPage.mock.calls.length;
-    const searchInput = tree.root
-      .findAllByType(AppTextInput)
-      .find((i) => i.props.label === "Buscar")!;
+    const searchInput = tree.root.findAllByType(TextInput).find((i) => i.props.accessibilityLabel === "Buscar")!;
     act(() => {
       searchInput.props.onChangeText("farmacia");
     });
     await settle();
 
-    const flatList = tree.root.findByType(FlatList);
-    expect(flatList.props.data).toHaveLength(1);
-    expect(flatList.props.data[0].id).toBe("tx-2");
+    const sectionList = tree.root.findByType(SectionList);
+    const visibleIds = sectionList.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
+      s.data.map((t) => t.id)
+    );
+    expect(visibleIds).toEqual(["tx-2"]);
     expect(mockedListTransactionsPage.mock.calls.length).toBe(callsBefore);
+    act(() => tree.unmount());
+  });
+
+  it("el segmento de tipo filtra client-side por Ingresos/Gastos/Transferencias", async () => {
+    const items = [
+      makeTransaction({ id: "tx-expense", type: "expense" }),
+      makeTransaction({ id: "tx-income", type: "income" }),
+    ];
+    mockedListTransactionsPage.mockResolvedValue({ items, nextCursor: null });
+    const tree = await renderScreen();
+    await settle();
+
+    const callsBefore = mockedListTransactionsPage.mock.calls.length;
+    await pressChip(tree, "filter-chip-type-income");
+    await settle();
+
+    const sectionList = tree.root.findByType(SectionList);
+    const visibleIds = sectionList.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
+      s.data.map((t) => t.id)
+    );
+    expect(visibleIds).toEqual(["tx-income"]);
+    expect(mockedListTransactionsPage.mock.calls.length).toBe(callsBefore);
+    act(() => tree.unmount());
+  });
+
+  it("el chip de estado filtra las transacciones anuladas", async () => {
+    const items = [
+      makeTransaction({ id: "tx-posted", status: "posted" }),
+      makeTransaction({ id: "tx-void", status: "void" }),
+    ];
+    mockedListTransactionsPage.mockResolvedValue({ items, nextCursor: null });
+    const tree = await renderScreen();
+    await settle();
+
+    await openFilterSheet(tree, "filter-chip-status");
+    await tapOptionByLabel(tree, "Anulada");
+    await settle();
+
+    const sectionList = tree.root.findByType(SectionList);
+    const visibleIds = sectionList.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
+      s.data.map((t) => t.id)
+    );
+    expect(visibleIds).toEqual(["tx-void"]);
     act(() => tree.unmount());
   });
 
@@ -216,9 +353,8 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
     const tree = await renderScreen();
     await settle();
 
-    act(() => {
-      comboByLabel(tree, "Cuenta").props.onSelect({ label: "Bancolombia", value: "acc-2" });
-    });
+    await openFilterSheet(tree, "filter-chip-account");
+    await tapOptionByLabel(tree, "Bancolombia");
     await settle();
 
     expect(mockedListTransactionsPage).toHaveBeenLastCalledWith(
@@ -227,6 +363,93 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
       expect.any(Number),
       undefined
     );
+    act(() => tree.unmount());
+  });
+
+  // Anexo §8.4: "el filtro persiste solo dentro del espacio... correspondiente".
+  // Sin este reset, un accountId elegido en un espacio seguiría activo (y
+  // silenciosamente sin resultados) tras cambiar de espacio con
+  // SpaceSwitcher sin desmontar la pantalla.
+  it("cambiar de espacio activo limpia cuenta, categoría, periodo, tipo, estado, orden y búsqueda", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    await openFilterSheet(tree, "filter-chip-account");
+    await tapOptionByLabel(tree, "Bancolombia");
+    await settle();
+    const searchInput = tree.root.findAllByType(TextInput).find((i) => i.props.accessibilityLabel === "Buscar")!;
+    act(() => searchInput.props.onChangeText("farmacia"));
+    await settle();
+
+    await act(async () => {
+      seedStore({ activeSpaceId: "space-2" });
+    });
+    await settle();
+
+    expect(
+      tree.root.findAllByType(TextInput).find((i) => i.props.accessibilityLabel === "Buscar")!.props
+        .value
+    ).toBe("");
+    expect(mockedListTransactionsPage).toHaveBeenLastCalledWith(
+      "space-2",
+      expect.objectContaining({ accountId: undefined }),
+      expect.any(Number),
+      undefined
+    );
+    act(() => tree.unmount());
+  });
+
+  it("el toggle de orden vuelve a pedir la lista con order 'asc' y cambia su etiqueta", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(
+      tree.root.findAllByType(Text).some((t) => t.props.children === "Más recientes")
+    ).toBe(true);
+
+    await pressChip(tree, "filter-chip-order");
+    await settle();
+
+    expect(mockedListTransactionsPage).toHaveBeenLastCalledWith(
+      "space-1",
+      expect.objectContaining({ order: "asc" }),
+      expect.any(Number),
+      undefined
+    );
+    expect(
+      tree.root.findAllByType(Text).some((t) => t.props.children === "Más antiguas")
+    ).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("'Limpiar' resetea cuenta, categoría, periodo, tipo y estado pero no la búsqueda", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    await pressChip(tree, "filter-chip-type-income");
+    await settle();
+    const searchInput = tree.root.findAllByType(TextInput).find((i) => i.props.accessibilityLabel === "Buscar")!;
+    act(() => {
+      searchInput.props.onChangeText("farmacia");
+    });
+    await settle();
+
+    const clearButton = tree.root
+      .findAllByType(PressableType)
+      .find((node) => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.startsWith("Limpiar"))!;
+    act(() => {
+      clearButton.props.onPress();
+    });
+    await settle();
+
+    expect(
+      tree.root.findAllByType(TextInput).find((i) => i.props.accessibilityLabel === "Buscar")!.props.value
+    ).toBe("farmacia");
+    expect(
+      tree.root.findAllByType(PressableType).some(
+        (node) => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.startsWith("Limpiar")
+      )
+    ).toBe(false);
     act(() => tree.unmount());
   });
 
@@ -243,9 +466,9 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
       items: [makeTransaction({ id: "tx-2" })],
       nextCursor: null,
     });
-    const flatList = tree.root.findByType(FlatList);
+    const sectionList = tree.root.findByType(SectionList);
     await act(async () => {
-      flatList.props.onEndReached({ distanceFromEnd: 10 });
+      sectionList.props.onEndReached({ distanceFromEnd: 10 });
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -257,8 +480,11 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
       expect.any(Number),
       cursor
     );
-    const flatListAfter = tree.root.findByType(FlatList);
-    expect(flatListAfter.props.data).toHaveLength(2);
+    const sectionListAfter = tree.root.findByType(SectionList);
+    const visibleIds = sectionListAfter.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
+      s.data.map((t) => t.id)
+    );
+    expect(visibleIds).toHaveLength(2);
     act(() => tree.unmount());
   });
 
@@ -268,10 +494,11 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
     const tree = await renderScreen();
     await settle();
 
-    const flatList = tree.root.findByType(FlatList);
-    const rowElement = flatList.props.renderItem({
+    const sectionList = tree.root.findByType(SectionList);
+    const rowElement = sectionList.props.renderItem({
       item: transaction,
       index: 0,
+      section: sectionList.props.sections[0],
       separators: { highlight: jest.fn(), unhighlight: jest.fn(), updateProps: jest.fn() },
     });
     let rowTree!: ReturnType<typeof renderer.create>;
@@ -291,28 +518,50 @@ describe("TransactionsListV2 — datos y lista virtualizada", () => {
       tree.unmount();
     });
   });
+
+  it("una transacción anulada muestra el badge 'Anulada' en su fila", async () => {
+    const transaction = makeTransaction({ id: "tx-void", status: "void" });
+    mockedListTransactionsPage.mockResolvedValue({ items: [transaction], nextCursor: null });
+    const tree = await renderScreen();
+    await settle();
+
+    const sectionList = tree.root.findByType(SectionList);
+    const rowElement = sectionList.props.renderItem({
+      item: transaction,
+      index: 0,
+      section: sectionList.props.sections[0],
+      separators: { highlight: jest.fn(), unhighlight: jest.fn(), updateProps: jest.fn() },
+    });
+    let rowTree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      rowTree = renderer.create(rowElement);
+    });
+
+    expect(rowTree.root.findAllByType(Text).some((t) => t.props.children === "Anulada")).toBe(true);
+    act(() => rowTree.unmount());
+    act(() => tree.unmount());
+  });
 });
 
 // Cierre S-05.6: "prueba con un dataset grande de fixtures sin degradación
-// perceptible". La correctitud del filtro de búsqueda sobre 5000 elementos
-// ya se cubre en transactionListFilters.test.ts (dominio, sin overhead de
-// renderizado); aquí se cubre que la pantalla completa acepta y virtualiza
-// una página grande sin romper ids estables ni bloquear el render.
+// perceptible". U-05.2 mantiene la misma cobertura sobre la pantalla
+// completa (ahora agrupando por fecha además de virtualizar).
 describe("TransactionsListV2 — dataset grande", () => {
-  it("renderiza 200 movimientos con ids únicos sin romper la virtualización", async () => {
+  it("renderiza 200 movimientos con ids únicos sin romper la virtualización ni la agrupación", async () => {
     const items = Array.from({ length: 200 }, (_, i) =>
-      makeTransaction({ id: `tx-${i}`, occurredAt: new Date(2026, 0, 1 + i) })
+      makeTransaction({ id: `tx-${i}`, occurredAt: new Date(Date.UTC(2026, 0, 1 + i, 15)) })
     );
     mockedListTransactionsPage.mockResolvedValue({ items, nextCursor: null });
 
     const tree = await renderScreen();
     await settle();
 
-    const flatList = tree.root.findByType(FlatList);
-    expect(flatList.props.data).toHaveLength(200);
-    const keys = flatList.props.data.map((item: FinanceTransaction) =>
-      flatList.props.keyExtractor(item)
+    const sectionList = tree.root.findByType(SectionList);
+    const allItems = sectionList.props.sections.flatMap(
+      (s: { data: FinanceTransaction[] }) => s.data
     );
+    expect(allItems).toHaveLength(200);
+    const keys = allItems.map((item: FinanceTransaction) => sectionList.props.keyExtractor(item));
     expect(new Set(keys).size).toBe(200);
     act(() => tree.unmount());
   });

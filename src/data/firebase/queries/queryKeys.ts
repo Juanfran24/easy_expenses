@@ -38,7 +38,7 @@ export const queryKeys = {
   // completo) también invalidan esta lista.
   transactionsList: (
     spaceId: string,
-    filter: { accountId?: string; categoryId?: string; period: string },
+    filter: { accountId?: string; categoryId?: string; period: string; order?: string },
     pageSize: number
   ) =>
     [
@@ -49,6 +49,7 @@ export const queryKeys = {
       filter.accountId ?? "all",
       filter.categoryId ?? "all",
       filter.period,
+      filter.order ?? "desc",
       pageSize,
     ] as const,
   // S-05.8a: `cutoverFlags/{uid}` (plan §12.3 pasos 6/8) se ancla a uid, no a

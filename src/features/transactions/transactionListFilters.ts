@@ -1,4 +1,4 @@
-import { FinanceTransaction } from "../../models/FinanceTransaction";
+import { FinanceTransaction, TransactionStatus, TransactionType } from "../../models/FinanceTransaction";
 
 // S-05.6: "búsqueda" de la ficha se resuelve client-side sobre las páginas ya
 // descargadas (payee/nota/cuenta/categoría), no como una consulta de texto
@@ -40,4 +40,43 @@ export const filterTransactionsBySearch = (
       transaction.categoryId ? categoryNameById[transaction.categoryId] : undefined
     )
   );
+};
+
+// U-05.2 (anexo §8.4): segmentos "Todos, Ingresos, Gastos y Transferencias"
+// y chip de estado. `type`/`status` no son server-side (a diferencia de
+// accountId/categoryId/periodo): agregarlos a `listTransactionsPage`
+// exigiría un índice compuesto nuevo por cada combinación con
+// accountId/categoryId, fuera del alcance `L` de esta ficha (mismo criterio
+// de S-05.6 para "filtrar por cuenta no trae transferencias que la
+// involucren"). Se filtran aquí, sobre las páginas ya descargadas — como la
+// búsqueda ya hacía.
+export type TransactionTypeFilter = "all" | TransactionType;
+export type TransactionStatusFilter = "all" | TransactionStatus;
+
+// Único recorrido (plan §15) que reemplaza encadenar
+// `filterTransactionsByType` + `filterTransactionsByStatus` +
+// `filterTransactionsBySearch` por separado — mismo criterio que ya dejó
+// escrito S-05.6 para no recorrer el arreglo más de una vez por render.
+export const filterTransactionsList = (
+  transactions: FinanceTransaction[],
+  filters: {
+    searchText: string;
+    type: TransactionTypeFilter;
+    status: TransactionStatusFilter;
+    accountNameById: Record<string, string>;
+    categoryNameById: Record<string, string>;
+  }
+): FinanceTransaction[] => {
+  const needle = filters.searchText.trim().toLowerCase();
+  return transactions.filter((transaction) => {
+    if (filters.type !== "all" && transaction.type !== filters.type) return false;
+    if (filters.status !== "all" && transaction.status !== filters.status) return false;
+    if (!needle) return true;
+    return matchesTransactionSearch(
+      transaction,
+      filters.searchText,
+      transaction.accountId ? filters.accountNameById[transaction.accountId] : undefined,
+      transaction.categoryId ? filters.categoryNameById[transaction.categoryId] : undefined
+    );
+  });
 };

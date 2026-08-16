@@ -11,6 +11,9 @@ export interface TransactionsListFilter {
   accountId?: string;
   categoryId?: string;
   period: TransactionPeriodPreset;
+  // U-05.2: default "desc" (comportamiento previo a esta sesión) para no
+  // romper a ningún llamador que no lo pase todavía.
+  order?: "asc" | "desc";
 }
 
 // S-05.6: primer consumidor con paginación real de
@@ -28,7 +31,13 @@ export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 2
     queryFn: ({ pageParam }: { pageParam?: TransactionsPageCursor }) =>
       listTransactionsPage(
         activeSpaceId as string,
-        { accountId: filter.accountId, categoryId: filter.categoryId, startAt, endAt },
+        {
+          accountId: filter.accountId,
+          categoryId: filter.categoryId,
+          startAt,
+          endAt,
+          order: filter.order,
+        },
         pageSize,
         pageParam
       ),

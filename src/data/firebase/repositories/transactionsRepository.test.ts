@@ -155,6 +155,15 @@ describe("listTransactionsPage", () => {
     expect(mockedOrderBy).toHaveBeenNthCalledWith(2, "__name__", "desc");
   });
 
+  it("U-05.2: order 'asc' invierte ambos orderBy juntos (misma lectura del índice desc)", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+
+    await listTransactionsPage("space-1", { order: "asc" }, 20);
+
+    expect(mockedOrderBy).toHaveBeenNthCalledWith(1, "occurredAt", "asc");
+    expect(mockedOrderBy).toHaveBeenNthCalledWith(2, "__name__", "asc");
+  });
+
   it("filtra por cuenta, categoría y rango de fecha con `where`", async () => {
     mockedGetDocs.mockResolvedValue({ docs: [] });
 
