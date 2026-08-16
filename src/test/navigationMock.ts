@@ -7,5 +7,6 @@
 export const createNavigationMock = () => ({
   navigate: jest.fn(),
   goBack: jest.fn(),
+  dispatch: jest.fn(),
   addListener: jest.fn(() => jest.fn()),
 });

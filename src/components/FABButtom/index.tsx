@@ -29,6 +29,11 @@ const SpeedFabView = () => {
     setSpeedDial(false);
   };
 
+  const handleNewTransfer = () => {
+    navigation.navigate("CreateTransactionV2", { type: "transfer" });
+    setSpeedDial(false);
+  };
+
   return (
     <View style={styles.container}>
       <Modal
@@ -49,6 +54,7 @@ const SpeedFabView = () => {
             <TouchableOpacity
               style={styles.fabItem}
               onPress={() => handleNewTransaction("ingreso")}
+              accessibilityLabel="Nuevo Ingreso"
             >
               <Typography.H6.Regular>Nuevo Ingreso</Typography.H6.Regular>
               <MaterialIcons
@@ -63,6 +69,7 @@ const SpeedFabView = () => {
             <TouchableOpacity
               style={{ ...styles.fabItem, marginLeft: 10 }}
               onPress={() => handleNewTransaction("gasto")}
+              accessibilityLabel="Nuevo Gasto"
             >
               <Typography.H6.Regular>Nuevo Gasto</Typography.H6.Regular>
               <MaterialIcons
@@ -71,6 +78,23 @@ const SpeedFabView = () => {
                 color={colors.textsAndIcons.main}
               />
             </TouchableOpacity>
+            {dataVersion === "v2" ? (
+              <>
+                <Divider style={{ marginHorizontal: 0, marginVertical: 18, width: 181 }} />
+                <TouchableOpacity
+                  style={styles.fabItem}
+                  onPress={handleNewTransfer}
+                  accessibilityLabel="Transferencia"
+                >
+                  <Typography.H6.Regular>Transferencia</Typography.H6.Regular>
+                  <MaterialIcons
+                    name="swap-horiz"
+                    size={24}
+                    color={colors.textsAndIcons.main}
+                  />
+                </TouchableOpacity>
+              </>
+            ) : null}
           </View>
         </TouchableOpacity>
       </Modal>
@@ -89,6 +113,7 @@ const FabButton = ({ onPress, showSpeedDial }: FabButtonProps) => {
     <TouchableOpacity
       onPress={onPress}
       style={[styles.fabButton, styles.shadow]}
+      accessibilityLabel={showSpeedDial ? "Cerrar acciones" : "Agregar movimiento"}
     >
       {!showSpeedDial ? (
         <MaterialIcons

@@ -66,6 +66,23 @@ describe("ScreenScaffold", () => {
     act(() => tree.unmount());
   });
 
+  it("renderiza el footer después del contenido sin cambiar el modo de scroll", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        withSafeArea(
+          <ScreenScaffold footer={<Text>Acción fija</Text>}>
+            <Text>Contenido</Text>
+          </ScreenScaffold>
+        )
+      );
+    });
+    expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
+    const texts = tree.root.findAllByType(Text).map((node) => node.props.children);
+    expect(texts).toEqual(expect.arrayContaining(["Contenido", "Acción fija"]));
+    act(() => tree.unmount());
+  });
+
   it("aplica el inset superior como paddingTop y padding horizontal responsivo (390 px → 24)", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {

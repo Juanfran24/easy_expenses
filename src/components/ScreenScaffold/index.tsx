@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { color } from "@/src/shared/theme/colors";
-import { screenPaddingHorizontal } from "@/src/shared/theme/spacing";
+import { screenPaddingHorizontal, spacing } from "@/src/shared/theme/spacing";
 
 interface ScreenScaffoldProps {
   children: React.ReactNode;
@@ -20,6 +20,7 @@ interface ScreenScaffoldProps {
   scroll?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
+  footer?: React.ReactNode;
 }
 
 // Anexo §6.1: "Safe area, fondo, scroll opcional, keyboard avoidance y
@@ -32,6 +33,7 @@ export const ScreenScaffold = ({
   scroll = false,
   contentContainerStyle,
   style,
+  footer,
 }: ScreenScaffoldProps) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -61,6 +63,9 @@ export const ScreenScaffold = ({
           {children}
         </View>
       )}
+      {footer ? (
+        <View style={[styles.footer, { paddingHorizontal: horizontalPadding }]}>{footer}</View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 };
@@ -71,5 +76,10 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
     backgroundColor: color.canvas,
+  },
+  footer: {
+    backgroundColor: color.canvas,
+    paddingTop: spacing[8],
+    paddingBottom: spacing[16],
   },
 });

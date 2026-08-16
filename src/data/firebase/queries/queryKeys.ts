@@ -62,4 +62,6 @@ export const queryKeys = {
   // spaceId, sin uid — ambas colecciones ya nacieron bajo `spaces/{spaceId}`.
   bills: (spaceId: string) => ["space", spaceId, "bills"] as const,
   billOccurrences: (spaceId: string) => ["space", spaceId, "billOccurrences"] as const,
+  // U-05.3: reglas de ingreso/gasto recurrente bajo el espacio activo.
+  recurringRules: (spaceId: string) => ["space", spaceId, "recurringRules"] as const,
 };
