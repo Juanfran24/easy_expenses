@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RouteProp, useRoute } from "@react-navigation/native";
 import {
   FlatList,
   Pressable,
@@ -51,6 +52,9 @@ import {
   serializeFinanceTransaction,
 } from "@/src/models/FinanceTransaction";
 import { classifyLoadError, Navigation } from "@/src/utils";
+import { RootStackParamList } from "@/src/navigation";
+
+type TransactionsListV2RouteProp = RouteProp<RootStackParamList, "TransactionsListV2">;
 
 const PAGE_SIZE = 20;
 const ALL_VALUE = "";
@@ -293,23 +297,29 @@ const FilterSheetChip = <T extends string>({
 // cutover completo (mismo criterio ADR-0010 que el resto de PR-05).
 const TransactionsListV2 = () => {
   const navigation = Navigation();
+  const route = useRoute<TransactionsListV2RouteProp>();
   const { activeSpace, activeSpaceId } = useActiveSpace();
   const timezone = activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
-  const [period, setPeriod] = useState<TransactionPeriodPreset>("all");
+  const [period, setPeriod] = useState<TransactionPeriodPreset>(route.params?.period ?? "all");
   const [accountId, setAccountId] = useState(ALL_VALUE);
-  const [categoryId, setCategoryId] = useState(ALL_VALUE);
-  const [type, setType] = useState<TransactionTypeFilter>("all");
-  const [status, setStatus] = useState<TransactionStatusFilter>("all");
+  const [categoryId, setCategoryId] = useState(route.params?.categoryId ?? ALL_VALUE);
+  const [type, setType] = useState<TransactionTypeFilter>(route.params?.type ?? "all");
+  const [status, setStatus] = useState<TransactionStatusFilter>(route.params?.status ?? "all");
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [refreshing, setRefreshing] = useState(false);
+  const isFirstSpaceEffect = useRef(true);
 
   // Anexo §8.4 ("el filtro persiste solo dentro del espacio... correspondiente"):
   // sin esto, un accountId/categoryId elegido en un espacio seguiría activo
   // (y silenciosamente sin resultados) tras cambiar de espacio con
   // `SpaceSwitcher` sin desmontar esta pantalla.
   useEffect(() => {
+    if (isFirstSpaceEffect.current) {
+      isFirstSpaceEffect.current = false;
+      return; // Primer montaje: los useState ya sembraron params o defaults; no los pisamos.
+    }
     setSearchText("");
     setPeriod("all");
     setAccountId(ALL_VALUE);

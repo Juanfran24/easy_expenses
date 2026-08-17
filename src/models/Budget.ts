@@ -15,3 +15,20 @@ export interface Budget {
   updatedAt: Date;
   schemaVersion: 2;
 }
+
+export type SerializedBudget = Omit<Budget, "createdAt" | "updatedAt"> & {
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const serializeBudget = (budget: Budget): SerializedBudget => ({
+  ...budget,
+  createdAt: budget.createdAt.toISOString(),
+  updatedAt: budget.updatedAt.toISOString(),
+});
+
+export const deserializeBudget = (budget: SerializedBudget): Budget => ({
+  ...budget,
+  createdAt: new Date(budget.createdAt),
+  updatedAt: new Date(budget.updatedAt),
+});

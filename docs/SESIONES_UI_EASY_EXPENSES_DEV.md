@@ -712,11 +712,13 @@ Construida junto con S-07.3 — el detalle completo de acciones, pruebas y valid
 
 Siguiente sesión: **S-07.4 — Programación y reconciliación de alertas**, dueña de la programación/cancelación real; U-07.1 no adelanta ese alcance.
 
-### U-08.1 — UI de presupuestos 🎨 · `M`
+### U-08.1 — UI de presupuestos 🎨 · `M` (ejecutada 2026-08-17, junto a S-08.3 — cierra PR-08)
 - **Entrada**: módulo ausente del Figma; manda el anexo §8.6. Resumen de presupuesto total y por categoría; `BudgetCard` con gastado, límite, restante, ritmo y estado; el progreso incluye **texto**, no solo barra y color; "En riesgo" compara el gasto contra el ritmo esperado del periodo, no contra el límite absoluto; tocar una categoría abre Movimientos con los filtros aplicados; formulario con periodo, alcance total/categoría, categoría condicional, límite y repetir mensualmente.
 - **Salida**: presupuestos legibles sin depender del color.
 - **Cierre**: el drill-down abre exactamente el conjunto que produjo la cifra; el estado se entiende con texto ampliado y sin percibir color.
 - **Se ejecuta junto a**: S-08.3.
+
+**Ejecutada junto a S-08.3** — el detalle completo de implementación, validación y riesgos vive en la ficha de S-08.3 en `docs/SESIONES_POTENCIACION_EASY_EXPENSES.md` (ambas sesiones se cerraron en un único commit). Resumen desde el ángulo visual: `BudgetCard` muestra gastado/límite/restante/ritmo/proyección siempre en texto (`Typography.P4`), nunca codificado solo en el ancho o color de la barra de progreso — los tres estados (`healthy`/`atRisk`/`exceeded`) usan `StatusBadge` con etiqueta+icono+tono, mismo mecanismo ya validado accesible en `BillCard`. "En riesgo" (`atRisk`) compara el gasto contra la **proyección** simple del selector S-08.2 (que ya extrapola el ritmo del periodo), no contra un porcentaje fijo del límite absoluto — coincide exactamente con la redacción de esta ficha. El drill-down verificado: tocar una tarjeta (total o de categoría) navega a Movimientos con `period`/`type`/`status`/`categoryId` fijados de forma que el conjunto mostrado coincide exactamente con la cifra `gastado` de la tarjeta (probado con test de regresión explícito, no solo revisión visual). Sin evidencia visual en dispositivo real en esta sesión (no se pidió explícitamente) — pendiente si se solicita antes de considerar la UI validada en pantalla real.
 
 ### U-09.1 — Inicio: jerarquía accionable 🎨 · `L`
 - **Nodos**: `18:2003`, `18:2136` — como referencia de **identidad**, no como contrato de datos.

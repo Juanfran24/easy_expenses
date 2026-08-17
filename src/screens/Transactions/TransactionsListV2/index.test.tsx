@@ -13,6 +13,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { ErrorState } from "@/src/components/ErrorState";
 import { EmptyState } from "@/src/components/EmptyState";
+import { FilterChip } from "@/src/components/FilterChip";
 import Skeleton from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
@@ -51,6 +52,18 @@ afterAll(() => {
 jest.setTimeout(15000);
 
 const mockNavigation = createNavigationMock();
+let mockRouteParams:
+  | {
+      categoryId?: string;
+      period?: "all" | "thisMonth" | "lastMonth" | "last30Days";
+      type?: "all" | "income" | "expense" | "transfer";
+      status?: "all" | "pending" | "posted" | "void";
+    }
+  | undefined;
+jest.mock("@react-navigation/native", () => ({
+  ...jest.requireActual("@react-navigation/native"),
+  useRoute: () => ({ params: mockRouteParams }),
+}));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
   Navigation: () => mockNavigation,
@@ -172,6 +185,7 @@ const INITIAL_METRICS = {
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
+  mockRouteParams = undefined;
   act(() => {
     resetStore();
     seedStore({ activeSpaceId: "space-1" });
@@ -261,6 +275,30 @@ describe("TransactionsListV2 — estados de carga", () => {
 });
 
 describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
+  it("respeta categoría, periodo, tipo y estado recibidos por navegación en el primer montaje", async () => {
+    mockRouteParams = {
+      categoryId: "cat-1",
+      period: "thisMonth",
+      type: "expense",
+      status: "posted",
+    };
+    const tree = await renderScreen();
+    await settle();
+
+    expect(mockedListTransactionsPage).toHaveBeenLastCalledWith(
+      "space-1",
+      expect.objectContaining({ categoryId: "cat-1" }),
+      expect.any(Number),
+      undefined
+    );
+    const chips = tree.root.findAllByType(FilterChip);
+    expect(chips.find((chip) => chip.props.label === "Gastos")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Periodo: Este mes")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Categoría: Mercado")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Estado: Publicada")?.props.selected).toBe(true);
+    act(() => tree.unmount());
+  });
+
   it("agrupa los movimientos por fecha en secciones, con ids de fila estables", async () => {
     const items = [
       makeTransaction({ id: "tx-1", occurredAt: new Date("2026-08-01T15:00:00Z") }),

@@ -21,11 +21,18 @@ import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
 import CreateBillV2 from "../screens/Payments/CreateBillV2";
+import CreateBudget from "../screens/Payments/CreateBudget";
 import { SerializedBill } from "../models/Bill";
+import { SerializedBudget } from "../models/Budget";
 import { SerializedBillOccurrence } from "../models/BillOccurrence";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
+import { TransactionPeriodPreset } from "../features/transactions/transactionPeriods";
+import {
+  TransactionStatusFilter,
+  TransactionTypeFilter,
+} from "../features/transactions/transactionListFilters";
 
 // Definimos los tipos de las rutas
 export type RootStackParamList = {
@@ -82,7 +89,12 @@ export type RootStackParamList = {
   // registrada para probarla y navegar directo, pero sin enlazar desde la
   // pestaña de Transacciones (esa sigue mostrando v1) hasta el cutover de
   // S-05.8. `spaces/{spaceId}/transactions` todavía no tiene reglas propias.
-  TransactionsListV2: undefined;
+  TransactionsListV2: {
+    categoryId?: string;
+    period?: TransactionPeriodPreset;
+    type?: TransactionTypeFilter;
+    status?: TransactionStatusFilter;
+  } | undefined;
   // S-05.7: detalle de transacción v2, mismo criterio ADR-0010. Tocar una
   // fila de TransactionsListV2 navega aquí (no directo a editar, anexo §8.4:
   // "abrir el menú de una fila no activa el detalle de la fila" implica que
@@ -98,6 +110,11 @@ export type RootStackParamList = {
   // en el primer render y los `useState` iniciales del formulario solo leen
   // su valor una vez, en el montaje.
   CreateBillV2: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
+  // S-08.3: crear (sin params) o editar. Recibe el Budget COMPLETO
+  // serializado (mismo patrón que CreateBillV2/CreateTransactionV2), no
+  // buscarlo por id contra useBudgets() porque esa query puede seguir en
+  // vuelo en el primer render.
+  CreateBudget: { budget?: SerializedBudget } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -238,6 +255,11 @@ const RootStack = () => {
           headerTitleAlign: "center",
           headerTintColor: colors.textsAndIcons.main,
         })}
+      />
+      <Stack.Screen
+        name="CreateBudget"
+        component={CreateBudget}
+        options={{ headerShown: false }}
       />
     </Stack.Navigator>
   );

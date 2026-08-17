@@ -5,6 +5,7 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { Text } from "react-native";
+import { FilterChip } from "@/src/components/FilterChip";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { getCutoverFlag } from "@/src/data/firebase/repositories/cutoverFlagsRepository";
 import PaymentsGate from "./PaymentsGate";
@@ -35,9 +36,19 @@ jest.mock("./BillsListV2", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text: RNText } = require("react-native");
   function MockBillsListV2() {
-    return createElement(RNText, null, "pantalla-v2");
+    return createElement(RNText, null, "obligaciones-v2");
   }
   return MockBillsListV2;
+});
+jest.mock("./BudgetsList", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createElement } = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text: RNText } = require("react-native");
+  function MockBudgetsList() {
+    return createElement(RNText, null, "presupuestos-v2");
+  }
+  return MockBudgetsList;
 });
 
 const mockedGetCutoverFlag = getCutoverFlag as jest.Mock;
@@ -72,7 +83,7 @@ describe("PaymentsGate", () => {
     expect(root.root.findAllByType(Text)[0].props.children).toBe("pantalla-v1");
   });
 
-  it("muestra v2 solo cuando el flag tiene schemaVersion 2", async () => {
+  it("muestra segmentos con Obligaciones seleccionado y la lista de obligaciones en v2", async () => {
     mockedGetCutoverFlag.mockResolvedValue({
       uid: "u1",
       schemaVersion: 2,
@@ -81,6 +92,24 @@ describe("PaymentsGate", () => {
 
     const root = await renderGate();
 
-    expect(root.root.findAllByType(Text)[0].props.children).toBe("pantalla-v2");
+    const chips = root.root.findAllByType(FilterChip);
+    expect(chips.map((chip) => chip.props.label)).toEqual(["Obligaciones", "Presupuestos"]);
+    expect(chips[0].props.selected).toBe(true);
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(true);
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "presupuestos-v2")).toBe(false);
+  });
+
+  it("cambia a Presupuestos y desmonta la lista de obligaciones", async () => {
+    mockedGetCutoverFlag.mockResolvedValue({
+      uid: "u1",
+      schemaVersion: 2,
+      activatedAt: new Date(),
+    });
+    const root = await renderGate();
+
+    act(() => root.root.findAllByType(FilterChip)[1].props.onPress());
+
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "presupuestos-v2")).toBe(true);
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(false);
   });
 });
