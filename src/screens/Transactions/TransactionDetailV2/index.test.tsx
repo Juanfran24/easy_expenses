@@ -3,13 +3,15 @@
 // hooks; store/QueryClient reales de prueba.
 
 import React from "react";
-import { Alert } from "react-native";
+import { Animated } from "react-native";
 import renderer, { act } from "react-test-renderer";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
 import { ErrorState } from "@/src/components/ErrorState";
+import { Skeleton } from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
@@ -52,6 +54,18 @@ jest.mock("@/src/services/payments", () => ({
 const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
 const mockedUpdateTransaction = updateTransaction as jest.Mock;
+
+let loopSpy: jest.SpyInstance;
+beforeAll(() => {
+  loopSpy = jest.spyOn(Animated, "loop").mockReturnValue({
+    start: () => {},
+    stop: () => {},
+    reset: () => {},
+  } as unknown as Animated.CompositeAnimation);
+});
+afterAll(() => {
+  loopSpy.mockRestore();
+});
 
 const makeAccount = (overrides: Partial<Account> = {}): Account => ({
   id: "acc-1",
@@ -101,6 +115,11 @@ const makeTransaction = (overrides: Partial<FinanceTransaction> = {}): FinanceTr
 const existingAccounts: Account[] = [makeAccount({ id: "acc-1", name: "Nequi" })];
 const existingCategories: SpaceCategory[] = [makeCategory({ id: "cat-1", name: "Mercado" })];
 
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
+
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
@@ -118,7 +137,11 @@ beforeEach(() => {
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<TransactionDetailV2 />, queryClient));
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        {withQueryClient(<TransactionDetailV2 />, queryClient)}
+      </SafeAreaProvider>
+    );
   });
   return tree;
 };
@@ -194,6 +217,21 @@ describe("TransactionDetailV2 — contenido", () => {
     expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
     act(() => tree.unmount());
   });
+
+  it("muestra el layout Skeleton mientras las cuentas y categorías siguen cargando", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    mockedListAccounts.mockReturnValue(new Promise<Account[]>(() => {}));
+    mockedListSpaceCategories.mockReturnValue(new Promise<SpaceCategory[]>(() => {}));
+
+    const tree = await renderScreen();
+
+    expect(tree.root.findAllByType(Skeleton)).toHaveLength(5);
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("Detalle de movimiento");
+    expect(text).not.toContain("Sin cuenta");
+    expect(text).not.toContain("Sin categoría");
+    act(() => tree.unmount());
+  });
 });
 
 describe("TransactionDetailV2 — acciones", () => {
@@ -237,21 +275,24 @@ describe("TransactionDetailV2 — acciones", () => {
 
   it("Anular pide confirmación y, al confirmar, llama a updateTransaction con status void", async () => {
     mockedUpdateTransaction.mockResolvedValue({ id: "tx-1" });
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
-      const confirm = buttons?.find((b) => b.text === "Anular");
-      confirm?.onPress?.();
-    });
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
     await settle();
 
-    await act(async () => {
+    act(() => {
       buttonByTitle(tree, "Anular").props.onPress();
+    });
+
+    expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree.toJSON())).toContain("10.000");
+    expect(JSON.stringify(tree.toJSON())).toContain("permanecerá en el historial");
+
+    await act(async () => {
+      buttonByTitle(tree, "Anular movimiento").props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(alertSpy).toHaveBeenCalled();
     expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", {
       status: "void",
     });

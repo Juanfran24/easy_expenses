@@ -571,11 +571,40 @@ Siguiente sesión: **U-05.3 — Formulario de movimiento v2** (`L`, se ejecuta j
 
 Siguiente sesión: **U-05.4 — Detalle de movimiento** (`M`, se ejecuta junto a S-05.7 — ya cerrada sola desde 2026-08-13, correría independiente igual que esta) o continuar la otra rama disponible desde S-07.1, **S-07.2 — Ciclo de vida de las reglas** (PR-07) — ambas válidas, sin dependencia entre sí.
 
-### U-05.4 — Detalle de movimiento · `M`
+### U-05.4 — Detalle de movimiento · `M` (ejecutada 2026-08-17)
 - **Entrada**: sustituir el modal reducido de "nota" por una ruta o sheet de detalle real que muestre tipo, estado, monto, cuenta, categoría, fecha, autor y entidad vinculada; acciones duplicar, editar y anular según las reglas del dominio; una transferencia muestra `Origen → Destino` y no usa categoría.
 - **Salida**: trazabilidad visible por movimiento.
 - **Cierre**: las acciones de la fila y del detalle no compiten entre sí; anular pide confirmación con la consecuencia explicada.
-- **Se ejecuta junto a**: S-05.7.
+- **Se ejecuta junto a**: S-05.7 — ya cerrada sola (2026-08-13), así que esta ficha corre de forma independiente.
+
+**Bug real encontrado antes de empezar, corregido en su propio commit (`8c362cd`), no mezclado con esta sesión**: U-05.3 le había dado a `CreateTransactionV2` su propio `AppTopBar`, pero `navigation/index.tsx` seguía configurando un header nativo (título dinámico + `BackButtonHeader`) para esa misma ruta — header duplicado al navegar desde el FAB. Corregido con `headerShown: false`, mismo criterio que `Accounts`/`CreateAccount`/`AccountDetail`/`AccountTransfer` (U-04.5). Detectado al revisar `navigation/index.tsx` antes de escribir el brief de esta ficha, porque `TransactionDetailV2` tenía el mismo defecto latente (header nativo fijo "Detalle" + `BackButtonHeader`) y esta sesión estaba a punto de repetirlo si no se arreglaba primero.
+
+**Ejecutado con Codex** (`codex:rescue`, hilo nuevo — U-05.3 y esta sesión son tareas independientes, sin contexto de conversación compartido). Corrió de punta a punta en un intento, ~10 minutos. Mismo protocolo que U-05.3: no se confió en su reporte a ciegas — se leyó el diff completo de los 3 archivos contra el brief original y se repitieron de forma independiente las cuatro validaciones, mismos resultados exactos.
+
+**Acciones realizadas**:
+
+1. **Fix del header duplicado de `TransactionDetailV2`** ([navigation/index.tsx](../src/navigation/index.tsx)): mismo arreglo que `CreateTransactionV2` (ver arriba), incluido en el mismo commit que esta sesión porque es literalmente lo que la pantalla necesita para poder mostrar su propio `AppTopBar` sin duplicarse.
+2. **Reescritura completa de [TransactionDetailV2/index.tsx](../src/screens/Transactions/TransactionDetailV2/index.tsx)** sobre tokens/primitivas (mismo patrón que `AccountDetail`, la pantalla de detalle más cercana ya migrada): `ScreenScaffold scroll` + `AppTopBar` ("Detalle de movimiento", con `onBack`). Toda la lógica de dominio (`canEdit`/`canVoid`/`canConfirm`, `changeStatus`, payloads de navegación de editar/duplicar, `buildDuplicateTransactionDraft`) queda intacta — cambio puramente visual.
+3. **Estado de carga nuevo**: mientras `accountsQuery`/`categoriesQuery` siguen en vuelo, la pantalla mostraba de inmediato "Sin cuenta"/"Sin categoría" para una transacción que sí tiene cuenta/categoría (bug real de UX heredado de S-05.7, no documentado hasta ahora) — corregido con un bloque `Skeleton` (5 placeholders, mismo criterio que `AccountDetail`) antes de renderizar el contenido real, satisfaciendo el anexo §7.1 ("no mostrar 'sin datos' mientras la query sigue pendiente").
+4. **Badges reemplazados por `StatusBadge`** (forma genérica `{label, tone, icon}` de U-04.5): badge de tipo (`tone="neutral"`, ícono según dirección) y badge de estado — `Anulada` reutiliza exactamente `{label:"Anulada", tone:"negative", icon:"block"}`, la misma combinación que `TransactionsListV2`/`TransactionRow` (U-05.2) ya usa para la fila, así lista y detalle quedan visualmente consistentes.
+5. **Confirmación de "Anular" migrada de `Alert.alert` a `ConfirmDialog`** (primitiva designada por el anexo §6.1 para esto; §7.3: "la confirmación debe nombrar el elemento y explicar la consecuencia", "CTA destructivo con texto explícito"): mismo patrón que el flujo de archivar de `AccountDetail`. Título "Anular movimiento", mensaje nombra monto y fecha del movimiento concreto (una transacción no tiene nombre propio para citar, a diferencia de una cuenta), `confirmLabel="Anular movimiento"` (no solo "Anular"), `tone="destructive"`.
+6. **`DetailRow` y el resto del archivo migrados** de `colors` (legado) a `color`/`spacing`/`radius` (`@/src/shared/theme/*`) — mismos valores, sin cambio visual salvo donde el criterio de color difiere del legado (`color.negative` en vez de `colors.error.main`, mismo hex).
+
+**Resultados de validación** (ejecutados por Codex y repetidos de forma independiente en esta sesión, mismos números):
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **123 suites / 914 pruebas** (913 previas de U-05.3 + 1 nueva: skeleton de carga en `TransactionDetailV2`; la prueba de "Anular" existente se adaptó al flujo de `ConfirmDialog` — abrir el diálogo no llama a `updateTransaction`, tocar "Anular movimiento" dentro del diálogo sí — sin sumar un caso nuevo, las 9 pruebas originales de S-05.7 se conservan todas).
+4. `npm run test:rules` → no ejecutado, fuera de alcance explícito (esta sesión no toca `firestore.rules`).
+5. `npx expo export --platform android` → bundle **sin errores**, 2024 módulos, 6.6 MB (mismo conteo que U-05.3: ningún módulo nuevo, solo cambios de implementación dentro de archivos ya alcanzables).
+
+**Riesgos y pendientes**:
+
+1. **"Autor" sigue mostrando el uid crudo cuando no es el usuario actual**: riesgo ya documentado por S-05.7, sin cambios — sigue bloqueado por PR-11 (miembros de espacio), hoy siempre resuelve "Tú" porque todo espacio es personal.
+2. **Sin evidencia visual de dispositivo/emulador real (anexo §12.3)**: sesión explícitamente de código, sin arrancar Metro ("no arranques ni reinicies Metro" es instrucción permanente del usuario). Sustituto: 10 escenarios de `react-test-renderer` (9 preexistentes + skeleton nuevo) más las cuatro validaciones.
+3. **`spaces/{spaceId}/transactions` sigue sin cutover real para el resto de usuarios** (riesgo arrastrado desde S-05.2 en adelante) — esta sesión no cambia ese estado.
+
+Siguiente sesión: **U-05.5 — Filtros en bottom sheet** (`M`) cierra el bloque de Movimientos (PR-05) del track UI, o continuar la otra rama disponible desde S-07.1, **S-07.2 — Ciclo de vida de las reglas** (PR-07) — ambas válidas, sin dependencia entre sí.
 
 ### U-05.5 — Filtros en bottom sheet 🎨 · `M`
 - **Entrada**: conservar el patrón de bottom sheet del Figma para el filtro de categorías, añadiendo contador de filtros activos, acción "Limpiar", un único modelo de aplicación (al confirmar **o** inmediato, nunca ambos mezclados) y búsqueda cuando haya más de doce opciones; retirar el popover flotante para listas largas; `FilterChip` con estado seleccionado, contador y acción de limpiar.

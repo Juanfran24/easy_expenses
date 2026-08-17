@@ -1,16 +1,19 @@
 import React, { useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
+import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { ErrorState } from "@/src/components/ErrorState";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
+import Skeleton from "@/src/components/Skeleton";
+import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
-import { FlexBox } from "@/src/components/FlexBox";
-import colors from "@/src/constants/colors";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
-import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import { buildDuplicateTransactionDraft } from "@/src/features/transactions/duplicateTransaction";
+import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import {
   deserializeFinanceTransaction,
   FinanceTransaction,
@@ -19,8 +22,11 @@ import {
   TransactionType,
 } from "@/src/models/FinanceTransaction";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
-import { classifyLoadError, Navigation } from "@/src/utils";
 import { RootStackParamList } from "@/src/navigation";
+import { color } from "@/src/shared/theme/colors";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
+import { classifyLoadError, Navigation } from "@/src/utils";
 
 type TransactionDetailV2RouteProp = RouteProp<RootStackParamList, "TransactionDetailV2">;
 
@@ -30,17 +36,23 @@ const TYPE_LABELS: Record<TransactionType, string> = {
   transfer: "Transferencia",
 };
 
+const TYPE_ICONS = {
+  income: "arrow-upward",
+  expense: "arrow-downward",
+  transfer: "swap-horiz",
+} as const;
+
 const STATUS_LABELS: Record<TransactionStatus, string> = {
   pending: "Pendiente",
   posted: "Publicada",
   void: "Anulada",
 };
 
-const STATUS_COLORS: Record<TransactionStatus, string> = {
-  pending: colors.complements.yellow,
-  posted: colors.complements.green,
-  void: colors.textsAndIcons.dark,
-};
+const STATUS_PRESENTATION = {
+  pending: { tone: "warning", icon: "schedule" },
+  posted: { tone: "positive", icon: "check-circle" },
+  void: { tone: "negative", icon: "block" },
+} as const;
 
 // S-05.7: detalle de una transacción v2 — plan §8.2/anexo §8.4 ("mostrar
 // tipo, estado, monto, cuenta, categoría, fecha, autor y entidad vinculada";
@@ -59,6 +71,7 @@ const TransactionDetailV2 = () => {
   const [transaction, setTransaction] = useState<FinanceTransaction>(() =>
     deserializeFinanceTransaction(route.params.transaction)
   );
+  const [confirmVoidVisible, setConfirmVoidVisible] = useState(false);
 
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
@@ -88,11 +101,14 @@ const TransactionDetailV2 = () => {
     : undefined;
 
   const amountColor = isTransfer
-    ? colors.textsAndIcons.main
+    ? color.textPrimary
     : transaction.type === "income"
-    ? colors.complements.green
-    : colors.error.main;
+    ? color.positive
+    : color.negative;
   const amountPrefix = isTransfer ? "" : transaction.type === "income" ? "+" : "-";
+  const formattedAmount = formatMoney(transaction.amountMinor, transaction.currency);
+  const amountLabel = `${amountPrefix}${formattedAmount}`;
+  const formattedDate = transaction.occurredAt.toLocaleString();
 
   const linkedEntityLabel = transaction.billOccurrenceId
     ? "Vinculada a una obligación"
@@ -100,8 +116,7 @@ const TransactionDetailV2 = () => {
     ? "Vinculada a una recurrencia"
     : undefined;
 
-  const authorLabel =
-    transaction.createdBy === user?.uid ? "Tú" : transaction.createdBy;
+  const authorLabel = transaction.createdBy === user?.uid ? "Tú" : transaction.createdBy;
 
   const canEdit = transaction.status !== "void";
   const canVoid = transaction.status === "pending" || transaction.status === "posted";
@@ -109,6 +124,7 @@ const TransactionDetailV2 = () => {
 
   const loadError = accountsQuery.error ?? categoriesQuery.error;
   const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
+  const isLoading = accountsQuery.isLoading || categoriesQuery.isLoading;
 
   const handleEdit = () => {
     navigation.navigate("CreateTransactionV2", {
@@ -146,20 +162,22 @@ const TransactionDetailV2 = () => {
   };
 
   const handleVoid = () => {
-    Alert.alert(
-      "Anular transacción",
-      "Esta acción no se puede deshacer. La transacción dejará de contar en balances y presupuestos, pero se conserva en el historial.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        { text: "Anular", style: "destructive", onPress: () => changeStatus("void") },
-      ]
-    );
+    setConfirmVoidVisible(true);
+  };
+
+  const handleVoidConfirm = async () => {
+    try {
+      await changeStatus("void");
+    } finally {
+      setConfirmVoidVisible(false);
+    }
   };
 
   if (hasBlockingError) {
     const { message } = classifyLoadError(loadError);
     return (
-      <View style={styles.container}>
+      <ScreenScaffold scroll>
+        <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
         <ErrorState
           message={message}
           onRetry={() => {
@@ -167,125 +185,155 @@ const TransactionDetailV2 = () => {
             categoriesQuery.refetch();
           }}
         />
-      </View>
+      </ScreenScaffold>
     );
   }
 
+  if (isLoading) {
+    return (
+      <ScreenScaffold scroll contentContainerStyle={styles.screenContent}>
+        <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
+        <View style={styles.loadingContent}>
+          <Skeleton width="55%" height={24} borderRadius={radius.full} />
+          <Skeleton width="70%" height={40} borderRadius={radius.control} />
+          <Skeleton height={56} borderRadius={radius.surface} />
+          <Skeleton height={56} borderRadius={radius.surface} />
+          <Skeleton height={56} borderRadius={radius.surface} />
+        </View>
+      </ScreenScaffold>
+    );
+  }
+
+  const statusPresentation = STATUS_PRESENTATION[transaction.status];
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <FlexBox style={styles.card}>
-        <FlexBox style={styles.badgeRow}>
-          <View style={styles.typeBadge}>
-            <Typography.P4.Regular styles={{ color: colors.textsAndIcons.main }}>
-              {TYPE_LABELS[transaction.type]}
-            </Typography.P4.Regular>
+    <ScreenScaffold scroll contentContainerStyle={styles.screenContent}>
+      <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
+
+      <View style={styles.content}>
+        <View style={styles.summary}>
+          <View style={styles.badgeRow}>
+            <StatusBadge
+              label={TYPE_LABELS[transaction.type]}
+              tone="neutral"
+              icon={TYPE_ICONS[transaction.type]}
+            />
+            <StatusBadge
+              label={STATUS_LABELS[transaction.status]}
+              tone={statusPresentation.tone}
+              icon={statusPresentation.icon}
+            />
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: STATUS_COLORS[transaction.status] }]}>
-            <Typography.P4.Regular styles={{ color: colors.textsAndIcons.onColor }}>
-              {STATUS_LABELS[transaction.status]}
-            </Typography.P4.Regular>
-          </View>
-        </FlexBox>
 
-        <Typography.H3
-          styles={{
-            color: amountColor,
-            textDecorationLine: transaction.status === "void" ? "line-through" : "none",
-          }}
-        >
-          {amountPrefix}
-          {formatMoney(transaction.amountMinor, transaction.currency)}
-        </Typography.H3>
+          <Typography.TitleLarge
+            styles={{
+              color: amountColor,
+              textDecorationLine: transaction.status === "void" ? "line-through" : "none",
+            }}
+          >
+            {amountLabel}
+          </Typography.TitleLarge>
+        </View>
 
-        {isTransfer ? (
-          <DetailRow
-            label="Cuentas"
-            value={`${sourceAccountName ?? "Cuenta"} → ${destinationAccountName ?? "Cuenta"}`}
-          />
-        ) : (
-          <>
-            <DetailRow label="Cuenta" value={accountName ?? "Sin cuenta"} />
-            <DetailRow label="Categoría" value={categoryName ?? "Sin categoría"} />
-          </>
-        )}
-        <DetailRow label="Fecha" value={transaction.occurredAt.toLocaleString()} />
-        <DetailRow label="Autor" value={authorLabel} />
-        {transaction.payee ? <DetailRow label="Comercio/pagador" value={transaction.payee} /> : null}
-        {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
-        {linkedEntityLabel ? <DetailRow label="Entidad relacionada" value={linkedEntityLabel} /> : null}
-      </FlexBox>
+        <View style={styles.details}>
+          {isTransfer ? (
+            <DetailRow
+              label="Cuentas"
+              value={`${sourceAccountName ?? "Cuenta"} → ${destinationAccountName ?? "Cuenta"}`}
+            />
+          ) : (
+            <>
+              <DetailRow label="Cuenta" value={accountName ?? "Sin cuenta"} />
+              <DetailRow label="Categoría" value={categoryName ?? "Sin categoría"} />
+            </>
+          )}
+          <DetailRow label="Fecha" value={formattedDate} />
+          <DetailRow label="Autor" value={authorLabel} />
+          {transaction.payee ? <DetailRow label="Comercio/pagador" value={transaction.payee} /> : null}
+          {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
+          {linkedEntityLabel ? <DetailRow label="Entidad relacionada" value={linkedEntityLabel} /> : null}
+        </View>
 
-      <FlexBox style={styles.actions}>
-        {canConfirm && (
-          <AppButton
-            title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
-            onPress={handleConfirm}
-            loading={updateTransactionMutation.isPending}
-            variant="primary"
-          />
-        )}
-        {canEdit && (
-          <AppButton title="Editar" onPress={handleEdit} variant="secondary" />
-        )}
-        <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" />
-        {canVoid && (
-          <AppButton
-            title={updateTransactionMutation.isPending ? "Anulando..." : "Anular"}
-            onPress={handleVoid}
-            loading={updateTransactionMutation.isPending}
-            variant="text"
-            nameIcon="block"
-            textAndIconColor={colors.error.main}
-          />
-        )}
-      </FlexBox>
-    </ScrollView>
+        <View style={styles.actions}>
+          {canConfirm ? (
+            <AppButton
+              title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
+              onPress={handleConfirm}
+              loading={updateTransactionMutation.isPending}
+              variant="primary"
+            />
+          ) : null}
+          {canEdit ? <AppButton title="Editar" onPress={handleEdit} variant="secondary" /> : null}
+          <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" />
+          {canVoid ? (
+            <AppButton
+              title={updateTransactionMutation.isPending ? "Anulando..." : "Anular"}
+              onPress={handleVoid}
+              loading={updateTransactionMutation.isPending}
+              variant="text"
+              nameIcon="block"
+              textAndIconColor={color.negative}
+            />
+          ) : null}
+        </View>
+      </View>
+
+      <ConfirmDialog
+        visible={confirmVoidVisible}
+        title="Anular movimiento"
+        message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.`}
+        confirmLabel="Anular movimiento"
+        tone="destructive"
+        loading={updateTransactionMutation.isPending}
+        onConfirm={handleVoidConfirm}
+        onCancel={() => setConfirmVoidVisible(false)}
+      />
+    </ScreenScaffold>
   );
 };
 
 const DetailRow = ({ label, value }: { label: string; value: string }) => (
-  <FlexBox style={styles.detailRow}>
-    <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
-      {label}
-    </Typography.P4.Regular>
-    <Typography.H6.Regular>{value}</Typography.H6.Regular>
-  </FlexBox>
+  <View style={styles.detailRow}>
+    <Typography.Caption styles={styles.detailLabel}>{label}</Typography.Caption>
+    <Typography.BodyMedium styles={styles.detailValue}>{value}</Typography.BodyMedium>
+  </View>
 );
 
 export default TransactionDetailV2;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
+  screenContent: {
+    paddingBottom: spacing[24],
+  },
+  loadingContent: {
+    marginTop: spacing[24],
+    gap: spacing[12],
   },
   content: {
-    padding: 24,
-    paddingBottom: 50,
-    gap: 24,
+    marginTop: spacing[16],
+    gap: spacing[24],
   },
-  card: {
-    gap: 16,
+  summary: {
+    gap: spacing[16],
   },
   badgeRow: {
     flexDirection: "row",
-    gap: 8,
+    flexWrap: "wrap",
+    gap: spacing[12],
   },
-  typeBadge: {
-    backgroundColor: colors.backgrounds.medium,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  statusBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+  details: {
+    gap: spacing[16],
   },
   detailRow: {
-    gap: 2,
+    gap: spacing[4],
+  },
+  detailLabel: {
+    color: color.textMuted,
+  },
+  detailValue: {
+    color: color.textPrimary,
   },
   actions: {
-    gap: 12,
+    gap: spacing[12],
   },
 });

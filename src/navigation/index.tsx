@@ -219,16 +219,7 @@ const RootStack = () => {
       <Stack.Screen
         name="TransactionDetailV2"
         component={TransactionDetailV2}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => <Typography.H5.Regular>Detalle</Typography.H5.Regular>,
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="CreateBillV2"
