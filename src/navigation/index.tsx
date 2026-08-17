@@ -30,6 +30,7 @@ import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
 import { TransactionPeriodPreset } from "../features/transactions/transactionPeriods";
 import {
+  CostNatureFilter,
   TransactionStatusFilter,
   TransactionTypeFilter,
 } from "../features/transactions/transactionListFilters";
@@ -94,6 +95,7 @@ export type RootStackParamList = {
     period?: TransactionPeriodPreset;
     type?: TransactionTypeFilter;
     status?: TransactionStatusFilter;
+    costNature?: CostNatureFilter;
   } | undefined;
   // S-05.7: detalle de transacción v2, mismo criterio ADR-0010. Tocar una
   // fila de TransactionsListV2 navega aquí (no directo a editar, anexo §8.4:

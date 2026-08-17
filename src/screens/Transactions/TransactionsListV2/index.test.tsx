@@ -58,6 +58,7 @@ let mockRouteParams:
       period?: "all" | "thisMonth" | "lastMonth" | "last30Days";
       type?: "all" | "income" | "expense" | "transfer";
       status?: "all" | "pending" | "posted" | "void";
+      costNature?: "all" | "fixed" | "variable";
     }
   | undefined;
 jest.mock("@react-navigation/native", () => ({
@@ -275,12 +276,13 @@ describe("TransactionsListV2 — estados de carga", () => {
 });
 
 describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
-  it("respeta categoría, periodo, tipo y estado recibidos por navegación en el primer montaje", async () => {
+  it("respeta categoría, periodo, tipo, estado y naturaleza recibidos por navegación en el primer montaje", async () => {
     mockRouteParams = {
       categoryId: "cat-1",
       period: "thisMonth",
       type: "expense",
       status: "posted",
+      costNature: "variable",
     };
     const tree = await renderScreen();
     await settle();
@@ -296,6 +298,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     expect(chips.find((chip) => chip.props.label === "Periodo: Este mes")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Categoría: Mercado")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Estado: Publicada")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Naturaleza: Variable")?.props.selected).toBe(true);
     act(() => tree.unmount());
   });
 
@@ -384,6 +387,30 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
       s.data.map((t) => t.id)
     );
     expect(visibleIds).toEqual(["tx-void"]);
+    act(() => tree.unmount());
+  });
+
+  it("el chip de naturaleza filtra client-side los gastos variables", async () => {
+    const items = [
+      makeTransaction({ id: "tx-variable", costNature: "variable" }),
+      makeTransaction({ id: "tx-fixed", costNature: "fixed" }),
+      makeTransaction({ id: "tx-unmarked", costNature: undefined }),
+    ];
+    mockedListTransactionsPage.mockResolvedValue({ items, nextCursor: null });
+    const tree = await renderScreen();
+    await settle();
+
+    const callsBefore = mockedListTransactionsPage.mock.calls.length;
+    await openFilterSheet(tree, "filter-chip-costnature");
+    await tapOptionByLabel(tree, "Variable");
+    await settle();
+
+    const sectionList = tree.root.findByType(SectionList);
+    const visibleIds = sectionList.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
+      s.data.map((transaction) => transaction.id)
+    );
+    expect(visibleIds).toEqual(["tx-variable"]);
+    expect(mockedListTransactionsPage.mock.calls.length).toBe(callsBefore);
     act(() => tree.unmount());
   });
 

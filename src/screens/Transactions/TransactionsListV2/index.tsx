@@ -38,6 +38,7 @@ import {
   TransactionPeriodPreset,
 } from "@/src/features/transactions/transactionPeriods";
 import {
+  CostNatureFilter,
   TransactionStatusFilter,
   TransactionTypeFilter,
   filterTransactionsList,
@@ -83,6 +84,12 @@ const STATUS_FILTER_OPTIONS: { label: string; value: TransactionStatusFilter }[]
   { label: TRANSACTION_STATUS_LABELS.posted, value: "posted" },
   { label: TRANSACTION_STATUS_LABELS.void, value: "void" },
   { label: TRANSACTION_STATUS_LABELS.pending, value: "pending" },
+];
+
+const COST_NATURE_FILTER_OPTIONS: { label: string; value: CostNatureFilter }[] = [
+  { label: "Todas", value: "all" },
+  { label: "Fijo", value: "fixed" },
+  { label: "Variable", value: "variable" },
 ];
 
 const normalize = (text: string) =>
@@ -307,6 +314,9 @@ const TransactionsListV2 = () => {
   const [categoryId, setCategoryId] = useState(route.params?.categoryId ?? ALL_VALUE);
   const [type, setType] = useState<TransactionTypeFilter>(route.params?.type ?? "all");
   const [status, setStatus] = useState<TransactionStatusFilter>(route.params?.status ?? "all");
+  const [costNature, setCostNature] = useState<CostNatureFilter>(
+    route.params?.costNature ?? "all"
+  );
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [refreshing, setRefreshing] = useState(false);
   const isFirstSpaceEffect = useRef(true);
@@ -326,6 +336,7 @@ const TransactionsListV2 = () => {
     setCategoryId(ALL_VALUE);
     setType("all");
     setStatus("all");
+    setCostNature("all");
     setOrder("desc");
   }, [activeSpaceId]);
 
@@ -386,10 +397,19 @@ const TransactionsListV2 = () => {
         searchText,
         type,
         status,
+        costNature,
         accountNameById,
         categoryNameById,
       }),
-    [allLoadedTransactions, searchText, type, status, accountNameById, categoryNameById]
+    [
+      allLoadedTransactions,
+      searchText,
+      type,
+      status,
+      costNature,
+      accountNameById,
+      categoryNameById,
+    ]
   );
   const sections = useMemo(
     () => groupTransactionsByDate(visibleTransactions, timezone),
@@ -463,7 +483,8 @@ const TransactionsListV2 = () => {
     !!categoryId ||
     period !== "all" ||
     type !== "all" ||
-    status !== "all";
+    status !== "all" ||
+    costNature !== "all";
   // Anexo §8.4: "mostrar contador de filtros activos" + acción "Limpiar".
   // No incluye la búsqueda de texto: tiene su propio campo y se limpia por
   // su cuenta, igual que el resto de la app separa buscar de filtrar.
@@ -473,6 +494,7 @@ const TransactionsListV2 = () => {
     !!categoryId,
     type !== "all",
     status !== "all",
+    costNature !== "all",
   ].filter(Boolean).length;
 
   const clearFilters = () => {
@@ -481,6 +503,7 @@ const TransactionsListV2 = () => {
     setCategoryId(ALL_VALUE);
     setType("all");
     setStatus("all");
+    setCostNature("all");
   };
 
   const toggleOrder = () => setOrder((current) => (current === "desc" ? "asc" : "desc"));
@@ -538,6 +561,14 @@ const TransactionsListV2 = () => {
           allValue="all"
           onChange={setStatus}
           testID="filter-chip-status"
+        />
+        <FilterSheetChip
+          label="Naturaleza"
+          options={COST_NATURE_FILTER_OPTIONS}
+          value={costNature}
+          allValue="all"
+          onChange={setCostNature}
+          testID="filter-chip-costnature"
         />
         <FilterChip
           label={order === "desc" ? "Más recientes" : "Más antiguas"}

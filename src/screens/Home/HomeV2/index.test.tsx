@@ -375,6 +375,63 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
+  it("insight de presupuesto navega a los movimientos con filtros exactos", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBudgets.mockResolvedValue([makeBudget({ limitMinor: 310_000 })]);
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({ amountMinor: 180_000, categoryId: "cat-1" }),
+    ]);
+    const tree = await renderScreen();
+    await settle();
+
+    const message =
+      "Mercado está 20% por encima del ritmo esperado para el día 15.";
+    expect(findByText(tree, message)).toHaveLength(1);
+
+    const insightCard = tree.root
+      .findAllByProps({ accessibilityLabel: message })
+      .find((node) => typeof node.props.onPress === "function")!;
+    act(() => insightCard.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
+      categoryId: "cat-1",
+      period: "thisMonth",
+      type: "expense",
+      status: "posted",
+      costNature: undefined,
+    });
+    act(() => tree.unmount());
+  });
+
+  it("insight de obligación próxima navega al plan", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBills.mockResolvedValue([bill]);
+    const upcoming = makeOccurrence({
+      id: "occ-upcoming",
+      dueAt: new Date("2026-08-18T15:00:00.000Z"),
+      amountMinor: 100_000,
+    });
+    mockedListBillOccurrences.mockResolvedValue([upcoming]);
+    const tree = await renderScreen();
+    await settle();
+
+    const weekday = new Intl.DateTimeFormat("es-CO", {
+      weekday: "long",
+      timeZone: TIMEZONE,
+    }).format(upcoming.dueAt);
+    const message = `Tienes 1 obligación por ${formatMoney(
+      100_000,
+      "COP"
+    )} antes del ${weekday}.`;
+    expect(findByText(tree, message)).toHaveLength(1);
+
+    const insightCard = tree.root
+      .findAllByProps({ accessibilityLabel: message })
+      .find((node) => typeof node.props.onPress === "function")!;
+    act(() => insightCard.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan" });
+    act(() => tree.unmount());
+  });
+
   it("sin presupuestos en riesgo ni obligaciones, esas secciones no aparecen", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     const tree = await renderScreen();
@@ -382,6 +439,7 @@ describe("HomeV2", () => {
 
     expect(tree.root.findAllByType(BudgetCard)).toHaveLength(0);
     expect(tree.root.findAllByType(BillCard)).toHaveLength(0);
+    expect(findByText(tree, "Insights")).toHaveLength(0);
     act(() => tree.unmount());
   });
 

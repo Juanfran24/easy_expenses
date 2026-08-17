@@ -71,7 +71,7 @@ export interface BuildDashboardParams {
   recentTransactionsLimit?: number;
 }
 
-const previousPeriodKey = (periodKey: string): string => {
+export const previousPeriodKey = (periodKey: string): string => {
   const [yearString, monthString] = periodKey.split("-");
   const year = Number(yearString);
   const month = Number(monthString);

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
 import BillCard from "@/src/components/BillCard";
@@ -22,6 +22,7 @@ import {
 import { useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
+import { buildInsights, Insight } from "@/src/features/home/buildInsights";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useTransactions } from "@/src/features/transactions";
@@ -128,6 +129,14 @@ const HomeV2 = () => {
     () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
     [categories]
   );
+  const insights = buildInsights({
+    dashboard,
+    transactions,
+    timezone,
+    now,
+    baseCurrency: currency,
+    categoryNameById,
+  });
 
   const loadError =
     accountsQuery.error ??
@@ -197,6 +206,24 @@ const HomeV2 = () => {
       );
     },
     [payMutation]
+  );
+
+  const handleInsightPress = useCallback(
+    (insight: Insight) => {
+      if (insight.navigation.type === "obligations") {
+        navigation.navigate("Home", { screen: "Plan" });
+        return;
+      }
+
+      navigation.navigate("TransactionsListV2", {
+        categoryId: insight.navigation.categoryId,
+        period: insight.navigation.period,
+        type: insight.navigation.transactionType,
+        status: insight.navigation.status,
+        costNature: insight.navigation.costNature,
+      });
+    },
+    [navigation]
   );
 
   if (hasBlockingError) {
@@ -410,6 +437,25 @@ const HomeV2 = () => {
           </>
         )}
       </View>
+
+      {insights.length > 0 ? (
+        <View style={styles.section}>
+          <Typography.TitleSmall>Insights</Typography.TitleSmall>
+          <View style={styles.rows}>
+            {insights.map((insight) => (
+              <Pressable
+                key={insight.id}
+                onPress={() => handleInsightPress(insight)}
+                accessibilityRole="button"
+                accessibilityLabel={insight.message}
+                style={styles.card}
+              >
+                <Typography.BodyMedium>{insight.message}</Typography.BodyMedium>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
     </ScreenScaffold>
   );
 };

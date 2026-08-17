@@ -8,3 +8,9 @@ export type {
   DashboardObligations,
   DashboardPeriodFlow,
 } from "./buildDashboard";
+export { buildInsights } from "./buildInsights";
+export type {
+  BuildInsightsParams,
+  Insight,
+  InsightNavigation,
+} from "./buildInsights";
