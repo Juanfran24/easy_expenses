@@ -1827,10 +1827,36 @@ Siguiente sesión: **S-07.2 — Ciclo de vida de las reglas**, que decide si edi
 
 Siguiente sesión: **S-07.3 — Instalación y permisos de notificaciones**, para instalar/configurar `expo-notifications`, solicitar permiso en contexto y reflejar el estado sin bloquear el uso de obligaciones.
 
-### S-07.3 — Instalación y permisos de notificaciones · `M`
+### S-07.3 — Instalación y permisos de notificaciones · `M` (ejecutada 2026-08-17, junto a U-07.1)
 - **Entrada**: instalar y configurar `expo-notifications` en la versión compatible con el SDK objetivo de PR-01; solicitar permiso **en contexto** (al crear el primer recordatorio), no en el primer lanzamiento sin explicación; mostrar estado de permisos y ruta a ajustes del sistema.
 - **Salida**: notificaciones locales operativas y explicadas.
 - **Cierre**: denegar permisos no impide usar obligaciones; el estado de permiso se refleja en la UI. Probado en development build, no en Expo Go.
+
+**Acciones realizadas**:
+
+1. **Plugin y configuración mínima de primer plano**: `expo-notifications` (ya instalado en la versión compatible `~57.0.11`) quedó declarado como plugin de Expo en [app.config.ts](../app.config.ts). [notificationSetup.ts](../src/features/notifications/notificationSetup.ts) registra una sola vez, desde `App`, el handler exigido por la API actual: muestra banner/lista en primer plano, sin sonido ni badge. No se creó canal ni se programó ninguna alerta — eso pertenece a S-07.4.
+2. **Wrapper tipado de permiso** ([notificationPermissions.ts](../src/features/notifications/notificationPermissions.ts)): normaliza `getPermissionsAsync`/`requestPermissionsAsync` a `{ status, canAskAgain }`, con los tres estados reales `granted`/`denied`/`undetermined`. Las pruebas cubren ambos caminos, los tres estados y el passthrough de `canAskAgain`.
+3. **Estado de dispositivo en React Query** ([useNotificationPermission.ts](../src/features/notifications/hooks/useNotificationPermission.ts)): query key fija, no ligada a usuario ni espacio; la mutación actualiza la caché y un listener de `AppState` invalida la consulta al volver a `active`, cubriendo el regreso desde Ajustes sin acoplar el hook a navegación. La prueba verifica fetch inicial, solicitud+actualización de caché y refetch al regresar a primer plano.
+4. **Solicitud contextual en obligaciones** ([CreateBillV2/index.tsx](../src/screens/Payments/CreateBillV2/index.tsx)): al pasar por primera vez de cero a uno o más offsets y solo si el estado es `undetermined`, se explica el beneficio antes de ofrecer “Activar notificaciones”. Rechazar o cancelar conserva los offsets y nunca interviene en `handleSave`; con permiso denegado aparece un texto honesto y “Abrir Ajustes”. El campo concreto `Bill.reminderOffsetsDays` y sus opciones (“El mismo día”, “1 día antes”, etc.) **ya existían por una sesión anterior**; no son trabajo nuevo de S-07.3/U-07.1.
+5. **Estado visible en Configuración** ([Configuration/index.tsx](../src/screens/Configuration/index.tsx)): nueva sección “Notificaciones” dentro de la pantalla legado existente, sin migrarla ni rediseñarla. Muestra “Activadas”, “Desactivadas” o “No solicitadas todavía”; solo el estado denegado ofrece “Abrir Ajustes”.
+6. **Cobertura de cierre visual compartido con U-07.1**: pruebas de componente confirman el Alert y sus dos acciones exactas, el bypass cuando ya está concedido, el helper+enlace a Ajustes cuando está denegado, el guardado sin bloqueo y los tres textos de estado en Configuración. La ficha U-07.1 resume el resultado visual y remite aquí para el detalle completo.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **127 suites / 957 pruebas**.
+4. `npm run test:rules` → verde, **128 pruebas**; la primera invocación no pudo leer la configuración global de Firebase CLI por el sandbox y la repetición con `XDG_CONFIG_HOME` temporal dentro del workspace terminó completamente verde. No se modificaron reglas ni índices.
+5. `npx expo export --platform android` → bundle **sin errores**, **2089 módulos**, 44 assets y bundle Hermes Android de 6.7 MB.
+
+**Riesgos y pendientes**:
+
+1. **El prompt real del sistema requiere un dev-client reconstruido**: agregar el config plugin cambia la configuración nativa. Verificar el diálogo y el retorno desde Ajustes en un dispositivo real necesita reconstruir el APK de development build; no se ejecutó `prebuild` ni build nativo en esta sesión porque estaba explícitamente fuera de alcance. La evidencia de esta sesión es de código, pruebas y export Android, no de dispositivo real ni Expo Go.
+2. **Todavía no existe programación de notificaciones**: no se llama a `scheduleNotificationAsync`, no hay canales, `notificationIds`, cancelación ni reconciliación al abrir. Todo eso queda deliberadamente para S-07.4; la UI actual no afirma que una alerta esté activa cuando el permiso no lo está.
+3. **Permiso denegado no bloquea datos ni gestión**: `reminderOffsetsDays` se conserva como configuración de la obligación incluso sin permiso. Esto permite que S-07.4 programe después de una concesión futura, pero hasta entonces el helper comunica de forma explícita que las notificaciones están desactivadas.
+4. **Sin smoke visual manual**: no se reconstruyó ni abrió el dev-client en teléfono/emulador, y por tanto no se repitió la matriz de 360/430 dp, texto ampliado o landscape. La adición reutiliza `Typography`, `AppButton` y el layout de las pantallas existentes, con estados y acciones cubiertos por pruebas de componente.
+
+Siguiente sesión: **S-07.4 — Programación y reconciliación de alertas**, para programar/cancelar según `reminderOffsetsDays`, persistir `notificationIds` y reconciliar alertas al abrir la app.
 
 ### S-07.4 — Programación y reconciliación de alertas · `M`
 - **Entrada**: programar, reprogramar y cancelar alertas según `reminderOffsetsDays`; persistir `notificationIds` en la ocurrencia; reconciliar al abrir la app (cancelar huérfanas, reprogramar faltantes); enlazar con la cancelación del batch de S-06.5.

@@ -67,4 +67,7 @@ export const queryKeys = {
   // S-07.2: ocurrencias pendientes/confirmadas de las reglas recurrentes.
   recurringOccurrences: (spaceId: string) =>
     ["space", spaceId, "recurringOccurrences"] as const,
+  // S-07.3: estado de permiso de notificaciones, a nivel de dispositivo, no
+  // de espacio ni de usuario — por eso es una key fija, no una fábrica.
+  notificationPermission: ["notificationPermission"] as const,
 };

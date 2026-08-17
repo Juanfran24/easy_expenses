@@ -6,7 +6,7 @@
 // S-05.7): no hay lookup contra useBills()/useBillOccurrences() aquí.
 
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, Linking, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -31,6 +31,7 @@ import {
 } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
+import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import CreateBillV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -40,6 +41,9 @@ jest.mock("@/src/utils", () => ({
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({ user: { uid: "u1" } }),
+}));
+jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => ({
+  useNotificationPermission: jest.fn(),
 }));
 
 let mockRouteParams: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
@@ -104,6 +108,8 @@ const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedReconcileBillOccurrencesOnEdit = reconcileBillOccurrencesOnEdit as jest.Mock;
+const mockedUseNotificationPermission = useNotificationPermission as jest.Mock;
+const mockRequestPermissionMutate = jest.fn();
 
 const SPACE_ID = "space-1";
 const TZ = "America/Bogota";
@@ -184,6 +190,7 @@ const routeParamsFor = (bill: Bill, occurrence: BillOccurrence) => ({
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
+  jest.restoreAllMocks();
   mockRouteParams = undefined;
   act(() => {
     resetStore();
@@ -199,6 +206,11 @@ beforeEach(() => {
   mockedCreateBillOccurrence.mockReset();
   mockedUpdateBillOccurrence.mockReset();
   mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue(undefined);
+  mockRequestPermissionMutate.mockReset();
+  mockedUseNotificationPermission.mockReset().mockReturnValue({
+    data: { status: "granted", canAskAgain: false },
+    requestPermission: { mutate: mockRequestPermissionMutate },
+  });
   mockNavigation.goBack.mockReset();
 });
 
@@ -379,6 +391,110 @@ describe("CreateBillV2 — creación", () => {
       "u1",
       expect.objectContaining({ reminderOffsetsDays: [3, 7] })
     );
+    act(() => tree.unmount());
+  });
+
+  it("explica el beneficio al seleccionar el primer recordatorio y solicita permiso al confirmar", async () => {
+    mockedUseNotificationPermission.mockReturnValue({
+      data: { status: "undetermined", canAskAgain: true },
+      requestPermission: { mutate: mockRequestPermissionMutate },
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+
+    act(() => {
+      tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]);
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Recibe un aviso a tiempo",
+      "Actívalas para que te avisemos antes de que venza esta obligación.",
+      expect.any(Array)
+    );
+    const buttons = alertSpy.mock.calls[0][2];
+    expect(buttons?.map((button) => button.text)).toEqual([
+      "Ahora no",
+      "Activar notificaciones",
+    ]);
+
+    act(() => {
+      buttons?.[1].onPress?.();
+    });
+    expect(mockRequestPermissionMutate).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("no solicita permiso si las notificaciones ya están activadas", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+
+    act(() => {
+      tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["1"]);
+    });
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(mockRequestPermissionMutate).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("con permiso denegado conserva el recordatorio y permite abrir Ajustes", async () => {
+    mockedUseNotificationPermission.mockReturnValue({
+      data: { status: "denied", canAskAgain: false },
+      requestPermission: { mutate: mockRequestPermissionMutate },
+    });
+    const openSettingsSpy = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+    const tree = await renderScreen();
+
+    act(() => {
+      tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["7"]);
+    });
+
+    expect(
+      tree.root
+        .findAllByType(Text)
+        .some(
+          (text) =>
+            text.props.children ===
+            "Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio."
+        )
+    ).toBe(true);
+    const settingsButton = buttonByTitle(tree, "Abrir Ajustes");
+    act(() => {
+      void settingsButton.props.onPress();
+    });
+    expect(openSettingsSpy).toHaveBeenCalledTimes(1);
+    openSettingsSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("guarda la obligación aunque el permiso de notificaciones esté denegado", async () => {
+    mockedUseNotificationPermission.mockReturnValue({
+      data: { status: "denied", canAskAgain: false },
+      requestPermission: { mutate: mockRequestPermissionMutate },
+    });
+    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
+    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(mockedCreateBill).toHaveBeenCalledWith(
+      SPACE_ID,
+      "u1",
+      expect.objectContaining({ reminderOffsetsDays: [3] })
+    );
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+    alertSpy.mockRestore();
     act(() => tree.unmount());
   });
 });

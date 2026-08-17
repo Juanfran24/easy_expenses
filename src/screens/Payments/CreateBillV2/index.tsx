@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
@@ -24,6 +24,7 @@ import {
   useUpdateBillOccurrence,
 } from "@/src/features/bills";
 import { useReconcileBillOccurrencesOnEdit } from "@/src/features/bills/hooks/useReconcileBillOccurrencesOnEdit";
+import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { RecurrenceEditScope } from "@/src/features/recurrence/recurrenceEngine";
 import { deserializeBill, RecurrenceRule } from "@/src/models/Bill";
 import { deserializeBillOccurrence } from "@/src/models/BillOccurrence";
@@ -123,6 +124,10 @@ const CreateBillV2 = () => {
   const updateOccurrenceMutation = useUpdateBillOccurrence();
   const materializeOccurrencesMutation = useMaterializeBillOccurrences();
   const reconcileOccurrencesMutation = useReconcileBillOccurrencesOnEdit(editingBill);
+  const {
+    data: notificationPermission,
+    requestPermission: requestNotificationPermission,
+  } = useNotificationPermission();
 
   const recurrence = editingBill?.recurrence ?? null;
 
@@ -151,6 +156,28 @@ const CreateBillV2 = () => {
     (editingBill?.reminderOffsetsDays ?? []).map(String)
   );
   const [note, setNote] = useState(editingBill?.note ?? "");
+
+  const handleReminderSelectionChange = (values: string[]) => {
+    const hadNoReminders = reminderOffsets.length === 0;
+    setReminderOffsets(values);
+    if (
+      hadNoReminders &&
+      values.length > 0 &&
+      notificationPermission?.status === "undetermined"
+    ) {
+      Alert.alert(
+        "Recibe un aviso a tiempo",
+        "Actívalas para que te avisemos antes de que venza esta obligación.",
+        [
+          { text: "Ahora no", style: "cancel" },
+          {
+            text: "Activar notificaciones",
+            onPress: () => requestNotificationPermission.mutate(),
+          },
+        ]
+      );
+    }
+  };
 
   const handleAmountChange = (text: string) => {
     const parsed = parseMoneyInput(text, currency);
@@ -490,8 +517,21 @@ const CreateBillV2 = () => {
           label="Recordatorios (opcional)"
           options={REMINDER_OPTIONS}
           selectedValues={reminderOffsets}
-          onSelectionChange={setReminderOffsets}
+          onSelectionChange={handleReminderSelectionChange}
         />
+        {reminderOffsets.length > 0 && notificationPermission?.status === "denied" ? (
+          <View style={styles.reminderPermissionHint}>
+            <Typography.Caption styles={{ color: colors.textsAndIcons.dark }}>
+              Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio.
+            </Typography.Caption>
+            <AppButton
+              variant="text"
+              title="Abrir Ajustes"
+              nameIcon="settings"
+              onPress={() => Linking.openSettings()}
+            />
+          </View>
+        ) : null}
 
         <AppTextInput
           style={styles.textArea}
@@ -531,5 +571,8 @@ const styles = StyleSheet.create({
   textArea: {
     height: 100,
     textAlignVertical: "top",
+  },
+  reminderPermissionHint: {
+    gap: 4,
   },
 });

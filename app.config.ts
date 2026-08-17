@@ -33,6 +33,7 @@ export default {
       "expo-asset",
       "@react-native-community/datetimepicker",
       "expo-font",
+      "expo-notifications",
       "expo-status-bar",
       // Sin objeto de opciones a propósito: esa variante del plugin exige
       // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS

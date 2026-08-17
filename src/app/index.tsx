@@ -17,6 +17,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth } from "../context/AuthContext/useAuth";
 import { QueryProvider } from "../data/react-query/QueryProvider";
+import { configureNotificationHandler } from "../features/notifications/notificationSetup";
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -29,6 +30,10 @@ export default function App() {
 
   useEffect(() => {
     SplashScreen.preventAutoHideAsync();
+  }, []);
+
+  useEffect(() => {
+    configureNotificationHandler();
   }, []);
 
   // Mientras las fuentes no estén listas ni hayan fallado, mantener splash.

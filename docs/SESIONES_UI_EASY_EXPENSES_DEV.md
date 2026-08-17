@@ -697,11 +697,20 @@ Construida junto con S-06.5 — el detalle completo de acciones/validación vive
 
 # Bloque 2 · Valor accionable
 
-### U-07.1 — Permisos y recordatorios 🎨 · `M`
+### U-07.1 — Permisos y recordatorios 🎨 · `M` (ejecutada 2026-08-17, junto a S-07.3)
 - **Entrada**: explicar el beneficio **en contexto** antes de solicitar permiso de notificaciones; si está denegado, conservar la obligación y mostrar cómo abrir Ajustes; sustituir el "Generar alerta" genérico por offsets concretos seleccionables ("7 días antes", "3 días antes", "El mismo día"); estado de permiso visible en Configuración.
 - **Salida**: la UI deja de prometer una alerta que no ocurre.
 - **Cierre**: denegar el permiso no impide crear ni gestionar obligaciones; ningún texto afirma que la alerta está activa cuando no lo está.
 - **Se ejecuta junto a**: S-07.3.
+
+Construida junto con S-07.3 — el detalle completo de acciones, pruebas y validación vive en esa ficha (`SESIONES_POTENCIACION_EASY_EXPENSES.md`, mismo código, mismo commit). Resumen desde el ángulo visual:
+
+- **Explicación en contexto, nunca al iniciar**: al elegir el primer offset de “Recordatorios (opcional)” con permiso todavía no solicitado, `CreateBillV2` explica el beneficio antes de ofrecer “Activar notificaciones”; “Ahora no” conserva la selección y no bloquea guardar ni gestionar la obligación.
+- **Estado denegado honesto y accionable**: cuando existe al menos un recordatorio seleccionado, la pantalla dice “Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio.” y ofrece “Abrir Ajustes”. Ningún texto presenta la alerta como activa. Los offsets concretos y `Bill.reminderOffsetsDays` ya estaban construidos por una sesión anterior; aquí solo se añadió la capa de permiso alrededor del campo existente.
+- **Configuración sin rediseño**: la pantalla legado conserva su estructura y gana únicamente una sección “Notificaciones” después de moneda, con “Activadas”, “Desactivadas” o “No solicitadas todavía”; el acceso a Ajustes aparece solo al estar denegadas.
+- **Cobertura visual automatizada**: pruebas de componente cubren los dos botones del rationale, ausencia de Alert con permiso concedido, helper+acción con permiso denegado, guardado sin bloqueo y los tres estados de Configuración. El comportamiento nativo real del prompt queda pendiente de un APK de dev-client reconstruido, documentado en S-07.3.
+
+Siguiente sesión: **S-07.4 — Programación y reconciliación de alertas**, dueña de la programación/cancelación real; U-07.1 no adelanta ese alcance.
 
 ### U-08.1 — UI de presupuestos 🎨 · `M`
 - **Entrada**: módulo ausente del Figma; manda el anexo §8.6. Resumen de presupuesto total y por categoría; `BudgetCard` con gastado, límite, restante, ritmo y estado; el progreso incluye **texto**, no solo barra y color; "En riesgo" compara el gasto contra el ritmo esperado del periodo, no contra el límite absoluto; tocar una categoría abre Movimientos con los filtros aplicados; formulario con periodo, alcance total/categoría, categoría condicional, límite y repetir mensualmente.

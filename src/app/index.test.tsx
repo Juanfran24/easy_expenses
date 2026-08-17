@@ -25,6 +25,9 @@ jest.mock("../services/payments", () => ({
   getUserPayments: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../layout", () => () => null);
+jest.mock("../features/notifications/notificationSetup", () => ({
+  configureNotificationHandler: jest.fn(),
+}));
 // S-INS.2: el hook real llama a GoogleSignin.configure()/signIn(), que
 // dependen del módulo nativo de Google Play Services — no disponible bajo
 // Jest y ajeno a estas pruebas de ciclo de vida de sesión. Se mockea el

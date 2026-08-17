@@ -7,12 +7,13 @@ import colors from "@/src/constants/colors";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
 import { useUserSpaces } from "@/src/features/spaces";
+import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
 import { MaterialIcons } from "@expo/vector-icons";
 import { updateProfile, User } from "firebase/auth";
 import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 
 // ADR-0005: tipos de Space tal como los define el plan §9. Household/group
 // con más de un miembro llegan en PR-11; aquí solo se usa para el label.
@@ -28,6 +29,7 @@ const Configuration = () => {
   const [username, setUsername] = useState<string>(displayName || "");
   const [email, setEmail] = useState<string>(userEmail || "");
   const navigation = Navigation();
+  const { data: notificationPermission } = useNotificationPermission();
 
   // S-04.3: encabezado mínimo con el espacio activo (anexo §4.3/§8.8), sin
   // el bottom sheet de U-04.4 — hoy solo existe el espacio personal y esa
@@ -154,6 +156,26 @@ const Configuration = () => {
           disabled
           helperText="Se fija al crear el espacio (ADR-0005) y no se puede editar."
         />
+      </View>
+
+      <View style={{ marginTop: 36, gap: 12 }}>
+        <Typography.H5.SemiBold>Notificaciones</Typography.H5.SemiBold>
+        <Typography.P2.Regular>
+          {notificationPermission?.status === "granted"
+            ? "Activadas"
+            : notificationPermission?.status === "denied"
+              ? "Desactivadas"
+              : "No solicitadas todavía"}
+        </Typography.P2.Regular>
+        {notificationPermission?.status === "denied" ? (
+          <AppButton
+            variant="text"
+            textAndIconColor={colors.textsAndIcons.main}
+            title="Abrir Ajustes"
+            nameIcon="settings"
+            onPress={() => Linking.openSettings()}
+          />
+        ) : null}
       </View>
 
       <View style={{ marginTop: 36, gap: 24 }}>

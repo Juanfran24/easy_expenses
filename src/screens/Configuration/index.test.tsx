@@ -11,7 +11,7 @@
 // Query. La pantalla pasa a necesitar un QueryClientProvider de prueba.
 
 import React from "react";
-import { Alert, Text, TouchableOpacity } from "react-native";
+import { Alert, Linking, Text, TouchableOpacity } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
 import AppSelect from "@/src/components/Inputs/AppSelect";
@@ -20,6 +20,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { Space } from "@/src/models/Space";
+import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import Configuration from "./index";
 
 const findAncestorTouchable = (node: ReactTestInstance): ReactTestInstance => {
@@ -50,9 +51,13 @@ jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
 }));
+jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => ({
+  useNotificationPermission: jest.fn(),
+}));
 
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
+const mockedUseNotificationPermission = useNotificationPermission as jest.Mock;
 
 const personalSpace: Space = {
   id: "space-1",
@@ -73,6 +78,10 @@ beforeEach(() => {
   mockHandleLogout.mockReset();
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
+  mockedUseNotificationPermission.mockReset().mockReturnValue({
+    data: { status: "granted", canAskAgain: false },
+    requestPermission: { mutate: jest.fn() },
+  });
   act(() => {
     resetStore();
   });
@@ -201,6 +210,43 @@ describe("Configuration", () => {
       confirmHandler?.();
     });
     expect(mockHandleLogout).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["granted", "Activadas"],
+    ["denied", "Desactivadas"],
+    ["undetermined", "No solicitadas todavía"],
+  ] as const)("muestra el estado de notificaciones %s", async (status, expectedText) => {
+    mockedUseNotificationPermission.mockReturnValue({
+      data: { status, canAskAgain: status === "undetermined" },
+      requestPermission: { mutate: jest.fn() },
+    });
+    const tree = await renderScreen();
+
+    expect(
+      tree.root.findAllByType(Text).some((text) => text.props.children === expectedText)
+    ).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("con permiso denegado muestra Abrir Ajustes y ejecuta Linking.openSettings", async () => {
+    mockedUseNotificationPermission.mockReturnValue({
+      data: { status: "denied", canAskAgain: false },
+      requestPermission: { mutate: jest.fn() },
+    });
+    const openSettingsSpy = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+    const tree = await renderScreen();
+    const settingsButton = tree.root
+      .findAllByType(AppButton)
+      .find((button) => button.props.title === "Abrir Ajustes")!;
+
+    act(() => {
+      void settingsButton.props.onPress();
+    });
+
+    expect(openSettingsSpy).toHaveBeenCalledTimes(1);
+    openSettingsSpy.mockRestore();
     act(() => tree.unmount());
   });
 });
