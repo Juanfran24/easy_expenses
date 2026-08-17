@@ -1,7 +1,7 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
-import Home from "@/src/screens/Home";
+import HomeGate from "@/src/screens/Home/HomeGate";
 import PaymentsGate from "@/src/screens/Payments/PaymentsGate";
 import Reports from "@/src/screens/Reports";
 import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
@@ -47,7 +47,7 @@ const BottomTabStack = () => {
     >
       <Tab.Screen
         name="Inicio"
-        component={Home}
+        component={HomeGate}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="home-filled" color={color} size={24} />

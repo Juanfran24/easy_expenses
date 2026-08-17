@@ -26,13 +26,13 @@ describe("SpeedFabView", () => {
     act(() => { tree = renderer.create(<SpeedFabView />); });
     open(tree);
 
-    act(() => tree.root.findByProps({ accessibilityLabel: "Nuevo Ingreso" }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: "Registrar ingreso" }).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "income" });
     open(tree);
-    act(() => tree.root.findByProps({ accessibilityLabel: "Nuevo Gasto" }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: "Registrar gasto" }).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "expense" });
     open(tree);
-    act(() => tree.root.findByProps({ accessibilityLabel: "Transferencia" }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: "Transferir" }).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "transfer" });
     act(() => tree.unmount());
   });
@@ -43,11 +43,11 @@ describe("SpeedFabView", () => {
     act(() => { tree = renderer.create(<SpeedFabView />); });
     open(tree);
 
-    expect(tree.root.findAllByProps({ accessibilityLabel: "Transferencia" })).toHaveLength(0);
-    act(() => tree.root.findByProps({ accessibilityLabel: "Nuevo Ingreso" }).props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Transferir" })).toHaveLength(0);
+    act(() => tree.root.findByProps({ accessibilityLabel: "Registrar ingreso" }).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAndEditTransactions", { type: "ingreso" });
     open(tree);
-    act(() => tree.root.findByProps({ accessibilityLabel: "Nuevo Gasto" }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: "Registrar gasto" }).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAndEditTransactions", { type: "gasto" });
     act(() => tree.unmount());
   });
