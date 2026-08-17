@@ -1858,10 +1858,37 @@ Siguiente sesión: **S-07.3 — Instalación y permisos de notificaciones**, par
 
 Siguiente sesión: **S-07.4 — Programación y reconciliación de alertas**, para programar/cancelar según `reminderOffsetsDays`, persistir `notificationIds` y reconciliar alertas al abrir la app.
 
-### S-07.4 — Programación y reconciliación de alertas · `M`
+### S-07.4 — Programación y reconciliación de alertas · `M` (ejecutada 2026-08-17)
 - **Entrada**: programar, reprogramar y cancelar alertas según `reminderOffsetsDays`; persistir `notificationIds` en la ocurrencia; reconciliar al abrir la app (cancelar huérfanas, reprogramar faltantes); enlazar con la cancelación del batch de S-06.5.
 - **Salida**: la UI deja de prometer una alerta que nunca ocurre — hoy `alertDaysBefore` solo se guarda.
 - **Cierre**: cambiar el vencimiento cancela la alerta anterior y crea la nueva; no hay notificaciones duplicadas tras varias aperturas de la app.
+
+**Acciones realizadas**:
+
+1. **Planificación pura por ocurrencia** ([billOccurrenceNotifications.ts](../src/features/notifications/billOccurrenceNotifications.ts)): `planBillOccurrenceReminders` transforma cada valor vigente de `Bill.reminderOffsetsDays` en `dueAt - offsetDays` y descarta disparadores que ya no están en el futuro. La fecha límite sigue siendo la fuente de verdad y no se intenta programar en Expo una alerta vencida.
+2. **Reconciliador idempotente cancelar→recalcular→persistir**: `reconcileBillOccurrenceNotifications` cancela todos los ids anteriores, vuelve a calcular la serie completa y guarda los nuevos ids en `BillOccurrence.notificationIds`. Se eligió deliberadamente una recomputación completa: la ocurrencia solo conserva un arreglo plano de ids, sin relación persistida id↔offset, por lo que un diff parcial sería más complejo y ambiguo; cancelar y recrear garantiza que editar vencimiento u offsets no deje alertas viejas ni acumule duplicados. Una ocurrencia pagada/omitida o un permiso distinto de `granted` nunca programa una alerta nueva y limpia los ids cancelados.
+3. **Contenido local de la alerta**: cada notificación usa el nombre de la obligación como título y un cuerpo con vencimiento formateado en `es-CO`, respetando `Bill.timezone`, más el monto mediante la puerta única `formatMoney(amountMinor, currency)`. El trigger usa la API pública instalada de `expo-notifications` (`SchedulableTriggerInputTypes.DATE`).
+4. **Reconciliación completa al abrir la app** ([reconcileSpaceBillNotifications.ts](../src/features/notifications/reconcileSpaceBillNotifications.ts), [AuthProvider.tsx](../src/context/AuthContext/AuthProvider.tsx)): tras fijar `activeSpaceId`, se listan todos los `Bill` y `BillOccurrence` del espacio y se reconcilia cada ocurrencia contra su obligación. Las ocurrencias sin `Bill` resoluble se omiten y `Promise.allSettled` aísla fallos puntuales; el arranque conserva el patrón no bloqueante y el reporte a consola de la materialización de recurrencias.
+5. **Guardado de obligaciones** ([CreateBillV2/index.tsx](../src/screens/Payments/CreateBillV2/index.tsx)): el hook nuevo `useReconcileBillOccurrenceNotifications` ejecuta el reconciliador y refresca la query de ocurrencias. Al crear, usa los objetos reales devueltos por ambos repositorios; al editar una ocurrencia desbloqueada, corre después de actualizar su monto/vencimiento y antes de reconciliar/materializar recurrencia. Una ocurrencia pagada u omitida mantiene el guard existente y no se reprograma desde esta pantalla.
+6. **Pago y deshacer pago** ([billPaymentsRepository.ts](../src/data/firebase/repositories/billPaymentsRepository.ts)): después de confirmar el batch monetario, pagar reconcilia la ocurrencia como `paid` para cancelar su alerta y deshacer recupera el `Bill` y la reconcilia como `scheduled` con los campos de pago anulados. Ambos pasos son best effort con `.catch`: un fallo de la API local nunca convierte en fallo un commit financiero ya exitoso.
+7. **Cobertura de cierre**: pruebas nuevas cubren offsets pasados/futuros/vacíos, permiso, cancelación, programación y persistencia; el pase de espacio con obligación ausente y rechazo aislado; los tres caminos de `CreateBillV2` (crear, editar desbloqueada y omitir bloqueada); el arranque no bloqueante; y pago/deshacer tanto exitosos como con fallo nativo posterior al commit.
+8. **PR-07 cerrado por completo**: quedan terminadas S-07.1–S-07.4 para motor, ciclo de vida, permisos y alertas, junto con U-05.1, U-06.1–U-06.3 y U-07.1 en la capa de interfaz. El checklist de [PR-07](PLAN_POTENCIACION_EASY_EXPENSES_DEV.md#pr-07-recurrencias-y-notificaciones) quedó completo; el pendiente de dispositivo descrito abajo es validación nativa manual, no una pieza de implementación faltante.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **129 suites / 971 pruebas**. Jest conservó los warnings preexistentes de `DateTimePicker`, y al cargar `expo-notifications` desde la prueba integral de `App` informó que la notificación push remota no funciona en Expo Go; ninguna advertencia produjo fallos y esta ficha solo usa alertas locales en development build.
+4. `npm run test:rules` → verde, **128 pruebas**; la primera invocación no pudo leer la configuración global de Firebase CLI por el sandbox y la repetición con `XDG_CONFIG_HOME` temporal dentro del workspace terminó completamente verde. No se modificaron reglas ni índices.
+5. `npx expo export --platform android` → bundle **sin errores**, **2092 módulos**, 44 assets y bundle Hermes Android de 6.7 MB.
+
+**Riesgos y pendientes**:
+
+1. **Disparo y visualización reales requieren dispositivo**: esta sesión valida el código, los mocks de la API nativa y el export Android, pero no espera físicamente a que una alerta aparezca. Hace falta reconstruir el APK de development build pendiente desde S-07.3 y probar en teléfono/emulador el permiso, el disparo, la visualización en primer plano/segundo plano y el cambio de vencimiento; no se ejecutó `prebuild` ni build nativo porque ambos están fuera de alcance.
+2. **Reconciliación local, no distribuida**: `notificationIds` identifica alertas del dispositivo que las creó. Al abrir en otro dispositivo, los ids persistidos pueden ser obsoletos para ese sistema operativo; las cancelaciones son seguras y la recomputación deja coherente el dispositivo actual, pero no existe todavía un registro por dispositivo.
+3. **Sin canal Android explícito**: se conserva la configuración mínima de primer plano de S-07.3 y no se añadió un canal, tal como fija el alcance de esta ficha. Si una futura validación nativa o requisito de producto exige sonido/importancia personalizados, deberá diseñarse como trabajo separado.
+
+Siguiente sesión: **S-08.1 — Modelo Budget**, inicio de PR-08 para persistir presupuestos mensuales con `periodKey`, alcance y unicidad verificable.
 
 ## PR-08 · Presupuestos
 

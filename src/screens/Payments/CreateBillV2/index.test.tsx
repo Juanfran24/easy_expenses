@@ -14,6 +14,7 @@ import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTe
 import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import { AppSelect } from "@/src/components/Inputs/AppSelect";
+import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import AppRadio from "@/src/components/Inputs/AppRadio";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import { ErrorState } from "@/src/components/ErrorState";
@@ -32,6 +33,7 @@ import {
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
+import { reconcileBillOccurrenceNotifications } from "@/src/features/notifications/billOccurrenceNotifications";
 import CreateBillV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -44,6 +46,9 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 }));
 jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => ({
   useNotificationPermission: jest.fn(),
+}));
+jest.mock("@/src/features/notifications/billOccurrenceNotifications", () => ({
+  reconcileBillOccurrenceNotifications: jest.fn(),
 }));
 
 let mockRouteParams: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
@@ -109,6 +114,7 @@ const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedReconcileBillOccurrencesOnEdit = reconcileBillOccurrencesOnEdit as jest.Mock;
 const mockedUseNotificationPermission = useNotificationPermission as jest.Mock;
+const mockedReconcileNotifications = reconcileBillOccurrenceNotifications as jest.Mock;
 const mockRequestPermissionMutate = jest.fn();
 
 const SPACE_ID = "space-1";
@@ -206,6 +212,7 @@ beforeEach(() => {
   mockedCreateBillOccurrence.mockReset();
   mockedUpdateBillOccurrence.mockReset();
   mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue(undefined);
+  mockedReconcileNotifications.mockReset().mockResolvedValue(undefined);
   mockRequestPermissionMutate.mockReset();
   mockedUseNotificationPermission.mockReset().mockReturnValue({
     data: { status: "granted", canAskAgain: false },
@@ -394,6 +401,39 @@ describe("CreateBillV2 — creación", () => {
     act(() => tree.unmount());
   });
 
+  it("reconcilia notificaciones con el Bill y la ocurrencia recién creados", async () => {
+    const dueAt = new Date("2099-08-20T17:00:00.000Z");
+    const newBill = makeBill({ id: "bill-new", reminderOffsetsDays: [3] });
+    const newOccurrence = makeOccurrence({
+      id: "occ-new",
+      billId: "bill-new",
+      dueAt,
+      amountMinor: 1_500_000,
+    });
+    mockedCreateBill.mockResolvedValue(newBill);
+    mockedCreateBillOccurrence.mockResolvedValue(newOccurrence);
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => tree.root.findByType(AppDateField).props.onChange(dueAt));
+    act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
+
+    await act(async () => {
+      buttonByTitle(tree, "Agregar obligación").props.onPress();
+    });
+
+    expect(mockedReconcileNotifications).toHaveBeenCalledWith(
+      SPACE_ID,
+      { ...newBill, reminderOffsetsDays: [3] },
+      newOccurrence
+    );
+    act(() => tree.unmount());
+  });
+
   it("explica el beneficio al seleccionar el primer recordatorio y solicita permiso al confirmar", async () => {
     mockedUseNotificationPermission.mockReturnValue({
       data: { status: "undetermined", canAskAgain: true },
@@ -548,6 +588,28 @@ describe("CreateBillV2 — edición", () => {
     act(() => tree.unmount());
   });
 
+  it("al cambiar el vencimiento de una ocurrencia desbloqueada reconcilia con el dueAt actualizado", async () => {
+    const updatedDueAt = new Date("2099-09-10T17:00:00.000Z");
+    mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
+    mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => tree.root.findByType(AppDateField).props.onChange(updatedDueAt));
+    act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["1"]));
+    await act(async () => {
+      buttonByTitle(tree, "Guardar cambios").props.onPress();
+    });
+
+    expect(mockedReconcileNotifications).toHaveBeenCalledWith(
+      SPACE_ID,
+      expect.objectContaining({ id: "bill-1", reminderOffsetsDays: [1] }),
+      expect.objectContaining({ id: "occ-1", dueAt: updatedDueAt, status: "scheduled" })
+    );
+    act(() => tree.unmount());
+  });
+
   it("una ocurrencia pagada bloquea el monto y no llama a updateBillOccurrence (no reabre el pago)", async () => {
     mockRouteParams = routeParamsFor(
       makeBill(),
@@ -568,6 +630,7 @@ describe("CreateBillV2 — edición", () => {
 
     expect(mockedUpdateBill).toHaveBeenCalled();
     expect(mockedUpdateBillOccurrence).not.toHaveBeenCalled();
+    expect(mockedReconcileNotifications).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 

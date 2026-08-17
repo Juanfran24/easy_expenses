@@ -20,6 +20,7 @@ import { getUserPayments } from "../../services/payments";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
+import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
 import { useStore } from "../../store";
 
@@ -56,6 +57,9 @@ jest.mock("../../data/firebase/repositories/accountsRepository", () => ({
 jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
   materializeSpaceRecurrences: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => ({
+  reconcileSpaceBillNotifications: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
@@ -73,6 +77,7 @@ const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
 const mockedEnsureUnassignedAccount = ensureUnassignedAccount as jest.Mock;
 const mockedMaterializeSpaceRecurrences = materializeSpaceRecurrences as jest.Mock;
+const mockedReconcileSpaceBillNotifications = reconcileSpaceBillNotifications as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
 
 const makeUser = (overrides: Partial<User> = {}): User =>
@@ -104,6 +109,7 @@ beforeEach(() => {
   mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
   mockedEnsureUnassignedAccount.mockReset().mockResolvedValue("unassigned");
   mockedMaterializeSpaceRecurrences.mockReset().mockResolvedValue(undefined);
+  mockedReconcileSpaceBillNotifications.mockReset().mockResolvedValue(undefined);
   useStore.getState().reset();
   mockedUseGoogleAuth.mockReset().mockReturnValue({
     handleGoogleAuth: jest.fn(),
@@ -342,6 +348,38 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
     expect(useStore.getState().activeSpaceId).toBe("space-1");
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "No se pudieron materializar las recurrencias del espacio:",
+      expect.any(Error)
+    );
+    consoleErrorSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("un fallo de reconcileSpaceBillNotifications no impide fijar activeSpaceId (se reporta a consola)", async () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedReconcileSpaceBillNotifications.mockRejectedValueOnce(new Error("permission-denied"));
+
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudieron reconciliar las notificaciones de obligaciones:",
       expect.any(Error)
     );
     consoleErrorSpy.mockRestore();

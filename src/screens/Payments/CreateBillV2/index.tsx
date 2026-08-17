@@ -24,6 +24,7 @@ import {
   useUpdateBillOccurrence,
 } from "@/src/features/bills";
 import { useReconcileBillOccurrencesOnEdit } from "@/src/features/bills/hooks/useReconcileBillOccurrencesOnEdit";
+import { useReconcileBillOccurrenceNotifications } from "@/src/features/bills/hooks/useReconcileBillOccurrenceNotifications";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { RecurrenceEditScope } from "@/src/features/recurrence/recurrenceEngine";
 import { deserializeBill, RecurrenceRule } from "@/src/models/Bill";
@@ -124,6 +125,7 @@ const CreateBillV2 = () => {
   const updateOccurrenceMutation = useUpdateBillOccurrence();
   const materializeOccurrencesMutation = useMaterializeBillOccurrences();
   const reconcileOccurrencesMutation = useReconcileBillOccurrencesOnEdit(editingBill);
+  const reconcileNotificationsMutation = useReconcileBillOccurrenceNotifications();
   const {
     data: notificationPermission,
     requestPermission: requestNotificationPermission,
@@ -211,6 +213,7 @@ const CreateBillV2 = () => {
     updateBillMutation.isPending ||
     createOccurrenceMutation.isPending ||
     updateOccurrenceMutation.isPending ||
+    reconcileNotificationsMutation.isPending ||
     reconcileOccurrencesMutation.isPending ||
     materializeOccurrencesMutation.isPending;
 
@@ -285,6 +288,19 @@ const CreateBillV2 = () => {
               occurrenceId: editingOccurrence.id,
               patch: { dueAt, amountMinor },
             });
+            await reconcileNotificationsMutation.mutateAsync({
+              bill: {
+                ...editingBill,
+                name: name.trim(),
+                reminderOffsetsDays: reminderOffsets.map(Number),
+              },
+              occurrence: {
+                ...editingOccurrence,
+                dueAt,
+                amountMinor,
+                status: editingOccurrence.status,
+              },
+            });
           }
           if (scope && newRecurrence) {
             await reconcileOccurrencesMutation.mutateAsync({
@@ -321,10 +337,14 @@ const CreateBillV2 = () => {
             timezone,
             note: note.trim() || undefined,
           });
-          await createOccurrenceMutation.mutateAsync({
+          const newOccurrence = await createOccurrenceMutation.mutateAsync({
             billId: newBill.id,
             dueAt,
             amountMinor,
+          });
+          await reconcileNotificationsMutation.mutateAsync({
+            bill: { ...newBill, reminderOffsetsDays: reminderOffsets.map(Number) },
+            occurrence: newOccurrence,
           });
           if (newRecurrence) {
             await materializeOccurrencesMutation.mutateAsync(newBill);

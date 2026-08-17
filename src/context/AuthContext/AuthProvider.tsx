@@ -6,6 +6,7 @@ import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
+import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { FirebaseError } from "firebase/app";
 import {
@@ -113,6 +114,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             setActiveSpaceId(spaceId);
             materializeSpaceRecurrences(spaceId).catch((error) => {
               console.error("No se pudieron materializar las recurrencias del espacio:", error);
+            });
+            reconcileSpaceBillNotifications(spaceId).catch((error) => {
+              console.error(
+                "No se pudieron reconciliar las notificaciones de obligaciones:",
+                error
+              );
             });
           })
           .catch((error) => {

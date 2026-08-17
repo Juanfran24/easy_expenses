@@ -4,6 +4,7 @@ import { getBill } from "./billsRepository";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
+import { reconcileBillOccurrenceNotifications } from "../../../features/notifications/billOccurrenceNotifications";
 
 jest.mock("../../../database", () => ({ database: {} }));
 
@@ -20,6 +21,9 @@ jest.mock("./billsRepository", () => ({ getBill: jest.fn() }));
 jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
 jest.mock("./accountsRepository", () => ({ getAccount: jest.fn() }));
 jest.mock("./spaceCategoriesRepository", () => ({ getSpaceCategory: jest.fn() }));
+jest.mock("../../../features/notifications/billOccurrenceNotifications", () => ({
+  reconcileBillOccurrenceNotifications: jest.fn(),
+}));
 
 const mockedDoc = doc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
@@ -28,6 +32,7 @@ const mockedGetBill = getBill as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedGetAccount = getAccount as jest.Mock;
 const mockedGetSpaceCategory = getSpaceCategory as jest.Mock;
+const mockedReconcileNotifications = reconcileBillOccurrenceNotifications as jest.Mock;
 
 const SPACE_COP = { id: "space-1", baseCurrency: "COP" };
 const activeAccount = (id: string) => ({ id, currency: "COP", archivedAt: null });
@@ -92,10 +97,11 @@ beforeEach(() => {
   mockedDoc.mockReset().mockReturnValue({ __type: "doc" });
   mockedGetDoc.mockReset();
   mockedWriteBatch.mockReset();
-  mockedGetBill.mockReset();
+  mockedGetBill.mockReset().mockResolvedValue(billFixture());
   mockedGetSpace.mockReset();
   mockedGetAccount.mockReset();
   mockedGetSpaceCategory.mockReset();
+  mockedReconcileNotifications.mockReset().mockResolvedValue(undefined);
 });
 
 describe("payBillOccurrence", () => {
@@ -170,6 +176,40 @@ describe("payBillOccurrence", () => {
     });
 
     expect(batchCommit).toHaveBeenCalledTimes(1);
+    expect(mockedReconcileNotifications).toHaveBeenCalledWith(
+      "space-1",
+      expect.objectContaining({ id: "bill-1" }),
+      expect.objectContaining({
+        id: "occ-1",
+        status: "paid",
+        paidFromAccountId: "acc-1",
+        linkedTransactionId: "tx-new",
+      })
+    );
+  });
+
+  it("devuelve el pago confirmado aunque falle la cancelación de la notificación", async () => {
+    mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+    mockedDoc.mockReturnValue({ id: "tx-new" });
+    mockedWriteBatch.mockReturnValue({
+      set: jest.fn(),
+      update: jest.fn(),
+      commit: jest.fn().mockResolvedValue(undefined),
+    });
+    mockedReconcileNotifications.mockRejectedValue(new Error("native failure"));
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })
+    ).resolves.toEqual({ occurrenceId: "occ-1", transactionId: "tx-new" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo cancelar la notificación de la obligación pagada:",
+      expect.any(Error)
+    );
+    consoleErrorSpy.mockRestore();
   });
 
   it('sin cuenta prevista en el Bill, paga desde la cuenta "Sin asignar"', async () => {
@@ -265,6 +305,45 @@ describe("undoBillOccurrencePayment", () => {
     expect(occurrencePayload.linkedTransactionId).toBe("__deleteField__");
 
     expect(batchCommit).toHaveBeenCalledTimes(1);
+    expect(mockedReconcileNotifications).toHaveBeenCalledWith(
+      "space-1",
+      expect.objectContaining({ id: "bill-1" }),
+      expect.objectContaining({
+        id: "occ-1",
+        status: "scheduled",
+        paidAt: null,
+        paidFromAccountId: null,
+        linkedTransactionId: null,
+      })
+    );
+  });
+
+  it("devuelve el deshacer confirmado aunque falle la reprogramación de la notificación", async () => {
+    mockedGetDoc
+      .mockResolvedValueOnce(
+        occurrenceSnapshot({
+          status: "paid",
+          paidAt: new Date("2026-08-15"),
+          paidFromAccountId: "acc-1",
+          linkedTransactionId: "tx-1",
+        })
+      )
+      .mockResolvedValueOnce(transactionSnapshot());
+    mockedWriteBatch.mockReturnValue({
+      update: jest.fn(),
+      commit: jest.fn().mockResolvedValue(undefined),
+    });
+    mockedReconcileNotifications.mockRejectedValue(new Error("native failure"));
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1" })
+    ).resolves.toEqual({ occurrenceId: "occ-1", transactionId: "tx-1" });
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo reprogramar la notificación de la obligación:",
+      expect.any(Error)
+    );
+    consoleErrorSpy.mockRestore();
   });
 
   it("lanza si la transacción vinculada no existe (integridad de datos)", async () => {

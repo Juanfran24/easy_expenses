@@ -815,11 +815,11 @@ Criterios de aceptación:
 
 - [x] Implementar `RecurringRule` y ocurrencias idempotentes. (S-07.1)
 - [x] Materializar horizonte de 90 días. (S-07.1)
-- [ ] Instalar/configurar `expo-notifications` compatible con SDK objetivo.
-- [ ] Solicitar permiso en contexto, no al primer lanzamiento sin explicación.
-- [ ] Programar, reprogramar y cancelar alertas.
-- [ ] Guardar ids de notificación y reconciliar al abrir app.
-- [ ] Mostrar estado de permisos y ruta a ajustes.
+- [x] Instalar/configurar `expo-notifications` compatible con SDK objetivo. (S-07.3)
+- [x] Solicitar permiso en contexto, no al primer lanzamiento sin explicación. (S-07.3/U-07.1)
+- [x] Programar, reprogramar y cancelar alertas. (S-07.4)
+- [x] Guardar ids de notificación y reconciliar al abrir app. (S-07.4)
+- [x] Mostrar estado de permisos y ruta a ajustes. (S-07.3/U-07.1)
 
 Criterios de aceptación:
 

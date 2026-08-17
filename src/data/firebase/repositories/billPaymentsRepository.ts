@@ -17,6 +17,7 @@ import { getAccount } from "./accountsRepository";
 import { getBill } from "./billsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
+import { reconcileBillOccurrenceNotifications } from "../../../features/notifications/billOccurrenceNotifications";
 
 export interface PayBillOccurrenceInput {
   occurrenceId: string;
@@ -123,6 +124,16 @@ export const payBillOccurrence = async (
   });
   await batch.commit();
 
+  await reconcileBillOccurrenceNotifications(spaceId, bill, {
+    ...occurrence,
+    status: "paid",
+    paidAt,
+    paidFromAccountId: accountId,
+    linkedTransactionId: transactionRef.id,
+  }).catch((error) => {
+    console.error("No se pudo cancelar la notificación de la obligación pagada:", error);
+  });
+
   return { occurrenceId: occurrence.id, transactionId: transactionRef.id };
 };
 
@@ -169,6 +180,7 @@ export const undoBillOccurrencePayment = async (
   }
   const transaction = financeTransactionFromFirestore(transactionSnapshot);
   assertValidStatusTransition(transaction.status, "void");
+  const bill = await getBill(spaceId, occurrence.billId);
 
   const now = new Date();
   const batch = writeBatch(database);
@@ -181,6 +193,16 @@ export const undoBillOccurrencePayment = async (
     updatedAt: now,
   });
   await batch.commit();
+
+  await reconcileBillOccurrenceNotifications(spaceId, bill, {
+    ...occurrence,
+    status: "scheduled",
+    paidAt: null,
+    paidFromAccountId: null,
+    linkedTransactionId: null,
+  }).catch((error) => {
+    console.error("No se pudo reprogramar la notificación de la obligación:", error);
+  });
 
   return { occurrenceId: occurrence.id, transactionId: linkedTransactionId };
 };
