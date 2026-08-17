@@ -140,10 +140,13 @@ describe("assertValidRecurringOccurrenceStatusTransition", () => {
     expect(() => assertValidRecurringOccurrenceStatusTransition("skipped", "skipped")).not.toThrow();
   });
 
-  it("rechaza confirmed -> pending y confirmed -> skipped (S-07.2 decide si algún deshacer abre esto)", () => {
-    expect(() => assertValidRecurringOccurrenceStatusTransition("confirmed", "pending")).toThrow(
-      /No se puede cambiar el estado/
-    );
+  it("permite confirmed -> pending para deshacer una confirmación", () => {
+    expect(() =>
+      assertValidRecurringOccurrenceStatusTransition("confirmed", "pending")
+    ).not.toThrow();
+  });
+
+  it("rechaza confirmed -> skipped", () => {
     expect(() => assertValidRecurringOccurrenceStatusTransition("confirmed", "skipped")).toThrow(
       /No se puede cambiar el estado/
     );

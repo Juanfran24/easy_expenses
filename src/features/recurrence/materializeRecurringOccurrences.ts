@@ -1,11 +1,17 @@
 import { RecurringRule } from "../../models/RecurringRule";
 import { RecurringOccurrence } from "../../models/RecurringOccurrence";
+import { RecurrenceRule } from "../../models/Bill";
 import { dateKeyInTimeZone } from "../../utils";
 import {
   createRecurringOccurrenceWithId,
   listRecurringOccurrences,
+  updateRecurringOccurrence,
 } from "../../data/firebase/repositories/recurringOccurrencesRepository";
-import { buildRecurrenceOccurrenceId, computeRecurrenceOccurrenceDates } from "./recurrenceEngine";
+import {
+  buildRecurrenceOccurrenceId,
+  computeRecurrenceOccurrenceDates,
+  RecurrenceEditScope,
+} from "./recurrenceEngine";
 
 // Mismo horizonte que materializeBillOccurrences.ts — plan §8.4, una sola
 // regla para los dos consumidores del motor de recurrencia.
@@ -67,6 +73,67 @@ export const materializeRecurringOccurrences = async (
         occurredAt: candidate.occurredAt,
         amountMinor: candidate.amountMinor,
       })
+    )
+  );
+};
+
+export interface RecurringOccurrenceForReconciliation {
+  id: string;
+  occurredAt: Date;
+}
+
+// Mismo plan puro que planBillOccurrenceReconciliation, aplicado a
+// `RecurringOccurrence.occurredAt`.
+export const planRecurringOccurrenceReconciliation = (
+  rule: Pick<RecurringRule, "timezone">,
+  newRecurrence: RecurrenceRule,
+  pendingOccurrences: RecurringOccurrenceForReconciliation[],
+  params: { horizonEnd: Date; scope: RecurrenceEditScope }
+): RecurringOccurrenceForReconciliation[] => {
+  const newDates = computeRecurrenceOccurrenceDates(newRecurrence, {
+    timezone: rule.timezone,
+    horizonEnd: params.horizonEnd,
+  });
+  const newDateKeys = new Set(newDates.map((date) => dateKeyInTimeZone(date, rule.timezone)));
+
+  const sorted = [...pendingOccurrences].sort(
+    (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()
+  );
+  const candidates = params.scope === "alsoNext" ? sorted : sorted.slice(1);
+
+  return candidates.filter(
+    (occurrence) => !newDateKeys.has(dateKeyInTimeZone(occurrence.occurredAt, rule.timezone))
+  );
+};
+
+// Marca como `skipped` las pendientes obsoletas. No rematerializa: el caller
+// ejecuta materializeRecurringOccurrences después para rellenar la nueva
+// serie y puede excluir la ocurrencia que ya editó de forma explícita.
+export const reconcileRecurringOccurrencesOnEdit = async (
+  spaceId: string,
+  rule: Pick<RecurringRule, "id" | "timezone">,
+  params: {
+    newRecurrence: RecurrenceRule;
+    scope: RecurrenceEditScope;
+    excludeOccurrenceId?: string;
+    horizonDays?: number;
+  }
+): Promise<void> => {
+  const existing = await listRecurringOccurrences(spaceId, rule.id);
+  const pending = existing.filter(
+    (occurrence) =>
+      occurrence.status === "pending" && occurrence.id !== params.excludeOccurrenceId
+  );
+  const horizonEnd = new Date(
+    Date.now() + (params.horizonDays ?? RECURRENCE_HORIZON_DAYS) * 24 * 60 * 60 * 1000
+  );
+  const stale = planRecurringOccurrenceReconciliation(rule, params.newRecurrence, pending, {
+    horizonEnd,
+    scope: params.scope,
+  });
+  await Promise.all(
+    stale.map((occurrence) =>
+      updateRecurringOccurrence(spaceId, occurrence.id, { status: "skipped" })
     )
   );
 };

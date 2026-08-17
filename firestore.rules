@@ -44,8 +44,8 @@ rules_version = '2';
 // S-07.1 añade `spaces/{spaceId}/recurringRules` y
 // `spaces/{spaceId}/recurringOccurrences` (plan §8.4/§9/§10, PR-07): mismo
 // criterio "nace protegido" que bills/billOccurrences. `RecurringOccurrence`
-// solo abre "pending -> confirmed/skipped" (S-07.2 decide si "confirmed"
-// admite deshacer). `Bill.recurrence` (embebida, S-06.1) no gana reglas
+// abre "pending -> confirmed/skipped" y S-07.2 agrega el deshacer simétrico
+// "confirmed -> pending". `Bill.recurrence` (embebida, S-06.1) no gana reglas
 // nuevas aquí — ya viaja dentro de `billCreateValid`/`billUpdateValid`
 // como `data.recurrence is map`.
 service cloud.firestore {
@@ -761,14 +761,14 @@ service cloud.firestore {
       }
 
       // Plan §8.4: "no auto-publica dinero en v1." "pending -> confirmed" y
-      // "pending -> skipped" son los únicos arcos abiertos en esta sesión
-      // (mismo criterio que assertValidRecurringOccurrenceStatusTransition,
-      // features/recurrence/recurringRuleInvariants.ts) — a diferencia de
-      // BillOccurrence, no hay "confirmed -> pending" todavía: esa decisión
-      // de ciclo de vida (deshacer una confirmación) es S-07.2.
+      // "pending -> skipped" presentan pendientes sin auto-publicar dinero.
+      // S-07.2 abre además "confirmed -> pending", simétrico con
+      // BillOccurrence "paid -> scheduled": confirmar por error un ingreso
+      // o gasto recurrente requiere el mismo deshacer controlado.
       function isValidRecurringOccurrenceStatusTransition(current, next) {
         return current == next
-          || (current == 'pending' && (next == 'confirmed' || next == 'skipped'));
+          || (current == 'pending' && (next == 'confirmed' || next == 'skipped'))
+          || (current == 'confirmed' && next == 'pending');
       }
 
       function recurringOccurrenceUpdateValid() {

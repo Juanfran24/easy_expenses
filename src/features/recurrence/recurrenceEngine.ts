@@ -1,6 +1,8 @@
 import { RecurrenceRule } from "../../models/Bill";
 import { dateKeyInTimeZone } from "../../utils";
 
+export type RecurrenceEditScope = "onlyFuture" | "alsoNext";
+
 // Plan §8.4: "RecurringRule conserva una plantilla y genera ocurrencias
 // pendientes idempotentes... identificadores deterministas por regla y
 // fecha para no duplicar." Un solo motor puro, compartido por los dos

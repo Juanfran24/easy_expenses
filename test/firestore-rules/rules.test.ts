@@ -1191,9 +1191,9 @@ describe("spaces/{spaceId}/recurringRules", () => {
   });
 });
 
-// S-07.1 (plan §8.4): solo tres estados persistidos (pending/confirmed/
-// skipped); a diferencia de BillOccurrence, "confirmed" no tiene salida
-// todavía (S-07.2 decide si abre un deshacer).
+// S-07.1/S-07.2 (plan §8.4): solo tres estados persistidos (pending/
+// confirmed/skipped); confirmed puede volver a pending mediante el deshacer
+// controlado y skipped permanece terminal.
 describe("spaces/{spaceId}/recurringOccurrences", () => {
   test("el owner puede crear, leer y actualizar una ocurrencia; no puede borrarla", async () => {
     await seedSpaceWithOwner("space-1");
@@ -1253,7 +1253,7 @@ describe("spaces/{spaceId}/recurringOccurrences", () => {
     );
   });
 
-  test("una ocurrencia pendiente puede confirmarse u omitirse, pero ambas son terminales", async () => {
+  test("una ocurrencia pendiente puede confirmarse u omitirse; confirmed puede deshacerse", async () => {
     await seedSpaceWithOwner("space-1");
     await seedAsOwner("spaces/space-1/recurringOccurrences", "occ-skip", recurringOccurrenceDoc());
     const skipRef = doc(aliceDb(), "spaces", "space-1", "recurringOccurrences", "occ-skip");
@@ -1270,7 +1270,15 @@ describe("spaces/{spaceId}/recurringOccurrences", () => {
         updatedAt: new Date(),
       })
     );
-    await assertFails(updateDoc(confirmRef, { status: "pending", updatedAt: new Date() }));
+    await assertSucceeds(updateDoc(confirmRef, { status: "pending", updatedAt: new Date() }));
+    await assertSucceeds(
+      updateDoc(confirmRef, {
+        status: "pending",
+        confirmedAt: deleteField(),
+        linkedTransactionId: deleteField(),
+        updatedAt: new Date(),
+      })
+    );
   });
 
   test("no se puede vincular una segunda transacción a una ocurrencia ya confirmada", async () => {

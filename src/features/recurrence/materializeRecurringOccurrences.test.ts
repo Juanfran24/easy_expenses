@@ -2,23 +2,88 @@ import { RecurringRule } from "../../models/RecurringRule";
 import {
   materializeRecurringOccurrences,
   planRecurringOccurrenceMaterialization,
+  planRecurringOccurrenceReconciliation,
+  reconcileRecurringOccurrencesOnEdit,
 } from "./materializeRecurringOccurrences";
 import {
   createRecurringOccurrenceWithId,
   listRecurringOccurrences,
+  updateRecurringOccurrence,
 } from "../../data/firebase/repositories/recurringOccurrencesRepository";
 
 jest.mock("../../data/firebase/repositories/recurringOccurrencesRepository", () => ({
   createRecurringOccurrenceWithId: jest.fn(),
   listRecurringOccurrences: jest.fn(),
+  updateRecurringOccurrence: jest.fn(),
 }));
 
 const mockedListRecurringOccurrences = listRecurringOccurrences as jest.Mock;
 const mockedCreateRecurringOccurrenceWithId = createRecurringOccurrenceWithId as jest.Mock;
+const mockedUpdateRecurringOccurrence = updateRecurringOccurrence as jest.Mock;
 
 beforeEach(() => {
   mockedListRecurringOccurrences.mockReset();
   mockedCreateRecurringOccurrenceWithId.mockReset();
+  mockedUpdateRecurringOccurrence.mockReset();
+});
+
+describe("planRecurringOccurrenceReconciliation", () => {
+  const newRecurrence = {
+    frequency: "monthly" as const,
+    interval: 1,
+    dayOfMonth: 20,
+    startsAt: new Date("2026-01-20T15:00:00.000Z"),
+    endsAt: null,
+    count: null,
+  };
+  const pending = [
+    { id: "occ-nearest", occurredAt: new Date("2026-01-15T15:00:00.000Z") },
+    { id: "occ-stale", occurredAt: new Date("2026-02-15T15:00:00.000Z") },
+    { id: "occ-valid", occurredAt: new Date("2026-02-20T15:00:00.000Z") },
+  ];
+
+  it("onlyFuture conserva solo la ocurrencia más próxima", () => {
+    const stale = planRecurringOccurrenceReconciliation(ruleBase, newRecurrence, pending, {
+      horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
+      scope: "onlyFuture",
+    });
+
+    expect(stale).toEqual([pending[1]]);
+  });
+
+  it("alsoNext incluye la ocurrencia más próxima", () => {
+    const stale = planRecurringOccurrenceReconciliation(ruleBase, newRecurrence, pending, {
+      horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
+      scope: "alsoNext",
+    });
+
+    expect(stale).toEqual([pending[0], pending[1]]);
+  });
+
+  it("excluye la ocurrencia editada y solo marca skipped las pendientes obsoletas", async () => {
+    mockedListRecurringOccurrences.mockResolvedValue([
+      { ...pending[0], status: "pending" },
+      { ...pending[1], status: "pending" },
+      { id: "occ-confirmed", occurredAt: pending[2].occurredAt, status: "confirmed" },
+    ]);
+    mockedUpdateRecurringOccurrence.mockResolvedValue({ id: "occ-stale" });
+
+    await reconcileRecurringOccurrencesOnEdit(
+      "space-1",
+      { id: "rule-1", timezone: "America/Bogota" },
+      {
+        newRecurrence,
+        scope: "alsoNext",
+        excludeOccurrenceId: "occ-nearest",
+        horizonDays: 36_500,
+      }
+    );
+
+    expect(mockedUpdateRecurringOccurrence).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateRecurringOccurrence).toHaveBeenCalledWith("space-1", "occ-stale", {
+      status: "skipped",
+    });
+  });
 });
 
 const ruleBase = {
@@ -104,6 +169,33 @@ describe("materializeRecurringOccurrences", () => {
 
     expect(result).toEqual([]);
     expect(mockedListRecurringOccurrences).not.toHaveBeenCalled();
+  });
+
+  it("detener la regla no crea ni muta ocurrencias pending/confirmed existentes", async () => {
+    const persisted = [
+      { id: "occ-pending", status: "pending", occurredAt: new Date("2026-09-30") },
+      {
+        id: "occ-confirmed",
+        status: "confirmed",
+        occurredAt: new Date("2026-08-30"),
+        confirmedAt: new Date("2026-08-29"),
+        linkedTransactionId: "tx-1",
+      },
+    ];
+    const before = persisted.map((occurrence) => ({ ...occurrence }));
+    mockedListRecurringOccurrences.mockResolvedValue(persisted);
+
+    const result = await materializeRecurringOccurrences("space-1", {
+      ...recurringRule,
+      active: false,
+    });
+    const readBack = persisted.map((occurrence) => ({ ...occurrence }));
+
+    expect(result).toEqual([]);
+    expect(mockedCreateRecurringOccurrenceWithId).not.toHaveBeenCalled();
+    expect(mockedUpdateRecurringOccurrence).not.toHaveBeenCalled();
+    expect(readBack).toEqual(before);
+    expect(readBack[1]).toEqual(before[1]);
   });
 
   it("crea con createRecurringOccurrenceWithId solo las ocurrencias faltantes dentro del horizonte", async () => {

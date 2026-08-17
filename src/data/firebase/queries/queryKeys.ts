@@ -64,4 +64,7 @@ export const queryKeys = {
   billOccurrences: (spaceId: string) => ["space", spaceId, "billOccurrences"] as const,
   // U-05.3: reglas de ingreso/gasto recurrente bajo el espacio activo.
   recurringRules: (spaceId: string) => ["space", spaceId, "recurringRules"] as const,
+  // S-07.2: ocurrencias pendientes/confirmadas de las reglas recurrentes.
+  recurringOccurrences: (spaceId: string) =>
+    ["space", spaceId, "recurringOccurrences"] as const,
 };

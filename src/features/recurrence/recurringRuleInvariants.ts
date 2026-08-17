@@ -92,19 +92,17 @@ const VALID_RECURRING_OCCURRENCE_STATUS_TRANSITIONS: Record<
   RecurringOccurrenceStatus[]
 > = {
   pending: ["confirmed", "skipped"],
-  confirmed: [],
+  confirmed: ["pending"],
   skipped: [],
 };
 
 // Plan §8.4: "no auto-publica dinero en v1; presenta pendientes para
 // confirmar." Mismo criterio que assertValidBillOccurrenceStatusTransition
-// (billInvariants.ts), pero sin el arco "confirmed -> pending" que
-// BillOccurrence sí tiene ("paid -> scheduled", el deshacer con
-// confirmación): esa decisión de ciclo de vida es explícitamente S-07.2
-// (plan: "al editar una regla, preguntar si cambia solo futuras
-// ocurrencias..."), no de esta sesión — aquí ambos estados terminales
-// (confirmed/skipped) se dejan cerrados hasta que S-07.2 decida si abren
-// alguna transición de deshacer.
+// (billInvariants.ts). S-07.2 abre `confirmed -> pending`, simétrico con
+// `BillOccurrence.paid -> scheduled` (S-06.5): confirmar por error un
+// ingreso/gasto recurrente tiene el mismo riesgo que pagar por error una
+// obligación y no permitir deshacerlo sería una asimetría injustificada.
+// `skipped` permanece terminal.
 export const assertValidRecurringOccurrenceStatusTransition = (
   current: RecurringOccurrenceStatus,
   next: RecurringOccurrenceStatus

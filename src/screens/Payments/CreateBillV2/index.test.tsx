@@ -30,6 +30,7 @@ import {
   updateBillOccurrence,
 } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
 import CreateBillV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -79,6 +80,10 @@ jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
   payBillOccurrence: jest.fn(),
   undoBillOccurrencePayment: jest.fn(),
 }));
+jest.mock("@/src/features/recurrence/materializeBillOccurrences", () => ({
+  ...jest.requireActual("@/src/features/recurrence/materializeBillOccurrences"),
+  reconcileBillOccurrencesOnEdit: jest.fn(),
+}));
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
@@ -98,6 +103,7 @@ const mockedCreateBillOccurrence = createBillOccurrence as jest.Mock;
 const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
+const mockedReconcileBillOccurrencesOnEdit = reconcileBillOccurrencesOnEdit as jest.Mock;
 
 const SPACE_ID = "space-1";
 const TZ = "America/Bogota";
@@ -192,6 +198,7 @@ beforeEach(() => {
   mockedUpdateBill.mockReset();
   mockedCreateBillOccurrence.mockReset();
   mockedUpdateBillOccurrence.mockReset();
+  mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue(undefined);
   mockNavigation.goBack.mockReset();
 });
 
@@ -455,6 +462,134 @@ describe("CreateBillV2 — edición", () => {
 
     expect(inputByLabel(tree, "Monto").props.disabled).toBe(true);
     act(() => tree.unmount());
+  });
+
+  describe("alcance de edición de recurrencia", () => {
+    const recurringBill = makeBill({
+      recurrence: {
+        frequency: "monthly",
+        interval: 1,
+        dayOfMonth: 20,
+        startsAt: new Date("2026-08-20T17:00:00.000Z"),
+        endsAt: null,
+        count: null,
+      },
+    });
+
+    beforeEach(() => {
+      mockRouteParams = routeParamsFor(recurringBill, makeOccurrence());
+      mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
+      mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
+    });
+
+    it("sin cambio de patrón guarda sin preguntar ni reconciliar", async () => {
+      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+
+      await act(async () => {
+        buttonByTitle(tree, "Guardar cambios").props.onPress();
+      });
+
+      expect(
+        alertSpy.mock.calls.some(([title]) => title === "¿Cómo aplicar el cambio?")
+      ).toBe(false);
+      expect(mockedReconcileBillOccurrencesOnEdit).not.toHaveBeenCalled();
+      alertSpy.mockRestore();
+      act(() => tree.unmount());
+    });
+
+    it("al cambiar el patrón, Solo futuras reconcilia con onlyFuture", async () => {
+      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => inputByLabel(tree, "Día del mes").props.onChangeText("25"));
+
+      await act(async () => {
+        buttonByTitle(tree, "Guardar cambios").props.onPress();
+      });
+
+      const scopeAlert = alertSpy.mock.calls.find(
+        ([title]) => title === "¿Cómo aplicar el cambio?"
+      );
+      expect(scopeAlert?.[1]).toBe(
+        "La obligación ya tiene ocurrencias futuras generadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?"
+      );
+      expect(scopeAlert?.[2]?.map((button) => button.text)).toEqual([
+        "Cancelar",
+        "Solo futuras",
+        "También la próxima",
+      ]);
+
+      await act(async () => {
+        scopeAlert?.[2]?.[1].onPress?.();
+        await Promise.resolve();
+      });
+      await settle();
+
+      expect(mockedReconcileBillOccurrencesOnEdit).toHaveBeenCalledWith(
+        SPACE_ID,
+        expect.objectContaining({ id: "bill-1", timezone: TZ }),
+        expect.objectContaining({
+          newRecurrence: expect.objectContaining({ dayOfMonth: 25 }),
+          scope: "onlyFuture",
+          excludeOccurrenceId: "occ-1",
+        })
+      );
+      alertSpy.mockRestore();
+      act(() => tree.unmount());
+    });
+
+    it("al cambiar el patrón, También la próxima reconcilia con alsoNext", async () => {
+      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => inputByLabel(tree, "Día del mes").props.onChangeText("25"));
+
+      await act(async () => {
+        buttonByTitle(tree, "Guardar cambios").props.onPress();
+      });
+      const scopeAlert = alertSpy.mock.calls.find(
+        ([title]) => title === "¿Cómo aplicar el cambio?"
+      );
+
+      await act(async () => {
+        scopeAlert?.[2]?.[2].onPress?.();
+        await Promise.resolve();
+      });
+      await settle();
+
+      expect(mockedReconcileBillOccurrencesOnEdit).toHaveBeenCalledWith(
+        SPACE_ID,
+        expect.objectContaining({ id: "bill-1", timezone: TZ }),
+        expect.objectContaining({ scope: "alsoNext", excludeOccurrenceId: "occ-1" })
+      );
+      alertSpy.mockRestore();
+      act(() => tree.unmount());
+    });
+
+    it("desactivar la recurrencia guarda sin mostrar el Alert de alcance", async () => {
+      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => {
+        tree.root
+          .findAllByType(AppRadio)
+          .find((radio) => radio.props.label === "Repetición")!
+          .props.onValueChange("");
+      });
+
+      await act(async () => {
+        buttonByTitle(tree, "Guardar cambios").props.onPress();
+      });
+
+      expect(
+        alertSpy.mock.calls.some(([title]) => title === "¿Cómo aplicar el cambio?")
+      ).toBe(false);
+      expect(mockedReconcileBillOccurrencesOnEdit).not.toHaveBeenCalled();
+      alertSpy.mockRestore();
+      act(() => tree.unmount());
+    });
   });
 });
 

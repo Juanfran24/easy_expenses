@@ -23,6 +23,8 @@ import {
   useUpdateBill,
   useUpdateBillOccurrence,
 } from "@/src/features/bills";
+import { useReconcileBillOccurrencesOnEdit } from "@/src/features/bills/hooks/useReconcileBillOccurrencesOnEdit";
+import { RecurrenceEditScope } from "@/src/features/recurrence/recurrenceEngine";
 import { deserializeBill, RecurrenceRule } from "@/src/models/Bill";
 import { deserializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { useStore } from "@/src/store";
@@ -120,6 +122,7 @@ const CreateBillV2 = () => {
   const createOccurrenceMutation = useCreateBillOccurrence();
   const updateOccurrenceMutation = useUpdateBillOccurrence();
   const materializeOccurrencesMutation = useMaterializeBillOccurrences();
+  const reconcileOccurrencesMutation = useReconcileBillOccurrencesOnEdit(editingBill);
 
   const recurrence = editingBill?.recurrence ?? null;
 
@@ -181,6 +184,7 @@ const CreateBillV2 = () => {
     updateBillMutation.isPending ||
     createOccurrenceMutation.isPending ||
     updateOccurrenceMutation.isPending ||
+    reconcileOccurrencesMutation.isPending ||
     materializeOccurrencesMutation.isPending;
 
   const handleSave = async () => {
@@ -234,71 +238,106 @@ const CreateBillV2 = () => {
             count: endType === "count" ? count : null,
           };
 
-    try {
-      if (isEditing && editingBill && editingOccurrence) {
-        await updateBillMutation.mutateAsync({
-          billId: editingBill.id,
-          patch: {
+    const proceedSave = async (scope?: RecurrenceEditScope) => {
+      try {
+        if (isEditing && editingBill && editingOccurrence) {
+          await updateBillMutation.mutateAsync({
+            billId: editingBill.id,
+            patch: {
+              name: name.trim(),
+              defaultAmountMinor: amountMinor,
+              categoryId,
+              defaultAccountId: accountId || null,
+              recurrence: newRecurrence,
+              reminderOffsetsDays: reminderOffsets.map(Number),
+              note: note.trim() || undefined,
+            },
+          });
+          if (!isOccurrenceLocked) {
+            await updateOccurrenceMutation.mutateAsync({
+              occurrenceId: editingOccurrence.id,
+              patch: { dueAt, amountMinor },
+            });
+          }
+          if (scope && newRecurrence) {
+            await reconcileOccurrencesMutation.mutateAsync({
+              newRecurrence,
+              scope,
+              excludeOccurrenceId: editingOccurrence.id,
+            });
+          }
+          // S-07.1 (plan §8.4): "materializa... al crear/editar." Tras
+          // reconciliar, rellena los huecos de la serie nueva dentro del
+          // horizonte de 90 días.
+          if (newRecurrence) {
+            await materializeOccurrencesMutation.mutateAsync({
+              ...editingBill,
+              name: name.trim(),
+              defaultAmountMinor: amountMinor,
+              categoryId,
+              defaultAccountId: accountId || null,
+              recurrence: newRecurrence,
+              reminderOffsetsDays: reminderOffsets.map(Number),
+              note: note.trim() || undefined,
+            });
+          }
+          Alert.alert("Éxito", "Obligación actualizada correctamente.");
+        } else {
+          const newBill = await createBillMutation.mutateAsync({
             name: name.trim(),
             defaultAmountMinor: amountMinor,
+            currency,
             categoryId,
             defaultAccountId: accountId || null,
             recurrence: newRecurrence,
             reminderOffsetsDays: reminderOffsets.map(Number),
-            note: note.trim() || undefined,
-          },
-        });
-        if (!isOccurrenceLocked) {
-          await updateOccurrenceMutation.mutateAsync({
-            occurrenceId: editingOccurrence.id,
-            patch: { dueAt, amountMinor },
-          });
-        }
-        // S-07.1 (plan §8.4): "materializa... al crear/editar." La
-        // ocurrencia editada arriba ya cubre la fecha vigente; esto solo
-        // agrega las que falten dentro del horizonte de 90 días — nunca
-        // toca ocurrencias ya materializadas (features/recurrence/
-        // materializeBillOccurrences.ts).
-        if (newRecurrence) {
-          await materializeOccurrencesMutation.mutateAsync({
-            ...editingBill,
-            name: name.trim(),
-            defaultAmountMinor: amountMinor,
-            categoryId,
-            defaultAccountId: accountId || null,
-            recurrence: newRecurrence,
-            reminderOffsetsDays: reminderOffsets.map(Number),
+            timezone,
             note: note.trim() || undefined,
           });
+          await createOccurrenceMutation.mutateAsync({
+            billId: newBill.id,
+            dueAt,
+            amountMinor,
+          });
+          if (newRecurrence) {
+            await materializeOccurrencesMutation.mutateAsync(newBill);
+          }
+          Alert.alert("Éxito", "Obligación creada correctamente.");
         }
-        Alert.alert("Éxito", "Obligación actualizada correctamente.");
-      } else {
-        const newBill = await createBillMutation.mutateAsync({
-          name: name.trim(),
-          defaultAmountMinor: amountMinor,
-          currency,
-          categoryId,
-          defaultAccountId: accountId || null,
-          recurrence: newRecurrence,
-          reminderOffsetsDays: reminderOffsets.map(Number),
-          timezone,
-          note: note.trim() || undefined,
-        });
-        await createOccurrenceMutation.mutateAsync({
-          billId: newBill.id,
-          dueAt,
-          amountMinor,
-        });
-        if (newRecurrence) {
-          await materializeOccurrencesMutation.mutateAsync(newBill);
-        }
-        Alert.alert("Éxito", "Obligación creada correctamente.");
+        navigation.goBack();
+      } catch (error) {
+        console.error("Error al guardar la obligación:", error);
+        Alert.alert("Error", "No se pudo guardar la obligación. Inténtalo de nuevo.");
       }
-      navigation.goBack();
-    } catch (error) {
-      console.error("Error al guardar la obligación:", error);
-      Alert.alert("Error", "No se pudo guardar la obligación. Inténtalo de nuevo.");
+    };
+
+    const previousRecurrence = editingBill?.recurrence;
+    const recurrencePatternChanged =
+      isEditing &&
+      previousRecurrence !== null &&
+      previousRecurrence !== undefined &&
+      newRecurrence !== null &&
+      (previousRecurrence.frequency !== newRecurrence.frequency ||
+        previousRecurrence.interval !== newRecurrence.interval ||
+        previousRecurrence.weekday !== newRecurrence.weekday ||
+        previousRecurrence.dayOfMonth !== newRecurrence.dayOfMonth ||
+        previousRecurrence.endsAt?.getTime() !== newRecurrence.endsAt?.getTime() ||
+        previousRecurrence.count !== newRecurrence.count);
+
+    if (recurrencePatternChanged) {
+      Alert.alert(
+        "¿Cómo aplicar el cambio?",
+        "La obligación ya tiene ocurrencias futuras generadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?",
+        [
+          { text: "Cancelar", style: "cancel" },
+          { text: "Solo futuras", onPress: () => void proceedSave("onlyFuture") },
+          { text: "También la próxima", onPress: () => void proceedSave("alsoNext") },
+        ]
+      );
+      return;
     }
+
+    await proceedSave();
   };
 
   if (hasBlockingError) {

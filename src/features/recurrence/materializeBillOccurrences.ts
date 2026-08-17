@@ -1,11 +1,16 @@
-import { Bill } from "../../models/Bill";
+import { Bill, RecurrenceRule } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
 import { dateKeyInTimeZone } from "../../utils";
 import {
   createBillOccurrenceWithId,
   listBillOccurrences,
+  updateBillOccurrence,
 } from "../../data/firebase/repositories/billOccurrencesRepository";
-import { buildRecurrenceOccurrenceId, computeRecurrenceOccurrenceDates } from "./recurrenceEngine";
+import {
+  buildRecurrenceOccurrenceId,
+  computeRecurrenceOccurrenceDates,
+  RecurrenceEditScope,
+} from "./recurrenceEngine";
 
 // Plan §8.4: "materialización de un horizonte de 90 días al crear/editar y
 // al abrir la app."
@@ -82,6 +87,67 @@ export const materializeBillOccurrences = async (
         dueAt: candidate.dueAt,
         amountMinor: candidate.amountMinor,
       })
+    )
+  );
+};
+
+export interface BillOccurrenceForReconciliation {
+  id: string;
+  dueAt: Date;
+}
+
+// Decide qué ocurrencias programadas ya no pertenecen a la nueva serie.
+// `onlyFuture` conserva literalmente la próxima ocurrencia restante y
+// reconcilia desde la siguiente; `alsoNext` incluye también esa primera.
+export const planBillOccurrenceReconciliation = (
+  bill: Pick<Bill, "timezone">,
+  newRecurrence: RecurrenceRule,
+  scheduledOccurrences: BillOccurrenceForReconciliation[],
+  params: { horizonEnd: Date; scope: RecurrenceEditScope }
+): BillOccurrenceForReconciliation[] => {
+  const newDates = computeRecurrenceOccurrenceDates(newRecurrence, {
+    timezone: bill.timezone,
+    horizonEnd: params.horizonEnd,
+  });
+  const newDateKeys = new Set(newDates.map((date) => dateKeyInTimeZone(date, bill.timezone)));
+
+  const sorted = [...scheduledOccurrences].sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+  const candidates = params.scope === "alsoNext" ? sorted : sorted.slice(1);
+
+  return candidates.filter(
+    (occurrence) => !newDateKeys.has(dateKeyInTimeZone(occurrence.dueAt, bill.timezone))
+  );
+};
+
+// Orquesta la reconciliación sin rematerializar: el caller mantiene el
+// control de cuándo rellenar los huecos después de marcar como `skipped`
+// las ocurrencias obsoletas. La ocurrencia editada directamente por el
+// caller se excluye siempre, antes de aplicar el alcance elegido.
+export const reconcileBillOccurrencesOnEdit = async (
+  spaceId: string,
+  bill: Pick<Bill, "id" | "timezone">,
+  params: {
+    newRecurrence: RecurrenceRule;
+    scope: RecurrenceEditScope;
+    excludeOccurrenceId?: string;
+    horizonDays?: number;
+  }
+): Promise<void> => {
+  const existing = await listBillOccurrences(spaceId, bill.id);
+  const scheduled = existing.filter(
+    (occurrence) =>
+      occurrence.status === "scheduled" && occurrence.id !== params.excludeOccurrenceId
+  );
+  const horizonEnd = new Date(
+    Date.now() + (params.horizonDays ?? RECURRENCE_HORIZON_DAYS) * 24 * 60 * 60 * 1000
+  );
+  const stale = planBillOccurrenceReconciliation(bill, params.newRecurrence, scheduled, {
+    horizonEnd,
+    scope: params.scope,
+  });
+  await Promise.all(
+    stale.map((occurrence) =>
+      updateBillOccurrence(spaceId, occurrence.id, { status: "skipped" })
     )
   );
 };

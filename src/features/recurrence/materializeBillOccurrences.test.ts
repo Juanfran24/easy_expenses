@@ -2,23 +2,88 @@ import { Bill } from "../../models/Bill";
 import {
   materializeBillOccurrences,
   planBillOccurrenceMaterialization,
+  planBillOccurrenceReconciliation,
+  reconcileBillOccurrencesOnEdit,
 } from "./materializeBillOccurrences";
 import {
   createBillOccurrenceWithId,
   listBillOccurrences,
+  updateBillOccurrence,
 } from "../../data/firebase/repositories/billOccurrencesRepository";
 
 jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
   createBillOccurrenceWithId: jest.fn(),
   listBillOccurrences: jest.fn(),
+  updateBillOccurrence: jest.fn(),
 }));
 
 const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
 const mockedCreateBillOccurrenceWithId = createBillOccurrenceWithId as jest.Mock;
+const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
 
 beforeEach(() => {
   mockedListBillOccurrences.mockReset();
   mockedCreateBillOccurrenceWithId.mockReset();
+  mockedUpdateBillOccurrence.mockReset();
+});
+
+describe("planBillOccurrenceReconciliation", () => {
+  const newRecurrence = {
+    frequency: "monthly" as const,
+    interval: 1,
+    dayOfMonth: 20,
+    startsAt: new Date("2026-01-20T15:00:00.000Z"),
+    endsAt: null,
+    count: null,
+  };
+  const scheduled = [
+    { id: "occ-nearest", dueAt: new Date("2026-01-15T15:00:00.000Z") },
+    { id: "occ-stale", dueAt: new Date("2026-02-15T15:00:00.000Z") },
+    { id: "occ-valid", dueAt: new Date("2026-02-20T15:00:00.000Z") },
+  ];
+
+  it("onlyFuture conserva solo la ocurrencia más próxima y cancela las posteriores obsoletas", () => {
+    const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, scheduled, {
+      horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
+      scope: "onlyFuture",
+    });
+
+    expect(stale).toEqual([scheduled[1]]);
+  });
+
+  it("alsoNext incluye la ocurrencia más próxima en la reconciliación", () => {
+    const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, scheduled, {
+      horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
+      scope: "alsoNext",
+    });
+
+    expect(stale).toEqual([scheduled[0], scheduled[1]]);
+  });
+
+  it("excluye la ocurrencia editada y solo marca skipped las programadas obsoletas", async () => {
+    mockedListBillOccurrences.mockResolvedValue([
+      { ...scheduled[0], status: "scheduled" },
+      { ...scheduled[1], status: "scheduled" },
+      { id: "occ-paid", dueAt: scheduled[2].dueAt, status: "paid" },
+    ]);
+    mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-stale" });
+
+    await reconcileBillOccurrencesOnEdit(
+      "space-1",
+      { id: "bill-1", timezone: "America/Bogota" },
+      {
+        newRecurrence,
+        scope: "alsoNext",
+        excludeOccurrenceId: "occ-nearest",
+        horizonDays: 36_500,
+      }
+    );
+
+    expect(mockedUpdateBillOccurrence).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateBillOccurrence).toHaveBeenCalledWith("space-1", "occ-stale", {
+      status: "skipped",
+    });
+  });
 });
 
 const billBase = {
@@ -146,6 +211,33 @@ describe("materializeBillOccurrences", () => {
 
     expect(result).toEqual([]);
     expect(mockedListBillOccurrences).not.toHaveBeenCalled();
+  });
+
+  it("detener la obligación no crea ni muta ocurrencias scheduled/paid existentes", async () => {
+    const persisted = [
+      { id: "occ-scheduled", status: "scheduled", dueAt: new Date("2026-09-15") },
+      {
+        id: "occ-paid",
+        status: "paid",
+        dueAt: new Date("2026-08-15"),
+        paidAt: new Date("2026-08-14"),
+        linkedTransactionId: "tx-1",
+      },
+    ];
+    const before = persisted.map((occurrence) => ({ ...occurrence }));
+    mockedListBillOccurrences.mockResolvedValue(persisted);
+
+    const result = await materializeBillOccurrences("space-1", {
+      ...recurringBill,
+      active: false,
+    });
+    const readBack = persisted.map((occurrence) => ({ ...occurrence }));
+
+    expect(result).toEqual([]);
+    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+    expect(mockedUpdateBillOccurrence).not.toHaveBeenCalled();
+    expect(readBack).toEqual(before);
+    expect(readBack[1]).toEqual(before[1]);
   });
 
   it("crea con createBillOccurrenceWithId solo las ocurrencias faltantes dentro del horizonte", async () => {
