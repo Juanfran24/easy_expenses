@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { FilterChip } from "@/src/components/FilterChip";
+import colors from "@/src/constants/colors";
 import { useDataVersion } from "@/src/features/migration/hooks/useDataVersion";
 import PaymentsV1 from "./index";
 import BillsListV2 from "./BillsListV2";
@@ -24,10 +25,16 @@ const PaymentsGate = () => {
   if (dataVersion !== "v2") return <PaymentsV1 />;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: colors.backgrounds.base }}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        // Sin esto, un ScrollView horizontal sin altura explícita puede
+        // absorber una porción del flex vertical disponible en Android
+        // (medido en vivo: 1053px en vez de los ~90px de una fila de
+        // chips real) — flexGrow:0 fuerza que solo ocupe el alto de su
+        // contenido, dejando el resto para BillsListV2/BudgetsList.
+        style={{ flexGrow: 0 }}
         contentContainerStyle={{ flexDirection: "row", gap: 8, padding: 16 }}
       >
         {SEGMENTS.map((option) => (
