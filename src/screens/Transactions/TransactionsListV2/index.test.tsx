@@ -453,6 +453,79 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     act(() => tree.unmount());
   });
 
+  // Anexo §8.4/ficha U-05.5: "habilitar búsqueda si hay más de doce
+  // opciones" — con solo dos cuentas (existingAccounts) el sheet de
+  // "Cuenta" no debe mostrar buscador.
+  it("el sheet de cuenta no muestra buscador con doce opciones o menos", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    await openFilterSheet(tree, "filter-chip-account");
+    await settle();
+
+    expect(
+      tree.root.findAllByType(TextInput).some((i) => i.props.accessibilityLabel === "Buscar cuenta")
+    ).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it("el sheet de cuenta muestra buscador y filtra opciones con más de doce cuentas", async () => {
+    const manyAccounts = Array.from({ length: 13 }, (_, i) =>
+      makeAccount({ id: `acc-many-${i}`, name: `Cuenta ${i}` })
+    );
+    mockedListAccounts.mockResolvedValue(manyAccounts);
+    const tree = await renderScreen();
+    await settle();
+
+    await openFilterSheet(tree, "filter-chip-account");
+    await settle();
+
+    const searchInput = tree.root
+      .findAllByType(TextInput)
+      .find((i) => i.props.accessibilityLabel === "Buscar cuenta")!;
+    expect(searchInput).toBeDefined();
+
+    act(() => {
+      searchInput.props.onChangeText("Cuenta 7");
+    });
+    await settle();
+
+    expect(
+      tree.root.findAllByType(PressableType).some((n) => n.props.accessibilityLabel === "Cuenta 7")
+    ).toBe(true);
+    expect(
+      tree.root.findAllByType(PressableType).some((n) => n.props.accessibilityLabel === "Cuenta 0")
+    ).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it("buscar dentro del sheet sin coincidencias muestra un mensaje comprensible, no una lista vacía muda", async () => {
+    const manyAccounts = Array.from({ length: 13 }, (_, i) =>
+      makeAccount({ id: `acc-many-${i}`, name: `Cuenta ${i}` })
+    );
+    mockedListAccounts.mockResolvedValue(manyAccounts);
+    const tree = await renderScreen();
+    await settle();
+
+    await openFilterSheet(tree, "filter-chip-account");
+    await settle();
+
+    const searchInput = tree.root
+      .findAllByType(TextInput)
+      .find((i) => i.props.accessibilityLabel === "Buscar cuenta")!;
+    act(() => {
+      searchInput.props.onChangeText("xyz-inexistente");
+    });
+    await settle();
+
+    expect(
+      tree.root
+        .findAllByType(Text)
+        .some((t) => t.props.children === 'No se encontraron resultados para "xyz-inexistente".')
+    ).toBe(true);
+    act(() => tree.unmount());
+  });
+
   it("onEndReached pide la siguiente página con el cursor devuelto", async () => {
     const cursor = { occurredAt: new Date("2026-07-01"), id: "tx-20" };
     mockedListTransactionsPage.mockResolvedValueOnce({

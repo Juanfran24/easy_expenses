@@ -606,10 +606,39 @@ Siguiente sesión: **U-05.4 — Detalle de movimiento** (`M`, se ejecuta junto a
 
 Siguiente sesión: **U-05.5 — Filtros en bottom sheet** (`M`) cierra el bloque de Movimientos (PR-05) del track UI, o continuar la otra rama disponible desde S-07.1, **S-07.2 — Ciclo de vida de las reglas** (PR-07) — ambas válidas, sin dependencia entre sí.
 
-### U-05.5 — Filtros en bottom sheet 🎨 · `M`
+### U-05.5 — Filtros en bottom sheet 🎨 · `M` (ejecutada 2026-08-16)
 - **Entrada**: conservar el patrón de bottom sheet del Figma para el filtro de categorías, añadiendo contador de filtros activos, acción "Limpiar", un único modelo de aplicación (al confirmar **o** inmediato, nunca ambos mezclados) y búsqueda cuando haya más de doce opciones; retirar el popover flotante para listas largas; `FilterChip` con estado seleccionado, contador y acción de limpiar.
 - **Salida**: filtros usables con muchas categorías y muchas cuentas.
 - **Cierre**: el filtro persiste solo dentro de su espacio y periodo; abrir el sheet con cero resultados posibles sigue siendo comprensible.
+
+**Hallazgo antes de escribir código**: al inspeccionar [TransactionsListV2/index.tsx](../src/screens/Transactions/TransactionsListV2/index.tsx) contra esta ficha, los seis puntos de la entrada ya estaban construidos — U-05.2 (2026-08-16, misma fecha, sesión previa) los implementó de facto al construir `FilterSheetChip` aunque su propio brief no citaba esta ficha explícitamente: contador de filtros activos + "Limpiar (N)" (`activeFilterCount`/`clearFilters`), aplicación siempre inmediata (nunca "confirmar", un único modelo en las cuatro instancias), `SEARCH_THRESHOLD = 12` con buscador condicional (`searchable = options.length > SEARCH_THRESHOLD`), `BottomSheet` (`Modal` propio) en vez de cualquier popover flotante, y `FilterChip` con `selected`/`count`/`onClear` como primitiva compartida (ya usada también en `Configuration/Accounts`). No se reescribió nada: no hay una segunda "F" pendiente por reescribir, y el plan §4 pide acotar el cambio a lo que la sesión realmente necesita, no reabrir código que ya cumple.
+
+Lo único que faltaba era **cobertura de prueba** del umbral de doce opciones y del mensaje de "sin resultados" dentro del sheet — el criterio de cierre "abrir el sheet con cero resultados posibles sigue siendo comprensible" no tenía ningún test que lo verificara, así que no había evidencia automatizada de que el mecanismo funcionara de verdad. Se optó por no delegar a Codex (ofrecido por el usuario al abrir la sesión): con la implementación ya completa, el trabajo real era escribir tres pruebas puntuales sobre fixtures y helpers ya existentes en el archivo de test — delegar un cambio de este tamaño habría costado más en verificación del diff que escribirlo directamente.
+
+**Acciones realizadas**:
+
+1. **`el sheet de cuenta no muestra buscador con doce opciones o menos`**: con las dos cuentas fixture de siempre (`existingAccounts`), abre el sheet de "Cuenta" y confirma que no existe ningún `TextInput` con `accessibilityLabel="Buscar cuenta"`.
+2. **`el sheet de cuenta muestra buscador y filtra opciones con más de doce cuentas`**: mockea `listAccounts` con 13 cuentas (`Cuenta 0`…`Cuenta 12`), confirma que el buscador aparece, escribe "Cuenta 7" y verifica que solo la opción coincidente sigue accesible por `accessibilityLabel` (no "Cuenta 0").
+3. **`buscar dentro del sheet sin coincidencias muestra un mensaje comprensible, no una lista vacía muda`**: mismas 13 cuentas, escribe una búsqueda sin coincidencias y confirma el texto exacto `No se encontraron resultados para "xyz-inexistente".` — cierra el criterio de "cero resultados posibles sigue siendo comprensible" con una prueba real en vez de solo lectura del código.
+
+Las tres pruebas pasaron sin tocar ningún archivo de implementación, confirmando que el mecanismo de `FilterSheetChip` (compartido entre Periodo/Cuenta/Categoría/Estado) ya satisfacía la ficha.
+
+**Resultados de validación**:
+
+1. `npx tsc --noEmit` → **0 errores**.
+2. `npm run lint:ci` (`--max-warnings=0`) → **0 errores, 0 warnings**.
+3. `npm run test:ci` → verde, **123 suites / 917 pruebas** (914 previas de U-05.4 + 3 nuevas de esta ficha, todas en `TransactionsListV2/index.test.tsx`, que pasó a 18 casos).
+4. `npm run test:rules` → no ejecutado, fuera de alcance explícito (esta sesión no toca `firestore.rules`).
+5. `npx expo export --platform android` → bundle **sin errores**, 6.6 MB (sin módulos nuevos: solo se agregaron casos de prueba, ningún archivo de producto).
+
+**Riesgos y pendientes**:
+
+1. **Sin evidencia visual de dispositivo/emulador real (anexo §12.3)**: no aplica — esta sesión no modificó ningún archivo de producto (`src/screens`, `src/components`, `src/features`), solo `TransactionsListV2/index.test.tsx`. No hay ninguna pantalla nueva ni comportamiento visual distinto que capturar; las capturas de U-05.2 (2026-08-16, mismo día) ya cubren esta misma pantalla con los mismos filtros.
+2. **"Miembro" sigue sin chip** (riesgo heredado de U-05.2, punto 10 de esa ficha): sigue bloqueado por PR-11 (Espacios familiares), sin cambios aquí.
+3. **`spaces/{spaceId}/transactions` sigue sin cutover real para el resto de usuarios** (riesgo arrastrado desde S-05.2): esta sesión no cambia ese estado.
+4. **Umbral de doce probado solo en el filtro de "Cuenta"**, no en "Categoría"/"Periodo"/"Estado": los cuatro sheets comparten el mismo componente genérico `FilterSheetChip` (mismo archivo, misma lógica, sin ninguna rama por tipo de filtro), así que un test por instancia habría sido redundante — mismo criterio que U-05.2 ya documentó para no crear cuatro variantes del componente.
+
+Con esta ficha se cierra el bloque de Movimientos completo (PR-05 del track UI: U-05.1…U-05.5, todas ejecutadas). Siguiente sesión: **S-07.2 — Ciclo de vida de las reglas** (`M`, PR-07) es la siguiente ficha no ejecutada en orden dentro de su bloque (S-07.1 ya cerrada 2026-08-15); la contraparte visual de ese bloque, **U-07.1 — Permisos y recordatorios**, se ejecuta junto a **S-07.3**, que depende de que S-07.2 exista primero (el ciclo de vida de la regla es la base sobre la que S-07.3 programa permisos/recordatorios) — no hay ninguna ficha UI suelta lista para ejecutarse antes que S-07.2.
 
 ## PR-06 · Plan y obligaciones
 
