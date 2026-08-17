@@ -734,6 +734,48 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      function budgetCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['periodKey', 'scope', 'categoryId', 'limitMinor', 'currency', 'repeatsMonthly',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['periodKey', 'scope', 'limitMinor', 'currency', 'repeatsMonthly',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.periodKey is string && data.periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && data.scope in ['total', 'category']
+          && (data.scope == 'total'
+              ? !('categoryId' in keys)
+              : (data.categoryId is string && data.categoryId.size() > 0))
+          && data.limitMinor is int && data.limitMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.repeatsMonthly is bool
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function budgetUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['limitMinor', 'repeatsMonthly', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('limitMinor' in changed) || (data.limitMinor is int && data.limitMinor > 0))
+          && (!('repeatsMonthly' in changed) || data.repeatsMonthly is bool);
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && budgetCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && budgetUpdateValid();
+        allow delete: if false;
+      }
+
       // ---- spaces/{spaceId}/recurringOccurrences (S-07.1, plan §8.4/§9) -
       // recurringOccurrencesRepository.ts: createRecurringOccurrence(WithId)
       // siempre crea con status "pending" (plan §8.4: "no auto-publica

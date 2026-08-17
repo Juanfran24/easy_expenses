@@ -46,6 +46,9 @@ export const dateKeyInTimeZone = (date: Date, timezone: string): string =>
     day: "2-digit",
   }).format(date);
 
+export const periodKeyInTimeZone = (date: Date, timezone: string): string =>
+  dateKeyInTimeZone(date, timezone).slice(0, 7);
+
 // Combina la fecha elegida en AppDateField (solo día) con la hora que ya
 // tenía el valor previo — AppDateField no ofrece selector de hora todavía
 // (DateTimeField, anexo §6.1, sigue sin construirse). Extraído de

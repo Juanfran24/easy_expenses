@@ -174,6 +174,19 @@ const recurringRuleDoc = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const budgetDoc = (overrides: Record<string, unknown> = {}) => ({
+  periodKey: "2026-08",
+  scope: "total",
+  limitMinor: 500_000,
+  currency: "COP",
+  repeatsMonthly: false,
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
 const recurringOccurrenceDoc = (overrides: Record<string, unknown> = {}) => ({
   ruleId: "rule-1",
   occurredAt: NOW,
@@ -1186,6 +1199,125 @@ describe("spaces/{spaceId}/recurringRules", () => {
     await assertFails(updateDoc(ref, { type: "income" }));
     await assertFails(updateDoc(ref, { currency: "USD" }));
     await assertFails(updateDoc(ref, { timezone: "America/Mexico_City" }));
+    await assertFails(updateDoc(ref, { createdBy: BOB }));
+    await assertFails(updateDoc(ref, { createdAt: new Date() }));
+  });
+});
+
+describe("spaces/{spaceId}/budgets", () => {
+  test("el owner puede crear, leer y actualizar un presupuesto; no puede borrarlo", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "budgets", "2026-08_total");
+
+    await assertSucceeds(setDoc(ref, budgetDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, { limitMinor: 600_000, updatedAt: new Date() })
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test("un editor puede crear y actualizar presupuestos", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "editor");
+    const ref = doc(bobDb(), "spaces", "space-1", "budgets", "2026-08_total");
+
+    await assertSucceeds(setDoc(ref, budgetDoc({ createdBy: BOB })));
+    await assertSucceeds(
+      updateDoc(ref, { repeatsMonthly: true, updatedAt: new Date() })
+    );
+  });
+
+  test("un viewer puede leer presupuestos pero no crearlos ni actualizarlos", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/budgets", "2026-08_total", budgetDoc());
+
+    await assertSucceeds(
+      getDoc(doc(bobDb(), "spaces", "space-1", "budgets", "2026-08_total"))
+    );
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "budgets", "2026-09_total"),
+        budgetDoc({ periodKey: "2026-09", createdBy: BOB })
+      )
+    );
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "budgets", "2026-08_total"), {
+        limitMinor: 600_000,
+        updatedAt: new Date(),
+      })
+    );
+  });
+
+  test("un no miembro no puede leer ni escribir presupuestos", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/budgets", "2026-08_total", budgetDoc());
+
+    await assertFails(
+      getDoc(doc(bobDb(), "spaces", "space-1", "budgets", "2026-08_total"))
+    );
+    await assertFails(
+      setDoc(
+        doc(bobDb(), "spaces", "space-1", "budgets", "2026-09_total"),
+        budgetDoc({ periodKey: "2026-09", createdBy: BOB })
+      )
+    );
+  });
+
+  test("no se puede crear un presupuesto a nombre de otro usuario", async () => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "budgets", "2026-08_total"),
+        budgetDoc({ createdBy: BOB })
+      )
+    );
+  });
+
+  test.each([
+    ["periodKey con mes fuera de rango", budgetDoc({ periodKey: "2026-13" })],
+    ["periodKey con año corto", budgetDoc({ periodKey: "26-08" })],
+    ["periodKey con separador inválido", budgetDoc({ periodKey: "2026/08" })],
+    ["scope inválido", budgetDoc({ scope: "account" })],
+    ["categoryId presente con scope total", budgetDoc({ categoryId: "cat-1" })],
+    [
+      "categoryId ausente con scope category",
+      budgetDoc({ scope: "category" }),
+    ],
+    ["limitMinor no positivo", budgetDoc({ limitMinor: 0 })],
+    ["currency no soportada", budgetDoc({ currency: "ARS" })],
+    ["repeatsMonthly no booleano", budgetDoc({ repeatsMonthly: "sí" })],
+    ["trae un campo no permitido", budgetDoc({ notes: "extra" })],
+  ])("rechaza creación de presupuesto inválido: %s", async (_label, invalidDoc) => {
+    await seedSpaceWithOwner("space-1");
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "budgets", "budget-bad"),
+        invalidDoc
+      )
+    );
+  });
+
+  test("un setDoc de creación completo sobre el mismo id determinista falla como update", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/budgets", "2026-08_total", budgetDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "budgets", "2026-08_total");
+
+    await assertFails(
+      setDoc(ref, budgetDoc({ createdAt: new Date("2026-08-02T00:00:00.000Z") }))
+    );
+  });
+
+  test("el owner no puede cambiar campos inmutables al actualizar", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/budgets", "2026-08_total", budgetDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "budgets", "2026-08_total");
+
+    await assertFails(updateDoc(ref, { periodKey: "2026-09" }));
+    await assertFails(updateDoc(ref, { scope: "category" }));
+    await assertFails(updateDoc(ref, { categoryId: "cat-1" }));
+    await assertFails(updateDoc(ref, { currency: "USD" }));
     await assertFails(updateDoc(ref, { createdBy: BOB }));
     await assertFails(updateDoc(ref, { createdAt: new Date() }));
   });

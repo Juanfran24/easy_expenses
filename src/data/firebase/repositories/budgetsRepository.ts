@@ -1,0 +1,130 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import { database } from "../../../database";
+import { CurrencyCode } from "../../../domain/money";
+import {
+  BudgetCandidate,
+  validateBudgetInvariants,
+} from "../../../features/budgets/budgetInvariants";
+import { buildBudgetId } from "../../../features/budgets/budgetId";
+import { Budget, BudgetScope } from "../../../models/Budget";
+import { stripUndefined } from "../../../services/helpers";
+import { budgetFromFirestore } from "../converters/budget";
+import { getSpaceCategory } from "./spaceCategoriesRepository";
+import { getSpace } from "./spacesRepository";
+
+export interface NewBudgetInput {
+  periodKey: string;
+  scope: BudgetScope;
+  categoryId?: string;
+  limitMinor: number;
+  currency: CurrencyCode;
+  repeatsMonthly: boolean;
+}
+
+export interface BudgetUpdateInput {
+  limitMinor?: number;
+  repeatsMonthly?: boolean;
+}
+
+const resolveCategory = async (
+  spaceId: string,
+  candidate: Pick<BudgetCandidate, "scope" | "categoryId">
+) =>
+  candidate.scope === "category" && candidate.categoryId
+    ? getSpaceCategory(spaceId, candidate.categoryId)
+    : undefined;
+
+export const listBudgets = async (spaceId: string): Promise<Budget[]> => {
+  const q = query(
+    collection(database, "spaces", spaceId, "budgets"),
+    orderBy("periodKey", "desc")
+  );
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map(budgetFromFirestore);
+};
+
+export const getBudget = async (
+  spaceId: string,
+  budgetId: string
+): Promise<Budget> => {
+  const snapshot = await getDoc(doc(database, "spaces", spaceId, "budgets", budgetId));
+  if (!snapshot.exists()) {
+    throw new Error(`Presupuesto no encontrado: ${budgetId}`);
+  }
+  return budgetFromFirestore(snapshot);
+};
+
+export const createBudget = async (
+  spaceId: string,
+  uid: string,
+  input: NewBudgetInput
+): Promise<Budget> => {
+  const space = await getSpace(spaceId);
+  const category = await resolveCategory(spaceId, input);
+  validateBudgetInvariants(input, { space, category });
+
+  const budgetId = buildBudgetId(input.periodKey, input.scope, input.categoryId);
+  const ref = doc(database, "spaces", spaceId, "budgets", budgetId);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    throw new Error(
+      `Ya existe un presupuesto para el periodo "${input.periodKey}" y este alcance.`
+    );
+  }
+
+  const now = new Date();
+  const payload = stripUndefined({
+    ...input,
+    createdBy: uid,
+    createdAt: now,
+    updatedAt: now,
+    schemaVersion: 2 as const,
+  });
+
+  await setDoc(ref, payload);
+  return { id: budgetId, ...payload } as Budget;
+};
+
+export const updateBudget = async (
+  spaceId: string,
+  budgetId: string,
+  patch: BudgetUpdateInput
+): Promise<{ id: string }> => {
+  const ref = doc(database, "spaces", spaceId, "budgets", budgetId);
+  const snapshot = await getDoc(ref);
+  if (!snapshot.exists()) {
+    throw new Error(`Presupuesto no encontrado: ${budgetId}`);
+  }
+  const existing = budgetFromFirestore(snapshot);
+  const candidate: BudgetCandidate = {
+    periodKey: existing.periodKey,
+    scope: existing.scope,
+    categoryId: existing.categoryId,
+    limitMinor: patch.limitMinor ?? existing.limitMinor,
+    currency: existing.currency,
+  };
+  const space = await getSpace(spaceId);
+  const category = await resolveCategory(spaceId, candidate);
+  // categoryId nunca cambia en un update (no forma parte de
+  // BudgetUpdateInput): la categoría ya vinculada nunca es una "nueva
+  // selección", así que una edición no se bloquea solo porque esa
+  // categoría se archivó después de crear el presupuesto.
+  validateBudgetInvariants(candidate, {
+    space,
+    category,
+    newSelections: { category: false },
+  });
+
+  const payload = stripUndefined({ ...patch, updatedAt: new Date() });
+  await updateDoc(ref, payload);
+  return { id: budgetId };
+};
