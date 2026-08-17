@@ -200,25 +200,7 @@ const RootStack = () => {
       <Stack.Screen
         name="CreateTransactionV2"
         component={CreateTransactionV2}
-        options={({ route }) => {
-          const { isEditing, type } = route.params ?? {};
-          const title = isEditing
-            ? "Editar transacción"
-            : type
-            ? `Nuevo(a) ${TRANSACTION_TYPE_LABELS[type]}`
-            : "Nueva transacción";
-
-          return {
-            headerStyle: {
-              backgroundColor: colors.backgrounds.light,
-            },
-            headerShadowVisible: false,
-            headerTitle: () => <Typography.H5.Regular>{title}</Typography.H5.Regular>,
-            headerLeft: () => <BackButtonHeader />,
-            headerTitleAlign: "center",
-            headerTintColor: colors.textsAndIcons.main,
-          };
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="TransactionsListV2"
@@ -268,12 +250,6 @@ const RootStack = () => {
       />
     </Stack.Navigator>
   );
-};
-
-const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
-  income: "ingreso",
-  expense: "gasto",
-  transfer: "transferencia",
 };
 
 export default RootStack;
