@@ -678,9 +678,11 @@ Claves de query sugeridas:
 4. Exportar respaldo antes de cualquier escritura real.
 5. Migrar un usuario interno y comparar agregados por mes/categoría.
 6. Activar v2 con feature flag para ese usuario.
-7. Migrar resto de usuarios internos.
-8. Cambiar lectura principal a v2; mantener lectura legado solo durante una ventana definida.
+7. Resto de usuarios internos: **sin migración de datos, cada uno se re-registra** en v2 al recibir el release real (ADR-0012) — no hay ejecución masiva de los scripts de migración ni flujo de "importar mis datos anteriores".
+8. Cambiar lectura principal a v2 por usuario, a medida que cada uno complete su re-registro; mantener lectura legado solo durante una ventana definida.
 9. Después de dos versiones estables, retirar servicios/colecciones legado mediante otro plan aprobado.
+
+**Corte del release real** (build con el código de PR-04 en adelante, sin el cual el paso 7 no tiene ningún efecto observable): decidido en [ADR-0013](adr/0013-corte-de-release-real-v2-despues-de-pr-10.md) — después de cerrar **PR-10** completo, no antes (Reportes quedaría v1/roto) ni tan tarde como el barrido de calidad de Bloque 4 (ese rigor es para revisión de tienda, no para un release interno). Requiere que PR-10 construya también `ReportsGate` (única pestaña sin split v1/v2 hoy), ver la ficha de S-10.2.
 
 Comprobaciones de reconciliación:
 
