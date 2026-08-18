@@ -2,7 +2,7 @@
 // opcional, keyboard avoidance y padding responsivo").
 
 import React from "react";
-import { Dimensions, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Dimensions, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ScreenScaffold } from "./index";
@@ -63,6 +63,26 @@ describe("ScreenScaffold", () => {
       );
     });
     expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  // S-09.4 (anexo §7.1 "pull-to-refresh"): forwardea `refreshControl` al
+  // `ScrollView` interno — solo tiene efecto con `scroll`, las pantallas
+  // que ya scrollean por su cuenta (FlatList/SectionList) siguen recibiendo
+  // el suyo directo, como TransactionsListV2.
+  it("scroll=true con refreshControl lo pasa al ScrollView interno", () => {
+    const refreshControl = <RefreshControl refreshing={false} onRefresh={() => {}} />;
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        withSafeArea(
+          <ScreenScaffold scroll refreshControl={refreshControl}>
+            <Text>Contenido</Text>
+          </ScreenScaffold>
+        )
+      );
+    });
+    expect(tree.root.findByType(ScrollView).props.refreshControl).toBe(refreshControl);
     act(() => tree.unmount());
   });
 

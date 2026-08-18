@@ -7,13 +7,17 @@
 // React Query + buildDashboard.
 import React from "react";
 import renderer, { act } from "react-test-renderer";
-import { Alert, Text } from "react-native";
+import { Alert, RefreshControl, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
+import { AttentionCard } from "@/src/components/AttentionCard";
 import BillCard from "@/src/components/BillCard";
 import BudgetCard from "@/src/components/BudgetCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
+import SpeedFabView from "@/src/components/FABButtom";
+import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
@@ -68,6 +72,13 @@ jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
+}));
+// S-09.4: el FAB (SpeedFabView) ahora se renderiza en HomeV2 y monta
+// useDataVersion(), que lee este repositorio — sin mockear, arrastraría
+// src/database (Firebase real), mismo motivo ya documentado en
+// TransactionsListV2/index.test.tsx.
+jest.mock("@/src/data/firebase/repositories/cutoverFlagsRepository", () => ({
+  getCutoverFlag: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("@/src/services/transactions", () => ({ getUserTransactions: jest.fn() }));
 jest.mock("@/src/services/payments", () => ({ getUserPayments: jest.fn() }));
@@ -389,8 +400,9 @@ describe("HomeV2", () => {
     expect(findByText(tree, message)).toHaveLength(1);
 
     const insightCard = tree.root
-      .findAllByProps({ accessibilityLabel: message })
-      .find((node) => typeof node.props.onPress === "function")!;
+      .findAllByType(AttentionCard)
+      .find((node) => node.props.title === message)!;
+    expect(insightCard.props.tone).toBe("warning");
     act(() => insightCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
       categoryId: "cat-1",
@@ -425,8 +437,8 @@ describe("HomeV2", () => {
     expect(findByText(tree, message)).toHaveLength(1);
 
     const insightCard = tree.root
-      .findAllByProps({ accessibilityLabel: message })
-      .find((node) => typeof node.props.onPress === "function")!;
+      .findAllByType(AttentionCard)
+      .find((node) => node.props.title === message)!;
     act(() => insightCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan" });
     act(() => tree.unmount());
@@ -434,6 +446,7 @@ describe("HomeV2", () => {
 
   it("sin presupuestos en riesgo ni obligaciones, esas secciones no aparecen", async () => {
     mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
     const tree = await renderScreen();
     await settle();
 
@@ -460,8 +473,14 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
-  it("sin movimientos este mes muestra el texto vacío de la sección", async () => {
+  it("sin movimientos este mes (pero sí en meses anteriores) muestra el texto vacío de la sección", async () => {
     mockedListAccounts.mockResolvedValue([account]);
+    // Historial real en julio, nada en agosto: distingue "vacío este mes" de
+    // "usuario nuevo sin ningún movimiento jamás" (ese es el empty state
+    // progresivo de U-09.2, cubierto en su propio describe más abajo).
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({ occurredAt: new Date("2026-07-10T15:00:00.000Z") }),
+    ]);
     const tree = await renderScreen();
     await settle();
 
@@ -476,5 +495,97 @@ describe("HomeV2", () => {
 
     expect(tree.root.findByProps({ title: "Inicio" })).toBeTruthy();
     act(() => tree.unmount());
+  });
+
+  it("incluye el FAB para registrar movimientos", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findAllByType(SpeedFabView)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it("pull-to-refresh vuelve a pedir los datos de todas las queries", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    const tree = await renderScreen();
+    await settle();
+
+    const callsBefore = mockedListTransactions.mock.calls.length;
+    const refreshControl = tree.root.findByType(RefreshControl);
+    await act(async () => {
+      await refreshControl.props.onRefresh();
+    });
+
+    expect(mockedListTransactions.mock.calls.length).toBeGreaterThan(callsBefore);
+    act(() => tree.unmount());
+  });
+
+  describe("HomeV2 — sin movimientos jamás (empty state progresivo)", () => {
+    it("cuenta creada sin ningún movimiento, obligación ni presupuesto ofrece 'Registrar primer movimiento'", async () => {
+      mockedListAccounts.mockResolvedValue([account]);
+      const tree = await renderScreen();
+      await settle();
+
+      const empty = tree.root.findByType(EmptyState);
+      expect(empty.props.title).toBe("Ya tienes cuenta. ¡Registra tu primer movimiento!");
+      act(() => empty.props.onAction());
+      expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", undefined);
+      act(() => tree.unmount());
+    });
+
+    it("con obligaciones configuradas (aunque sin movimientos) sí muestra el dashboard", async () => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListBills.mockResolvedValue([bill]);
+      mockedListBillOccurrences.mockResolvedValue([
+        makeOccurrence({ dueAt: new Date("2026-08-18T15:00:00.000Z") }),
+      ]);
+      const tree = await renderScreen();
+      await settle();
+
+      expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+      expect(tree.root.findAllByType(BillCard).length).toBeGreaterThan(0);
+      act(() => tree.unmount());
+    });
+  });
+
+  describe("HomeV2 — offline", () => {
+    it("con caché disponible muestra OfflineBanner y conserva el dashboard", async () => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListTransactions.mockResolvedValue([makeTransaction()]);
+      const tree = await renderScreen();
+      await settle();
+
+      const offlineError = new FirebaseError(
+        "unavailable",
+        "The service is currently unavailable."
+      );
+      mockedListAccounts.mockRejectedValue(offlineError);
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await settle();
+
+      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
+      expect(findByText(tree, formatMoney(480_000, "COP")).length).toBeGreaterThan(0);
+      act(() => tree.unmount());
+    });
+
+    it("sin nada guardado en el dispositivo muestra OfflineBanner y un estado honesto, no 'Crea tu primera cuenta'", async () => {
+      const offlineError = new FirebaseError(
+        "unavailable",
+        "The service is currently unavailable."
+      );
+      mockedListAccounts.mockRejectedValueOnce(offlineError);
+      const tree = await renderScreen();
+      await settle();
+
+      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
+      const empty = tree.root.findByType(EmptyState);
+      expect(empty.props.title).not.toBe("Aún no tienes cuentas.");
+      expect(empty.props.actionLabel).toBeUndefined();
+      act(() => tree.unmount());
+    });
   });
 });

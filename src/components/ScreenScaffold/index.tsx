@@ -2,6 +2,7 @@ import React from "react";
 import {
   KeyboardAvoidingView,
   Platform,
+  RefreshControlProps,
   ScrollView,
   StyleProp,
   StyleSheet,
@@ -21,6 +22,10 @@ interface ScreenScaffoldProps {
   contentContainerStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
   footer?: React.ReactNode;
+  // S-09.4 (anexo §7.1 "pull-to-refresh"): solo tiene efecto con
+  // `scroll` — pantallas sin scroll propio (FlatList/SectionList) ya
+  // reciben su `RefreshControl` directo en la lista, como TransactionsListV2.
+  refreshControl?: React.ReactElement<RefreshControlProps>;
 }
 
 // Anexo §6.1: "Safe area, fondo, scroll opcional, keyboard avoidance y
@@ -34,6 +39,7 @@ export const ScreenScaffold = ({
   contentContainerStyle,
   style,
   footer,
+  refreshControl,
 }: ScreenScaffoldProps) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -55,6 +61,7 @@ export const ScreenScaffold = ({
           style={styles.fill}
           contentContainerStyle={[{ paddingHorizontal: horizontalPadding }, contentContainerStyle]}
           keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
         >
           {children}
         </ScrollView>
