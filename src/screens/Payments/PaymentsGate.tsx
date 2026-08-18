@@ -6,16 +6,15 @@ import { useDataVersion } from "@/src/features/migration/hooks/useDataVersion";
 import PaymentsV1 from "./index";
 import BillsListV2 from "./BillsListV2";
 import BudgetsList from "./BudgetsList";
+import GoalsList from "./GoalsList";
 
-type PlanSegment = "bills" | "budgets";
+type PlanSegment = "bills" | "budgets" | "goals";
 
-// S-08.3+U-08.1: no existe ningún sistema de feature flags dinámico en este
-// proyecto. Esta lista estática es el mecanismo de "solo mostrar segmentos
-// disponibles por feature flag" del anexo: crecerá cuando una sesión futura
-// construya Metas (PR-10), no antes. v1 no gana segmentos: Budget es v2.
+// S-10.3/U-10.3: la lista estática incluye las tres áreas del plan ya disponibles en v2.
 const SEGMENTS: { key: PlanSegment; label: string }[] = [
   { key: "bills", label: "Obligaciones" },
   { key: "budgets", label: "Presupuestos" },
+  { key: "goals", label: "Metas" },
 ];
 
 const PaymentsGate = () => {
@@ -46,7 +45,7 @@ const PaymentsGate = () => {
           />
         ))}
       </ScrollView>
-      {segment === "bills" ? <BillsListV2 /> : <BudgetsList />}
+      {segment === "bills" ? <BillsListV2 /> : segment === "budgets" ? <BudgetsList /> : <GoalsList />}
     </View>
   );
 };

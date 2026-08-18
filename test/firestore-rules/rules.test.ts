@@ -187,6 +187,34 @@ const budgetDoc = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const goalDoc = (overrides: Record<string, unknown> = {}) => ({
+  name: "Viaje",
+  targetAmountMinor: 5_000_000,
+  currency: "COP",
+  targetDate: null,
+  icon: "flight",
+  color: "#37CAA0",
+  status: "active",
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const goalContributionDoc = (overrides: Record<string, unknown> = {}) => ({
+  goalId: "goal-1",
+  amountMinor: 100_000,
+  currency: "COP",
+  source: "manual",
+  occurredAt: NOW,
+  createdBy: ALICE,
+  createdAt: NOW,
+  updatedAt: NOW,
+  schemaVersion: 2,
+  ...overrides,
+});
+
 const recurringOccurrenceDoc = (overrides: Record<string, unknown> = {}) => ({
   ruleId: "rule-1",
   occurredAt: NOW,
@@ -1321,6 +1349,105 @@ describe("spaces/{spaceId}/budgets", () => {
     await assertFails(updateDoc(ref, { createdBy: BOB }));
     await assertFails(updateDoc(ref, { createdAt: new Date() }));
   });
+});
+
+describe("spaces/{spaceId}/goals", () => {
+  test.each([
+    "name", "targetAmountMinor", "currency", "icon", "color", "status",
+    "createdBy", "createdAt", "updatedAt", "schemaVersion",
+  ])("rechaza creación si falta el campo requerido %s", async (field) => {
+    await seedSpaceWithOwner("space-1");
+    const payload: Record<string, unknown> = goalDoc();
+    delete payload[field];
+    await assertFails(
+      setDoc(doc(aliceDb(), "spaces", "space-1", "goals", "missing"), payload)
+    );
+  });
+
+  test("owner puede crear, leer, actualizar y borrar una meta", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ref = doc(aliceDb(), "spaces", "space-1", "goals", "goal-1");
+    await assertSucceeds(setDoc(ref, goalDoc()));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(updateDoc(ref, { status: "paused", updatedAt: new Date() }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+  test("editor puede crear y actualizar; viewer solo leer", async () => {
+    await seedSpaceWithOwner("space-1"); await addMember("space-1", BOB, "editor");
+    const editorRef = doc(bobDb(), "spaces", "space-1", "goals", "goal-editor");
+    await assertSucceeds(setDoc(editorRef, goalDoc({ createdBy: BOB })));
+    await assertSucceeds(updateDoc(editorRef, { name: "Casa", updatedAt: new Date() }));
+    await testEnv.withSecurityRulesDisabled(async (context) => setDoc(doc(context.firestore(), "spaces", "space-1", "members", BOB), memberDoc({ role: "viewer" })));
+    await assertSucceeds(getDoc(editorRef));
+    await assertFails(setDoc(doc(bobDb(), "spaces", "space-1", "goals", "goal-2"), goalDoc({ createdBy: BOB })));
+    await assertFails(updateDoc(editorRef, { name: "No", updatedAt: new Date() }));
+  });
+  test("no miembro no puede leer ni crear", async () => {
+    await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goals", "goal-1", goalDoc());
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "goals", "goal-1")));
+    await assertFails(setDoc(doc(bobDb(), "spaces", "space-1", "goals", "goal-2"), goalDoc({ createdBy: BOB })));
+  });
+  test.each([
+    ["nombre vacío", goalDoc({ name: "" })], ["monto no positivo", goalDoc({ targetAmountMinor: 0 })],
+    ["moneda inválida", goalDoc({ currency: "ARS" })], ["fecha inválida", goalDoc({ targetDate: "mañana" })],
+    ["cuenta vacía", goalDoc({ linkedAccountId: "" })], ["icono vacío", goalDoc({ icon: "" })],
+    ["color vacío", goalDoc({ color: "" })], ["estado inicial inválido", goalDoc({ status: "paused" })],
+    ["createdBy ajeno", goalDoc({ createdBy: BOB })], ["createdAt inválido", goalDoc({ createdAt: "hoy" })],
+    ["schema inválido", goalDoc({ schemaVersion: 1 })], ["campo extra", goalDoc({ extra: true })],
+  ])("rechaza payload inválido: %s", async (_label, payload) => { await seedSpaceWithOwner("space-1"); await assertFails(setDoc(doc(aliceDb(), "spaces", "space-1", "goals", "bad"), payload)); });
+  test("rechaza transición archived → active y protege createdBy/createdAt", async () => {
+    await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goals", "goal-1", goalDoc({ status: "archived" }));
+    const ref = doc(aliceDb(), "spaces", "space-1", "goals", "goal-1");
+    await assertFails(updateDoc(ref, { status: "active", updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: new Date() }));
+  });
+});
+
+describe("spaces/{spaceId}/goalContributions", () => {
+  test.each([
+    "goalId", "amountMinor", "currency", "source", "occurredAt", "createdBy",
+    "createdAt", "updatedAt", "schemaVersion",
+  ])("rechaza creación si falta el campo requerido %s", async (field) => {
+    await seedSpaceWithOwner("space-1");
+    const payload: Record<string, unknown> = goalContributionDoc();
+    delete payload[field];
+    await assertFails(
+      setDoc(
+        doc(aliceDb(), "spaces", "space-1", "goalContributions", "missing"),
+        payload
+      )
+    );
+  });
+
+  test("owner y editor pueden crear; los documentos son append-only", async () => {
+    await seedSpaceWithOwner("space-1");
+    const ownerRef = doc(aliceDb(), "spaces", "space-1", "goalContributions", "c-1");
+    await assertSucceeds(setDoc(ownerRef, goalContributionDoc()));
+    await assertSucceeds(getDoc(ownerRef));
+    await assertFails(updateDoc(ownerRef, { note: "editada" }));
+    await assertFails(deleteDoc(ownerRef));
+    await addMember("space-1", BOB, "editor");
+    await assertSucceeds(setDoc(doc(bobDb(), "spaces", "space-1", "goalContributions", "c-2"), goalContributionDoc({ createdBy: BOB })));
+  });
+  test("viewer puede leer pero no crear; no miembro no puede leer ni crear", async () => {
+    await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goalContributions", "c-1", goalContributionDoc()); await addMember("space-1", BOB, "viewer");
+    await assertSucceeds(getDoc(doc(bobDb(), "spaces", "space-1", "goalContributions", "c-1")));
+    await assertFails(setDoc(doc(bobDb(), "spaces", "space-1", "goalContributions", "c-2"), goalContributionDoc({ createdBy: BOB })));
+    await seedSpaceWithOwner("space-2");
+    await assertFails(getDoc(doc(bobDb(), "spaces", "space-2", "goalContributions", "c-1")));
+    await assertFails(setDoc(doc(bobDb(), "spaces", "space-2", "goalContributions", "c-2"), goalContributionDoc({ createdBy: BOB })));
+  });
+  test.each([
+    ["goalId vacío", goalContributionDoc({ goalId: "" })], ["monto no positivo", goalContributionDoc({ amountMinor: 0 })],
+    ["moneda inválida", goalContributionDoc({ currency: "ARS" })], ["source inválido", goalContributionDoc({ source: "cash" })],
+    ["manual con transactionId", goalContributionDoc({ transactionId: "tx-1" })],
+    ["transfer sin vínculos", goalContributionDoc({ source: "transfer" })],
+    ["fecha inválida", goalContributionDoc({ occurredAt: "hoy" })], ["createdBy ajeno", goalContributionDoc({ createdBy: BOB })],
+    ["createdAt inválido", goalContributionDoc({ createdAt: "hoy" })], ["schema inválido", goalContributionDoc({ schemaVersion: 1 })],
+    ["campo extra", goalContributionDoc({ extra: true })],
+  ])("rechaza payload inválido: %s", async (_label, payload) => { await seedSpaceWithOwner("space-1"); await assertFails(setDoc(doc(aliceDb(), "spaces", "space-1", "goalContributions", "bad"), payload)); });
+  test("acepta transferencia con ambos vínculos", async () => { await seedSpaceWithOwner("space-1"); await assertSucceeds(setDoc(doc(aliceDb(), "spaces", "space-1", "goalContributions", "transfer"), goalContributionDoc({ source: "transfer", transactionId: "tx-1", sourceAccountId: "acc-1" }))); });
 });
 
 // S-07.1/S-07.2 (plan §8.4): solo tres estados persistidos (pending/

@@ -14,6 +14,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { AttentionCard } from "@/src/components/AttentionCard";
 import BillCard from "@/src/components/BillCard";
 import BudgetCard from "@/src/components/BudgetCard";
+import GoalCard from "@/src/components/GoalCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import SpeedFabView from "@/src/components/FABButtom";
@@ -25,6 +26,8 @@ import { payBillOccurrence } from "@/src/data/firebase/repositories/billPayments
 import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
 import { listBudgets } from "@/src/data/firebase/repositories/budgetsRepository";
+import { listGoalContributions } from "@/src/data/firebase/repositories/goalContributionsRepository";
+import { listGoals } from "@/src/data/firebase/repositories/goalsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
@@ -34,6 +37,8 @@ import { Bill, serializeBill } from "@/src/models/Bill";
 import { BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { Budget } from "@/src/models/Budget";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
+import { GoalContribution } from "@/src/models/GoalContribution";
+import { SavingsGoal, serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { Space } from "@/src/models/Space";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -57,6 +62,12 @@ jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/budgetsRepository", () => ({
   listBudgets: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/goalsRepository", () => ({
+  listGoals: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/goalContributionsRepository", () => ({
+  listGoalContributions: jest.fn(),
 }));
 jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
   listBills: jest.fn(),
@@ -87,6 +98,8 @@ jest.mock("@/src/services/payments", () => ({ getUserPayments: jest.fn() }));
 const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListTransactions = listTransactions as jest.Mock;
 const mockedListBudgets = listBudgets as jest.Mock;
+const mockedListGoals = listGoals as jest.Mock;
+const mockedListGoalContributions = listGoalContributions as jest.Mock;
 const mockedListBills = listBills as jest.Mock;
 const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
 const mockedPayBillOccurrence = payBillOccurrence as jest.Mock;
@@ -168,6 +181,17 @@ const makeBudget = (overrides: Partial<Budget> = {}): Budget => ({
   ...overrides,
 });
 
+const savingsGoal: SavingsGoal = {
+  id: "goal-1", name: "Viaje", targetAmountMinor: 100_000, currency: "COP",
+  icon: "flight", color: "#37CAA0", status: "active", createdBy: "u1",
+  createdAt: new Date("2026-08-01"), updatedAt: new Date("2026-08-01"), schemaVersion: 2,
+};
+const goalContribution: GoalContribution = {
+  id: "contribution-1", goalId: "goal-1", amountMinor: 60_000, currency: "COP",
+  source: "manual", occurredAt: NOW, createdBy: "u1", createdAt: NOW, updatedAt: NOW,
+  schemaVersion: 2,
+};
+
 const bill: Bill = {
   id: "bill-1",
   name: "Arriendo",
@@ -213,6 +237,8 @@ beforeEach(() => {
   mockedListAccounts.mockReset().mockResolvedValue([]);
   mockedListTransactions.mockReset().mockResolvedValue([]);
   mockedListBudgets.mockReset().mockResolvedValue([]);
+  mockedListGoals.mockReset().mockResolvedValue([]);
+  mockedListGoalContributions.mockReset().mockResolvedValue([]);
   mockedListBills.mockReset().mockResolvedValue([]);
   mockedListBillOccurrences.mockReset().mockResolvedValue([]);
   mockedPayBillOccurrence.mockReset().mockResolvedValue({ id: "occ-1" });
@@ -421,6 +447,32 @@ describe("HomeV2", () => {
       type: "expense",
       status: "posted",
     });
+    act(() => tree.unmount());
+  });
+
+  it("muestra la meta prioritaria con progreso y navegación", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListGoals.mockResolvedValue([savingsGoal]);
+    mockedListGoalContributions.mockResolvedValue([goalContribution]);
+    const tree = await renderScreen(); await settle();
+    const card = tree.root.findByType(GoalCard);
+    expect(card.props.goal.id).toBe("goal-1");
+    expect(card.props.progress).toMatchObject({ contributedMinor: 60_000, remainingMinor: 40_000 });
+    act(() => card.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("GoalContributions", { goalId: "goal-1" });
+    act(() => card.props.onEditPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateGoal", { goal: serializeSavingsGoal(savingsGoal) });
+    act(() => tree.unmount());
+  });
+
+  it("no muestra Meta de ahorro sin metas activas", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListGoals.mockResolvedValue([{ ...savingsGoal, status: "paused" }]);
+    const tree = await renderScreen(); await settle();
+    expect(tree.root.findAllByType(GoalCard)).toHaveLength(0);
+    expect(findByText(tree, "Meta de ahorro")).toHaveLength(0);
     act(() => tree.unmount());
   });
 

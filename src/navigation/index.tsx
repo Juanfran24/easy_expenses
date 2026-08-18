@@ -22,8 +22,11 @@ import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
 import CreateBillV2 from "../screens/Payments/CreateBillV2";
 import CreateBudget from "../screens/Payments/CreateBudget";
+import CreateGoal from "../screens/Payments/CreateGoal";
+import GoalContributions from "../screens/Payments/GoalContributions";
 import { SerializedBill } from "../models/Bill";
 import { SerializedBudget } from "../models/Budget";
+import { SerializedSavingsGoal } from "../models/SavingsGoal";
 import { SerializedBillOccurrence } from "../models/BillOccurrence";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
@@ -117,6 +120,8 @@ export type RootStackParamList = {
   // buscarlo por id contra useBudgets() porque esa query puede seguir en
   // vuelo en el primer render.
   CreateBudget: { budget?: SerializedBudget } | undefined;
+  CreateGoal: { goal?: SerializedSavingsGoal } | undefined;
+  GoalContributions: { goalId: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -263,6 +268,8 @@ const RootStack = () => {
         component={CreateBudget}
         options={{ headerShown: false }}
       />
+      <Stack.Screen name="CreateGoal" component={CreateGoal} options={{ headerShown: false }} />
+      <Stack.Screen name="GoalContributions" component={GoalContributions} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 };

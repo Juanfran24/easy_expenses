@@ -751,11 +751,13 @@ Siguiente sesión: **S-07.4 — Programación y reconciliación de alertas**, du
 - **Salida**: todo gráfico de la app tiene alternativa textual, requisito del §20 del plan principal.
 - **Cierre**: el resumen textual y el gráfico usan **el mismo selector de datos**, de modo que no puedan divergir.
 
-### U-10.3 — UI de metas 🎨 · `M`
+### U-10.3 — UI de metas 🎨 · `M` (ejecutada 2026-08-18, junto a S-10.3)
 - **Entrada**: módulo ausente del Figma; manda el anexo §8.6. Lista de metas activas, pausadas y completadas; `GoalCard` con progreso, monto faltante y fecha objetivo; aportar se vincula a una transferencia o contribución auditable, nunca a un contador suelto; eliminar una meta no elimina dinero ni movimientos, y el copy debe dejarlo claro.
 - **Salida**: metas que no duplican saldo visualmente.
 - **Cierre**: la suma de aportes coincide con las transferencias reales a la cuenta vinculada.
 - **Se ejecuta junto a**: S-10.3.
+
+**Ejecutada junto a S-10.3** — el detalle completo de implementación, validación y riesgos vive en la ficha de S-10.3 en `docs/SESIONES_POTENCIACION_EASY_EXPENSES.md` (ambas sesiones se cerraron en un único commit). Resumen desde el ángulo visual: `GoalCard` ([src/components/GoalCard](../src/components/GoalCard/index.tsx)) muestra ícono/color propios de la meta, barra de progreso, "Aportado: X de Y", "Faltan: Z" (oculto si ya se completó) y fecha objetivo formateada, con `StatusBadge` cuando el estado no es `active` — mismo lenguaje visual que `BudgetCard`. `GoalsList` (segmento "Metas" nuevo en `PaymentsGate`) agrupa por Activas/Pausadas/Completadas; `CreateGoal` reutiliza el selector de ícono/color de `CreateCategory` (mismos 12 íconos orientados a ahorro y misma paleta de 8 colores, consistencia visual entre categorías y metas) y pone "Archivar"/"Eliminar" detrás de `ConfirmDialog` con copy explícito de que no se borran aportes ni movimientos (anexo §7.3: la confirmación nombra el elemento y explica la consecuencia). `GoalContributions` es el ledger de una meta con su formulario de aporte (transferencia con selector de cuenta de origen, o aporte manual cuando la meta no tiene cuenta vinculada), oculto/deshabilitado con mensaje explícito si la meta no está activa. La suma de aportes visible en el ledger coincide siempre con las transferencias reales porque `contributeToGoal` escribe ambos documentos en el mismo `writeBatch` (detalle en la ficha de S-10.3). Sin evidencia visual §12.3 en dispositivo real en esta sesión, mismo patrón que U-10.1 — pendiente si se solicita.
 
 ---
 

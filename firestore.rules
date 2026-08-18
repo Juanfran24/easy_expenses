@@ -776,6 +776,97 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // ---- spaces/{spaceId}/goals y goalContributions (S-10.3) -------
+      function goalCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'targetAmountMinor', 'currency', 'targetDate', 'linkedAccountId',
+             'icon', 'color', 'status', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'targetAmountMinor', 'currency', 'icon', 'color', 'status',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.name is string && data.name.size() > 0
+          && data.targetAmountMinor is int && data.targetAmountMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && (!('targetDate' in keys) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in keys) || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && data.icon is string && data.icon.size() > 0
+          && data.color is string && data.color.size() > 0
+          && data.status == 'active'
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function isValidGoalStatusTransition(current, next) {
+        return current == next
+          || (current == 'active' && (next == 'paused' || next == 'archived' || next == 'completed'))
+          || (current == 'paused' && (next == 'active' || next == 'archived'))
+          || (current == 'completed' && next == 'archived');
+      }
+
+      function goalUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'targetAmountMinor', 'targetDate', 'linkedAccountId', 'icon', 'color',
+             'status', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+          && (!('targetAmountMinor' in changed) || (data.targetAmountMinor is int && data.targetAmountMinor > 0))
+          && (!('targetDate' in changed) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in changed) || data.linkedAccountId == null || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('status' in changed) || isValidGoalStatusTransition(resource.data.status, data.status));
+      }
+
+      match /goals/{goalId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && goalUpdateValid();
+        allow delete: if isSpaceEditorOrOwner(spaceId);
+      }
+
+      function goalContributionCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['goalId', 'amountMinor', 'currency', 'source', 'transactionId', 'sourceAccountId',
+             'note', 'occurredAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['goalId', 'amountMinor', 'currency', 'source', 'occurredAt', 'createdBy',
+             'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.goalId is string && data.goalId.size() > 0
+          && data.amountMinor is int && data.amountMinor > 0
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.source in ['transfer', 'manual']
+          && (data.source == 'transfer'
+              ? (data.transactionId is string && data.transactionId.size() > 0
+                 && data.sourceAccountId is string && data.sourceAccountId.size() > 0)
+              : (!('transactionId' in keys) && !('sourceAccountId' in keys)))
+          && data.occurredAt is timestamp
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      match /goalContributions/{contributionId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalContributionCreateValid();
+        allow update: if false;
+        allow delete: if false;
+      }
+
       // ---- spaces/{spaceId}/recurringOccurrences (S-07.1, plan §8.4/§9) -
       // recurringOccurrencesRepository.ts: createRecurringOccurrence(WithId)
       // siempre crea con status "pending" (plan §8.4: "no auto-publica

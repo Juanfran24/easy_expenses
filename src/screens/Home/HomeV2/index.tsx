@@ -5,6 +5,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { AttentionCard } from "@/src/components/AttentionCard";
 import BillCard from "@/src/components/BillCard";
 import BudgetCard from "@/src/components/BudgetCard";
+import GoalCard from "@/src/components/GoalCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import SpeedFabView from "@/src/components/FABButtom";
@@ -25,6 +26,7 @@ import {
   usePayBillOccurrence,
 } from "@/src/features/bills";
 import { useBudgets } from "@/src/features/budgets";
+import { useGoalContributions, useGoals } from "@/src/features/goals";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
@@ -35,6 +37,7 @@ import { useTransactions } from "@/src/features/transactions";
 import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
+import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
@@ -109,6 +112,8 @@ const HomeV2 = () => {
   const accountsQuery = useAccounts();
   const transactionsQuery = useTransactions();
   const budgetsQuery = useBudgets();
+  const goalsQuery = useGoals();
+  const goalContributionsQuery = useGoalContributions();
   const billsQuery = useBills();
   const occurrencesQuery = useBillOccurrences();
   const categoriesQuery = useSpaceCategories();
@@ -123,6 +128,11 @@ const HomeV2 = () => {
     [transactionsQuery.data]
   );
   const budgets = useMemo(() => budgetsQuery.data ?? [], [budgetsQuery.data]);
+  const goals = useMemo(() => goalsQuery.data ?? [], [goalsQuery.data]);
+  const goalContributions = useMemo(
+    () => goalContributionsQuery.data ?? [],
+    [goalContributionsQuery.data]
+  );
   const bills = useMemo(() => billsQuery.data ?? [], [billsQuery.data]);
   const occurrences = useMemo(
     () => occurrencesQuery.data ?? [],
@@ -144,6 +154,8 @@ const HomeV2 = () => {
     accounts,
     transactions,
     budgets,
+    savingsGoals: goals,
+    goalContributions,
     billOccurrences: occurrences,
     bills,
   });
@@ -169,6 +181,8 @@ const HomeV2 = () => {
     accountsQuery.error ??
     transactionsQuery.error ??
     budgetsQuery.error ??
+    goalsQuery.error ??
+    goalContributionsQuery.error ??
     billsQuery.error ??
     occurrencesQuery.error ??
     categoriesQuery.error;
@@ -177,6 +191,8 @@ const HomeV2 = () => {
     (accountsQuery.isLoading ||
       transactionsQuery.isLoading ||
       budgetsQuery.isLoading ||
+      goalsQuery.isLoading ||
+      goalContributionsQuery.isLoading ||
       billsQuery.isLoading ||
       occurrencesQuery.isLoading ||
       categoriesQuery.isLoading) &&
@@ -218,6 +234,8 @@ const HomeV2 = () => {
       accountsQuery.refetch(),
       transactionsQuery.refetch(),
       budgetsQuery.refetch(),
+      goalsQuery.refetch(),
+      goalContributionsQuery.refetch(),
       billsQuery.refetch(),
       occurrencesQuery.refetch(),
       categoriesQuery.refetch(),
@@ -226,6 +244,8 @@ const HomeV2 = () => {
     accountsQuery,
     transactionsQuery,
     budgetsQuery,
+    goalsQuery,
+    goalContributionsQuery,
     billsQuery,
     occurrencesQuery,
     categoriesQuery,
@@ -479,6 +499,26 @@ const HomeV2 = () => {
                 />
               ))}
             </View>
+          </View>
+        ) : null}
+
+        {dashboard.priorityGoal ? (
+          <View style={styles.section}>
+            <Typography.TitleSmall>Meta de ahorro</Typography.TitleSmall>
+            <GoalCard
+              goal={dashboard.priorityGoal.goal}
+              progress={dashboard.priorityGoal.progress}
+              onPress={() =>
+                navigation.navigate("GoalContributions", {
+                  goalId: dashboard.priorityGoal!.goal.id,
+                })
+              }
+              onEditPress={() =>
+                navigation.navigate("CreateGoal", {
+                  goal: serializeSavingsGoal(dashboard.priorityGoal!.goal),
+                })
+              }
+            />
           </View>
         ) : null}
 

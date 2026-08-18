@@ -3,6 +3,8 @@ import { Bill } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
 import { Budget } from "../../models/Budget";
 import { FinanceTransaction } from "../../models/FinanceTransaction";
+import { GoalContribution } from "../../models/GoalContribution";
+import { SavingsGoal } from "../../models/SavingsGoal";
 import { dateKeyInTimeZone, periodKeyInTimeZone } from "../../utils";
 import { isAccountArchived } from "../accounts/accountHelpers";
 import {
@@ -18,6 +20,7 @@ import {
   BillOccurrenceWithBill,
   joinBillOccurrencesWithBills,
 } from "../bills/billGrouping";
+import { PriorityGoal, selectPriorityGoal } from "../goals/priorityGoalSelector";
 
 export interface DashboardAccountBalance {
   accountId: string;
@@ -56,6 +59,7 @@ export interface Dashboard {
   flow: DashboardFlow;
   obligations: DashboardObligations;
   budgetsAtRisk: DashboardBudgetAttention[];
+  priorityGoal: PriorityGoal | null;
   recentTransactions: FinanceTransaction[];
 }
 
@@ -68,6 +72,8 @@ export interface BuildDashboardParams {
   budgets: Budget[];
   billOccurrences: BillOccurrence[];
   bills: Bill[];
+  savingsGoals?: SavingsGoal[];
+  goalContributions?: GoalContribution[];
   recentTransactionsLimit?: number;
 }
 
@@ -132,6 +138,8 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
     budgets,
     billOccurrences,
     bills,
+    savingsGoals = [],
+    goalContributions = [],
     recentTransactionsLimit = 3,
   } = params;
 
@@ -229,6 +237,7 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
     },
     obligations: { overdue, upcoming },
     budgetsAtRisk,
+    priorityGoal: selectPriorityGoal(savingsGoals, goalContributions),
     recentTransactions,
   };
 };

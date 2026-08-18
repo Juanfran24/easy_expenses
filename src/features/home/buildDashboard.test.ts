@@ -3,6 +3,8 @@ import { Bill } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
 import { Budget } from "../../models/Budget";
 import { FinanceTransaction } from "../../models/FinanceTransaction";
+import { GoalContribution } from "../../models/GoalContribution";
+import { SavingsGoal } from "../../models/SavingsGoal";
 import { buildDashboard, BuildDashboardParams } from "./buildDashboard";
 
 const TIMEZONE = "America/Bogota";
@@ -53,6 +55,37 @@ const makeBudget = (overrides: Partial<Budget> = {}): Budget => ({
   createdBy: "u1",
   createdAt: new Date("2026-08-01T00:00:00.000Z"),
   updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeGoal = (overrides: Partial<SavingsGoal> = {}): SavingsGoal => ({
+  id: "goal-1",
+  name: "Viaje",
+  targetAmountMinor: 100_000,
+  currency: "COP",
+  icon: "flight",
+  color: "#37CAA0",
+  status: "active",
+  createdBy: "u1",
+  createdAt: new Date("2026-08-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+  schemaVersion: 2,
+  ...overrides,
+});
+
+const makeContribution = (
+  overrides: Partial<GoalContribution> = {}
+): GoalContribution => ({
+  id: "contribution-1",
+  goalId: "goal-1",
+  amountMinor: 60_000,
+  currency: "COP",
+  source: "manual",
+  occurredAt: NOW,
+  createdBy: "u1",
+  createdAt: NOW,
+  updatedAt: NOW,
   schemaVersion: 2,
   ...overrides,
 });
@@ -303,5 +336,23 @@ describe("buildDashboard recent transactions", () => {
       "day-15",
       "day-10",
     ]);
+  });
+});
+
+describe("buildDashboard priority goal", () => {
+  it("conecta metas y aportes con el selector de prioridad", () => {
+    const result = buildDashboard(
+      makeParams({ savingsGoals: [makeGoal()], goalContributions: [makeContribution()] })
+    );
+
+    expect(result.priorityGoal?.goal.id).toBe("goal-1");
+    expect(result.priorityGoal?.progress).toMatchObject({
+      contributedMinor: 60_000,
+      remainingMinor: 40_000,
+    });
+  });
+
+  it("mantiene compatibilidad aditiva y devuelve null sin metas", () => {
+    expect(buildDashboard(makeParams()).priorityGoal).toBeNull();
   });
 });
