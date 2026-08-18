@@ -5,6 +5,8 @@ import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
+import { ensureCutoverFlag } from "../../data/firebase/repositories/cutoverFlagsRepository";
+import { queryKeys } from "../../data/firebase/queries/queryKeys";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
@@ -103,6 +105,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // nunca lanza por diseño (reporta a consola internamente), pero se le
   // agrega `.catch` igual, mismo criterio defensivo que `ensurePersonalSpace`
   // arriba.
+  // S-INS.3 (ADR-0012): `ensureCutoverFlag` corre en paralelo a la cadena de
+  // espacio, no encadenado a ella — son bootstraps independientes, mismo
+  // criterio que separa `loadTransactions`/`loadPayments` de la cadena de
+  // espacio. Tras crearlo, invalida `queryKeys.cutoverFlag` para que
+  // `useDataVersion` (y por lo tanto HomeGate/TransactionsGate/PaymentsGate/
+  // ReportsGate) recojan v2 en la misma sesión, sin reiniciar la app — sin
+  // esto, la primera lectura de esa query pudo haber corrido antes de que el
+  // flag existiera y se habría quedado cacheada en "v1" hasta el próximo
+  // remount.
   useEffect(() => {
     if (user) {
       Promise.all([
@@ -124,6 +135,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           })
           .catch((error) => {
             console.error("No se pudo preparar el espacio personal:", error);
+          }),
+        ensureCutoverFlag(user.uid)
+          .then(() => {
+            queryClient.invalidateQueries({ queryKey: queryKeys.cutoverFlag(user.uid) });
+          })
+          .catch((error) => {
+            console.error("No se pudo activar el flag de cutover:", error);
           }),
       ]);
     } else {

@@ -1576,10 +1576,13 @@ describe("users/{uid}/spaceRefs", () => {
   });
 });
 
-// S-05.8a (plan §12.3 pasos 6/8): solo el Admin SDK de migración escribe
-// `cutoverFlags/{uid}` (ignora las reglas) — desde el cliente, ni siquiera
-// el propio dueño puede escribirlo, para que nadie pueda autoactivarse v2
-// sin pasar por la migración real.
+// S-05.8a (plan §12.3 pasos 6/8); auto-creación añadida en S-INS.3 (ADR-0012:
+// "sin migración, cada usuario se re-registra directo en v2" — dejó de tener
+// sentido exigir un paso de Admin SDK por cada persona real). El dueño puede
+// CREAR su propio flag, únicamente en schemaVersion 2 y con forma exacta;
+// una vez creado (por sí mismo o por el Admin SDK), nadie puede editarlo ni
+// borrarlo desde el cliente — revertir a v1 sigue siendo exclusivo del Admin
+// SDK, que ignora las reglas por diseño.
 describe("cutoverFlags", () => {
   const cutoverFlagDoc = (overrides: Record<string, unknown> = {}) => ({
     uid: ALICE,
@@ -1599,12 +1602,32 @@ describe("cutoverFlags", () => {
     await assertFails(getDoc(doc(anonDb(), "cutoverFlags", ALICE)));
   });
 
-  test("nadie puede escribir un flag desde el cliente, ni siquiera el propio dueño con forma válida", async () => {
-    await assertFails(setDoc(doc(aliceDb(), "cutoverFlags", ALICE), cutoverFlagDoc()));
+  test("el dueño puede crear su propio flag en schemaVersion 2; otro usuario no puede crearlo por él", async () => {
+    await assertSucceeds(setDoc(doc(aliceDb(), "cutoverFlags", ALICE), cutoverFlagDoc()));
+    await assertFails(setDoc(doc(bobDb(), "cutoverFlags", ALICE), cutoverFlagDoc()));
+  });
+
+  test.each([
+    ["schemaVersion 1 (solo el Admin SDK puede revertir/activar en 1)", cutoverFlagDoc({ schemaVersion: 1 })],
+    ["uid distinto al del path", cutoverFlagDoc({ uid: BOB })],
+    ["sin activatedAt", (() => {
+      const { activatedAt, ...rest } = cutoverFlagDoc();
+      return rest;
+    })()],
+    ["activatedAt no es timestamp", cutoverFlagDoc({ activatedAt: "hoy" })],
+    ["trae un campo no permitido", cutoverFlagDoc({ notes: "extra" })],
+  ])("el dueño no puede crear su flag con forma inválida: %s", async (_label, payload) => {
+    await assertFails(setDoc(doc(aliceDb(), "cutoverFlags", ALICE), payload));
+  });
+
+  test("nadie puede editar ni borrar un flag ya existente, ni siquiera el propio dueño", async () => {
     await seedAsOwner("cutoverFlags", ALICE, cutoverFlagDoc({ schemaVersion: 1 }));
     await assertFails(
       updateDoc(doc(aliceDb(), "cutoverFlags", ALICE), { schemaVersion: 2 })
     );
     await assertFails(deleteDoc(doc(aliceDb(), "cutoverFlags", ALICE)));
+    // Tampoco "recrear" uno que ya existe (create solo aplica a documentos
+    // inexistentes; sobre uno existente, Firestore lo evalúa como update).
+    await assertFails(setDoc(doc(aliceDb(), "cutoverFlags", ALICE), cutoverFlagDoc()));
   });
 });

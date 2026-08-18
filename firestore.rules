@@ -948,17 +948,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8) -------------
-    // "activar v2 con feature flag para ese usuario" / "cambiar la lectura
-    // principal a v2". El dueño puede LEER su propio flag (para decidir qué
-    // pantallas mostrar); nadie puede escribirlo desde el cliente, ni
-    // siquiera el propio dueño — solo el Admin SDK de migración
-    // (scripts/migration/setCutoverFlag.ts, S-05.8b) lo activa, y el Admin
-    // SDK ignora las reglas por diseño. Sin esto, cualquier usuario podría
-    // autoactivarse v2 sin haber pasado por la migración real.
+    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8; auto-creación
+    // añadida en S-INS.3) --------------------------------------------------
+    // "activar v2 con feature flag para ese usuario". Hasta S-INS.3, nadie
+    // podía escribir este documento desde el cliente — solo el Admin SDK de
+    // migración (scripts/migration/setCutoverFlag.ts, S-05.8b), pensado para
+    // el caso "usuario con datos v1 ya migrados". ADR-0012 cambió el plan a
+    // "sin migración: cada usuario se re-registra directo en v2", así que ese
+    // caso ya no existe para ningún registro nuevo — exigir un paso manual de
+    // Admin SDK por cada persona real dejó de tener sentido. Ahora el propio
+    // dueño puede CREAR (nunca editar ni borrar) su flag, únicamente en
+    // schemaVersion 2: es el mismo patrón idempotente "primer login bootstrapea
+    // su propio estado" que ya usan `ensurePersonalSpace`/`ensureUnassignedAccount`.
+    // Revertir a v1 (`schemaVersion: 1`) sigue siendo exclusivo del Admin SDK.
+    function cutoverFlagCreateValid(uid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'schemaVersion', 'activatedAt'])
+        && data.keys().hasAll(['uid', 'schemaVersion', 'activatedAt'])
+        && data.uid == uid
+        && data.schemaVersion == 2
+        && data.activatedAt is timestamp;
+    }
+
     match /cutoverFlags/{uid} {
       allow read: if isOwner(uid);
-      allow write: if false;
+      allow create: if isOwner(uid) && cutoverFlagCreateValid(uid);
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }
