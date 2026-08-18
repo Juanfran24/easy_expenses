@@ -29,6 +29,20 @@ describe("resolvePeriodRange", () => {
     expect(endAt).toEqual(new Date(2025, 11, 31, 23, 59, 59, 999));
   });
 
+  it('"thisMonth" usa el periodo compartido como ancla cuando está definido', () => {
+    const { startAt, endAt } = resolvePeriodRange("thisMonth", now, "2025-11");
+
+    expect(startAt).toEqual(new Date(2025, 10, 1, 0, 0, 0, 0));
+    expect(endAt).toEqual(new Date(2025, 10, 30, 23, 59, 59, 999));
+  });
+
+  it('"lastMonth" cruza al año anterior desde enero del periodo compartido', () => {
+    const { startAt, endAt } = resolvePeriodRange("lastMonth", now, "2026-01");
+
+    expect(startAt).toEqual(new Date(2025, 11, 1, 0, 0, 0, 0));
+    expect(endAt).toEqual(new Date(2025, 11, 31, 23, 59, 59, 999));
+  });
+
   it('"last30Days" va de "ahora - 30 días" a "ahora"', () => {
     const { startAt, endAt } = resolvePeriodRange("last30Days", now);
 

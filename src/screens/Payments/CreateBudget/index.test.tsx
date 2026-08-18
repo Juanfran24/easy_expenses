@@ -139,6 +139,15 @@ const submit = (tree: renderer.ReactTestRenderer, title: string) =>
   tree.root.findAllByType(AppButton).find((candidate) => candidate.props.title === title)!;
 
 describe("CreateBudget — creación", () => {
+  it("precarga el periodo compartido cuando se crea desde otro mes", async () => {
+    act(() => seedStore({ periodKey: "2026-07" }));
+
+    const tree = await renderScreen();
+
+    expect(field(tree, "Periodo").props.value).toBe("2026-07");
+    act(() => tree.unmount());
+  });
+
   it("crea un presupuesto de categoría con los campos correctos y vuelve atrás", async () => {
     mockedCreateBudget.mockResolvedValue({ id: "new-budget" });
     const tree = await renderScreen();

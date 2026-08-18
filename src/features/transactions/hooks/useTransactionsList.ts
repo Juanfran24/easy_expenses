@@ -24,10 +24,14 @@ export interface TransactionsListFilter {
 // offset.
 export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 20) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
-  const { startAt, endAt } = resolvePeriodRange(filter.period);
+  const periodKey = useStore((state) => state.periodKey);
+  const { startAt, endAt } = resolvePeriodRange(filter.period, undefined, periodKey);
 
   return useInfiniteQuery({
-    queryKey: queryKeys.transactionsList(activeSpaceId ?? "no-space", filter, pageSize),
+    queryKey: [
+      ...queryKeys.transactionsList(activeSpaceId ?? "no-space", filter, pageSize),
+      periodKey ?? "calendar",
+    ],
     queryFn: ({ pageParam }: { pageParam?: TransactionsPageCursor }) =>
       listTransactionsPage(
         activeSpaceId as string,

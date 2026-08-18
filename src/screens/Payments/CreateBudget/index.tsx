@@ -9,13 +9,14 @@ import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { SelectField } from "@/src/components/SelectField";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useCreateBudget, useUpdateBudget } from "@/src/features/budgets";
-import { buildPeriodOptions } from "@/src/features/budgets/periodOptions";
 import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { buildPeriodOptions } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
 import { BudgetScope, deserializeBudget } from "@/src/models/Budget";
 import { RootStackParamList } from "@/src/navigation";
 import { formFieldGap, spacing } from "@/src/shared/theme/spacing";
+import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
 
 type CreateBudgetRouteProp = RouteProp<RootStackParamList, "CreateBudget">;
@@ -39,7 +40,7 @@ const CreateBudget = () => {
   const periodOptions = useMemo(() => buildPeriodOptions(timezone), [timezone]);
 
   const [periodKey, setPeriodKey] = useState(
-    editingBudget?.periodKey ?? periodOptions[2]?.value ?? ""
+    editingBudget?.periodKey ?? useStore.getState().periodKey ?? periodOptions[2]?.value ?? ""
   );
   const [scope, setScope] = useState<BudgetScope>(editingBudget?.scope ?? "total");
   const [categoryId, setCategoryId] = useState<string | null>(

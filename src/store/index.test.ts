@@ -149,3 +149,21 @@ describe("activeSpaceId (S-04.3)", () => {
     expect(useStore.getState().activeSpaceId).toBeNull();
   });
 });
+
+describe("periodKey (S-10.1)", () => {
+  it("arranca en null y setPeriodKey lo actualiza", () => {
+    expect(useStore.getState().periodKey).toBeNull();
+
+    useStore.getState().setPeriodKey("2026-07");
+
+    expect(useStore.getState().periodKey).toBe("2026-07");
+  });
+
+  it("reset() vuelve a null", () => {
+    useStore.getState().setPeriodKey("2026-07");
+
+    useStore.getState().reset();
+
+    expect(useStore.getState().periodKey).toBeNull();
+  });
+});

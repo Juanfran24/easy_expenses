@@ -18,6 +18,7 @@ import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import SpeedFabView from "@/src/components/FABButtom";
 import OfflineBanner from "@/src/components/OfflineBanner";
+import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
@@ -286,6 +287,43 @@ describe("HomeV2", () => {
     expect(empty.props.title).toBe("Aún no tienes cuentas.");
     act(() => empty.props.onAction());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateAccount", undefined);
+    act(() => tree.unmount());
+  });
+
+  it("muestra el selector con el mes actual cuando el periodo compartido es null", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const tree = await renderScreen();
+    await settle();
+
+    const select = tree.root.findByType(SelectField);
+    expect(select.props.testID).toBe("home-period-select");
+    expect(select.props.value).toBe("2026-08");
+    expect(select.props.options[2]).toEqual({
+      label: "Agosto de 2026",
+      value: "2026-08",
+    });
+    act(() => tree.unmount());
+  });
+
+  it("usa el periodo guardado para construir las cifras del dashboard", async () => {
+    act(() => seedStore({ periodKey: "2026-07" }));
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({
+        id: "tx-july-income",
+        type: "income",
+        amountMinor: 65_000,
+        categoryId: undefined,
+        occurredAt: new Date("2026-07-10T15:00:00.000Z"),
+      }),
+      makeTransaction({ id: "tx-august", amountMinor: 20_000 }),
+    ]);
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-07");
+    expect(findByText(tree, formatMoney(65_000, "COP")).length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 

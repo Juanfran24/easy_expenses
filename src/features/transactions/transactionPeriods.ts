@@ -19,18 +19,27 @@ export const TRANSACTION_PERIOD_OPTIONS: { label: string; value: TransactionPeri
 
 export const resolvePeriodRange = (
   preset: TransactionPeriodPreset,
-  now: Date = new Date()
+  now: Date = new Date(),
+  currentPeriodKey?: string | null
 ): TransactionDateRange => {
+  let anchorYear = now.getFullYear();
+  let anchorMonth0 = now.getMonth();
+  if (currentPeriodKey !== undefined && currentPeriodKey !== null) {
+    const [year, month] = currentPeriodKey.split("-");
+    anchorYear = Number(year);
+    anchorMonth0 = Number(month) - 1;
+  }
+
   switch (preset) {
     case "thisMonth":
       return {
-        startAt: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0),
-        endAt: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999),
+        startAt: new Date(anchorYear, anchorMonth0, 1, 0, 0, 0, 0),
+        endAt: new Date(anchorYear, anchorMonth0 + 1, 0, 23, 59, 59, 999),
       };
     case "lastMonth":
       return {
-        startAt: new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0),
-        endAt: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999),
+        startAt: new Date(anchorYear, anchorMonth0 - 1, 1, 0, 0, 0, 0),
+        endAt: new Date(anchorYear, anchorMonth0, 0, 23, 59, 59, 999),
       };
     case "last30Days": {
       const startAt = new Date(now);

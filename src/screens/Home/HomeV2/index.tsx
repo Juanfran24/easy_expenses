@@ -12,6 +12,7 @@ import { FlexBox } from "@/src/components/FlexBox";
 import { MetricCard } from "@/src/components/MetricCard";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
+import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
@@ -27,6 +28,7 @@ import { useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
+import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useTransactions } from "@/src/features/transactions";
@@ -36,7 +38,8 @@ import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
-import { classifyLoadError, Navigation, periodKeyInTimeZone } from "@/src/utils";
+import { useStore } from "@/src/store";
+import { classifyLoadError, Navigation } from "@/src/utils";
 
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -110,6 +113,8 @@ const HomeV2 = () => {
   const occurrencesQuery = useBillOccurrences();
   const categoriesQuery = useSpaceCategories();
   const payMutation = usePayBillOccurrence();
+  const storedPeriodKey = useStore((state) => state.periodKey);
+  const setPeriodKey = useStore((state) => state.setPeriodKey);
   const [refreshing, setRefreshing] = useState(false);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
@@ -131,7 +136,7 @@ const HomeV2 = () => {
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const now = new Date();
-  const periodKey = periodKeyInTimeZone(now, timezone);
+  const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
   const dashboard = buildDashboard({
     periodKey,
     timezone,
@@ -280,12 +285,6 @@ const HomeV2 = () => {
     [navigation]
   );
 
-  const formattedPeriod = new Intl.DateTimeFormat("es-CO", {
-    month: "long",
-    year: "numeric",
-    timeZone: timezone,
-  }).format(now);
-  const periodLabel = `${formattedPeriod.charAt(0).toUpperCase()}${formattedPeriod.slice(1)}`;
   const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${formatMoney(
     dashboard.flow.netDeltaMinor,
     currency
@@ -548,7 +547,13 @@ const HomeV2 = () => {
       >
         <AppTopBar title="Inicio" activeSpaceSlot={<SpaceSwitcher />} />
         {showDashboard ? (
-          <Typography.Caption styles={styles.periodLabel}>{periodLabel}</Typography.Caption>
+          <SelectField
+            label="Periodo"
+            value={periodKey}
+            options={buildPeriodOptions(timezone, now)}
+            onChange={setPeriodKey}
+            testID="home-period-select"
+          />
         ) : null}
         {offline && !offlineWithoutData ? <OfflineBanner /> : null}
         {body}
@@ -567,10 +572,6 @@ const styles = StyleSheet.create({
   content: {
     gap: spacing[24],
     paddingBottom: spacing[48],
-  },
-  periodLabel: {
-    color: color.textMuted,
-    marginTop: -spacing[16],
   },
   card: {
     gap: spacing[16],
