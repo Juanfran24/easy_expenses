@@ -358,7 +358,9 @@ const HomeV2 = () => {
       <>
         <View style={styles.card}>
           <View style={styles.sectionHeader}>
-            <Typography.TitleSmall>Saldo en cuentas</Typography.TitleSmall>
+            <Typography.TitleSmall styles={styles.sectionHeaderTitle}>
+              Saldo en cuentas
+            </Typography.TitleSmall>
             <AppButton
               variant="text"
               title="Ver cuentas"
@@ -585,6 +587,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing[12],
+  },
+  // S-09.4: sin esto, "Ver cuentas" se corta contra el borde de la pantalla
+  // con texto ampliado (font_scale ~1.3) — encontrado en vivo contra el
+  // emulador (anexo §9.3: "escalado de texto sin cortar... cards"). El
+  // título es el texto que puede darse el lujo de envolver a una segunda
+  // línea; el botón de acción no.
+  sectionHeaderTitle: {
+    flexShrink: 1,
   },
   rows: {
     gap: spacing[12],

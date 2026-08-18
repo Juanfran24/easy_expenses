@@ -5,6 +5,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import colors from "@/src/constants/colors";
 import { FlexBox } from "@/src/components/FlexBox";
+import Divider from "@/src/components/Divider";
 import AlertModal from "@/src/components/AlertModal";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
@@ -59,6 +60,12 @@ const ResetPassword = () => {
             title="Enviar a correo"
             variant="primary"
             onPress={handlePasswordReset}
+          />
+          <Divider style={{ marginHorizontal: 0, marginVertical: 0 }} />
+          <AppButton
+            title="Volver a iniciar sesión"
+            variant="secondary"
+            onPress={() => navigation.navigate("Login")}
           />
         </FlexBox>
       </FlexBox>

@@ -19,6 +19,7 @@
     "migration:bills": "tsx scripts/migration/migrateBills.ts",
     "migration:export-backup": "tsx scripts/migration/exportBackup.ts",
     "migration:set-cutover-flag": "tsx scripts/migration/setCutoverFlag.ts",
+    "seed:v2-demo": "tsx scripts/seedV2Demo.ts",
     "emulators": "node ./scripts/emulators.js",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
