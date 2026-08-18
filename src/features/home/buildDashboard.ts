@@ -81,7 +81,7 @@ export const previousPeriodKey = (periodKey: string): string => {
     : `${year}-${String(month - 1).padStart(2, "0")}`;
 };
 
-const calculatePeriodFlow = (
+export const calculatePeriodFlow = (
   transactions: FinanceTransaction[],
   periodKey: string,
   timezone: string

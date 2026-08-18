@@ -3,7 +3,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import HomeGate from "@/src/screens/Home/HomeGate";
 import PaymentsGate from "@/src/screens/Payments/PaymentsGate";
-import Reports from "@/src/screens/Reports";
+import ReportsGate from "@/src/screens/Reports/ReportsGate";
 import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
 import colors from "@/src/constants/colors";
 
@@ -82,7 +82,7 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Reportes"
-        component={Reports}
+        component={ReportsGate}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="bar-chart" color={color} size={24} />
