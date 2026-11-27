@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { ActivityIndicator, FlatList, Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Feather, MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { BottomSheet } from "../BottomSheet";
 import { color } from "@/src/shared/theme/colors";
@@ -27,6 +27,9 @@ export interface SelectFieldProps {
   loading?: boolean;
   searchPlaceholder?: string;
   testID?: string;
+  compact?: boolean;
+  wrapValue?: boolean;
+  footerAction?: { label: string; onPress: () => void };
 }
 
 // Anexo §6.1: "Selección única mediante bottom sheet; búsqueda cuando haya
@@ -56,6 +59,9 @@ export const SelectField = ({
   loading = false,
   searchPlaceholder = "Buscar...",
   testID,
+  compact = false,
+  wrapValue = false,
+  footerAction,
 }: SelectFieldProps) => {
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
@@ -84,9 +90,9 @@ export const SelectField = ({
 
   return (
     <View>
-      <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
+      {!compact ? <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
         {label}
-      </Typography.LabelMedium>
+      </Typography.LabelMedium> : null}
       <Pressable
         testID={testID}
         onPress={() => {
@@ -95,24 +101,27 @@ export const SelectField = ({
         }}
         disabled={isInert}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={compact ? `${label}: ${selectedOption?.label ?? placeholder}` : label}
         accessibilityHint={helperMessage}
         accessibilityState={{ disabled, expanded: visible }}
         style={({ pressed }) => [
           styles.box,
           { borderColor: tone.border },
+          compact && styles.compact,
           disabled && styles.disabledBox,
           pressed && !isInert && styles.pressedOpacity,
         ]}
       >
         <Typography.BodyLarge
-          numberOfLines={1}
-          styles={{ flex: 1, color: selectedOption ? tone.text : color.textMuted }}
+          numberOfLines={wrapValue ? undefined : 1}
+          styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
         >
           {selectedOption ? selectedOption.label : placeholder}
         </Typography.BodyLarge>
         {loading ? (
           <ActivityIndicator size="small" color={tone.icon} />
+        ) : compact ? (
+          <Feather name="chevron-down" size={16} color={tone.icon} importantForAccessibility="no" />
         ) : (
           <MaterialIcons
             name="arrow-drop-down"
@@ -146,6 +155,8 @@ export const SelectField = ({
           </View>
         ) : null}
         <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           data={filteredOptions}
           keyExtractor={(item) => item.value}
           keyboardShouldPersistTaps="handled"
@@ -177,6 +188,21 @@ export const SelectField = ({
               </Typography.BodyMedium>
             ) : null
           }
+          ListFooterComponent={!isInert && footerAction ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={footerAction.label}
+              onPress={() => {
+                Keyboard.dismiss();
+                close();
+                footerAction.onPress();
+              }}
+              style={({ pressed }) => [styles.option, styles.footerAction, pressed && styles.pressedOpacity]}
+            >
+              <MaterialIcons name="add" size={20} color={color.brand} importantForAccessibility="no" />
+              <Typography.LabelLarge styles={styles.actionLabel}>{footerAction.label}</Typography.LabelLarge>
+            </Pressable>
+          ) : undefined}
         />
       </BottomSheet>
     </View>
@@ -194,6 +220,8 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: spacing[16],
   },
+  compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
+  compactText: { flexShrink: 1, fontSize: 13 },
   disabledBox: {
     opacity: 0.5,
   },
@@ -226,4 +254,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[20],
     gap: spacing[8],
   },
+  footerAction: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border, paddingVertical: spacing[8] },
+  actionLabel: { color: color.brand, flex: 1 },
 });

@@ -51,7 +51,7 @@ describe("ScreenScaffold", () => {
     act(() => tree.unmount());
   });
 
-  it("scroll=true envuelve el contenido en ScrollView", () => {
+  it("scroll=true envuelve el contenido sin mostrar indicadores", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
@@ -62,7 +62,10 @@ describe("ScreenScaffold", () => {
         )
       );
     });
-    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
+    expect(tree.root.findByType(ScrollView).props).toMatchObject({
+      showsVerticalScrollIndicator: false,
+      showsHorizontalScrollIndicator: false,
+    });
     act(() => tree.unmount());
   });
 

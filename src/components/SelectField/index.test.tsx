@@ -3,7 +3,7 @@
 // (anexo §6.4) por un bottom sheet temático anclado por layout.
 
 import React from "react";
-import { AccessibilityInfo, Animated, Modal, Pressable, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Animated, FlatList, Modal, Pressable, Text, TextInput } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SelectField } from "./index";
@@ -106,6 +106,11 @@ describe("SelectField", () => {
     });
     act(() => tree.root.findAllByType(PressableType)[0].props.onPress());
 
+    expect(tree.root.findByType(FlatList).props).toMatchObject({
+      showsVerticalScrollIndicator: false,
+      showsHorizontalScrollIndicator: false,
+    });
+
     const optionButtons = tree.root
       .findAllByType(PressableType)
       .filter((node) => node.props.accessibilityLabel === "Electrónico");
@@ -127,6 +132,26 @@ describe("SelectField", () => {
     });
     act(() => tree.root.findAllByType(PressableType)[0].props.onPress());
     expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it.each([{ state: "lista vacía", options: [] }, { state: "búsqueda sin resultados", options: manyItems }])("muestra la acción final con $state", ({ options }) => {
+    const onPress = jest.fn();
+    const onChange = jest.fn();
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(withSafeArea(
+        <SelectField label="Categoría" value={null} options={options} onChange={onChange} footerAction={{ label: "Crear categoría", onPress }} />
+      ));
+    });
+    act(() => tree.root.findAllByType(PressableType)[0].props.onPress());
+    const search = tree.root.findAllByType(TextInput)[0];
+    if (search) act(() => search.props.onChangeText("sin coincidencias"));
+    const action = tree.root.findAllByType(PressableType).find((node) => node.props.accessibilityLabel === "Crear categoría")!;
+    act(() => action.props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(tree.root.findByType(Modal).props.visible).toBe(false);
     act(() => tree.unmount());
   });
 
