@@ -1,4 +1,14 @@
-import { collection, doc, getDoc, getDocs, writeBatch } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getDocsFromServer,
+  runTransaction,
+  type DocumentSnapshot,
+} from "firebase/firestore";
 import { database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
 import { Space, SpaceRef } from "../../../models/Space";
@@ -40,46 +50,83 @@ export const getSpace = async (spaceId: string): Promise<Space> => {
   return spaceFromFirestore(snapshot);
 };
 
-// ADR-0005: todo usuario recibe un espacio personal automáticamente al
-// registrarse. Idempotente por diseño (comprueba `spaceRefs` antes de
-// escribir) para que un doble disparo del bootstrap, o un usuario que ya
-// tiene espacio, no cree uno nuevo cada vez. `spaces/{id}`,
-// `spaces/{id}/members/{uid}` y `users/{uid}/spaceRefs/{id}` se escriben en
-// un solo batch atómico (plan §10: "cualquier backend que acepte una
-// invitación debe actualizar ambos documentos de forma atómica" — la misma
-// regla aplica a la creación inicial del propio owner).
+const findPersonalSpace = async (
+  db: typeof database,
+  uid: string,
+  spaceRef: DocumentSnapshot
+): Promise<string | undefined> => {
+  const spaceId = spaceRef.id;
+  const space = spaceFromFirestore(
+    await getDocFromServer(doc(db, "spaces", spaceId))
+  );
+  if (space.type !== "personal") return;
+
+  const member = await getDocFromServer(doc(db, "spaces", spaceId, "members", uid));
+  if (space.ownerId !== uid || spaceRef.data()?.role !== "owner" ||
+      member.data()?.role !== "owner") {
+    throw new Error("El espacio Personal no tiene una membresía de propietario consistente.");
+  }
+  return spaceId;
+};
+
+// ADR-0005: conservar el ID de un Personal existente, sin usar el orden
+// del índice ni la caché como prueba de ausencia. La consulta no es parte
+// de la transacción: un cliente antiguo aún puede crear con un ID aleatorio.
 export const ensurePersonalSpace = async (
   uid: string,
-  displayName: string
+  displayName: string,
+  db = database
 ): Promise<string> => {
-  const existingRefs = await getDocs(collection(database, "users", uid, "spaceRefs"));
-  if (!existingRefs.empty) {
-    return existingRefs.docs[0].id;
+  const timezone = getDeviceTimezone();
+  const existingRefs = await getDocsFromServer(collection(db, "users", uid, "spaceRefs"));
+  const personalIds = (await Promise.all(
+    existingRefs.docs.map((ref) => findPersonalSpace(db, uid, ref))
+  )).filter((id) => id !== undefined);
+  if (personalIds.length > 1) {
+    throw new Error("Hay varios espacios Personales; se requiere revisión antes de continuar.");
   }
+  if (personalIds.length === 1) return personalIds[0];
 
-  const now = new Date();
-  const spaceDocRef = doc(collection(database, "spaces"));
+  const spaceId = `personal_${uid}`;
+  const spaceDoc = doc(db, "spaces", spaceId);
+  const memberDoc = doc(db, "spaces", spaceId, "members", uid);
+  const refDoc = doc(db, "users", uid, "spaceRefs", spaceId);
 
-  const batch = writeBatch(database);
-  batch.set(spaceDocRef, {
-    name: "Personal",
-    type: "personal",
-    baseCurrency: DEFAULT_BASE_CURRENCY,
-    timezone: getDeviceTimezone(),
-    ownerId: uid,
-    createdAt: now,
-    updatedAt: now,
-    schemaVersion: 2,
-  });
-  batch.set(doc(database, "spaces", spaceDocRef.id, "members", uid), {
-    role: "owner",
-    displayNameSnapshot: displayName,
-    joinedAt: now,
-  });
-  batch.set(doc(database, "users", uid, "spaceRefs", spaceDocRef.id), {
-    role: "owner",
+  const concurrentRef = await runTransaction(db, async (tx) => {
+    // Las reglas permiten leer el índice propio incluso si falta el doc;
+    // leer el espacio ausente exigiría una membresía que aún no existe.
+    const ref = await tx.get(refDoc);
+    if (ref.exists()) return ref;
+
+    const now = new Date();
+    tx.set(spaceDoc, {
+      name: "Personal",
+      type: "personal",
+      baseCurrency: DEFAULT_BASE_CURRENCY,
+      timezone,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 2,
+    });
+    tx.set(memberDoc, {
+      role: "owner",
+      displayNameSnapshot: displayName,
+      joinedAt: now,
+    });
+    tx.set(refDoc, { role: "owner" });
+  }).catch(async (error: unknown) => {
+    // Las reglas pueden denegar la escritura perdedora como un update
+    // antes de que el SDK la trate como conflicto. Solo aceptar un ganador
+    // si el índice ya existe en servidor; se verifica abajo su membresía.
+    if (!(error instanceof FirebaseError) || error.code !== "permission-denied") throw error;
+    const ref = await getDocFromServer(refDoc);
+    if (!ref.exists()) throw error;
+    return ref;
   });
 
-  await batch.commit();
-  return spaceDocRef.id;
+  if (concurrentRef && !(await findPersonalSpace(db, uid, concurrentRef))) {
+    throw new Error("El ID reservado para Personal corresponde a otro tipo de espacio.");
+  }
+  return spaceId;
 };

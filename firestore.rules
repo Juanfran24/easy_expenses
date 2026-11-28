@@ -265,7 +265,11 @@ service cloud.firestore {
 
     match /spaces/{spaceId} {
       allow read: if isSpaceMember(spaceId);
-      allow create: if isSignedIn() && spaceCreateValid();
+      // Reservar el ID determinista del bootstrap sin exigirlo a los clientes anteriores.
+      allow create: if isSignedIn() && spaceCreateValid()
+        && (!spaceId.matches('(?s)personal_.*')
+            || (request.resource.data.type == 'personal'
+                && spaceId == 'personal_' + request.auth.uid));
       allow update: if false;
       allow delete: if false;
 

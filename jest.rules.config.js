@@ -11,5 +11,7 @@ module.exports = {
   preset: "jest-expo/node",
   testEnvironment: "node",
   testMatch: ["<rootDir>/test/firestore-rules/**/*.test.ts"],
+  // Las suites comparten proyecto de emulador y limpian sus datos entre casos.
+  maxWorkers: 1,
   testTimeout: 30000,
 };
