@@ -1,16 +1,22 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { useStore } from "../../../store";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
   listTransactionsPage,
   TransactionsPageCursor,
 } from "../../../data/firebase/repositories/transactionsRepository";
-import { resolvePeriodRange, TransactionPeriodPreset } from "../transactionPeriods";
+import {
+  resolveBudgetMonthRange,
+  resolvePeriodRange,
+  TransactionPeriodPreset,
+} from "../transactionPeriods";
 
 export interface TransactionsListFilter {
   accountId?: string;
   categoryId?: string;
   period: TransactionPeriodPreset;
+  budgetMonth?: { periodKey: string; timezone: string };
   // U-05.2: default "desc" (comportamiento previo a esta sesión) para no
   // romper a ningún llamador que no lo pase todavía.
   order?: "asc" | "desc";
@@ -24,13 +30,22 @@ export interface TransactionsListFilter {
 // offset.
 export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 20) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
-  const periodKey = useStore((state) => state.periodKey);
-  const { startAt, endAt } = resolvePeriodRange(filter.period, undefined, periodKey);
+  const periodKey = useStore((state) => filter.budgetMonth ? null : state.periodKey);
+  const budgetPeriodKey = filter.budgetMonth?.periodKey;
+  const budgetTimezone = filter.budgetMonth?.timezone;
+  const budgetRange = useMemo(
+    () => budgetPeriodKey && budgetTimezone
+      ? resolveBudgetMonthRange(budgetPeriodKey, budgetTimezone)
+      : undefined,
+    [budgetPeriodKey, budgetTimezone],
+  );
+  const { startAt, endAt, endBefore } =
+    budgetRange ?? resolvePeriodRange(filter.period, undefined, periodKey);
 
   return useInfiniteQuery({
     queryKey: [
       ...queryKeys.transactionsList(activeSpaceId ?? "no-space", filter, pageSize),
-      periodKey ?? "calendar",
+      budgetRange ? ["budget-month", budgetPeriodKey, budgetTimezone] : periodKey ?? "calendar",
     ],
     queryFn: ({ pageParam }: { pageParam?: TransactionsPageCursor }) =>
       listTransactionsPage(
@@ -40,6 +55,7 @@ export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 2
           categoryId: filter.categoryId,
           startAt,
           endAt,
+          ...(endBefore ? { endBefore } : {}),
           order: filter.order,
         },
         pageSize,

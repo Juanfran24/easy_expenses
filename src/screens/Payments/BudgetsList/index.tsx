@@ -23,11 +23,12 @@ import { classifyLoadError, Navigation } from "@/src/utils";
 // el contenido espera la query, por lo que este valor solo es de arranque.
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const BudgetsList = () => {
+const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; periodKey: string } } = {}) => {
   const navigation = Navigation();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const storedPeriodKey = useStore((state) => state.periodKey);
   const setPeriodKey = useStore((state) => state.setPeriodKey);
+  const [preview, setPreview] = useState(initialMonth);
   const [refreshing, setRefreshing] = useState(false);
 
   const userSpacesQuery = useUserSpaces();
@@ -41,7 +42,7 @@ const BudgetsList = () => {
   const timezone = activeSpace?.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.baseCurrency ?? "COP";
   const now = new Date();
-  const currentPeriodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
+  const currentPeriodKey = resolveActivePeriodKey(preview?.spaceId === activeSpaceId ? preview?.periodKey ?? storedPeriodKey : storedPeriodKey, timezone, now);
 
   const budgets = useMemo(() => budgetsQuery.data ?? [], [budgetsQuery.data]);
   const transactions = useMemo(
@@ -167,7 +168,7 @@ const BudgetsList = () => {
           label="Periodo"
           value={currentPeriodKey}
           options={buildPeriodOptions(timezone, now)}
-          onChange={setPeriodKey}
+          onChange={(next) => { setPreview(undefined); setPeriodKey(next); }}
           testID="budgets-period-select"
         />
       </View>

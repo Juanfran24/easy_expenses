@@ -6,11 +6,13 @@ import {
   documentId,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit as firestoreLimit,
   orderBy,
   query,
   QueryConstraint,
   startAfter,
+  Timestamp,
   updateDoc,
   where,
 } from "firebase/firestore";
@@ -96,14 +98,15 @@ const resolveReferences = async (spaceId: string, candidate: TransactionCandidat
 // S-05.6, esto es una cota simple, no ese mecanismo.
 export const listTransactions = async (
   spaceId: string,
-  limitCount?: number
+  limitCount?: number,
+  source?: "server"
 ): Promise<FinanceTransaction[]> => {
   const constraints: QueryConstraint[] = [orderBy("occurredAt", "desc")];
   if (limitCount !== undefined) {
     constraints.push(firestoreLimit(limitCount));
   }
   const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
-  const snapshot = await getDocs(q);
+  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
   return snapshot.docs.map(financeTransactionFromFirestore);
 };
 
@@ -120,6 +123,7 @@ export interface TransactionsPageFilter {
   categoryId?: string;
   startAt?: Date;
   endAt?: Date;
+  endBefore?: Date;
   // U-05.2 (anexo §8.4: "Orden con etiquetas 'Más recientes' y 'Más
   // antiguas'"): ambos `orderBy` de abajo cambian de dirección juntos, nunca
   // uno solo — es exactamente la lectura inversa del mismo índice compuesto
@@ -130,7 +134,7 @@ export interface TransactionsPageFilter {
 }
 
 export interface TransactionsPageCursor {
-  occurredAt: Date;
+  occurredAt: Timestamp;
   id: string;
 }
 
@@ -159,6 +163,7 @@ export const listTransactionsPage = async (
   if (filter.categoryId) constraints.push(where("categoryId", "==", filter.categoryId));
   if (filter.startAt) constraints.push(where("occurredAt", ">=", filter.startAt));
   if (filter.endAt) constraints.push(where("occurredAt", "<=", filter.endAt));
+  if (filter.endBefore) constraints.push(where("occurredAt", "<", filter.endBefore));
   constraints.push(orderBy("occurredAt", direction), orderBy(documentId(), direction));
   if (cursor) constraints.push(startAfter(cursor.occurredAt, cursor.id));
   constraints.push(firestoreLimit(pageSize));
@@ -167,9 +172,10 @@ export const listTransactionsPage = async (
   const snapshot = await getDocs(q);
   const items = snapshot.docs.map(financeTransactionFromFirestore);
   const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+  // El modelo usa Date para la UI; el cursor conserva la precisión del servidor.
   const nextCursor: TransactionsPageCursor | null =
     lastDoc && items.length === pageSize
-      ? { occurredAt: items[items.length - 1].occurredAt, id: lastDoc.id }
+      ? { occurredAt: lastDoc.get("occurredAt") as Timestamp, id: lastDoc.id }
       : null;
 
   return { items, nextCursor };

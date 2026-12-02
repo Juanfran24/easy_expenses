@@ -1,13 +1,11 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
-import { RefreshControl, Text } from "react-native";
+import { RefreshControl, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
-import BudgetCard from "@/src/components/BudgetCard";
-import DonutChartHome from "@/src/components/DonutChartHome";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import { MetricCard } from "@/src/components/MetricCard";
+import { FilterChip } from "@/src/components/FilterChip";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import ReportTrendChart from "@/src/components/ReportTrendChart";
 import { SelectField } from "@/src/components/SelectField";
@@ -23,6 +21,7 @@ import { Budget } from "@/src/models/Budget";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { Space } from "@/src/models/Space";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import {
   createTestQueryClient,
@@ -30,14 +29,20 @@ import {
 } from "@/src/test/queryClientTestHelpers";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import ReportsV2 from "./index";
+import { BudgetCheck } from "./ReportBreakdown";
+import { FlowHero } from "./FlowHero";
+import { formatMoney } from "@/src/domain/money";
+import { useStore } from "@/src/store";
+import * as summaries from "@/src/features/reports/buildReportSummary";
 
 const mockNavigation = createNavigationMock();
+let mockUser = { uid: "u1" };
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
   Navigation: () => mockNavigation,
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
-  useAuth: () => ({ user: { uid: "u1" } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
@@ -58,16 +63,6 @@ jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
 }));
-jest.mock("react-native-gifted-charts", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement } = require("react");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { View } = require("react-native");
-  return {
-    LineChart: (props: object) => createElement(View, { ...props, testID: "line-chart" }),
-    PieChart: (props: object) => createElement(View, { ...props, testID: "pie-chart" }),
-  };
-});
 
 const mockedListTransactions = listTransactions as jest.Mock;
 const mockedListBudgets = listBudgets as jest.Mock;
@@ -142,6 +137,7 @@ const INITIAL_METRICS = {
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
+  mockUser = { uid: "u1" };
   jest.useFakeTimers().setSystemTime(NOW);
   act(() => {
     resetStore();
@@ -167,7 +163,7 @@ const renderScreen = async () => {
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        {withQueryClient(<ReportsV2 />, queryClient)}
+        <ThemeProvider>{withQueryClient(<ReportsV2 />, queryClient)}</ThemeProvider>
       </SafeAreaProvider>
     );
   });
@@ -183,7 +179,199 @@ const settle = async () => {
   });
 };
 
+const screenCopy = (tree: renderer.ReactTestRenderer) => tree.root.findAll(() => true)
+  .flatMap(({ props }) => [props.children, props.accessibilityLabel, props.accessibilityHint].flat())
+  .filter((value) => typeof value === "string").join("\n");
+
 describe("ReportsV2", () => {
+  it.each([
+    [mockedListTransactions, "permission-denied"],
+    [mockedListBudgets, "unauthenticated"],
+    [mockedListSpaceCategories, "permission-denied"],
+    [mockedListUserSpaceRefs, "unauthenticated"],
+  ] as const)("protege incluso la caché frente a una denegación (fuente %#)", async (source, code) => {
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListBudgets.mockResolvedValue([makeBudget()]);
+    mockedListSpaceCategories.mockResolvedValue([{ ...category, name: "CATEGORIA-CENTINELA" }]);
+    let tree = await renderScreen();
+    expect(screenCopy(tree)).toContain("CATEGORIA-CENTINELA");
+    const offline = new FirebaseError("unavailable", "sin red");
+    source.mockRejectedValueOnce(new FirebaseError(code, "NO-EXPONER"));
+    await act(async () => { await queryClient.refetchQueries(); });
+    const protectedScreen = () => {
+      expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos confirmar tu acceso a este reporte.");
+      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
+      expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
+      expect(tree.root.findAllByType(SelectField)).toHaveLength(0);
+      expect(tree.root.findAllByType(BudgetCheck)).toHaveLength(0);
+      expect(screenCopy(tree)).not.toMatch(/CATEGORIA-CENTINELA|NO-EXPONER|Espacio activo:|Ver movimientos/);
+    };
+    protectedScreen();
+    await act(async () => { await queryClient.refetchQueries(); });
+    protectedScreen();
+    act(() => tree.unmount());
+    tree = await renderScreen();
+    protectedScreen();
+
+    const ordinaryRead = source.getMockImplementation()!;
+    source.mockImplementation((...args: unknown[]) =>
+      args.includes("server") ? Promise.reject(offline) : ordinaryRead(...args)
+    );
+    await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+    protectedScreen();
+
+    source.mockImplementation(ordinaryRead);
+    mockedListTransactions.mockImplementation(async (_id, _limit, readSource) =>
+      [makeTransaction({ amountMinor: readSource === "server" ? 42_000 : 20_000 })]
+    );
+    await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+    expect(screenCopy(tree)).toContain("CATEGORIA-CENTINELA");
+    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(42_000);
+    act(() => tree.unmount());
+  });
+
+  it("no traslada el bloqueo entre espacios ni usa una reconfirmación terminada tras el cambio", async () => {
+    mockedListUserSpaceRefs.mockResolvedValue([SPACE_ID, "B"].map((spaceId) => ({ spaceId, role: "owner" })));
+    mockedGetSpace.mockImplementation(async (id) => ({ ...space, id, name: id }));
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const tree = await renderScreen();
+    mockedListTransactions.mockRejectedValueOnce(new FirebaseError("permission-denied", "revocado"));
+    await act(async () => { await queryClient.refetchQueries(); });
+
+    let resolveServer!: (rows: FinanceTransaction[]) => void;
+    mockedListTransactions.mockImplementation(async (_id, _limit, source) => source === "server"
+      ? new Promise<FinanceTransaction[]>((resolve) => { resolveServer = resolve; })
+      : [makeTransaction()]);
+    let retry!: Promise<void>;
+    act(() => { retry = tree.root.findByType(ErrorState).props.onRetry(); });
+    await settle();
+    await act(async () => { seedStore({ activeSpaceId: "B" }); });
+    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(20_000);
+    await act(async () => {
+      resolveServer([makeTransaction({ amountMinor: 42_000 })]);
+      await retry;
+    });
+    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(20_000);
+    await act(async () => { seedStore({ activeSpaceId: SPACE_ID }); });
+    expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
+    expect(tree.root.findByType(ErrorState).props.message).toContain("confirmar tu acceso");
+    act(() => tree.unmount());
+  });
+
+  it("reabre desde el servidor aunque el último refetch ordinario haya sido denegado", async () => {
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const tree = await renderScreen();
+    mockedListTransactions.mockRejectedValueOnce(new FirebaseError("permission-denied", "revocado"));
+    await act(async () => { await queryClient.refetchQueries(); });
+    expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
+
+    mockedGetSpace.mockImplementation(async (_id, source) => {
+      if (source !== "server") throw new FirebaseError("unavailable", "sin lectura autorizada");
+      return space;
+    });
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 42_000 })]);
+    await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(42_000);
+    act(() => tree.unmount());
+  });
+
+  it("una sesión nueva del mismo usuario no hereda el bloqueo de la anterior", async () => {
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const previous = await renderScreen();
+    mockedListTransactions.mockRejectedValueOnce(new FirebaseError("unauthenticated", "sesion anterior"));
+    await act(async () => { await queryClient.refetchQueries(); });
+    expect(previous.root.findAllByType(FlowHero)).toHaveLength(0);
+    act(() => previous.unmount());
+
+    mockUser = { uid: "u1" };
+    queryClient.clear();
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 42_000 })]);
+    const current = await renderScreen();
+    expect(current.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(42_000);
+    act(() => current.unmount());
+  });
+
+  it.each([false, true])("unavailable conserva datos confirmados del espacio, incluso [] (vacío: %s)", async (empty) => {
+    mockedListTransactions.mockResolvedValue(empty ? [] : [makeTransaction()]);
+    const tree = await renderScreen();
+    mockedListTransactions.mockRejectedValue(new FirebaseError("unavailable", "sin red"));
+    await act(async () => { await tree.root.findByType(RefreshControl).props.onRefresh(); });
+    expect(tree.root.findByType(OfflineBanner)).toBeTruthy();
+    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(empty ? 0 : 20_000);
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("al pasar de A a B no reutiliza el reporte de A ni interpreta categorías pendientes como vacías", async () => {
+    mockedListUserSpaceRefs.mockResolvedValue([SPACE_ID, "B"].map((spaceId) => ({ spaceId, role: "owner" })));
+    mockedGetSpace.mockImplementation(async (id) => ({ ...space, id, name: id }));
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    let answer!: (rows: SpaceCategory[]) => void;
+    mockedListSpaceCategories.mockImplementation((id) => id === SPACE_ID
+      ? Promise.resolve([{ ...category, name: "SOLO-EN-A" }])
+      : new Promise<SpaceCategory[]>((resolve) => { answer = resolve; }));
+    const tree = await renderScreen();
+    expect(screenCopy(tree)).toContain("SOLO-EN-A");
+    await act(async () => { seedStore({ activeSpaceId: "B" }); });
+    expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
+    expect(screenCopy(tree)).not.toMatch(/SOLO-EN-A|Sin categoría|Sin presupuestos/);
+    await act(async () => { answer([{ ...category, name: "SOLO-EN-B" }]); });
+    expect(screenCopy(tree)).toContain("SOLO-EN-B");
+    expect(screenCopy(tree)).not.toContain("SOLO-EN-A");
+    act(() => tree.unmount());
+  });
+
+  it("no convierte un presupuesto sin primera respuesta por error en un presupuesto inexistente", async () => {
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListBudgets.mockRejectedValue(new Error("NO-EXPONER"));
+    const tree = await renderScreen();
+    expect(tree.root.findByType(ErrorState)).toBeTruthy();
+    expect(tree.root.findAllByType(BudgetCheck)).toHaveLength(0);
+    expect(screenCopy(tree)).not.toMatch(/Sin presupuestos|NO-EXPONER/);
+    act(() => tree.unmount());
+  });
+
+  it("reutiliza ancla y exploración al cambiar métrica; invalida al cambiar de día civil", async () => {
+    const build = jest.spyOn(summaries, "buildReportSummary");
+    try {
+      mockedListTransactions.mockResolvedValue([makeTransaction(), makeTransaction({
+        id: "income", type: "income", occurredAt: new Date("2026-07-12T12:00:00Z"), amountMinor: 40000,
+      })]);
+      const tree = await renderScreen();
+      const chart = () => tree.root.findByType(ReportTrendChart);
+      act(() => chart().props.onMonthPress(chart().props.data.at(-2)));
+      build.mockClear();
+      const metric = (label: string) => tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === label)!;
+      act(() => metric("Balance").props.onPress());
+      expect(build).not.toHaveBeenCalled();
+      const bar = (month: string) => StyleSheet.flatten(chart().findAllByProps({ testID: `bar-${month}-net` })[0].props.style);
+      expect(bar("2026-07").top + bar("2026-07").height).toBe(bar("2026-08").top);
+      expect(bar("2026-08").height * 2).toBe(bar("2026-07").height);
+      jest.setSystemTime(new Date("2026-08-16T05:01:00Z"));
+      act(() => metric("Comparar").props.onPress());
+      expect(build).toHaveBeenCalledTimes(2);
+      act(() => tree.unmount());
+    } finally { build.mockRestore(); }
+  });
+
+  it("actualiza el mes civil con la zona del espacio aunque el periodo compartido sea implícito", async () => {
+    jest.setSystemTime(new Date("2026-09-01T04:59:00Z"));
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const tree = await renderScreen();
+    const month = () => tree.root.findByType(ReportTrendChart).props.selectedKey;
+    expect(month()).toBe("2026-08"); // Bogotá todavía está en agosto.
+    mockedGetSpace.mockResolvedValue({ ...space, timezone: "UTC" });
+    await act(async () => { await queryClient.refetchQueries(); });
+    expect(month()).toBe("2026-09");
+    mockedGetSpace.mockResolvedValue(space);
+    await act(async () => { await queryClient.refetchQueries(); });
+    expect(month()).toBe("2026-08");
+    jest.setSystemTime(new Date("2026-09-01T05:00:00Z"));
+    act(() => tree.root.findAllByType(FilterChip).find(({ props }) => props.label === "Balance")!.props.onPress());
+    expect(month()).toBe("2026-09");
+    act(() => tree.unmount());
+  });
   it("muestra skeleton durante la carga inicial", async () => {
     mockedListTransactions.mockReturnValue(new Promise(() => {}));
     const tree = await renderScreen();
@@ -215,7 +403,7 @@ describe("ReportsV2", () => {
 
     expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
     expect(tree.root.findByType(EmptyState).props.title).toBe(
-      "Sin datos guardados en este dispositivo."
+      "No hay un reporte completo guardado para este espacio."
     );
     act(() => tree.unmount());
   });
@@ -235,14 +423,10 @@ describe("ReportsV2", () => {
     await settle();
 
     expect(tree.root.findByType(SelectField).props.value).toBe("2026-07");
-    expect(tree.root.findByType(BudgetCard).props.limitMinor).toBe(900_000);
-    expect(tree.root.findByType(ReportTrendChart).props.data.at(-1).periodKey).toBe(
-      "2026-07"
-    );
-    const lineChart = tree.root.findByProps({ testID: "line-chart" });
-    expect(lineChart.props.data).toHaveLength(6);
-    expect(lineChart.props.data2).toHaveLength(6);
-    expect(lineChart.props.data3).toHaveLength(6);
+    expect(tree.root.findByType(BudgetCheck).props.entries[0].budget.limitMinor).toBe(900_000);
+    const chart = tree.root.findByType(ReportTrendChart);
+    expect(chart.props.data).toHaveLength(6);
+    expect(chart.props.data.at(-1).periodKey).toBe("2026-07");
     act(() => tree.unmount());
   });
 
@@ -253,41 +437,75 @@ describe("ReportsV2", () => {
 
     const categoryRow = tree.root.find(
       (node) =>
-        node.props.accessibilityHint === "Ver movimientos de esta categoría"
+        node.props.accessibilityHint === "Ver movimientos de esta categoría" && typeof node.props.onPress === "function"
     );
     act(() => categoryRow.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
       categoryId: "cat-1",
       period: "thisMonth",
+      reportMonth: { periodKey: "2026-08", timezone: space.timezone },
       type: "expense",
       status: "posted",
     });
 
-    const fixedCard = tree.root
-      .findAllByType(MetricCard)
-      .find((node) => node.props.label === "Fijo")!;
+    const fixedCard = tree.root.find(
+      (node) => node.props.accessibilityHint === "Ver movimientos: gastos fijos" && typeof node.props.onPress === "function"
+    );
     act(() => fixedCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("TransactionsListV2", {
       costNature: "fixed",
       period: "thisMonth",
+      reportMonth: { periodKey: "2026-08", timezone: space.timezone },
       type: "expense",
       status: "posted",
     });
     act(() => tree.unmount());
   });
 
-  it("sin datos conserva ceros honestos y estados vacíos por bloque", async () => {
+  it("sin datos reemplaza la gráfica en vez de dibujar valores ficticios", async () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findByType(DonutChartHome).props.data).toEqual([
-      expect.objectContaining({ type: "nodata", mount: 0 }),
-    ]);
-    expect(tree.root.findByType(ReportTrendChart).props.data).toHaveLength(6);
+    expect(tree.root.findAllByType(ReportTrendChart)).toHaveLength(0);
     const budgetEmpty = tree.root
       .findAllByType(Text)
-      .find((node) => node.props.children === "Aún no hay presupuestos para este período.");
+      .find((node) => node.props.children === "Sin presupuestos para este periodo.");
     expect(budgetEmpty).toBeTruthy();
+    act(() => tree.unmount());
+  });
+
+  it("al tocar otro mes actualiza el desglose sin desplazar la gráfica y respeta el límite del detalle histórico", async () => {
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction(),
+      makeTransaction({ id: "tx-june", occurredAt: new Date("2026-06-05T15:00:00.000Z"), amountMinor: 50_000 }),
+    ]);
+    mockedListBudgets.mockResolvedValue([makeBudget({ periodKey: "2026-06" })]);
+    const tree = await renderScreen();
+    await settle();
+
+    const chart = () => tree.root.findByType(ReportTrendChart);
+    const june = tree.root.find((node) =>
+      node.props.accessibilityLabel?.startsWith("Jun") && typeof node.props.onPress === "function"
+    );
+    act(() => june.props.onPress());
+    expect(chart().props.selectedKey).toBe("2026-06");
+    expect(chart().props.data.at(-1).periodKey).toBe("2026-08");
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-08");
+    expect(tree.root.findByType(BudgetCheck).props.entries[0].progress.spentMinor).toBe(50_000);
+    expect(tree.root.findByType(BudgetCheck).props.onDrillDown).toBeUndefined();
+    const sharedPeriod = useStore.getState().periodKey;
+    act(() => tree.root.findByType(BudgetCheck).props.onPlan());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan", params: { section: "budgets", budgetPreview: { spaceId: SPACE_ID, periodKey: "2026-06" } } });
+    expect(useStore.getState().periodKey).toBe(sharedPeriod);
+
+    const netChip = tree.root.findAllByType(FilterChip).find((node) => node.props.label === "Balance")!;
+    act(() => netChip.props.onPress());
+    expect(chart().props.metric).toBe("net");
+    expect(chart().props.selectedKey).toBe("2026-06");
+    expect(StyleSheet.flatten(chart().findAllByProps({ testID: "bar-2026-06-net" })[0].props.style))
+      .toMatchObject({ top: 0, height: 126 });
+    expect(chart().findAllByProps({ testID: "bar-2026-07-net" })).toHaveLength(0);
+    expect(chart().findAllByProps({ accessibilityLabel: `Junio de 2026, Balance: ${formatMoney(-50000, "COP")}` }).length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -303,6 +521,37 @@ describe("ReportsV2", () => {
     expect(mockedListTransactions.mock.calls.length).toBeGreaterThan(callsBefore);
     expect(mockedListBudgets.mock.calls.length).toBeGreaterThan(1);
     expect(mockedListSpaceCategories.mock.calls.length).toBeGreaterThan(1);
+    act(() => tree.unmount());
+  });
+
+  it.each(["COP", "USD", "EUR"])("hero, escala y lectura exacta en %s", async (currency) => {
+    mockedGetSpace.mockResolvedValue({ ...space, baseCurrency: currency });
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({ currency, amountMinor: 24002 }),
+      makeTransaction({ currency, id: "income", type: "income", amountMinor: 12001 }),
+    ]);
+    const tree = await renderScreen();
+    await settle();
+    const heroText = () => tree.root.findByType(FlowHero).findAllByType(Text).map((n) => n.props.children);
+    expect(heroText()).toEqual(expect.arrayContaining([-12001, 24002, 12001].map((v) => formatMoney(v, currency))));
+    const chart = tree.root.findByType(ReportTrendChart);
+    expect(chart.props.metric).toBe("compare");
+    const bar = (key: string) => StyleSheet.flatten(chart.findAllByProps({ testID: `bar-2026-08-${key}` })[0].props.style);
+    expect(bar("expense").height).toBe(2 * bar("income").height);
+    expect(bar("income").top + bar("income").height).toBe(bar("expense").top + bar("expense").height);
+    expect(chart.findAllByProps({ testID: "bar-2026-07-income" })).toHaveLength(0);
+    expect(chart.findAllByProps({ accessibilityLabel: `Agosto de 2026, Ingresos: ${formatMoney(12001, currency)}, Gastos: ${formatMoney(24002, currency)}` }).length).toBeGreaterThan(0);
+    act(() => chart.props.onMonthPress(chart.props.data.at(-2)));
+    expect(heroText()).toContain(formatMoney(0, currency));
+    act(() => tree.unmount());
+  });
+
+  it("no ofrece registrar al viewer sin actividad", async () => {
+    mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: SPACE_ID, role: "viewer" }]);
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findAllByType(Text).map((n) => n.props.children)).not.toContain("Registrar movimiento");
+    expect(tree.root.findByType(BudgetCheck)).toBeTruthy();
     act(() => tree.unmount());
   });
 });

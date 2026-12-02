@@ -1,405 +1,203 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
-import AppTopBar from "@/src/components/AppTopBar";
-import BudgetCard from "@/src/components/BudgetCard";
-import DonutChartHome, { PieChartDatum } from "@/src/components/DonutChartHome";
+import { MaterialIcons } from "@expo/vector-icons";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import { FlexBox } from "@/src/components/FlexBox";
-import { MetricCard } from "@/src/components/MetricCard";
+import { FilterChip } from "@/src/components/FilterChip";
 import OfflineBanner from "@/src/components/OfflineBanner";
-import ReportTrendChart from "@/src/components/ReportTrendChart";
-import ScreenScaffold from "@/src/components/ScreenScaffold";
+import ReportTrendChart, { reportMetricLabels, type ReportMetric } from "@/src/components/ReportTrendChart";
+import { monthLabel } from "@/src/components/ReportTrendChart/monthLabel";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Typography from "@/src/components/Typography";
-import { formatMoney } from "@/src/domain/money";
+import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { previousPeriodKey } from "@/src/features/home/buildDashboard";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { buildReportSummary } from "@/src/features/reports/buildReportSummary";
-import { useActiveSpace } from "@/src/features/spaces";
-import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
+import { useUserSpaces } from "@/src/features/spaces";
+import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { useTransactions } from "@/src/features/transactions";
-import { color } from "@/src/shared/theme/colors";
-import { radius } from "@/src/shared/theme/radius";
-import { spacing } from "@/src/shared/theme/spacing";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { useStore } from "@/src/store";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { classifyLoadError, dateKeyInTimeZone, Navigation } from "@/src/utils";
+import { BudgetCheck, SpendingBreakdown } from "./ReportBreakdown";
+import { FlowHero } from "./FlowHero";
+import { accessDenied, useReportAccess } from "./useReportAccess";
 
+const { colors } = darkTheme;
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const metrics: ReportMetric[] = ["compare", "income", "expense", "net"];
 
-const ReportsV2 = () => {
+export default function ReportsV2() {
   const navigation = Navigation();
-  const { activeSpace } = useActiveSpace();
+  const { user } = useAuth();
+  const spacesQuery = useUserSpaces();
+  const activeSpaceId = useStore((state) => state.activeSpaceId);
+  const activeSpace = spacesQuery.data?.find(({ space }) => space.id === activeSpaceId);
   const transactionsQuery = useTransactions();
   const budgetsQuery = useBudgets();
   const categoriesQuery = useSpaceCategories();
   const storedPeriodKey = useStore((state) => state.periodKey);
   const setPeriodKey = useStore((state) => state.setPeriodKey);
   const [refreshing, setRefreshing] = useState(false);
-
-  const transactions = useMemo(
-    () => transactionsQuery.data ?? [],
-    [transactionsQuery.data]
-  );
-  const budgets = useMemo(() => budgetsQuery.data ?? [], [budgetsQuery.data]);
-  const categories = useMemo(
-    () => categoriesQuery.data ?? [],
-    [categoriesQuery.data]
-  );
+  const [metric, setMetric] = useState<ReportMetric>("compare");
+  const [preview, setPreview] = useState<{ windowKey: string; periodKey: string }>();
+  const transactions = transactionsQuery.data;
+  const budgets = budgetsQuery.data;
+  const categories = categoriesQuery.data;
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.space.baseCurrency ?? "COP";
-  const now = new Date();
-  const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
-  const reportSummary = buildReportSummary({
-    periodKey,
-    timezone,
-    now,
-    transactions,
-    budgets,
-    categories,
-  });
+  // Budget pacing uses the civil DAY in the space, not the time of day.
+  const civilDay = dateKeyInTimeZone(new Date(), timezone);
+  const clock = useMemo(() => ({ civilDay, timezone, now: new Date() }), [civilDay, timezone]);
+  const { now } = clock;
+  const anchor = resolveActivePeriodKey(storedPeriodKey, timezone, now);
+  const windowKey = `${activeSpace?.space.id ?? ""}:${anchor}`;
+  const periodKey = preview?.windowKey === windowKey ? preview.periodKey : anchor;
+  const periodOptions = buildPeriodOptions(timezone, now);
+  const anchorOptions = periodOptions.some((option) => option.value === anchor)
+    ? periodOptions
+    : [{ label: monthLabel(anchor), value: anchor }, ...periodOptions];
+  const activeMonth = monthLabel(periodKey);
+  const currentPeriod = resolveActivePeriodKey(null, timezone, now);
+  // The existing movement detail supports these two periods, not arbitrary months.
+  const detailPeriod = periodKey === currentPeriod ? "thisMonth" : periodKey === previousPeriodKey(currentPeriod) ? "lastMonth" : null;
+  const sources = [spacesQuery, transactionsQuery, budgetsQuery, categoriesQuery];
+  const missingMembership = spacesQuery.data !== undefined && !spacesQuery.isPlaceholderData && !activeSpace;
+  // A manual cache update publishes the verified data but leaves the last
+  // retry's failureReason in React Query when the fetch is idle.
+  const denial = sources.some(({ error, failureReason, fetchStatus }) =>
+    accessDenied(error) || (fetchStatus !== "idle" && accessDenied(failureReason))
+  );
+  const { blocked: denied, confirmFromServer } = useReportAccess(user, activeSpaceId, denial || (!!activeSpaceId && missingMembership));
+  const errors = sources.flatMap(({ error }) => error ? [classifyLoadError(error)] : []);
+  const loadError = errors.find((error) => !error.offline) ?? errors[0];
+  const missingSource = !activeSpace || sources.some((query) => query.data === undefined || query.isPlaceholderData);
+  const { offline, message } = loadError ?? { offline: false, message: "" };
+  const hasBlockingError = denied || missingMembership || (!!loadError && !offline && missingSource);
+  const isInitialLoading = !hasBlockingError && missingSource && !loadError;
+  const offlineWithoutData = offline && missingSource;
 
-  const loadError =
-    transactionsQuery.error ?? budgetsQuery.error ?? categoriesQuery.error;
-  const hasNoData = transactions.length === 0 && budgets.length === 0;
-  const isInitialLoading =
-    (transactionsQuery.isLoading ||
-      budgetsQuery.isLoading ||
-      categoriesQuery.isLoading) &&
-    hasNoData &&
-    !loadError;
-  const { offline, message } = loadError
-    ? classifyLoadError(loadError)
-    : { offline: false, message: "" };
-  const hasBlockingError = !!loadError && !offline && hasNoData;
-  const offlineWithoutData = offline && hasNoData;
+  const ready = !missingSource && !denied;
+  const inputs = useMemo(() => ready && transactions && budgets && categories
+    ? { timezone: clock.timezone, now: clock.now, transactions, budgets, categories }
+    : null, [ready, clock, transactions, budgets, categories]);
+  const anchorReport = useMemo(() => inputs && buildReportSummary({ ...inputs, periodKey: anchor }), [inputs, anchor]);
+  const report = useMemo(() => !inputs || periodKey === anchor ? anchorReport : buildReportSummary({ ...inputs, periodKey, trendMonths: 0 }), [inputs, periodKey, anchor, anchorReport]);
 
   const refetchAll = useCallback(async () => {
+    if (denied && activeSpaceId) {
+      await confirmFromServer();
+      return;
+    }
     await Promise.all([
-      transactionsQuery.refetch(),
-      budgetsQuery.refetch(),
-      categoriesQuery.refetch(),
+      ...(spacesQuery.error || !activeSpace ? [spacesQuery.refetch()] : []),
+      ...(activeSpaceId ? [transactionsQuery.refetch(), budgetsQuery.refetch(), categoriesQuery.refetch()] : []),
     ]);
-  }, [transactionsQuery, budgetsQuery, categoriesQuery]);
-
+  }, [denied, confirmFromServer, transactionsQuery, budgetsQuery, categoriesQuery, spacesQuery, activeSpaceId, activeSpace]);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    await refetchAll();
-    setRefreshing(false);
+    try { await refetchAll(); } finally { setRefreshing(false); }
   }, [refetchAll]);
+  const navigateToExpenses = detailPeriod ? (filters: { categoryId?: string; costNature?: "fixed" | "variable" }) => {
+    navigation.navigate("TransactionsListV2", { ...filters, period: detailPeriod, reportMonth: { periodKey, timezone }, type: "expense", status: "posted" });
+  } : undefined;
+  const openPlan = () => {
+    navigation.navigate("Home", { screen: "Plan", params: { section: "budgets", budgetPreview: activeSpace ? { spaceId: activeSpace.space.id, periodKey } : undefined } });
+  };
 
-  const navigateToExpenses = useCallback(
-    (filters: { categoryId?: string; costNature?: "fixed" | "variable" }) => {
-      navigation.navigate("TransactionsListV2", {
-        ...filters,
-        period: "thisMonth",
-        type: "expense",
-        status: "posted",
-      });
-    },
-    [navigation]
-  );
-
-  const delta = (amountMinor: number) => ({
-    label: `${amountMinor >= 0 ? "+" : ""}${formatMoney(
-      amountMinor,
-      currency
-    )} frente al mes anterior`,
-    tone: amountMinor >= 0 ? ("positive" as const) : ("negative" as const),
-  });
-
-  const donutData: PieChartDatum[] =
-    reportSummary.categoryBreakdown.length > 0
-      ? reportSummary.categoryBreakdown.map((entry) => ({
-          type: entry.categoryName,
-          mount: entry.amountMinor,
-          value: entry.amountMinor,
-          color: entry.color,
-        }))
-      : [{ value: 100, color: color.textMuted, type: "nodata", mount: 0 }];
+  const canRegister = !!activeSpace && activeSpace.role !== "viewer";
 
   let body: React.ReactNode;
   if (hasBlockingError) {
-    body = <ErrorState message={message} onRetry={refetchAll} />;
+    body = <ErrorState message={denied || missingMembership ? "No pudimos confirmar tu acceso a este reporte." : message} onRetry={refetchAll} />;
   } else if (isInitialLoading) {
-    body = (
-      <FlexBox style={styles.skeletonList}>
-        <Skeleton width="45%" height={24} borderRadius={12} />
-        {[0, 1, 2, 3].map((index) => (
-          <Skeleton key={index} width="100%" height={140} borderRadius={12} />
-        ))}
-      </FlexBox>
-    );
+    body = <View style={styles.sections}><Skeleton width="100%" height={300} borderRadius={24} /><Skeleton width="100%" height={100} borderRadius={16} /></View>;
   } else if (offlineWithoutData) {
+    body = <><OfflineBanner /><EmptyState icon="cloud-off" title="No hay un reporte completo guardado para este espacio." description="Conéctate para cargar tus reportes." /></>;
+  } else if (report && anchorReport) {
+    const { current } = report.flow;
+    const trend = anchorReport.trend;
+    const hasTrend = trend.some((point) => point.expenseMinor > 0 || point.incomeMinor > 0);
     body = (
       <>
-        <OfflineBanner />
-        <EmptyState
-          icon="cloud-off"
-          title="Sin datos guardados en este dispositivo."
-          description="Conéctate para cargar tus reportes."
-        />
-      </>
-    );
-  } else {
-    body = (
-      <>
-        <View style={styles.card}>
-          <Typography.TitleSmall>Resumen</Typography.TitleSmall>
-          <View style={styles.metricsGrid}>
-            <MetricCard
-              style={styles.metricCard}
-              label="Ingresos"
-              value={formatMoney(reportSummary.flow.current.incomeMinor, currency)}
-              valueColor={color.positive}
-              delta={delta(reportSummary.flow.incomeDeltaMinor)}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Gastos"
-              value={formatMoney(reportSummary.flow.current.expenseMinor, currency)}
-              valueColor={color.negative}
-              delta={delta(reportSummary.flow.expenseDeltaMinor)}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Neto"
-              value={formatMoney(reportSummary.flow.current.netMinor, currency)}
-              delta={delta(reportSummary.flow.netDeltaMinor)}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Tasa de ahorro"
-              value={
-                reportSummary.flow.current.savingsRate === null
-                  ? "Sin ingresos"
-                  : `${reportSummary.flow.current.savingsRate}%`
-              }
+        <FlowHero month={activeMonth} currency={currency} flow={report.flow} />
+        {hasTrend && !current.incomeMinor && !current.expenseMinor ? <Typography.BodyMedium styles={styles.secondary}>Sin ingresos ni gastos confirmados en este mes.</Typography.BodyMedium> : null}
+        {hasTrend ? (
+          <View style={styles.studio}>
+            <Typography.TitleMedium accessibilityRole="header">{metric === "compare" ? "Ingresos vs. gastos" : reportMetricLabels[metric]}</Typography.TitleMedium>
+            <View style={styles.metrics}>
+              {metrics.map((key) => <FilterChip key={key} appearance="subtle" label={reportMetricLabels[key]} selected={key === metric} onPress={() => setMetric(key)} />)}
+            </View>
+            <ReportTrendChart
+              data={trend}
+              metric={metric}
+              currency={currency}
+              selectedKey={periodKey}
+              onMonthPress={(point) => setPreview({ windowKey, periodKey: point.periodKey })}
             />
           </View>
-        </View>
-
-        <View style={styles.card}>
-          <Typography.TitleSmall>Tendencia mensual</Typography.TitleSmall>
-          <ReportTrendChart data={reportSummary.trend} currency={currency} />
-        </View>
-
-        <View style={styles.card}>
-          <Typography.TitleSmall>Gasto por categoría</Typography.TitleSmall>
-          <DonutChartHome data={donutData} />
-          {reportSummary.categoryBreakdown.length > 0 ? (
-            <View style={styles.rows}>
-              {reportSummary.categoryBreakdown.map((entry) => {
-                const row = (
-                  <>
-                    <View style={styles.categoryIdentity}>
-                      <View
-                        style={[styles.categoryDot, { backgroundColor: entry.color }]}
-                      />
-                      <Typography.BodyMedium styles={styles.rowLabel}>
-                        {entry.categoryName}
-                      </Typography.BodyMedium>
-                    </View>
-                    <View style={styles.rowAmounts}>
-                      <Typography.BodyMedium>
-                        {formatMoney(entry.amountMinor, currency)}
-                      </Typography.BodyMedium>
-                      <Typography.Caption styles={{ color: color.textMuted }}>
-                        {entry.percentOfExpense === null
-                          ? "Sin porcentaje"
-                          : `${entry.percentOfExpense}%`}
-                      </Typography.Caption>
-                    </View>
-                  </>
-                );
-                const accessibilityLabel = `${entry.categoryName}, ${formatMoney(
-                  entry.amountMinor,
-                  currency
-                )}, ${entry.percentOfExpense ?? 0}% del gasto`;
-
-                return entry.categoryId === "uncategorized" ? (
-                  <View
-                    key={entry.categoryId}
-                    style={styles.categoryRow}
-                    accessible
-                    accessibilityLabel={accessibilityLabel}
-                  >
-                    {row}
-                  </View>
-                ) : (
-                  <Pressable
-                    key={entry.categoryId}
-                    style={({ pressed }) => [
-                      styles.categoryRow,
-                      pressed && styles.pressed,
-                    ]}
-                    onPress={() =>
-                      navigateToExpenses({ categoryId: entry.categoryId })
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={accessibilityLabel}
-                    accessibilityHint="Ver movimientos de esta categoría"
-                  >
-                    {row}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.card}>
-          <Typography.TitleSmall>Fijo/recurrente vs variable</Typography.TitleSmall>
-          <View style={styles.metricsGrid}>
-            <MetricCard
-              style={styles.metricCard}
-              label="Fijo"
-              value={formatMoney(reportSummary.costNature.fixedMinor, currency)}
-              onPress={() => navigateToExpenses({ costNature: "fixed" })}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Variable"
-              value={formatMoney(reportSummary.costNature.variableMinor, currency)}
-              onPress={() => navigateToExpenses({ costNature: "variable" })}
-            />
-            {reportSummary.costNature.uncategorizedMinor > 0 ? (
-              <MetricCard
-                style={styles.metricCard}
-                label="Sin clasificar"
-                value={formatMoney(
-                  reportSummary.costNature.uncategorizedMinor,
-                  currency
-                )}
-              />
+        ) : (
+          <View style={styles.studio}>
+            <MaterialIcons name="insert-chart-outlined" size={28} color={colors.brandText} importantForAccessibility="no" />
+            <Typography.TitleSmall>Sin ingresos ni gastos en estos seis meses</Typography.TitleSmall>
+            <Typography.BodyMedium styles={styles.secondary}>Prueba con otro periodo. Las transferencias no cuentan como ingresos ni gastos.</Typography.BodyMedium>
+            {canRegister ? (
+              <Pressable accessibilityRole="button" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+                <Typography.LabelLarge styles={styles.accent}>Registrar movimiento</Typography.LabelLarge>
+              </Pressable>
             ) : null}
           </View>
-        </View>
-
-        <View style={styles.section}>
-          <Typography.TitleSmall>Presupuesto planeado vs real</Typography.TitleSmall>
-          {reportSummary.budgetComparison.length === 0 ? (
-            <Typography.BodyMedium styles={{ color: color.textMuted }}>
-              Aún no hay presupuestos para este período.
-            </Typography.BodyMedium>
-          ) : (
-            <View style={styles.rows}>
-              {reportSummary.budgetComparison.map((entry) => (
-                <BudgetCard
-                  key={entry.budget.id}
-                  title={entry.categoryName}
-                  progress={entry.progress}
-                  limitMinor={entry.budget.limitMinor}
-                  currency={currency}
-                  onPress={() =>
-                    navigateToExpenses({
-                      categoryId:
-                        entry.budget.scope === "category"
-                          ? entry.budget.categoryId
-                          : undefined,
-                    })
-                  }
-                />
-              ))}
-            </View>
-          )}
+        )}
+        <View style={styles.sections}>
+          <SpendingBreakdown key={`${windowKey}:${periodKey}`} report={report} currency={currency} onDrillDown={navigateToExpenses} />
+          <BudgetCheck entries={report.budgetComparison} onPlan={openPlan} onDrillDown={navigateToExpenses} />
+          <Typography.Caption styles={styles.secondary}>
+            Solo se incluyen ingresos y gastos confirmados. La tasa de ahorro no representa aportes a metas.
+          </Typography.Caption>
         </View>
       </>
     );
   }
 
+  // The shared space switcher also contains cached names and actions.
+  const Frame = denied || missingMembership ? ScreenScaffold : SpaceScreen;
   return (
-    <ScreenScaffold
+    <Frame
       scroll
+      showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.content}
-      refreshControl={
-        isInitialLoading ? undefined : (
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[color.brand]}
-            progressBackgroundColor={color.surface}
-          />
-        )
-      }
+      style={{ backgroundColor: colors.surfaceBase }}
+      refreshControl={isInitialLoading ? undefined : <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.brandPrimary]} progressBackgroundColor={colors.surfaceCard} />}
     >
-      <AppTopBar title="Reportes" activeSpaceSlot={<SpaceSwitcher />} />
-      {!hasBlockingError && !isInitialLoading && !offlineWithoutData ? (
-        <SelectField
-          label="Período"
-          value={periodKey}
-          options={buildPeriodOptions(timezone, now)}
-          onChange={setPeriodKey}
-          testID="reports-period-select"
-        />
-      ) : null}
-      {offline && !offlineWithoutData ? <OfflineBanner /> : null}
+      <View style={styles.heading}>
+        <Typography.Display accessibilityRole="header">Reportes</Typography.Display>
+        {!hasBlockingError && !isInitialLoading && !offlineWithoutData ? (
+          <View style={styles.period}>
+            <Typography.Caption styles={styles.secondary}>Evolución hasta</Typography.Caption>
+            <SelectField compact wrapValue label="Último mes de la evolución" value={anchor} options={anchorOptions} onChange={(key) => { setPreview(undefined); setPeriodKey(key); }} testID="reports-period-select" />
+          </View>
+        ) : null}
+      </View>
+      {offline && !hasBlockingError && !offlineWithoutData ? <OfflineBanner /> : null}
+      {loadError && !offline && !hasBlockingError ? <ErrorState message={message} onRetry={refetchAll} /> : null}
       {body}
-    </ScreenScaffold>
+    </Frame>
   );
-};
-
-export default ReportsV2;
+}
 
 const styles = StyleSheet.create({
-  content: {
-    gap: spacing[24],
-    paddingBottom: spacing[48],
-  },
-  skeletonList: {
-    gap: spacing[16],
-  },
-  card: {
-    gap: spacing[16],
-    padding: spacing[16],
-    backgroundColor: color.surface,
-    borderRadius: radius.surface,
-    borderCurve: "continuous",
-  },
-  section: {
-    gap: spacing[16],
-  },
-  metricsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing[12],
-  },
-  metricCard: {
-    minWidth: "45%",
-    flexGrow: 1,
-  },
-  rows: {
-    gap: spacing[12],
-  },
-  categoryRow: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing[16],
-    paddingVertical: spacing[8],
-  },
-  categoryIdentity: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[8],
-  },
-  categoryDot: {
-    width: spacing[12],
-    height: spacing[12],
-    borderRadius: radius.full,
-  },
-  rowLabel: {
-    flexShrink: 1,
-  },
-  rowAmounts: {
-    alignItems: "flex-end",
-    gap: spacing[4],
-  },
-  pressed: {
-    opacity: 0.7,
-  },
+  content: { paddingTop: 8, paddingBottom: 100, gap: 20 },
+  heading: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  period: { maxWidth: "100%", alignItems: "flex-start" },
+  studio: { backgroundColor: colors.surfaceCard, borderRadius: 24, padding: 16, gap: 14 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  secondary: { color: colors.textSecondary },
+  accent: { color: colors.brandText },
+  sections: { gap: 28 },
+  action: { alignSelf: "flex-start", minHeight: 48, justifyContent: "center" },
+  pressed: { opacity: 0.65 },
 });

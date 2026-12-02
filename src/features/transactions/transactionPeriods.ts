@@ -8,7 +8,42 @@ export type TransactionPeriodPreset = "all" | "thisMonth" | "lastMonth" | "last3
 export interface TransactionDateRange {
   startAt?: Date;
   endAt?: Date;
+  endBefore?: Date;
 }
+
+export const resolveBudgetMonthRange = (
+  periodKey: string,
+  timezone: string,
+): TransactionDateRange => {
+  const [year, month] = periodKey.split("-").map(Number);
+  const formatter = new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    calendar: "gregory",
+    numberingSystem: "latn",
+    year: "numeric",
+    month: "numeric",
+  });
+  const monthStart = (month0: number) => {
+    const utc = new Date(Date.UTC(year, month0, 1));
+    const target = utc.getUTCFullYear() * 12 + utc.getUTCMonth();
+    // Acota el cambio de mes alrededor de medianoche UTC y aplica el
+    // calendario del espacio, incluso si cambia el offset entre los límites.
+    const dayMs = 86_400_000;
+    let low = utc.getTime() - dayMs;
+    let high = utc.getTime() + dayMs;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const parts = formatter.formatToParts(new Date(mid));
+      const localYear = Number(parts.find(({ type }) => type === "year")?.value);
+      const localMonth = Number(parts.find(({ type }) => type === "month")?.value);
+      if (localYear * 12 + localMonth - 1 < target) low = mid + 1;
+      else high = mid;
+    }
+    return new Date(low);
+  };
+
+  return { startAt: monthStart(month - 1), endBefore: monthStart(month) };
+};
 
 export const TRANSACTION_PERIOD_OPTIONS: { label: string; value: TransactionPeriodPreset }[] = [
   { label: "Todos", value: "all" },

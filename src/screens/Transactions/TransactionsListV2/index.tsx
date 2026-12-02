@@ -310,6 +310,7 @@ const TransactionsListV2 = () => {
 
   const [searchText, setSearchText] = useState("");
   const [period, setPeriod] = useState<TransactionPeriodPreset>(route.params?.period ?? "all");
+  const [reportMonth, setReportMonth] = useState(route.params?.reportMonth);
   const [accountId, setAccountId] = useState(ALL_VALUE);
   const [categoryId, setCategoryId] = useState(route.params?.categoryId ?? ALL_VALUE);
   const [type, setType] = useState<TransactionTypeFilter>(route.params?.type ?? "all");
@@ -331,6 +332,7 @@ const TransactionsListV2 = () => {
       return; // Primer montaje: los useState ya sembraron params o defaults; no los pisamos.
     }
     setSearchText("");
+    setReportMonth(undefined);
     setPeriod("all");
     setAccountId(ALL_VALUE);
     setCategoryId(ALL_VALUE);
@@ -343,7 +345,7 @@ const TransactionsListV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const transactionsQuery = useTransactionsList(
-    { accountId: accountId || undefined, categoryId: categoryId || undefined, period, order },
+    { accountId: accountId || undefined, categoryId: categoryId || undefined, period, order, ...(reportMonth ? { budgetMonth: reportMonth } : {}) },
     PAGE_SIZE
   );
 
@@ -535,7 +537,7 @@ const TransactionsListV2 = () => {
           options={TRANSACTION_PERIOD_OPTIONS}
           value={period}
           allValue="all"
-          onChange={setPeriod}
+          onChange={(next) => { setReportMonth(undefined); setPeriod(next); }}
           testID="filter-chip-period"
         />
         <FilterSheetChip

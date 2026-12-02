@@ -10,7 +10,7 @@ import colors from "@/src/constants/colors";
 export type BottomTabParamList = {
   Inicio: undefined;
   Movimientos: undefined;
-  Plan: undefined;
+  Plan: { section: "budgets"; budgetPreview?: { spaceId: string; periodKey: string } } | undefined;
   Reportes: undefined;
 };
 

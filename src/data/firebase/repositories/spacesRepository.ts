@@ -33,8 +33,10 @@ const getDeviceTimezone = (): string => {
   }
 };
 
-export const listUserSpaceRefs = async (uid: string): Promise<SpaceRef[]> => {
-  const snapshot = await getDocs(collection(database, "users", uid, "spaceRefs"));
+export const listUserSpaceRefs = async (uid: string, source?: "server"): Promise<SpaceRef[]> => {
+  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(
+    collection(database, "users", uid, "spaceRefs")
+  );
   return snapshot.docs.map(spaceRefFromFirestore);
 };
 
@@ -42,8 +44,10 @@ export const listUserSpaceRefs = async (uid: string): Promise<SpaceRef[]> => {
 // a diferencia de categoriesRepository (todavía anclado a `uid` por
 // ADR-0006, la migración de categorías es PR-05), `spaces/{spaceId}` ya
 // existe como concepto persistido desde esta sesión.
-export const getSpace = async (spaceId: string): Promise<Space> => {
-  const snapshot = await getDoc(doc(database, "spaces", spaceId));
+export const getSpace = async (spaceId: string, source?: "server"): Promise<Space> => {
+  const snapshot = await (source === "server" ? getDocFromServer : getDoc)(
+    doc(database, "spaces", spaceId)
+  );
   if (!snapshot.exists()) {
     throw new Error(`Espacio no encontrado: ${spaceId}`);
   }

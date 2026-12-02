@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { ScrollView, View } from "react-native";
 import { FilterChip } from "@/src/components/FilterChip";
 import colors from "@/src/constants/colors";
@@ -17,9 +19,19 @@ const SEGMENTS: { key: PlanSegment; label: string }[] = [
   { key: "goals", label: "Metas" },
 ];
 
-const PaymentsGate = () => {
+const PaymentsGate = ({ route, navigation }: Partial<BottomTabScreenProps<BottomTabParamList, "Plan">>) => {
   const { dataVersion } = useDataVersion();
   const [segment, setSegment] = useState<PlanSegment>("bills");
+
+  const section = route?.params?.section;
+  const preview = route?.params?.budgetPreview;
+  const [budgetEntry, setBudgetEntry] = useState<{ preview?: typeof preview; version: number }>({ version: 0 });
+  useEffect(() => {
+    if (section !== "budgets") return;
+    setSegment("budgets");
+    setBudgetEntry((last) => ({ preview, version: last.version + 1 }));
+    navigation?.setParams({ section: undefined, budgetPreview: undefined });
+  }, [section, preview, navigation]);
 
   if (dataVersion !== "v2") return <PaymentsV1 />;
 
@@ -45,7 +57,7 @@ const PaymentsGate = () => {
           />
         ))}
       </ScrollView>
-      {segment === "bills" ? <BillsListV2 /> : segment === "budgets" ? <BudgetsList /> : <GoalsList />}
+      {segment === "bills" ? <BillsListV2 /> : segment === "budgets" ? <BudgetsList key={budgetEntry.version} initialMonth={budgetEntry.preview} /> : <GoalsList />}
     </View>
   );
 };

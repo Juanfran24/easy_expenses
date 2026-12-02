@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { Feather, MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { color } from "@/src/shared/theme/colors";
@@ -24,6 +24,7 @@ export interface SpaceSwitcherProps {
   // de U-04.2/U-04.3), queda listo para cuando exista una.
   onSwitch?: (spaceId: string) => void;
   testID?: string;
+  variant?: "default" | "home" | "immersive";
 }
 
 // Anexo §4.3/§6.1: encabezado con nombre del espacio y chevron que abre un
@@ -33,7 +34,7 @@ export interface SpaceSwitcherProps {
 // terminado de cargar como que `activeSpace` ya resuelva a una entrada real
 // — mientras eso no pase, el trigger muestra un placeholder inerte, nunca
 // un nombre a medias ni el del espacio anterior.
-export const SpaceSwitcher = ({ onSwitch, testID }: SpaceSwitcherProps) => {
+export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSwitcherProps) => {
   const [visible, setVisible] = useState(false);
   const { activeSpace, spaces, isLoading, switchSpace } = useActiveSpace();
   const displayReady = !isLoading && activeSpace !== null;
@@ -61,21 +62,39 @@ export const SpaceSwitcher = ({ onSwitch, testID }: SpaceSwitcherProps) => {
           displayReady ? `Espacio activo: ${activeSpace.space.name}` : "Cargando espacio"
         }
         accessibilityHint={displayReady ? "Abre la lista de espacios disponibles" : undefined}
-        style={({ pressed }) => [styles.trigger, pressed && displayReady && styles.pressedOpacity]}
+        accessibilityState={{ disabled: !displayReady, expanded: visible }}
+        style={({ pressed }) => [styles.trigger, variant !== "default" && styles.homeTrigger, variant === "immersive" && styles.immersive, pressed && displayReady && styles.pressedOpacity]}
       >
-        <Typography.Caption styles={{ color: color.textSecondary }} numberOfLines={1}>
-          {displayReady ? activeSpace.space.name : "Cargando espacio…"}
-        </Typography.Caption>
-        {displayReady && isReadOnly ? (
+        {variant !== "default" ? (
+          <>
+            <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
+              <MaterialIcons name={activeSpace?.space.type === "household" ? "home" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color="#BAF4D9" />
+            </View>
+            <View style={[styles.homeText, variant === "immersive" && styles.immersiveText]}>
+              {variant !== "immersive" ? <Typography.Caption styles={styles.homeLabel}>ESPACIO ACTUAL</Typography.Caption> : null}
+              <Typography.LabelLarge styles={styles.homeName} numberOfLines={1}>
+                {displayReady ? activeSpace.space.name : "Cargando espacio…"}
+              </Typography.LabelLarge>
+              {displayReady && isReadOnly ? <Typography.Caption styles={styles.homeReadOnly}>Solo lectura</Typography.Caption> : null}
+            </View>
+          </>
+        ) : (
+          <Typography.Caption styles={{ color: color.textSecondary }} numberOfLines={1}>
+            {displayReady ? activeSpace.space.name : "Cargando espacio…"}
+          </Typography.Caption>
+        )}
+        {variant === "default" && displayReady && isReadOnly ? (
           <View style={styles.readOnlyPill}>
             <Typography.Caption styles={{ color: color.textMuted }}>Solo lectura</Typography.Caption>
           </View>
         ) : null}
-        {displayReady ? (
+        {displayReady && variant === "immersive" ? (
+          <Feather name="chevron-down" size={16} color="#BAF4D9" importantForAccessibility="no" />
+        ) : displayReady ? (
           <MaterialIcons
             name="expand-more"
-            size={16}
-            color={color.textMuted}
+            size={variant === "home" ? 22 : 16}
+            color={variant !== "default" ? "#BAF4D9" : color.textMuted}
             importantForAccessibility="no"
           />
         ) : null}
@@ -83,6 +102,8 @@ export const SpaceSwitcher = ({ onSwitch, testID }: SpaceSwitcherProps) => {
 
       <BottomSheet visible={visible} onClose={() => setVisible(false)} title="Cambiar de espacio" testID={testID ? `${testID}-sheet` : undefined}>
         <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           data={spaces}
           keyExtractor={(entry) => entry.space.id}
           renderItem={({ item }) => {
@@ -134,6 +155,31 @@ const styles = StyleSheet.create({
   pressedOpacity: {
     opacity: 0.7,
   },
+  homeTrigger: {
+    alignSelf: "stretch",
+    minHeight: 56,
+    gap: spacing[12],
+    paddingHorizontal: spacing[12],
+    paddingVertical: spacing[8],
+    backgroundColor: "#102420",
+    borderColor: "#31504B",
+    borderWidth: 1,
+    borderRadius: 18,
+  },
+  immersive: { backgroundColor: "transparent", borderWidth: 0, paddingHorizontal: 0, alignSelf: "flex-start", maxWidth: "100%", gap: 8 },
+  immersiveText: { flex: 0, flexShrink: 1 },
+  homeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#234D43",
+  },
+  homeText: { flex: 1, minWidth: 0, gap: 2 },
+  homeLabel: { color: "#A9C9BF", letterSpacing: 1.1, fontSize: 10 },
+  homeName: { color: "#F2FCF7" },
+  homeReadOnly: { color: "#C6DDD4" },
   readOnlyPill: {
     paddingHorizontal: spacing[8],
     paddingVertical: 2,

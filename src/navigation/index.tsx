@@ -96,6 +96,7 @@ export type RootStackParamList = {
   TransactionsListV2: {
     categoryId?: string;
     period?: TransactionPeriodPreset;
+    reportMonth?: { periodKey: string; timezone: string };
     type?: TransactionTypeFilter;
     status?: TransactionStatusFilter;
     costNature?: CostNatureFilter;

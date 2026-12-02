@@ -1,3 +1,4 @@
+import { FirebaseError } from "firebase/app";
 import {
   addDoc,
   collection,
@@ -8,6 +9,7 @@ import {
   orderBy,
   query,
   startAfter,
+  Timestamp,
   updateDoc,
   where,
 } from "firebase/firestore";
@@ -128,23 +130,27 @@ describe("listTransactions", () => {
 });
 
 describe("listTransactionsPage", () => {
-  const makeDocSnap = (id: string, occurredAt: Date) => ({
-    id,
-    data: () => ({
-      type: "expense",
-      status: "posted",
-      amountMinor: 10_000,
-      currency: "COP",
-      occurredAt,
-      accountId: "acc-1",
-      categoryId: "cat-1",
-      createdBy: "u1",
-      updatedBy: "u1",
-      createdAt: occurredAt,
-      updatedAt: occurredAt,
-      schemaVersion: 2,
-    }),
-  });
+  const makeDocSnap = (id: string, value: Date | Timestamp) => {
+    const occurredAt = value instanceof Date ? Timestamp.fromDate(value) : value;
+    return {
+      id,
+      get: jest.fn((field: string) => field === "occurredAt" ? occurredAt : undefined),
+      data: () => ({
+        type: "expense",
+        status: "posted",
+        amountMinor: 10_000,
+        currency: "COP",
+        occurredAt,
+        accountId: "acc-1",
+        categoryId: "cat-1",
+        createdBy: "u1",
+        updatedBy: "u1",
+        createdAt: occurredAt,
+        updatedAt: occurredAt,
+        schemaVersion: 2,
+      }),
+    };
+  };
 
   it("ordena por occurredAt desc con documentId() desc como desempate", async () => {
     mockedGetDocs.mockResolvedValue({ docs: [] });
@@ -192,9 +198,41 @@ describe("listTransactionsPage", () => {
     expect(mockedWhere).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, "cat-1"])("limita el mes de presupuesto en el servidor (categoría %s)", async (categoryId) => {
+    mockedGetDocs.mockResolvedValue({ docs: [] });
+    const startAt = new Date("2026-07-01T05:00:00Z");
+    const endBefore = new Date("2026-08-01T05:00:00Z");
+    await listTransactionsPage("space-1", { categoryId, startAt, endBefore }, 20);
+
+    expect(collection).toHaveBeenCalledWith(expect.anything(), "spaces", "space-1", "transactions");
+    expect(mockedWhere.mock.calls).toEqual([
+      ...(categoryId ? [["categoryId", "==", categoryId]] : []),
+      ["occurredAt", ">=", startAt],
+      ["occurredAt", "<", endBefore],
+    ]);
+  });
+
+  it.each(["failed-precondition", "permission-denied", "unavailable"])(
+    "conserva el código rechazado por getDocs (%s)",
+    async (code) => {
+      const error = new FirebaseError(code, "fixture");
+      mockedGetDocs.mockRejectedValue(error);
+      await expect(listTransactionsPage("space-1", { categoryId: "cat-1" }, 20))
+        .rejects.toBe(error);
+    },
+  );
+
+  it("rechaza una página si falla la conversión de datos después de getDocs", async () => {
+    mockedGetDocs.mockResolvedValue({ docs: [{ id: "bad-tx", data: () => ({}) }] });
+    await expect(listTransactionsPage("space-1", {}, 20)).rejects.toMatchObject({
+      name: "ZodError",
+      issues: expect.any(Array),
+    });
+  });
+
   it("agrega startAfter con el cursor cuando se pasa uno", async () => {
     mockedGetDocs.mockResolvedValue({ docs: [] });
-    const cursor = { occurredAt: new Date("2026-08-01"), id: "tx-9" };
+    const cursor = { occurredAt: Timestamp.fromDate(new Date("2026-08-01")), id: "tx-9" };
 
     await listTransactionsPage("space-1", {}, 20, cursor);
 
@@ -218,17 +256,25 @@ describe("listTransactionsPage", () => {
     expect(page.nextCursor).toBeNull();
   });
 
-  it("nextCursor apunta al último documento cuando la página está llena", async () => {
-    const lastDate = new Date("2026-07-20");
-    const docs = [
-      makeDocSnap("tx-1", new Date("2026-08-01")),
-      makeDocSnap("tx-2", lastDate),
-    ];
-    mockedGetDocs.mockResolvedValue({ docs });
+  it.each(["asc", "desc"] as const)("pasa el timestamp sub-ms exacto y el ID al paginar %s", async (order) => {
+    const earlier = new Timestamp(1_780_000_000, 100_000);
+    const later = new Timestamp(1_780_000_000, 400_000);
+    const docs = [makeDocSnap("earlier", earlier), makeDocSnap("later", later)];
+    if (order === "desc") docs.reverse();
+    mockedGetDocs.mockResolvedValueOnce({ docs }).mockResolvedValueOnce({ docs: [] });
 
-    const page = await listTransactionsPage("space-1", {}, 2);
-
-    expect(page.nextCursor).toEqual({ occurredAt: lastDate, id: "tx-2" });
+    const page = await listTransactionsPage("space-1", { order }, 2);
+    expect(page.items[0].occurredAt).toEqual(page.items[1].occurredAt);
+    expect(page.nextCursor).not.toBeNull();
+    const expected = order === "asc" ? later : earlier;
+    expect(page.nextCursor?.occurredAt).toBe(expected);
+    await listTransactionsPage("space-1", { order }, 2, page.nextCursor!);
+    expect(mockedStartAfter.mock.calls[0][0]).toBe(expected);
+    expect(mockedStartAfter).toHaveBeenCalledWith(expected, docs[1].id);
+    expect(mockedOrderBy.mock.calls).toEqual([
+      ["occurredAt", order], ["__name__", order],
+      ["occurredAt", order], ["__name__", order],
+    ]);
   });
 });
 

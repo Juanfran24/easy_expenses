@@ -12,6 +12,14 @@ export interface UserSpace {
   role: SpaceRole;
 }
 
+export const listUserSpaces = async (uid: string, source?: "server"): Promise<UserSpace[]> => {
+  const refs = await (source ? listUserSpaceRefs(uid, source) : listUserSpaceRefs(uid));
+  return Promise.all(refs.map(async (ref) => ({
+    role: ref.role,
+    space: await (source ? getSpace(ref.spaceId, source) : getSpace(ref.spaceId)),
+  })));
+};
+
 // Lista los espacios del usuario resolviendo el índice denormalizado
 // (`spaceRefs`) contra el documento completo de cada espacio. En S-04.3 esto
 // siempre resuelve a un único espacio personal; el mismo hook sirve sin
@@ -22,15 +30,7 @@ export const useUserSpaces = () => {
 
   return useQuery({
     queryKey: queryKeys.spaces(uid ?? "anonymous"),
-    queryFn: async (): Promise<UserSpace[]> => {
-      const refs = await listUserSpaceRefs(uid as string);
-      return Promise.all(
-        refs.map(async (ref) => ({
-          role: ref.role,
-          space: await getSpace(ref.spaceId),
-        }))
-      );
-    },
+    queryFn: () => listUserSpaces(uid as string),
     enabled: !!uid,
   });
 };

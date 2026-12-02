@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, orderBy, query } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, getDocsFromServer, orderBy, query } from "firebase/firestore";
 import { database } from "../../../database";
 import { SpaceCategory } from "../../../models/SpaceCategory";
 import { spaceCategoryFromFirestore } from "../converters/spaceCategory";
@@ -20,11 +20,11 @@ export const getSpaceCategory = async (
   return spaceCategoryFromFirestore(snapshot);
 };
 
-export const listSpaceCategories = async (spaceId: string): Promise<SpaceCategory[]> => {
+export const listSpaceCategories = async (spaceId: string, source?: "server"): Promise<SpaceCategory[]> => {
   const q = query(
     collection(database, "spaces", spaceId, "categories"),
     orderBy("name", "asc")
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
   return snapshot.docs.map(spaceCategoryFromFirestore);
 };
