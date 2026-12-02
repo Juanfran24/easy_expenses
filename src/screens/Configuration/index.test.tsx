@@ -5,6 +5,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
+import { hasSpaceRefFromServer, manageHouseholdMembership } from "@/src/data/firebase/repositories/householdMembershipRepository";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
+import { useStore } from "@/src/store";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import Configuration from "./index";
 
 const mockNavigate = jest.fn();
@@ -12,6 +16,11 @@ const mockGoBack = jest.fn();
 const mockHandleLogout = jest.fn();
 
 jest.mock("@/src/database", () => ({ auth: { currentUser: { uid: "u1" } } }));
+jest.mock("@/src/data/firebase/repositories/householdMembershipRepository", () => ({
+  hasSpaceRefFromServer: jest.fn(),
+  manageHouseholdMembership: jest.fn(),
+}));
+jest.mock("@/src/features/spaces/hooks/useUserSpaces", () => ({ rememberHouseholdExit: jest.fn() }));
 jest.mock("firebase/auth", () => ({ updateProfile: jest.fn() }));
 jest.mock("@/src/utils", () => ({
   Navigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
@@ -35,9 +44,12 @@ const metrics = {
   insets: { top: 24, left: 0, right: 0, bottom: 24 },
 };
 let tree: renderer.ReactTestRenderer;
+let client: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  client = createTestQueryClient();
+  useStore.getState().setActiveSpaceId(null);
   (useActiveSpace as jest.Mock).mockReturnValue({
     activeSpace: { space: { baseCurrency: "COP", timezone: "America/Bogota" } },
   });
@@ -46,12 +58,13 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => tree?.unmount());
+  client.clear();
   jest.restoreAllMocks();
 });
 
 const mount = () => act(() => {
   tree = renderer.create(
-    <SafeAreaProvider initialMetrics={metrics}><Configuration /></SafeAreaProvider>,
+    <SafeAreaProvider initialMetrics={metrics}>{withQueryClient(<Configuration />, client)}</SafeAreaProvider>,
   );
 });
 const text = (label: string) =>
@@ -94,6 +107,69 @@ it("muestra el selector actual y los datos de solo lectura del espacio", () => {
   expect(tree.root.findByType(SpaceSwitcher).props.variant).toBe("home");
   expect(text("COP")).toBeDefined();
   expect(text("America/Bogota")).toBeDefined();
+  expect(text("Transferir propiedad")).toBeUndefined();
+});
+
+it("pide otra confirmación cuando cambió el sucesor y conserva el historial", async () => {
+  (useActiveSpace as jest.Mock).mockReturnValue({
+    activeSpace: { role: "owner", space: { id: "home", type: "household" } },
+    spaces: [],
+  });
+  const manage = jest.mocked(manageHouseholdMembership);
+  manage.mockResolvedValueOnce({ kind: "candidate", uid: "ana", name: "Ana" })
+    .mockResolvedValueOnce({ kind: "candidate", uid: "luz", name: "Luz" })
+    .mockResolvedValueOnce({ kind: "transferred", ownerId: "luz" });
+  mount();
+  await act(async () => row("Transferir propiedad").props.onPress());
+  expect(text("Ana")).toBeDefined();
+  expect(manage.mock.calls).toEqual([[{ action: "preview", spaceId: "home" }]]);
+  await act(async () => row("Confirmar transferencia").props.onPress());
+  expect(text("Luz")).toBeDefined();
+  expect(manage.mock.calls[1]).toEqual([{ action: "transfer", spaceId: "home", successorUid: "ana" }]);
+  expect(manage).toHaveBeenCalledTimes(2);
+  await act(async () => row("Confirmar transferencia").props.onPress());
+  expect(manage.mock.calls[2]).toEqual([{ action: "transfer", spaceId: "home", successorUid: "luz" }]);
+  expect(text("Propiedad transferida. Ya puedes salir del Hogar.")).toBeDefined();
+});
+
+it.each([["home", "personal"], ["other-home", "other-home"]])(
+  "al salir limpia el Hogar y conserva el espacio activo correcto (%s)",
+  async (activeId, expectedId) => {
+    const home = { role: "editor", space: { id: "home", type: "household" } };
+    const personal = { role: "owner", space: { id: "personal", type: "personal" } };
+    (useActiveSpace as jest.Mock).mockReturnValue({ activeSpace: home, spaces: [home, personal] });
+    const spacesKey = queryKeys.spaces("u1");
+    const homeKey = queryKeys.transactions("home");
+    useStore.getState().setActiveSpaceId(activeId);
+    client.setQueryData(spacesKey, [home, personal]);
+    client.setQueryData(homeKey, [{ id: "historic" }]);
+    const manage = jest.mocked(manageHouseholdMembership);
+    manage.mockResolvedValueOnce({ kind: "left" });
+    mount();
+    act(() => row("Salir del Hogar").props.onPress());
+    expect(manage).not.toHaveBeenCalled();
+    await act(async () => row("Confirmar salida del Hogar").props.onPress());
+    expect(useStore.getState().activeSpaceId).toBe(expectedId);
+    expect(client.getQueryData(homeKey)).toBeUndefined();
+    expect(client.getQueryData(spacesKey)).toEqual([personal]);
+  },
+);
+
+it("recupera la salida confirmada en servidor si se perdió la respuesta del callable", async () => {
+  const home = { role: "editor", space: { id: "home", type: "household" } };
+  const personal = { role: "owner", space: { id: "personal", type: "personal" } };
+  (useActiveSpace as jest.Mock).mockReturnValue({ activeSpace: home, spaces: [home, personal] });
+  useStore.getState().setActiveSpaceId("home");
+  client.setQueryData(queryKeys.spaces("u1"), [home, personal]);
+  client.setQueryData(queryKeys.transactions("home"), [{ id: "historic" }]);
+  jest.mocked(manageHouseholdMembership).mockRejectedValueOnce(new Error("sin respuesta"));
+  jest.mocked(hasSpaceRefFromServer).mockResolvedValueOnce(false);
+  mount();
+  act(() => row("Salir del Hogar").props.onPress());
+  await act(async () => row("Confirmar salida del Hogar").props.onPress());
+  expect(useStore.getState().activeSpaceId).toBe("personal");
+  expect(client.getQueryData(queryKeys.spaces("u1"))).toEqual([personal]);
+  expect(client.getQueryData(queryKeys.transactions("home"))).toBeUndefined();
 });
 
 it("no cierra sesión hasta confirmar", async () => {

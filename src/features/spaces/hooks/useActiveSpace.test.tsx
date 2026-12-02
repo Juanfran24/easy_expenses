@@ -13,9 +13,13 @@ import {
   getSpace,
 } from "@/src/data/firebase/repositories/spacesRepository";
 import { useActiveSpace, UseActiveSpaceResult } from "./useActiveSpace";
+import { rememberHouseholdExit } from "./useUserSpaces";
+import type { User } from "firebase/auth";
+
+let mockUser: User;
 
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
-  useAuth: () => ({ user: { uid: "u1" } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
@@ -76,6 +80,7 @@ const renderHarness = () => {
 
 describe("useActiveSpace", () => {
   beforeEach(() => {
+    mockUser = { uid: "u1" } as User;
     resetStore();
     latest = undefined;
     mockedListRefs.mockReset();
@@ -163,6 +168,24 @@ describe("useActiveSpace", () => {
     expect(useStore.getState().activeSpaceId).toBe("space-hogar");
     expect(latest?.activeSpace?.space.id).toBe("space-hogar");
     expect(latest?.activeSpace?.role).toBe("editor");
+    act(() => tree.unmount());
+  });
+
+  it("no vuelve a mostrar un Hogar abandonado si Firestore aún devuelve su referencia de caché", async () => {
+    mockedListRefs.mockResolvedValue([
+      { spaceId: "space-personal", role: "owner" },
+      { spaceId: "space-hogar", role: "editor" },
+    ]);
+    mockedGetSpace.mockImplementation((id: string) => Promise.resolve(makeSpace({ id })));
+    rememberHouseholdExit(mockUser, "space-hogar");
+    seedStore({ activeSpaceId: "space-personal" });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(withQueryClient(<Harness />, createTestQueryClient()));
+    });
+    expect(latest?.spaces.map(({ space }) => space.id)).toEqual(["space-personal"]);
+    expect(latest?.activeSpace?.space.id).toBe("space-personal");
     act(() => tree.unmount());
   });
 });

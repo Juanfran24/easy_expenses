@@ -14,6 +14,7 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { Navigation } from "@/src/utils";
+import { HouseholdMembershipActions } from "./HouseholdMembershipActions";
 
 const { colors } = darkTheme;
 type RowProps = { icon: React.ComponentProps<typeof Feather>["name"]; title: string; subtitle?: string; value?: string; onPress?: () => void; disabled?: boolean };
@@ -31,7 +32,7 @@ function SettingsRow({ icon, title, subtitle, value, onPress, disabled }: RowPro
 export default function Configuration() {
   const navigation = Navigation();
   const { user, handleLogout } = useAuth();
-  const { activeSpace } = useActiveSpace();
+  const { activeSpace, spaces } = useActiveSpace();
   const permission = useNotificationPermission();
   const [savedName, setSavedName] = useState(user?.displayName ?? "");
   const [username, setUsername] = useState(savedName);
@@ -81,6 +82,12 @@ export default function Configuration() {
           <View style={styles.metadataItem}><Typography.Caption styles={styles.secondary}>Zona horaria</Typography.Caption><Typography.LabelMedium>{activeSpace?.space.timezone ?? "Cargando…"}</Typography.LabelMedium></View>
         </View>
         <Typography.Caption styles={styles.muted}>La moneda y la zona horaria se establecen al crear el espacio y no se pueden cambiar.</Typography.Caption>
+        {user && activeSpace?.space.type === "household" ? <HouseholdMembershipActions
+          key={JSON.stringify([user.uid, activeSpace.space.id])}
+          uid={user.uid}
+          entry={activeSpace}
+          personalSpaceId={spaces.find(({ space }) => space.type === "personal")?.space.id ?? null}
+        /> : null}
       </View>
 
       <View style={styles.section}>

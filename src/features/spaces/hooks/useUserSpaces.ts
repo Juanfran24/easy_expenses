@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { User } from "firebase/auth";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
@@ -12,12 +13,28 @@ export interface UserSpace {
   role: SpaceRole;
 }
 
-export const listUserSpaces = async (uid: string, source?: "server"): Promise<UserSpace[]> => {
+// Un índice obsoleto de Firestore no debe reabrir un Hogar que el servidor
+// acaba de confirmar que el usuario abandonó.
+const departedHouseholds = new WeakMap<User, Set<string>>();
+
+export function rememberHouseholdExit(user: User, spaceId: string) {
+  const departed = departedHouseholds.get(user) ?? new Set<string>();
+  departed.add(spaceId);
+  departedHouseholds.set(user, departed);
+}
+
+export const listUserSpaces = async (
+  uid: string,
+  source?: "server",
+  excludedSpaces?: ReadonlySet<string>
+): Promise<UserSpace[]> => {
   const refs = await (source ? listUserSpaceRefs(uid, source) : listUserSpaceRefs(uid));
-  return Promise.all(refs.map(async (ref) => ({
-    role: ref.role,
-    space: await (source ? getSpace(ref.spaceId, source) : getSpace(ref.spaceId)),
-  })));
+  return Promise.all(
+    refs.filter((ref) => !excludedSpaces?.has(ref.spaceId)).map(async (ref) => ({
+      role: ref.role,
+      space: await (source ? getSpace(ref.spaceId, source) : getSpace(ref.spaceId)),
+    }))
+  );
 };
 
 // Lista los espacios del usuario resolviendo el índice denormalizado
@@ -30,7 +47,7 @@ export const useUserSpaces = () => {
 
   return useQuery({
     queryKey: queryKeys.spaces(uid ?? "anonymous"),
-    queryFn: () => listUserSpaces(uid as string),
+    queryFn: () => listUserSpaces(uid as string, undefined, user ? departedHouseholds.get(user) : undefined),
     enabled: !!uid,
   });
 };

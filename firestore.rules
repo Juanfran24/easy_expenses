@@ -263,6 +263,12 @@ service cloud.firestore {
         && data.schemaVersion == 2;
     }
 
+    // La membresía y el índice inicial solo se crean junto al espacio propio.
+    function createsOwnedSpace(spaceId) {
+      let space = /databases/$(database)/documents/spaces/$(spaceId);
+      return !exists(space) && getAfter(space).data.ownerId == request.auth.uid;
+    }
+
     match /spaces/{spaceId} {
       allow read: if isSpaceMember(spaceId);
       // Reservar el ID determinista del bootstrap sin exigirlo a los clientes anteriores.
@@ -301,7 +307,7 @@ service cloud.firestore {
         allow read: if isSpaceMember(spaceId);
         allow create: if request.auth.uid == uid
           && request.resource.data.role == 'owner'
-          && !exists(/databases/$(database)/documents/spaces/$(spaceId))
+          && createsOwnedSpace(spaceId)
           && memberCreateValid();
         allow update: if false;
         allow delete: if false;
@@ -937,9 +943,8 @@ service cloud.firestore {
     // ---- users/{uid}/spaceRefs -----------------------------------------
     // Índice denormalizado (plan §10) que solo lista espacios; nunca se lee
     // como fuente de autorización (esa es `members/{uid}`). Mismo criterio
-    // que el `create` de members: solo se puede autoescribir "owner" de un
-    // espacio que no existía antes de esta petición — un usuario no puede
-    // fabricarse una entrada apuntando a un espacio ajeno ya existente.
+    // que el `create` de members: solo se puede autoescribir "owner" al
+    // crear el espacio propio dentro de la misma petición.
     // Aceptar invitaciones (roles editor/viewer sobre espacios existentes)
     // es PR-11.
     match /users/{uid}/spaceRefs/{spaceId} {
@@ -947,7 +952,7 @@ service cloud.firestore {
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['role'])
         && request.resource.data.role == 'owner'
-        && !exists(/databases/$(database)/documents/spaces/$(spaceId));
+        && createsOwnedSpace(spaceId);
       allow update: if false;
       allow delete: if false;
     }
