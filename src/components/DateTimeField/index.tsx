@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
+import DateTimePicker, { DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import Typography from "../Typography";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
@@ -84,26 +84,22 @@ export const DateTimeField = ({
     setPickerStep("date");
   };
 
-  const handleNativeChange = (event: DateTimePickerEvent, selected?: Date) => {
-    if (event.type !== "set" || !selected) {
-      setPickerStep(null);
-      setPendingDate(null);
-      return;
-    }
+  const dismiss = useCallback(() => {
+    setPickerStep(null);
+    setPendingDate(null);
+  }, []);
+
+  const handleNativeValueChange = useCallback((_event: DateTimePickerChangeEvent, selected: Date) => {
     if (variant === "datetime" && pickerStep === "date") {
       setPendingDate(selected);
       setPickerStep("time");
       return;
     }
-    if (variant === "datetime" && pickerStep === "time") {
-      onChange(combineDateAndTime(pendingDate ?? selected, selected));
-      setPickerStep(null);
-      setPendingDate(null);
-      return;
-    }
-    onChange(selected);
-    setPickerStep(null);
-  };
+    onChange(variant === "datetime" && pickerStep === "time"
+      ? combineDateAndTime(pendingDate ?? selected, selected)
+      : selected);
+    dismiss();
+  }, [dismiss, onChange, pendingDate, pickerStep, variant]);
 
   const formatDisplay = (date: Date): string => {
     const options: Intl.DateTimeFormatOptions = {
@@ -181,7 +177,8 @@ export const DateTimeField = ({
           value={(pickerStep === "time" ? pendingDate : value) ?? new Date()}
           mode={pickerStep}
           display={Platform.OS === "ios" ? "spinner" : "default"}
-          onChange={handleNativeChange}
+          onValueChange={handleNativeValueChange}
+          onDismiss={dismiss}
         />
       ) : null}
     </View>

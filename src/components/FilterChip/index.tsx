@@ -5,6 +5,7 @@ import Typography from "../Typography";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 interface FilterChipProps {
   label: string;
@@ -16,10 +17,13 @@ interface FilterChipProps {
   // botón "x" es un atajo adicional, no el único camino para deseleccionar.
   onClear?: () => void;
   testID?: string;
+  appearance?: "default" | "subtle";
 }
 
-export const FilterChip = ({ label, selected, count, onPress, onClear, testID }: FilterChipProps) => {
+export const FilterChip = ({ label, selected, count, onPress, onClear, testID, appearance = "default" }: FilterChipProps) => {
   const displayLabel = typeof count === "number" ? `${label} (${count})` : label;
+  const subtle = appearance === "subtle";
+  const textColor = subtle ? selected ? darkTheme.colors.brandText : darkTheme.colors.textSecondary : selected ? color.onBrand : color.textPrimary;
 
   return (
     <Pressable
@@ -28,9 +32,9 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID }:
       accessibilityRole="button"
       accessibilityLabel={displayLabel}
       accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && styles.pressedOpacity]}
+      style={({ pressed }) => [styles.chip, selected && styles.chipSelected, subtle && { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: selected ? darkTheme.colors.brandText : darkTheme.colors.borderSubtle, backgroundColor: selected ? darkTheme.colors.brandSubtle : darkTheme.colors.surfaceCard }, pressed && styles.pressedOpacity]}
     >
-      <Typography.LabelMedium styles={{ color: selected ? color.onBrand : color.textPrimary }}>
+      <Typography.LabelMedium styles={{ color: textColor, ...(subtle ? { fontSize: 12, flexShrink: 1 } : {}) }}>
         {displayLabel}
       </Typography.LabelMedium>
       {selected && onClear ? (
@@ -40,7 +44,7 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID }:
           accessibilityRole="button"
           accessibilityLabel={`Quitar filtro ${label}`}
         >
-          <MaterialIcons name="close" size={16} color={color.onBrand} />
+          <MaterialIcons name="close" size={16} color={textColor} />
         </Pressable>
       ) : null}
     </Pressable>

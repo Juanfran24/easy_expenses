@@ -1,0 +1,26 @@
+import React from "react";
+import renderer, { act } from "react-test-renderer";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { RouteProp, useRoute } from "@react-navigation/native";
+import { AmountField } from "@/src/components/AmountField";
+import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { TextField } from "@/src/components/TextField";
+import { useAccounts } from "@/src/features/accounts";
+import { useCreateGoal, useDeleteGoal, useSetGoalStatus, useUpdateGoal } from "@/src/features/goals";
+import { useActiveSpace } from "@/src/features/spaces";
+import { SavingsGoal, serializeSavingsGoal } from "@/src/models/SavingsGoal";
+import { RootStackParamList } from "@/src/navigation";
+import { createNavigationMock } from "@/src/test/navigationMock";
+import CreateGoal from "./index";
+
+const mockNavigation = createNavigationMock(); let params: RootStackParamList["CreateGoal"];
+jest.mock("@/src/utils", () => ({ Navigation: () => mockNavigation })); jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useRoute: jest.fn() }));
+jest.mock("@/src/features/accounts", () => ({ selectableAccounts: (items: unknown[]) => items, useAccounts: jest.fn() })); jest.mock("@/src/features/spaces", () => ({ useActiveSpace: jest.fn() })); jest.mock("@/src/features/goals", () => ({ useCreateGoal: jest.fn(), useUpdateGoal: jest.fn(), useSetGoalStatus: jest.fn(), useDeleteGoal: jest.fn() }));
+const mutation = () => ({ mutateAsync: jest.fn().mockResolvedValue({}), isPending: false }); let create: ReturnType<typeof mutation>; let update: ReturnType<typeof mutation>; let status: ReturnType<typeof mutation>; let remove: ReturnType<typeof mutation>;
+const goal: SavingsGoal = { id: "g1", name: "Viaje", targetAmountMinor: 100, currency: "COP", icon: "flight", color: "#37CAA0", status: "active", createdBy: "u1", createdAt: new Date(), updatedAt: new Date(), schemaVersion: 2 };
+const Screen = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}><CreateGoal /></SafeAreaProvider>;
+beforeEach(() => { params = undefined; (useRoute as jest.Mock).mockImplementation(() => ({ params } as RouteProp<RootStackParamList, "CreateGoal">)); (useAccounts as jest.Mock).mockReturnValue({ data: [] }); (useActiveSpace as jest.Mock).mockReturnValue({ activeSpace: { space: { baseCurrency: "COP" } } }); create = mutation(); update = mutation(); status = mutation(); remove = mutation(); (useCreateGoal as jest.Mock).mockReturnValue(create); (useUpdateGoal as jest.Mock).mockReturnValue(update); (useSetGoalStatus as jest.Mock).mockReturnValue(status); (useDeleteGoal as jest.Mock).mockReturnValue(remove); });
+const fill = (tree: ReturnType<typeof renderer.create>) => { const nameField = tree.root.findAllByType(TextField).find((field) => field.props.label === "Nombre")!; act(() => nameField.props.onChangeText("Casa")); act(() => tree.root.findByType(AmountField).props.onChangeAmount(500)); };
+it("crea una meta", async () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); fill(tree); const button = tree.root.findAllByType(AppButton).find((item) => item.props.title === "Crear meta")!; await act(async () => { await button.props.onPress(); }); expect(create.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ name: "Casa", targetAmountMinor: 500, currency: "COP" })); expect(mockNavigation.goBack).toHaveBeenCalled(); act(() => tree.unmount()); });
+it("edita, pausa y confirma eliminar sin borrar históricos", async () => { params = { goal: serializeSavingsGoal(goal) }; let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); const buttons = tree.root.findAllByType(AppButton); await act(async () => { await buttons.find((item) => item.props.title === "Pausar meta")!.props.onPress(); }); expect(status.mutateAsync).toHaveBeenCalledWith({ goalId: "g1", status: "paused" }); act(() => buttons.find((item) => item.props.title === "Eliminar meta")!.props.onPress()); const dialog = tree.root.findByType(ConfirmDialog); expect(dialog.props.message).toContain("no se eliminarán"); await act(async () => { await dialog.props.onConfirm(); }); expect(remove.mutateAsync).toHaveBeenCalledWith("g1"); act(() => tree.unmount()); });

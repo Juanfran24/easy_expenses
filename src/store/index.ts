@@ -14,6 +14,8 @@ export interface StoreState {
   // (useUserSpaces), no aquí.
   activeSpaceId: string | null;
   setActiveSpaceId: (spaceId: string | null) => void;
+  periodKey: string | null;
+  setPeriodKey: (periodKey: string | null) => void;
   transactions: Transaction[];
   transactionsLoading: boolean;
   transactionsError: LoadErrorInfo | null;
@@ -36,6 +38,7 @@ const initialData: Pick<
   StoreState,
   | "currency"
   | "activeSpaceId"
+  | "periodKey"
   | "transactions"
   | "transactionsLoading"
   | "transactionsError"
@@ -45,6 +48,7 @@ const initialData: Pick<
 > = {
   currency: "COP",
   activeSpaceId: null,
+  periodKey: null,
   transactions: [],
   transactionsLoading: false,
   transactionsError: null,
@@ -59,6 +63,9 @@ export const useStore = create<StoreState>((set) => ({
 
   activeSpaceId: null,
   setActiveSpaceId: (activeSpaceId: string | null) => set({ activeSpaceId }),
+
+  periodKey: null,
+  setPeriodKey: (periodKey: string | null) => set({ periodKey }),
 
   transactions: [],
   transactionsLoading: false,

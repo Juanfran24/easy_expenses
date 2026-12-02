@@ -50,6 +50,16 @@ jest.mock("./BudgetsList", () => {
   }
   return MockBudgetsList;
 });
+jest.mock("./GoalsList", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createElement } = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text: RNText } = require("react-native");
+  function MockGoalsList() {
+    return createElement(RNText, null, "metas-v2");
+  }
+  return MockGoalsList;
+});
 
 const mockedGetCutoverFlag = getCutoverFlag as jest.Mock;
 
@@ -93,10 +103,18 @@ describe("PaymentsGate", () => {
     const root = await renderGate();
 
     const chips = root.root.findAllByType(FilterChip);
-    expect(chips.map((chip) => chip.props.label)).toEqual(["Obligaciones", "Presupuestos"]);
+    expect(chips.map((chip) => chip.props.label)).toEqual(["Obligaciones", "Presupuestos", "Metas"]);
     expect(chips[0].props.selected).toBe(true);
     expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(true);
     expect(root.root.findAllByType(Text).some((node) => node.props.children === "presupuestos-v2")).toBe(false);
+  });
+
+  it("cambia a Metas y renderiza GoalsList", async () => {
+    mockedGetCutoverFlag.mockResolvedValue({ uid: "u1", schemaVersion: 2, activatedAt: new Date() });
+    const root = await renderGate();
+    act(() => root.root.findAllByType(FilterChip)[2].props.onPress());
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "metas-v2")).toBe(true);
+    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(false);
   });
 
   it("cambia a Presupuestos y desmonta la lista de obligaciones", async () => {

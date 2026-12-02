@@ -1,76 +1,57 @@
 // S-00.3 — evidencia ejecutable del bug de Reportes documentado en el plan
-// §6.1: "'Presupuesto del mes' muestra ingresos". Ver también la nota de
-// coordinación de este mismo commit en la ficha de S-00.3: el plan cierra
-// esta prueba en "S-10.1", pero el trabajo real de reemplazar la etiqueta
-// por un presupuesto de verdad está descrito en la ficha de S-10.2
-// (PR-10 · Bloques de reporte), que depende de que exista Budget (PR-08).
+// §6.1: "'Presupuesto del mes' muestra ingresos". El concepto de presupuesto
+// real no existía entonces y la pantalla v1 reutilizaba literalmente el total
+// de ingresos bajo esa etiqueta.
 //
-// A diferencia de los bugs de Home, aquí no hay una fórmula "correcta"
-// alternativa que calcular todavía: el concepto "presupuesto" no existe en
-// el dominio hasta PR-08. Lo que sí se puede afirmar hoy, sin inventar ese
-// dominio por adelantado, es que el valor mostrado bajo la etiqueta
-// "Presupuesto del mes" NUNCA debería ser, por construcción, el mismo
-// número que "ingresos del mes" — y hoy lo es siempre, porque es literalmente
-// la misma variable (ver src/screens/Reports/index.tsx, currentMonthStats.incomeTotal
-// usado en ambos lugares).
+// Nota 2026-08-18: por ADR-0013, Reportes v1 queda congelado a propósito para
+// usuarios sin migrar. El fix real de S-10.2 vive en buildReportSummary y
+// ReportsV2, donde el límite configurado en Budget se mantiene independiente
+// de los ingresos del período.
 
-import { Transaction } from "../../models/Transaction";
+import { buildReportSummary } from "../../features/reports/buildReportSummary";
+import { Budget } from "../../models/Budget";
+import { FinanceTransaction } from "../../models/FinanceTransaction";
 
-const makeTransaction = (overrides: Partial<Transaction>): Transaction => ({
-  id: overrides.id ?? "tx",
-  name: "Transacción",
-  amount: 0,
-  date: new Date(),
-  category: "cat-1",
-  type: "gasto",
-  paymentMethod: "cash",
-  ...overrides,
-});
+test("el presupuesto real de PR-08 nunca coincide con los ingresos del período (S-10.2)", () => {
+  const configuredLimitMinor = 750_000;
+  const budget: Budget = {
+    id: "budget-total",
+    periodKey: "2026-08",
+    scope: "total",
+    limitMinor: configuredLimitMinor,
+    currency: "COP",
+    repeatsMonthly: false,
+    createdBy: "u1",
+    createdAt: new Date("2026-08-01"),
+    updatedAt: new Date("2026-08-01"),
+    schemaVersion: 2,
+  };
+  const income: FinanceTransaction = {
+    id: "income",
+    type: "income",
+    status: "posted",
+    amountMinor: 2_000_000,
+    currency: "COP",
+    occurredAt: new Date("2026-08-05T15:00:00.000Z"),
+    accountId: "acc-1",
+    createdBy: "u1",
+    updatedBy: "u1",
+    createdAt: new Date("2026-08-05"),
+    updatedAt: new Date("2026-08-05"),
+    schemaVersion: 2,
+  };
 
-// Copia literal de currentMonthStats (src/screens/Reports/index.tsx,
-// useMemo actual) sin la memoización: solo la aritmética.
-const currentReportsMonthStats = (transactions: Transaction[]) => {
-  const now = new Date();
-  const currentMonthTransactions = transactions.filter((tx) => {
-    const txDate = new Date(tx.date);
-    return (
-      txDate.getMonth() === now.getMonth() &&
-      txDate.getFullYear() === now.getFullYear()
-    );
+  const summary = buildReportSummary({
+    periodKey: "2026-08",
+    timezone: "America/Bogota",
+    now: new Date("2026-08-18T15:00:00.000Z"),
+    transactions: [income],
+    budgets: [budget],
+    categories: [],
   });
 
-  const incomeTotal = currentMonthTransactions
-    .filter((tx) => tx.type === "ingreso")
-    .reduce((acc, tx) => acc + tx.amount, 0);
-
-  return { incomeTotal };
-};
-
-// Lo que hoy se renderiza bajo la etiqueta "Presupuesto del mes"
-// (src/screens/Reports/index.tsx: `currentMonthStats.incomeTotal`).
-const currentReportsPresupuestoDelMes = (transactions: Transaction[]) =>
-  currentReportsMonthStats(transactions).incomeTotal;
-
-describe("bug: 'Presupuesto del mes' de Reportes muestra ingresos (plan §6.1, fila 1 de Reportes)", () => {
-  test.failing(
-    "el valor de 'Presupuesto del mes' no debería coincidir siempre con el total de ingresos (S-10.2)",
-    () => {
-      const now = new Date();
-      const fixture: Transaction[] = [
-        makeTransaction({
-          type: "ingreso",
-          amount: 2000000,
-          date: new Date(now.getFullYear(), now.getMonth(), 5),
-        }),
-      ];
-
-      const presupuesto = currentReportsPresupuestoDelMes(fixture);
-      const { incomeTotal } = currentReportsMonthStats(fixture);
-
-      // Un presupuesto real es un límite que el usuario define (PR-08),
-      // independiente de cuánto ingresó ese mes. Hoy son la misma variable,
-      // así que esta prueba falla siempre que haya algún ingreso.
-      expect(presupuesto).not.toBe(incomeTotal);
-    }
+  expect(summary.budgetComparison[0].budget.limitMinor).toBe(configuredLimitMinor);
+  expect(summary.budgetComparison[0].budget.limitMinor).not.toBe(
+    summary.flow.current.incomeMinor
   );
 });

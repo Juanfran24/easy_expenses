@@ -6,24 +6,29 @@ import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { FlexBox } from "@/src/components/FlexBox";
 import OfflineBanner from "@/src/components/OfflineBanner";
+import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
 import { calculateBudgetProgress, useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useUserSpaces } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions";
 import { serializeBudget } from "@/src/models/Budget";
 import { useStore } from "@/src/store";
-import { classifyLoadError, Navigation, periodKeyInTimeZone } from "@/src/utils";
+import { classifyLoadError, Navigation } from "@/src/utils";
 
 // Primer render antes de que useUserSpaces resuelva. Igual que BillsListV2,
 // el contenido espera la query, por lo que este valor solo es de arranque.
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const BudgetsList = () => {
+const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; periodKey: string } } = {}) => {
   const navigation = Navigation();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
+  const storedPeriodKey = useStore((state) => state.periodKey);
+  const setPeriodKey = useStore((state) => state.setPeriodKey);
+  const [preview, setPreview] = useState(initialMonth);
   const [refreshing, setRefreshing] = useState(false);
 
   const userSpacesQuery = useUserSpaces();
@@ -36,7 +41,8 @@ const BudgetsList = () => {
   )?.space;
   const timezone = activeSpace?.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.baseCurrency ?? "COP";
-  const currentPeriodKey = periodKeyInTimeZone(new Date(), timezone);
+  const now = new Date();
+  const currentPeriodKey = resolveActivePeriodKey(preview?.spaceId === activeSpaceId ? preview?.periodKey ?? storedPeriodKey : storedPeriodKey, timezone, now);
 
   const budgets = useMemo(() => budgetsQuery.data ?? [], [budgetsQuery.data]);
   const transactions = useMemo(
@@ -157,6 +163,16 @@ const BudgetsList = () => {
         />
       </FlexBox>
 
+      <View style={styles.periodSelector}>
+        <SelectField
+          label="Periodo"
+          value={currentPeriodKey}
+          options={buildPeriodOptions(timezone, now)}
+          onChange={(next) => { setPreview(undefined); setPeriodKey(next); }}
+          testID="budgets-period-select"
+        />
+      </View>
+
       {offline ? (
         <View style={styles.offlineBanner}>
           <OfflineBanner />
@@ -205,6 +221,9 @@ const styles = StyleSheet.create({
   },
   offlineBanner: {
     marginTop: 16,
+  },
+  periodSelector: {
+    marginTop: 24,
   },
   list: {
     gap: 12,

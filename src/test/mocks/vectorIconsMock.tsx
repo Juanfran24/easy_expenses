@@ -32,4 +32,5 @@ const IconMock = ({ name, ...rest }: IconMockProps) => (
 export const MaterialIcons = IconMock;
 export const MaterialCommunityIcons = IconMock;
 export const FontAwesome5 = IconMock;
+export const Feather = IconMock;
 export default IconMock;

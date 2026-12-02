@@ -2,7 +2,7 @@
 // variante fecha-hora que AppDateField no tenía (anexo §6.4).
 
 import React from "react";
-import { ActivityIndicator, Pressable, Text } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { DateTimeField } from "./index";
 
@@ -101,7 +101,9 @@ describe("DateTimeField", () => {
     act(() => tree.root.findByType(PressableType).props.onPress());
     const picker = tree.root.findAllByProps({ mode: "date" })[0];
     const chosen = new Date("2026-05-01T00:00:00.000Z");
-    act(() => picker.props.onChange({ type: "set" }, chosen));
+    expect(picker.props.onChange).toBeUndefined();
+    expect(picker.props.display).toBe(Platform.OS === "ios" ? "spinner" : "default");
+    act(() => picker.props.onValueChange({ nativeEvent: { timestamp: chosen.getTime(), utcOffset: 0 } }, chosen));
 
     expect(onChange).toHaveBeenCalledWith(chosen);
     expect(tree.root.findAllByProps({ mode: "date" })).toHaveLength(0);
@@ -120,7 +122,7 @@ describe("DateTimeField", () => {
 
     const datePicker = tree.root.findAllByProps({ mode: "date" })[0];
     const chosenDate = new Date(2026, 4, 1); // 1 de mayo de 2026, hora local
-    act(() => datePicker.props.onChange({ type: "set" }, chosenDate));
+    act(() => datePicker.props.onValueChange({}, chosenDate));
 
     // Tras el paso de fecha, debe mostrarse el paso de hora, no cerrar.
     expect(onChange).not.toHaveBeenCalled();
@@ -128,7 +130,8 @@ describe("DateTimeField", () => {
     expect(timePicker).toBeTruthy();
 
     const chosenTime = new Date(2000, 0, 1, 14, 30); // solo importa hora:minuto
-    act(() => timePicker.props.onChange({ type: "set" }, chosenTime));
+    expect(timePicker.props.value).toEqual(chosenDate);
+    act(() => timePicker.props.onValueChange({}, chosenTime));
 
     expect(onChange).toHaveBeenCalledTimes(1);
     const combined: Date = onChange.mock.calls[0][0];
@@ -140,7 +143,7 @@ describe("DateTimeField", () => {
     act(() => tree.unmount());
   });
 
-  it("cancelar el picker (event.type != 'set') no llama a onChange y cierra el picker", () => {
+  it("cancelar el picker no llama a onChange y cierra el picker", () => {
     const onChange = jest.fn();
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -148,10 +151,27 @@ describe("DateTimeField", () => {
     });
     act(() => tree.root.findByType(PressableType).props.onPress());
     const picker = tree.root.findAllByProps({ mode: "date" })[0];
-    act(() => picker.props.onChange({ type: "dismissed" }, undefined));
+    act(() => picker.props.onDismiss());
 
     expect(onChange).not.toHaveBeenCalled();
     expect(tree.root.findAllByProps({ mode: "date" })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("cancelar la hora descarta la fecha provisional y permite reiniciar desde la fecha original", () => {
+    const onChange = jest.fn();
+    const original = new Date(2026, 4, 1, 9);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<DateTimeField label="Fecha" value={original} onChange={onChange} variant="datetime" />);
+    });
+    act(() => tree.root.findByType(PressableType).props.onPress());
+    act(() => tree.root.findAllByProps({ mode: "date" })[0].props.onValueChange({}, new Date(2026, 4, 2)));
+    act(() => tree.root.findAllByProps({ mode: "time" })[0].props.onDismiss());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({ mode: "time" })).toHaveLength(0);
+    act(() => tree.root.findByType(PressableType).props.onPress());
+    expect(tree.root.findAllByProps({ mode: "date" })[0].props.value).toEqual(original);
     act(() => tree.unmount());
   });
 

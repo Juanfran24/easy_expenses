@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   orderBy,
   query,
   setDoc,
@@ -43,12 +44,12 @@ const resolveCategory = async (
     ? getSpaceCategory(spaceId, candidate.categoryId)
     : undefined;
 
-export const listBudgets = async (spaceId: string): Promise<Budget[]> => {
+export const listBudgets = async (spaceId: string, source?: "server"): Promise<Budget[]> => {
   const q = query(
     collection(database, "spaces", spaceId, "budgets"),
     orderBy("periodKey", "desc")
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
   return snapshot.docs.map(budgetFromFirestore);
 };
 

@@ -1,12 +1,14 @@
+import { FirebaseError } from "firebase/app";
 import {
   addDoc,
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   orderBy,
   query,
-  setDoc,
+  runTransaction,
   updateDoc,
 } from "firebase/firestore";
 import { database } from "../../../database";
@@ -18,7 +20,7 @@ import {
   UNASSIGNED_ACCOUNT_ID,
 } from "../../../models/Account";
 import { accountFromFirestore } from "../converters/account";
-import { getSpace } from "./spacesRepository";
+import { spaceFromFirestore } from "../converters/space";
 
 export { UNASSIGNED_ACCOUNT_ID };
 
@@ -118,40 +120,43 @@ export const updateAccount = async (
 // ADR-0004: "cada espacio recibe automáticamente una cuenta 'Sin asignar'
 // (openingBalanceMinor: 0, includeInTotal: true) al crearse". Se resuelve
 // aquí, no dentro de `ensurePersonalSpace` (spacesRepository): mantiene la
-// responsabilidad de "qué es una cuenta por defecto" en este módulo, y al
-// ser idempotente por su cuenta (getDoc por id determinista antes de
-// escribir) también repara un espacio ya existente que no la tuviera, sin
-// depender de que la creación del espacio y la de la cuenta ocurran en el
-// mismo batch atómico.
+// responsabilidad de "qué es una cuenta por defecto" en este módulo.
+// Crear solo si falta, sin reemplazar datos ni depender de que el espacio
+// se haya creado en este mismo arranque.
 export const ensureUnassignedAccount = async (
   spaceId: string,
-  uid: string
+  uid: string,
+  db = database
 ): Promise<string> => {
   const accountRef = doc(
-    database,
+    db,
     "spaces",
     spaceId,
     "accounts",
     UNASSIGNED_ACCOUNT_ID
   );
-  const snapshot = await getDoc(accountRef);
-  if (snapshot.exists()) {
-    return UNASSIGNED_ACCOUNT_ID;
-  }
+  await runTransaction(db, async (tx) => {
+    if ((await tx.get(accountRef)).exists()) return;
 
-  const space = await getSpace(spaceId);
-  const now = new Date();
-  await setDoc(accountRef, {
-    name: "Sin asignar",
-    type: "cash",
-    currency: space.baseCurrency,
-    openingBalanceMinor: 0,
-    includeInTotal: true,
-    sortOrder: 0,
-    createdBy: uid,
-    createdAt: now,
-    updatedAt: now,
-    schemaVersion: 2,
+    const space = spaceFromFirestore(await tx.get(doc(db, "spaces", spaceId)));
+    const now = new Date();
+    tx.set(accountRef, {
+      name: "Sin asignar",
+      type: "cash",
+      currency: space.baseCurrency,
+      openingBalanceMinor: 0,
+      includeInTotal: true,
+      sortOrder: 0,
+      createdBy: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 2,
+    });
+  }).catch(async (error: unknown) => {
+    // El commit perdedor puede evaluarse como update de campos inmutables.
+    // Confirmar existencia en servidor sin intentar reemplazar la cuenta.
+    if (!(error instanceof FirebaseError) || error.code !== "permission-denied") throw error;
+    if (!(await getDocFromServer(accountRef)).exists()) throw error;
   });
 
   return UNASSIGNED_ACCOUNT_ID;

@@ -133,7 +133,8 @@ export const AppButton = ({
 const styles = StyleSheet.create({
   filledBase: {
     borderWidth: 1,
-    borderRadius: radius.control,
+    borderRadius: radius.surface,
+    minHeight: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
     alignItems: "center",

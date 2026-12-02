@@ -54,9 +54,9 @@ const SpeedFabView = () => {
             <TouchableOpacity
               style={styles.fabItem}
               onPress={() => handleNewTransaction("ingreso")}
-              accessibilityLabel="Nuevo Ingreso"
+              accessibilityLabel="Registrar ingreso"
             >
-              <Typography.H6.Regular>Nuevo Ingreso</Typography.H6.Regular>
+              <Typography.H6.Regular>Registrar ingreso</Typography.H6.Regular>
               <MaterialIcons
                 name="arrow-upward"
                 size={24}
@@ -69,9 +69,9 @@ const SpeedFabView = () => {
             <TouchableOpacity
               style={{ ...styles.fabItem, marginLeft: 10 }}
               onPress={() => handleNewTransaction("gasto")}
-              accessibilityLabel="Nuevo Gasto"
+              accessibilityLabel="Registrar gasto"
             >
-              <Typography.H6.Regular>Nuevo Gasto</Typography.H6.Regular>
+              <Typography.H6.Regular>Registrar gasto</Typography.H6.Regular>
               <MaterialIcons
                 name="arrow-downward"
                 size={24}
@@ -84,9 +84,9 @@ const SpeedFabView = () => {
                 <TouchableOpacity
                   style={styles.fabItem}
                   onPress={handleNewTransfer}
-                  accessibilityLabel="Transferencia"
+                  accessibilityLabel="Transferir"
                 >
-                  <Typography.H6.Regular>Transferencia</Typography.H6.Regular>
+                  <Typography.H6.Regular>Transferir</Typography.H6.Regular>
                   <MaterialIcons
                     name="swap-horiz"
                     size={24}

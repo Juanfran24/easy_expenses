@@ -22,14 +22,18 @@ import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
 import CreateBillV2 from "../screens/Payments/CreateBillV2";
 import CreateBudget from "../screens/Payments/CreateBudget";
+import CreateGoal from "../screens/Payments/CreateGoal";
+import GoalContributions from "../screens/Payments/GoalContributions";
 import { SerializedBill } from "../models/Bill";
 import { SerializedBudget } from "../models/Budget";
+import { SerializedSavingsGoal } from "../models/SavingsGoal";
 import { SerializedBillOccurrence } from "../models/BillOccurrence";
 import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
 import { TransactionPeriodPreset } from "../features/transactions/transactionPeriods";
 import {
+  CostNatureFilter,
   TransactionStatusFilter,
   TransactionTypeFilter,
 } from "../features/transactions/transactionListFilters";
@@ -92,8 +96,10 @@ export type RootStackParamList = {
   TransactionsListV2: {
     categoryId?: string;
     period?: TransactionPeriodPreset;
+    reportMonth?: { periodKey: string; timezone: string };
     type?: TransactionTypeFilter;
     status?: TransactionStatusFilter;
+    costNature?: CostNatureFilter;
   } | undefined;
   // S-05.7: detalle de transacción v2, mismo criterio ADR-0010. Tocar una
   // fila de TransactionsListV2 navega aquí (no directo a editar, anexo §8.4:
@@ -115,6 +121,8 @@ export type RootStackParamList = {
   // buscarlo por id contra useBudgets() porque esa query puede seguir en
   // vuelo en el primer render.
   CreateBudget: { budget?: SerializedBudget } | undefined;
+  CreateGoal: { goal?: SerializedSavingsGoal } | undefined;
+  GoalContributions: { goalId: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -261,6 +269,8 @@ const RootStack = () => {
         component={CreateBudget}
         options={{ headerShown: false }}
       />
+      <Stack.Screen name="CreateGoal" component={CreateGoal} options={{ headerShown: false }} />
+      <Stack.Screen name="GoalContributions" component={GoalContributions} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 };

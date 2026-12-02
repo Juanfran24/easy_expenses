@@ -68,6 +68,10 @@ export const queryKeys = {
   // bills/recurringRules: anclada a spaceId, sin uid, porque la colección
   // ya nace bajo `spaces/{spaceId}/budgets`.
   budgets: (spaceId: string) => ["space", spaceId, "budgets"] as const,
+  // S-10.3: metas y su ledger append-only bajo el espacio activo.
+  goals: (spaceId: string) => ["space", spaceId, "goals"] as const,
+  goalContributions: (spaceId: string) =>
+    ["space", spaceId, "goalContributions"] as const,
   // S-07.2: ocurrencias pendientes/confirmadas de las reglas recurrentes.
   recurringOccurrences: (spaceId: string) =>
     ["space", spaceId, "recurringOccurrences"] as const,

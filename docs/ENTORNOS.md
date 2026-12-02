@@ -156,7 +156,20 @@ que no existen en Hermes/React Native, y nada bajo `src/` lo importa.
 - **Contra el emulador**: con `npm run emulators` corriendo en otra
   terminal, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:dry-run`.
   No hace falta ninguna credencial: el Admin SDK detecta la variable y
-  enruta al emulador sin pedir un token real. `npm run test:migration`
+  enruta al emulador sin pedir un token real.
+  **Cuidado con el projectId** (hallazgo real de S-09.4, siembrando el
+  usuario de `scripts/seedV2Demo.ts`): sin `GCLOUD_PROJECT`, `adminApp.ts`
+  usa `"easy-expenses-migration-test"` como default — pero el emulador corre
+  en `singleProjectMode` (`firebase.json`) configurado para
+  `easy-expenses-api` (el `EXPO_PUBLIC_PROJECT_ID` real de `.env`), y trata
+  cualquier otro projectId como un espacio de datos **distinto**. Escribir
+  sin `GCLOUD_PROJECT=easy-expenses-api` deja los documentos en un proyecto
+  que la app real nunca lee — no es un error visible en el script (reporta
+  éxito), solo se nota al intentar usar esos datos desde la app ("Usuario no
+  encontrado" pese a que el script dijo que lo creó). Para cualquier script
+  cuyo dato deba ser visible desde la app corriendo contra el emulador,
+  exportar `GCLOUD_PROJECT=easy-expenses-api` explícitamente.
+  `npm run test:migration`
   hace esto mismo de forma automática (levanta el emulador, siembra
   fixtures, corre las pruebas, lo apaga) — no requiere pasos manuales.
 - **Contra staging o producción**: hace falta un *service account* con
@@ -203,3 +216,9 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:export-backup -- --uid=
 ```
 
 **`npm run migration:set-cutover-flag -- --uid=<uid> --version=<1|2>`** (S-05.8a, plan §12.3 pasos 6/8). Único camino de escritura de `cutoverFlags/{uid}` — `firestore.rules` niega cualquier escritura de cliente a esa colección, incluso al propio dueño. `--version=2` activa v2 para ese uid (la app, vía `useDataVersion`, empieza a mostrarle `TransactionsListV2`/`CreateTransactionV2` en vez de las pantallas v1); `--version=1` revierte (rollback). Mismas variables de entorno que los demás scripts (emulador vs `GOOGLE_APPLICATION_CREDENTIALS`+`MIGRATION_PROJECT_ID`). **No usar contra un proyecto real sin haber corrido antes `migration:export-backup` y comparado agregados** — activar el flag cambia lo que un usuario real ve y escribe.
+
+**`npm run seed:v2-demo`** (S-09.4, [scripts/seedV2Demo.ts](../scripts/seedV2Demo.ts)) — a diferencia de los scripts de arriba (migran datos legado reales), este **crea un usuario y un espacio v2 completos desde cero**, solo para desarrollo local contra el emulador: cuentas, categorías, movimientos del mes actual y anterior, una obligación (vencida + próxima) y un presupuesto excedido, más `cutoverFlags/{uid}: schemaVersion 2` en el mismo paso. Pensado para dejar de reconstruir manualmente el mismo fixture cada vez que una sesión de UI necesita evidencia visual real de una pantalla v2 (`HomeGate`/`TransactionsGate`/`PaymentsGate` solo muestran v2 con este flag activo). Idempotente por espacio (si ya tiene categorías, no vuelve a sembrar transacciones — solo reconfirma el `cutoverFlag`); fija su propio `GCLOUD_PROJECT=easy-expenses-api` si no viene ya definido (ver el aviso de arriba sobre `singleProjectMode`), así que basta con:
+```
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm run seed:v2-demo
+```
+Opcional `-- --email=<email> --password=<password>` (por defecto `v2.demo@easyexpenses.test` / `EasyExpenses2026!`, documentados en el propio script). Como los demás scripts de este apartado, exige `FIRESTORE_EMULATOR_HOST` (vía `getAdminApp()`) — nunca corre contra staging o producción sin `GOOGLE_APPLICATION_CREDENTIALS`, y sembrar datos ficticios ahí no tiene ningún caso de uso legítimo en este proyecto.

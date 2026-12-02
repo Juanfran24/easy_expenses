@@ -1,11 +1,13 @@
+import { FirebaseError } from "firebase/app";
 import {
   addDoc,
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   query,
-  setDoc,
+  runTransaction,
   updateDoc,
 } from "firebase/firestore";
 import {
@@ -16,7 +18,6 @@ import {
   UNASSIGNED_ACCOUNT_ID,
   updateAccount,
 } from "./accountsRepository";
-import { getSpace } from "./spacesRepository";
 
 jest.mock("../../../database", () => ({ database: {} }));
 
@@ -28,19 +29,18 @@ jest.mock("firebase/firestore", () => ({
   orderBy: jest.fn(),
   addDoc: jest.fn(),
   getDoc: jest.fn(),
+  getDocFromServer: jest.fn(),
   getDocs: jest.fn(),
-  setDoc: jest.fn(),
+  runTransaction: jest.fn(),
   updateDoc: jest.fn(),
 }));
 
-jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
-
 const mockedAddDoc = addDoc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocFromServer = getDocFromServer as jest.Mock;
 const mockedGetDocs = getDocs as jest.Mock;
-const mockedSetDoc = setDoc as jest.Mock;
+const mockedRunTransaction = runTransaction as jest.Mock;
 const mockedUpdateDoc = updateDoc as jest.Mock;
-const mockedGetSpace = getSpace as jest.Mock;
 
 beforeEach(() => {
   (collection as jest.Mock).mockClear();
@@ -48,10 +48,10 @@ beforeEach(() => {
   (query as jest.Mock).mockClear();
   mockedAddDoc.mockReset();
   mockedGetDoc.mockReset();
+  mockedGetDocFromServer.mockReset();
   mockedGetDocs.mockReset();
-  mockedSetDoc.mockReset();
+  mockedRunTransaction.mockReset();
   mockedUpdateDoc.mockReset();
-  mockedGetSpace.mockReset();
 });
 
 describe("listAccounts", () => {
@@ -202,35 +202,70 @@ describe("updateAccount", () => {
 });
 
 describe("ensureUnassignedAccount", () => {
+  const get = jest.fn();
+  const set = jest.fn();
+
+  beforeEach(() => {
+    get.mockReset();
+    set.mockReset();
+    mockedRunTransaction.mockImplementation((_db, callback) => callback({ get, set }));
+  });
+
   it("no crea una cuenta nueva si ya existe (idempotente)", async () => {
-    mockedGetDoc.mockResolvedValue({ exists: () => true });
+    get.mockResolvedValue({ exists: () => true });
 
     const accountId = await ensureUnassignedAccount("space-1", "u1");
 
     expect(accountId).toBe(UNASSIGNED_ACCOUNT_ID);
-    expect(mockedSetDoc).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("crea la cuenta 'Sin asignar' con saldo inicial 0 y la moneda del espacio cuando no existe", async () => {
-    mockedGetDoc.mockResolvedValue({ exists: () => false });
-    mockedGetSpace.mockResolvedValue({
+    get.mockResolvedValueOnce({ exists: () => false }).mockResolvedValueOnce({
       id: "space-1",
-      baseCurrency: "COP",
+      data: () => ({
+        name: "Personal",
+        type: "personal",
+        ownerId: "u1",
+        baseCurrency: "EUR",
+        timezone: "Europe/Madrid",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        schemaVersion: 2,
+      }),
     });
-    mockedSetDoc.mockResolvedValue(undefined);
 
     const accountId = await ensureUnassignedAccount("space-1", "u1");
 
     expect(accountId).toBe(UNASSIGNED_ACCOUNT_ID);
-    expect(mockedSetDoc).toHaveBeenCalledTimes(1);
-    const payload = mockedSetDoc.mock.calls[0][1];
+    expect(set).toHaveBeenCalledTimes(1);
+    const payload = set.mock.calls[0][1];
     expect(payload).toMatchObject({
       name: "Sin asignar",
-      currency: "COP",
+      currency: "EUR",
       openingBalanceMinor: 0,
       includeInTotal: true,
       createdBy: "u1",
       schemaVersion: 2,
     });
+  });
+
+  it("propaga una lectura denegada sin escribir", async () => {
+    const denied = new Error("permission-denied");
+    get.mockRejectedValue(denied);
+    await expect(ensureUnassignedAccount("space-1", "u1")).rejects.toBe(denied);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("solo acepta un commit denegado si el servidor confirma que la cuenta existe", async () => {
+    const denied = new FirebaseError("permission-denied", "denegado");
+    mockedRunTransaction.mockRejectedValue(denied);
+    mockedGetDocFromServer
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({ exists: () => true });
+    await expect(ensureUnassignedAccount("space-1", "u1")).rejects.toBe(denied);
+    await expect(ensureUnassignedAccount("space-1", "u1")).resolves.toBe(UNASSIGNED_ACCOUNT_ID);
+    expect(set).not.toHaveBeenCalled();
   });
 });

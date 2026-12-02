@@ -265,7 +265,11 @@ service cloud.firestore {
 
     match /spaces/{spaceId} {
       allow read: if isSpaceMember(spaceId);
-      allow create: if isSignedIn() && spaceCreateValid();
+      // Reservar el ID determinista del bootstrap sin exigirlo a los clientes anteriores.
+      allow create: if isSignedIn() && spaceCreateValid()
+        && (!spaceId.matches('(?s)personal_.*')
+            || (request.resource.data.type == 'personal'
+                && spaceId == 'personal_' + request.auth.uid));
       allow update: if false;
       allow delete: if false;
 
@@ -776,6 +780,97 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // ---- spaces/{spaceId}/goals y goalContributions (S-10.3) -------
+      function goalCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'targetAmountMinor', 'currency', 'targetDate', 'linkedAccountId',
+             'icon', 'color', 'status', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'targetAmountMinor', 'currency', 'icon', 'color', 'status',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.name is string && data.name.size() > 0
+          && data.targetAmountMinor is int && data.targetAmountMinor > 0
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && (!('targetDate' in keys) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in keys) || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && data.icon is string && data.icon.size() > 0
+          && data.color is string && data.color.size() > 0
+          && data.status == 'active'
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function isValidGoalStatusTransition(current, next) {
+        return current == next
+          || (current == 'active' && (next == 'paused' || next == 'archived' || next == 'completed'))
+          || (current == 'paused' && (next == 'active' || next == 'archived'))
+          || (current == 'completed' && next == 'archived');
+      }
+
+      function goalUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'targetAmountMinor', 'targetDate', 'linkedAccountId', 'icon', 'color',
+             'status', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+          && (!('targetAmountMinor' in changed) || (data.targetAmountMinor is int && data.targetAmountMinor > 0))
+          && (!('targetDate' in changed) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in changed) || data.linkedAccountId == null || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('status' in changed) || isValidGoalStatusTransition(resource.data.status, data.status));
+      }
+
+      match /goals/{goalId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && goalUpdateValid();
+        allow delete: if isSpaceEditorOrOwner(spaceId);
+      }
+
+      function goalContributionCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['goalId', 'amountMinor', 'currency', 'source', 'transactionId', 'sourceAccountId',
+             'note', 'occurredAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['goalId', 'amountMinor', 'currency', 'source', 'occurredAt', 'createdBy',
+             'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.goalId is string && data.goalId.size() > 0
+          && data.amountMinor is int && data.amountMinor > 0
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.source in ['transfer', 'manual']
+          && (data.source == 'transfer'
+              ? (data.transactionId is string && data.transactionId.size() > 0
+                 && data.sourceAccountId is string && data.sourceAccountId.size() > 0)
+              : (!('transactionId' in keys) && !('sourceAccountId' in keys)))
+          && data.occurredAt is timestamp
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      match /goalContributions/{contributionId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalContributionCreateValid();
+        allow update: if false;
+        allow delete: if false;
+      }
+
       // ---- spaces/{spaceId}/recurringOccurrences (S-07.1, plan §8.4/§9) -
       // recurringOccurrencesRepository.ts: createRecurringOccurrence(WithId)
       // siempre crea con status "pending" (plan §8.4: "no auto-publica
@@ -857,17 +952,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8) -------------
-    // "activar v2 con feature flag para ese usuario" / "cambiar la lectura
-    // principal a v2". El dueño puede LEER su propio flag (para decidir qué
-    // pantallas mostrar); nadie puede escribirlo desde el cliente, ni
-    // siquiera el propio dueño — solo el Admin SDK de migración
-    // (scripts/migration/setCutoverFlag.ts, S-05.8b) lo activa, y el Admin
-    // SDK ignora las reglas por diseño. Sin esto, cualquier usuario podría
-    // autoactivarse v2 sin haber pasado por la migración real.
+    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8; auto-creación
+    // añadida en S-INS.3) --------------------------------------------------
+    // "activar v2 con feature flag para ese usuario". Hasta S-INS.3, nadie
+    // podía escribir este documento desde el cliente — solo el Admin SDK de
+    // migración (scripts/migration/setCutoverFlag.ts, S-05.8b), pensado para
+    // el caso "usuario con datos v1 ya migrados". ADR-0012 cambió el plan a
+    // "sin migración: cada usuario se re-registra directo en v2", así que ese
+    // caso ya no existe para ningún registro nuevo — exigir un paso manual de
+    // Admin SDK por cada persona real dejó de tener sentido. Ahora el propio
+    // dueño puede CREAR (nunca editar ni borrar) su flag, únicamente en
+    // schemaVersion 2: es el mismo patrón idempotente "primer login bootstrapea
+    // su propio estado" que ya usan `ensurePersonalSpace`/`ensureUnassignedAccount`.
+    // Revertir a v1 (`schemaVersion: 1`) sigue siendo exclusivo del Admin SDK.
+    function cutoverFlagCreateValid(uid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'schemaVersion', 'activatedAt'])
+        && data.keys().hasAll(['uid', 'schemaVersion', 'activatedAt'])
+        && data.uid == uid
+        && data.schemaVersion == 2
+        && data.activatedAt is timestamp;
+    }
+
     match /cutoverFlags/{uid} {
       allow read: if isOwner(uid);
-      allow write: if false;
+      allow create: if isOwner(uid) && cutoverFlagCreateValid(uid);
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

@@ -36,11 +36,14 @@ export interface TextFieldProps {
   prefix?: string;
   suffix?: string;
   maxLength?: number;
+  multiline?: boolean;
+  numberOfLines?: number;
   onFocus?: () => void;
   onBlur?: () => void;
   autoCapitalize?: TextInputProps["autoCapitalize"];
   autoComplete?: TextInputProps["autoComplete"];
   testID?: string;
+  appearance?: "default" | "prominent";
 }
 
 const KEYBOARD_BY_TYPE: Record<TextFieldType, KeyboardTypeOptions> = {
@@ -77,17 +80,21 @@ export const TextField = ({
   prefix,
   suffix,
   maxLength,
+  multiline = false,
+  numberOfLines,
   onFocus,
   onBlur,
   autoCapitalize,
   autoComplete,
   testID,
+  appearance = "default",
 }: TextFieldProps) => {
   const [isFocused, setIsFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const isInert = disabled || readOnly || loading;
   const hasError = error || Boolean(errorText);
   const tone = resolveFieldTone({ error: hasError, focused: isFocused, disabled });
+  const prominent = appearance === "prominent";
 
   const handleFocus = () => {
     setIsFocused(true);
@@ -102,13 +109,14 @@ export const TextField = ({
 
   return (
     <View>
-      <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
+      <Typography.LabelMedium styles={[{ color: tone.label, marginBottom: spacing[8] }, prominent && styles.prominentLabel]}>
         {label}
       </Typography.LabelMedium>
       <View
         style={[
           styles.box,
           { borderColor: tone.border },
+          prominent && [styles.prominentBox, !isFocused && !hasError && styles.prominentIdle],
           disabled && styles.disabledBox,
         ]}
       >
@@ -130,13 +138,15 @@ export const TextField = ({
           inputMode={INPUT_MODE_BY_TYPE[type]}
           secureTextEntry={type === "password" && !showPassword}
           maxLength={maxLength}
+          multiline={multiline}
+          numberOfLines={numberOfLines}
           autoCapitalize={autoCapitalize ?? (type === "email" ? "none" : "sentences")}
           autoComplete={autoComplete}
           accessibilityLabel={label}
           accessibilityHint={helperMessage}
           accessibilityState={{ disabled }}
           selectionColor={color.brand}
-          style={[typography.bodyLarge, styles.input, { color: tone.text }]}
+          style={[typography.bodyLarge, styles.input, { color: tone.text }, prominent && styles.prominentInput, multiline && { minHeight: 100, textAlignVertical: "top" }]}
         />
         {loading ? <ActivityIndicator size="small" color={tone.icon} /> : null}
         {!loading && type === "password" ? (
@@ -158,7 +168,7 @@ export const TextField = ({
           </Pressable>
         ) : null}
         {!loading && type !== "password" && suffix ? (
-          <Typography.BodyLarge styles={{ color: tone.icon, marginLeft: spacing[8] }}>
+          <Typography.BodyLarge styles={[{ color: tone.icon, marginLeft: spacing[8] }, prominent && styles.prominentSuffix]}>
             {suffix}
           </Typography.BodyLarge>
         ) : null}
@@ -193,6 +203,11 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: spacing[12],
   },
+  prominentLabel: { color: color.textPrimary, textAlign: "center" },
+  prominentBox: { minHeight: 56, backgroundColor: color.canvas, paddingHorizontal: spacing[12] },
+  prominentIdle: { borderColor: color.border },
+  prominentInput: { ...typography.titleLarge, fontVariant: ["tabular-nums"], paddingVertical: spacing[8] },
+  prominentSuffix: { ...typography.caption, color: color.textSecondary },
   pressedOpacity: {
     opacity: 0.5,
   },

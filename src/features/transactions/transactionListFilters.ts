@@ -52,6 +52,7 @@ export const filterTransactionsBySearch = (
 // búsqueda ya hacía.
 export type TransactionTypeFilter = "all" | TransactionType;
 export type TransactionStatusFilter = "all" | TransactionStatus;
+export type CostNatureFilter = "all" | "fixed" | "variable";
 
 // Único recorrido (plan §15) que reemplaza encadenar
 // `filterTransactionsByType` + `filterTransactionsByStatus` +
@@ -63,6 +64,7 @@ export const filterTransactionsList = (
     searchText: string;
     type: TransactionTypeFilter;
     status: TransactionStatusFilter;
+    costNature?: CostNatureFilter;
     accountNameById: Record<string, string>;
     categoryNameById: Record<string, string>;
   }
@@ -71,6 +73,13 @@ export const filterTransactionsList = (
   return transactions.filter((transaction) => {
     if (filters.type !== "all" && transaction.type !== filters.type) return false;
     if (filters.status !== "all" && transaction.status !== filters.status) return false;
+    if (
+      filters.costNature &&
+      filters.costNature !== "all" &&
+      transaction.costNature !== filters.costNature
+    ) {
+      return false;
+    }
     if (!needle) return true;
     return matchesTransactionSearch(
       transaction,

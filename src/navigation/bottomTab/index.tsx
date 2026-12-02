@@ -1,16 +1,16 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
-import Home from "@/src/screens/Home";
+import HomeGate from "@/src/screens/Home/HomeGate";
 import PaymentsGate from "@/src/screens/Payments/PaymentsGate";
-import Reports from "@/src/screens/Reports";
+import ReportsGate from "@/src/screens/Reports/ReportsGate";
 import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
 import colors from "@/src/constants/colors";
 
 export type BottomTabParamList = {
   Inicio: undefined;
   Movimientos: undefined;
-  Plan: undefined;
+  Plan: { section: "budgets"; budgetPreview?: { spaceId: string; periodKey: string } } | undefined;
   Reportes: undefined;
 };
 
@@ -47,7 +47,7 @@ const BottomTabStack = () => {
     >
       <Tab.Screen
         name="Inicio"
-        component={Home}
+        component={HomeGate}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="home-filled" color={color} size={24} />
@@ -82,7 +82,7 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Reportes"
-        component={Reports}
+        component={ReportsGate}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="bar-chart" color={color} size={24} />

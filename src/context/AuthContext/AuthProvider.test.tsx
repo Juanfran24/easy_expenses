@@ -19,6 +19,7 @@ import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
+import { ensureCutoverFlag } from "../../data/firebase/repositories/cutoverFlagsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
@@ -51,6 +52,9 @@ jest.mock("../../data/firebase/repositories/spacesRepository", () => ({
 jest.mock("../../data/firebase/repositories/accountsRepository", () => ({
   ensureUnassignedAccount: jest.fn().mockResolvedValue("unassigned"),
 }));
+jest.mock("../../data/firebase/repositories/cutoverFlagsRepository", () => ({
+  ensureCutoverFlag: jest.fn().mockResolvedValue({ uid: "u1", schemaVersion: 2 }),
+}));
 // S-07.1 (plan §8.4): "materializa... al abrir la app", encadenado tras
 // ensureUnassignedAccount/setActiveSpaceId — mockeado aquí para que estas
 // pruebas de ciclo de vida de sesión no arrastren Firestore real.
@@ -76,6 +80,7 @@ const mockedGetUserTransactions = getUserTransactions as jest.Mock;
 const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
 const mockedEnsureUnassignedAccount = ensureUnassignedAccount as jest.Mock;
+const mockedEnsureCutoverFlag = ensureCutoverFlag as jest.Mock;
 const mockedMaterializeSpaceRecurrences = materializeSpaceRecurrences as jest.Mock;
 const mockedReconcileSpaceBillNotifications = reconcileSpaceBillNotifications as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
@@ -108,6 +113,7 @@ beforeEach(() => {
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
   mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
   mockedEnsureUnassignedAccount.mockReset().mockResolvedValue("unassigned");
+  mockedEnsureCutoverFlag.mockReset().mockResolvedValue({ uid: "u1", schemaVersion: 2 });
   mockedMaterializeSpaceRecurrences.mockReset().mockResolvedValue(undefined);
   mockedReconcileSpaceBillNotifications.mockReset().mockResolvedValue(undefined);
   useStore.getState().reset();
@@ -416,6 +422,90 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
       expect.any(Error)
     );
 
+    consoleErrorSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — flag de cutover (S-INS.3, ADR-0012)", () => {
+  it("al iniciar sesión, asegura el flag de cutover del usuario", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(mockedEnsureCutoverFlag).toHaveBeenCalledWith("u1");
+    act(() => tree.unmount());
+  });
+
+  it("invalida la query de cutoverFlag tras asegurarlo, para que useDataVersion recoja v2 sin reiniciar la app", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["cutoverFlag", "u1"] });
+    invalidateSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("un fallo al asegurar el flag de cutover no bloquea el resto del bootstrap (se reporta a consola)", async () => {
+    mockedEnsureCutoverFlag.mockRejectedValue(new Error("permission-denied"));
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "u1" }));
+    });
+
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "No se pudo activar el flag de cutover:",
+      expect.any(Error)
+    );
     consoleErrorSpy.mockRestore();
     act(() => tree.unmount());
   });

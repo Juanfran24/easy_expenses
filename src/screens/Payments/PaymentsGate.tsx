@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { ScrollView, View } from "react-native";
 import { FilterChip } from "@/src/components/FilterChip";
 import colors from "@/src/constants/colors";
@@ -6,21 +8,30 @@ import { useDataVersion } from "@/src/features/migration/hooks/useDataVersion";
 import PaymentsV1 from "./index";
 import BillsListV2 from "./BillsListV2";
 import BudgetsList from "./BudgetsList";
+import GoalsList from "./GoalsList";
 
-type PlanSegment = "bills" | "budgets";
+type PlanSegment = "bills" | "budgets" | "goals";
 
-// S-08.3+U-08.1: no existe ningún sistema de feature flags dinámico en este
-// proyecto. Esta lista estática es el mecanismo de "solo mostrar segmentos
-// disponibles por feature flag" del anexo: crecerá cuando una sesión futura
-// construya Metas (PR-10), no antes. v1 no gana segmentos: Budget es v2.
+// S-10.3/U-10.3: la lista estática incluye las tres áreas del plan ya disponibles en v2.
 const SEGMENTS: { key: PlanSegment; label: string }[] = [
   { key: "bills", label: "Obligaciones" },
   { key: "budgets", label: "Presupuestos" },
+  { key: "goals", label: "Metas" },
 ];
 
-const PaymentsGate = () => {
+const PaymentsGate = ({ route, navigation }: Partial<BottomTabScreenProps<BottomTabParamList, "Plan">>) => {
   const { dataVersion } = useDataVersion();
   const [segment, setSegment] = useState<PlanSegment>("bills");
+
+  const section = route?.params?.section;
+  const preview = route?.params?.budgetPreview;
+  const [budgetEntry, setBudgetEntry] = useState<{ preview?: typeof preview; version: number }>({ version: 0 });
+  useEffect(() => {
+    if (section !== "budgets") return;
+    setSegment("budgets");
+    setBudgetEntry((last) => ({ preview, version: last.version + 1 }));
+    navigation?.setParams({ section: undefined, budgetPreview: undefined });
+  }, [section, preview, navigation]);
 
   if (dataVersion !== "v2") return <PaymentsV1 />;
 
@@ -46,7 +57,7 @@ const PaymentsGate = () => {
           />
         ))}
       </ScrollView>
-      {segment === "bills" ? <BillsListV2 /> : <BudgetsList />}
+      {segment === "bills" ? <BillsListV2 /> : segment === "budgets" ? <BudgetsList key={budgetEntry.version} initialMonth={budgetEntry.preview} /> : <GoalsList />}
     </View>
   );
 };

@@ -1,4 +1,5 @@
-import { collection, doc, getDoc, getDocs, writeBatch } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
+import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, runTransaction } from "firebase/firestore";
 import { ensurePersonalSpace, getSpace, listUserSpaceRefs } from "./spacesRepository";
 
 jest.mock("../../../database", () => ({ database: {} }));
@@ -11,50 +12,125 @@ jest.mock("firebase/firestore", () => ({
   collection: jest.fn(() => ({ __type: "collection" })),
   doc: jest.fn(() => ({ __type: "doc" })),
   getDoc: jest.fn(),
+  getDocFromServer: jest.fn(),
   getDocs: jest.fn(),
-  writeBatch: jest.fn(),
+  getDocsFromServer: jest.fn(),
+  runTransaction: jest.fn(),
 }));
 
 const mockedDoc = doc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocFromServer = getDocFromServer as jest.Mock;
 const mockedGetDocs = getDocs as jest.Mock;
-const mockedWriteBatch = writeBatch as jest.Mock;
+const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
+const mockedRunTransaction = runTransaction as jest.Mock;
 
 beforeEach(() => {
   (collection as jest.Mock).mockClear();
   mockedDoc.mockReset().mockReturnValue({ __type: "doc" });
   mockedGetDoc.mockReset();
+  mockedGetDocFromServer.mockReset();
   mockedGetDocs.mockReset();
-  mockedWriteBatch.mockReset();
+  mockedGetDocsFromServer.mockReset();
+  mockedRunTransaction.mockReset();
 });
 
+const snapshot = (id: string, data: object) => ({ id, data: () => data, exists: () => true });
+const spaceData = {
+  name: "Personal",
+  type: "personal",
+  ownerId: "u1",
+  baseCurrency: "COP",
+  timezone: "America/Bogota",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  schemaVersion: 2,
+};
+const owner = { role: "owner" };
+
 describe("ensurePersonalSpace", () => {
-  it("no crea un espacio nuevo si el usuario ya tiene uno (idempotente)", async () => {
-    mockedGetDocs.mockResolvedValue({
-      empty: false,
-      docs: [{ id: "space-existing" }],
+  it("conserva el ID anterior tras verificar espacio y membresía, aunque Hogar aparezca primero", async () => {
+    mockedGetDocsFromServer.mockResolvedValue({
+      docs: [snapshot("hogar", owner), snapshot("space-existing", owner)],
     });
+    mockedGetDocFromServer
+      .mockResolvedValueOnce(snapshot("hogar", { ...spaceData, type: "household" }))
+      .mockResolvedValueOnce(snapshot("space-existing", spaceData))
+      .mockResolvedValueOnce(snapshot("u1", owner));
 
-    const spaceId = await ensurePersonalSpace("u1", "Juan");
-
-    expect(spaceId).toBe("space-existing");
-    expect(mockedWriteBatch).not.toHaveBeenCalled();
+    await expect(ensurePersonalSpace("u1", "Juan")).resolves.toBe("space-existing");
+    expect(mockedRunTransaction).not.toHaveBeenCalled();
   });
 
-  it("crea espacio + membresía + spaceRef en un solo batch atómico cuando no existe ninguno", async () => {
-    mockedGetDocs.mockResolvedValue({ empty: true, docs: [] });
-    mockedDoc.mockReturnValue({ id: "space-new" });
-    const batchSet = jest.fn();
-    const batchCommit = jest.fn().mockResolvedValue(undefined);
-    mockedWriteBatch.mockReturnValue({ set: batchSet, commit: batchCommit });
+  it("rechaza varios Personales en lugar de seleccionar uno o escribir", async () => {
+    mockedGetDocsFromServer.mockResolvedValue({
+      docs: [snapshot("a", owner), snapshot("b", owner)],
+    });
+    mockedGetDocFromServer
+      .mockResolvedValueOnce(snapshot("a", spaceData))
+      .mockResolvedValueOnce(snapshot("b", spaceData))
+      .mockResolvedValue(snapshot("u1", owner));
 
-    const spaceId = await ensurePersonalSpace("u1", "Juan");
+    await expect(ensurePersonalSpace("u1", "Juan")).rejects.toThrow("varios espacios Personales");
+    expect(mockedRunTransaction).not.toHaveBeenCalled();
+  });
 
-    expect(spaceId).toBe("space-new");
-    expect(batchSet).toHaveBeenCalledTimes(3);
-    expect(batchCommit).toHaveBeenCalledTimes(1);
+  it("no interpreta un error de lectura del servidor como ausencia", async () => {
+    const offline = new Error("unavailable");
+    mockedGetDocsFromServer.mockRejectedValue(offline);
+    await expect(ensurePersonalSpace("u1", "Juan")).rejects.toBe(offline);
+    expect(mockedRunTransaction).not.toHaveBeenCalled();
+  });
 
-    const [spaceCall, memberCall, refCall] = batchSet.mock.calls;
+  it("rechaza una membresía inconsistente sin intentar crear", async () => {
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [snapshot("a", owner)] });
+    mockedGetDocFromServer
+      .mockResolvedValueOnce(snapshot("a", spaceData))
+      .mockResolvedValueOnce(snapshot("u1", { role: "viewer" }));
+    await expect(ensurePersonalSpace("u1", "Juan")).rejects.toThrow("membresía de propietario");
+    expect(mockedRunTransaction).not.toHaveBeenCalled();
+  });
+
+  it("verifica el Personal que apareció después de consultar el índice", async () => {
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [] });
+    const get = jest.fn().mockResolvedValue(snapshot("personal_u1", owner));
+    const set = jest.fn();
+    mockedRunTransaction.mockImplementation((_db, callback) => callback({ get, set }));
+    mockedGetDocFromServer
+      .mockResolvedValueOnce(snapshot("personal_u1", spaceData))
+      .mockResolvedValueOnce(snapshot("u1", owner));
+
+    await expect(ensurePersonalSpace("u1", "Juan")).resolves.toBe("personal_u1");
+    expect(mockedGetDocFromServer).toHaveBeenCalledTimes(2);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("propaga una escritura denegada si el servidor no confirma un ganador", async () => {
+    const denied = new FirebaseError("permission-denied", "denegado");
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [] });
+    mockedRunTransaction.mockRejectedValue(denied);
+    mockedGetDocFromServer.mockResolvedValue({ exists: () => false });
+
+    await expect(ensurePersonalSpace("u1", "Juan")).rejects.toBe(denied);
+    expect(mockedGetDocFromServer).toHaveBeenCalledTimes(1);
+  });
+
+  it("crea espacio + membresía + índice en la misma transacción si falta el índice determinista", async () => {
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [] });
+    mockedDoc.mockImplementation((_db, ...segments) => segments.join("/"));
+    const get = jest.fn().mockResolvedValue({ exists: () => false });
+    const set = jest.fn();
+    mockedRunTransaction.mockImplementation((_db, callback) => callback({ get, set }));
+
+    await expect(ensurePersonalSpace("u1", "Juan")).resolves.toBe("personal_u1");
+    expect(get).toHaveBeenCalledWith("users/u1/spaceRefs/personal_u1");
+    expect(set.mock.calls.map(([path]) => path)).toEqual([
+      "spaces/personal_u1",
+      "spaces/personal_u1/members/u1",
+      "users/u1/spaceRefs/personal_u1",
+    ]);
+
+    const [spaceCall, memberCall, refCall] = set.mock.calls;
     expect(spaceCall[1]).toMatchObject({
       name: "Personal",
       type: "personal",
