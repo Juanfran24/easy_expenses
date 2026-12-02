@@ -229,6 +229,10 @@ describe("BillsListV2 — estados de carga", () => {
 });
 
 describe("BillsListV2 — agrupación", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("agrupa por Vencidas/Próximas/Futuras/Pagadas/Omitidas usando la zona horaria del espacio", async () => {
     const now = new Date("2026-08-14T12:00:00Z");
     jest.useFakeTimers().setSystemTime(now);
@@ -255,10 +259,10 @@ describe("BillsListV2 — agrupación", () => {
     expect(cards).toHaveLength(5);
 
     act(() => tree.unmount());
-    jest.useRealTimers();
   });
 
   it("no renderiza un encabezado de grupo sin ocurrencias", async () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-08-14T12:00:00Z"));
     mockedListBillOccurrences.mockResolvedValue([
       makeOccurrence({ id: "occ-scheduled", dueAt: new Date("2026-09-01T12:00:00Z") }),
     ]);
