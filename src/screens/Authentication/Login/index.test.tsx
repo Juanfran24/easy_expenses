@@ -6,12 +6,16 @@
 // `handleGoogleLogin`.
 
 import React from "react";
-import { Text, TouchableOpacity } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
+import { TextField } from "@/src/components/TextField";
 import Login from "./index";
+import { withAuthSafeArea } from "../authTestScreen";
+
+jest.mock("../../../../assets/images/google_icon.svg", () => () => null);
+jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), usePreventRemove: jest.fn() }));
 
 const mockNavigate = jest.fn();
 jest.mock("@/src/navigation/auth/useAuthNavigation", () => ({
@@ -44,7 +48,7 @@ describe("Login", () => {
   it("no muestra botón de Apple (sigue sin implementar)", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Login />);
+      tree = renderer.create(withAuthSafeArea(<Login />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -52,20 +56,18 @@ describe("Login", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra el botón de Google y llama a handleGoogleLogin al presionarlo", () => {
+  it("muestra el botón de Google y llama a handleGoogleLogin al presionarlo", async () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Login />);
+      tree = renderer.create(withAuthSafeArea(<Login />));
     });
 
     const googleButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Continuar con Google")!;
+      .findAllByProps({ accessibilityLabel: "Continuar con Google" })
+      .find((button) => typeof button.props.onPress === "function")!;
     expect(googleButton).toBeTruthy();
 
-    act(() => {
-      googleButton.props.onPress();
-    });
+    await act(async () => { await googleButton.props.onPress(); });
     expect(mockHandleGoogleLogin).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
@@ -73,7 +75,7 @@ describe("Login", () => {
   it("usa el copy correcto para el enlace de recuperación y amplía su área táctil", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Login />);
+      tree = renderer.create(withAuthSafeArea(<Login />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -81,14 +83,14 @@ describe("Login", () => {
     expect(texts).not.toContain("¿Has olvidado la contraseña?");
 
     const link = tree.root
-      .findAllByType(TouchableOpacity)
-      .find((t) => t.props.hitSlop);
-    expect(link?.props.hitSlop).toBeTruthy();
+      .findAll((node) => node.props.accessibilityRole === "button"
+        && typeof node.props.style === "function" && node.findAllByType(Text).some(({ props }) => props.children === "¿Olvidaste tu contraseña?"))[0];
+    expect(StyleSheet.flatten(link.props.style({ pressed: false })).minHeight).toBeGreaterThanOrEqual(48);
 
     act(() => {
       link!.props.onPress();
     });
-    expect(mockNavigate).toHaveBeenCalledWith("ResetPassword");
+    expect(mockNavigate).toHaveBeenCalledWith("ResetPassword", { email: "" });
     act(() => tree.unmount());
   });
 
@@ -96,7 +98,7 @@ describe("Login", () => {
     mockAuthState = { unverifiedEmail: "a@a.com", error: null };
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Login />);
+      tree = renderer.create(withAuthSafeArea(<Login />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -114,10 +116,10 @@ describe("Login", () => {
     );
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Login />);
+      tree = renderer.create(withAuthSafeArea(<Login />));
     });
 
-    const [emailInput, passwordInput] = tree.root.findAllByType(AppTextInput);
+    const [emailInput, passwordInput] = tree.root.findAllByType(TextField);
     act(() => {
       emailInput.props.onChangeText("a@a.com");
       passwordInput.props.onChangeText("secret123");
@@ -132,7 +134,7 @@ describe("Login", () => {
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Sin conexión. Verifica tu internet e inténtalo de nuevo");
+    expect(texts).toContain("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
     expect(texts).not.toContain("Error al iniciar sesión. Por favor, intente nuevamente");
     act(() => tree.unmount());
   });

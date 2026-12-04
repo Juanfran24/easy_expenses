@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Easing, StyleProp, ViewStyle } from "react-native";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 interface SkeletonProps {
   width?: number | `${number}%`;
@@ -52,7 +52,7 @@ export const Skeleton = ({
           width,
           height,
           borderRadius,
-          backgroundColor: colors.backgrounds.light,
+          backgroundColor: color.surfaceElevated,
           opacity,
         },
         style,

@@ -8,6 +8,8 @@ import React from "react";
 import { AccessibilityInfo, Animated, Pressable, SectionList, Text, TextInput } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { FirebaseError } from "firebase/app";
+import { Timestamp } from "firebase/firestore";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -23,6 +25,9 @@ import { listAccounts } from "@/src/data/firebase/repositories/accountsRepositor
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { listTransactionsPage } from "@/src/data/firebase/repositories/transactionsRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
+import type { RootStackParamList } from "@/src/navigation";
+import { useStore } from "@/src/store";
 import TransactionsListV2 from "./index";
 
 let timingSpy: jest.SpyInstance;
@@ -52,18 +57,12 @@ afterAll(() => {
 jest.setTimeout(15000);
 
 const mockNavigation = createNavigationMock();
-let mockRouteParams:
-  | {
-      categoryId?: string;
-      period?: "all" | "thisMonth" | "lastMonth" | "last30Days";
-      type?: "all" | "income" | "expense" | "transfer";
-      status?: "all" | "pending" | "posted" | "void";
-      costNature?: "all" | "fixed" | "variable";
-    }
-  | undefined;
+let mockRouteParams: RootStackParamList["TransactionsListV2"];
+let mockRouteName: "TransactionsListV2" | "Movimientos";
+const loadLogPrefix = "[Movimientos v2] Error de carga ";
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
-  useRoute: () => ({ params: mockRouteParams }),
+  useRoute: () => ({ name: mockRouteName, params: mockRouteParams }),
 }));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
@@ -187,6 +186,7 @@ let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
   mockRouteParams = undefined;
+  mockRouteName = "Movimientos";
   act(() => {
     resetStore();
     seedStore({ activeSpaceId: "space-1" });
@@ -200,6 +200,7 @@ beforeEach(() => {
     .mockResolvedValue([{ spaceId: "space-1", role: "owner" } as SpaceRef]);
   mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
   mockNavigation.navigate.mockReset();
+  mockNavigation.goBack.mockReset();
 });
 
 const renderScreen = async () => {
@@ -207,7 +208,9 @@ const renderScreen = async () => {
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        {withQueryClient(<TransactionsListV2 />, queryClient)}
+        <ThemeProvider>
+          {withQueryClient(<TransactionsListV2 />, queryClient)}
+        </ThemeProvider>
       </SafeAreaProvider>
     );
   });
@@ -235,7 +238,16 @@ const pressChip = async (tree: ReturnType<typeof renderer.create>, testID: strin
   });
 };
 
-const openFilterSheet = pressChip;
+const openAdvancedFilters = (tree: ReturnType<typeof renderer.create>) => {
+  const toggle = tree.root.findAllByType(PressableType)
+    .find(({ props }) => props.accessibilityLabel?.startsWith("Filtros,"));
+  if (toggle && !toggle.props.accessibilityState.expanded) act(() => toggle.props.onPress());
+};
+
+const openFilterSheet = async (tree: ReturnType<typeof renderer.create>, testID: string) => {
+  if (testID !== "filter-chip-period") openAdvancedFilters(tree);
+  await pressChip(tree, testID);
+};
 
 const tapOptionByLabel = async (tree: ReturnType<typeof renderer.create>, label: string) => {
   const option = tree.root
@@ -264,6 +276,69 @@ describe("TransactionsListV2 — estados de carga", () => {
     act(() => tree.unmount());
   });
 
+  it("permite reintentar unavailable sin presentar un resultado vacío", async () => {
+    mockRouteName = "TransactionsListV2";
+    mockedListTransactionsPage.mockRejectedValueOnce(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    await settle();
+
+    const error = tree.root.findByType(ErrorState);
+    expect(error.props.message).toContain("No pudimos conectar");
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+    await act(async () => { error.props.onRetry(); });
+    await settle();
+    expect(mockedListTransactionsPage).toHaveBeenCalledTimes(2);
+    expect(tree.root.findByType(EmptyState)).toBeTruthy();
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    { source: "transactions-page", dev: true },
+    { source: "accounts", dev: true },
+    { source: "categories", dev: true },
+    { source: "transactions-page", dev: false },
+  ])("diagnóstico sanitizado de $source solo en dev ($dev)", async ({ source, dev }) => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "__DEV__")!;
+    Object.defineProperty(globalThis, "__DEV__", { ...descriptor, value: dev });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const syntheticId = "private-category";
+    const rawPayload = `spaces/space-1/${syntheticId}?token=secret`;
+    const failure = new FirebaseError("permission-denied", rawPayload);
+    mockRouteName = "TransactionsListV2";
+    mockRouteParams = { categoryId: syntheticId, period: "thisMonth", type: "expense", status: "posted" };
+    const repository = source === "accounts" ? mockedListAccounts :
+      source === "categories" ? mockedListSpaceCategories : mockedListTransactionsPage;
+    repository.mockRejectedValueOnce(failure);
+    const tree = await renderScreen();
+    try {
+      await settle();
+      const diagnostics = () => warn.mock.calls.filter(([line]) => String(line).startsWith(loadLogPrefix));
+      const error = tree.root.findByType(ErrorState);
+      expect(error.props.message).not.toContain(rawPayload);
+      if (dev) {
+        expect(diagnostics()).toEqual([[loadLogPrefix + JSON.stringify({
+          operation: source,
+          code: "permission-denied",
+          phase: "getDocs",
+          page: "initial",
+          transactionsQuery: { hasCategory: true, order: "desc" },
+        })]]);
+        expect(diagnostics()[0][0]).not.toContain(syntheticId);
+      } else {
+        expect(diagnostics()).toHaveLength(0);
+      }
+      await act(async () => { error.props.onRetry(); });
+      await settle();
+      expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+      expect(repository).toHaveBeenCalledTimes(2);
+      expect(diagnostics()).toHaveLength(dev ? 1 : 0);
+    } finally {
+      act(() => tree.unmount());
+      warn.mockRestore();
+      Object.defineProperty(globalThis, "__DEV__", descriptor);
+    }
+  });
+
   it('sin movimientos muestra "Aún no tienes movimientos."', async () => {
     const tree = await renderScreen();
     await settle();
@@ -275,8 +350,164 @@ describe("TransactionsListV2 — estados de carga", () => {
   });
 });
 
+describe("TransactionsListV2 — drill-down por presupuesto", () => {
+  it.each(["TransactionsListV2", "Movimientos"] as const)(
+    "muestra un título y solo ofrece Atrás en el stack (%s)",
+    async (name) => {
+      mockRouteName = name;
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findAllByType(Text).filter((node) =>
+        node.props.accessibilityRole === "header" && node.props.children === "Movimientos",
+      )).toHaveLength(1);
+      const back = tree.root.findAllByType(PressableType).filter((node) =>
+        node.props.accessibilityLabel === "Atrás" && node.props.accessibilityRole === "button",
+      );
+      if (name === "TransactionsListV2") {
+        expect(back).toHaveLength(1);
+        act(() => back[0].props.onPress());
+        expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+        expect(mockNavigation.navigate).not.toHaveBeenCalled();
+      } else {
+        expect(back).toHaveLength(0);
+      }
+      act(() => tree.unmount());
+    },
+  );
+
+  it.each([["budgetMonth", undefined], ["budgetMonth", "cat-1"], ["reportMonth", "cat-1"]] as const)(
+    "mantiene mes, zona y cursor de %s (categoría %s) sin escribir periodKey",
+    async (source, categoryId) => {
+      mockRouteName = "TransactionsListV2";
+      mockRouteParams = {
+        [source]: { periodKey: "2026-07", timezone: "America/Bogota" },
+        categoryId,
+        type: "expense",
+        status: "posted",
+      };
+      act(() => seedStore({ periodKey: "2026-08" }));
+      const occurredAt = new Date("2026-07-01T05:00:00Z");
+      const cursor = { occurredAt: Timestamp.fromDate(occurredAt), id: "tx-pending" };
+      mockedListTransactionsPage.mockResolvedValueOnce({
+        items: [
+          makeTransaction({ id: "tx-posted", occurredAt }),
+          makeTransaction({ id: "tx-income", occurredAt, type: "income" }),
+          makeTransaction({ id: "tx-pending", occurredAt, status: "pending" }),
+        ],
+        nextCursor: cursor,
+      }).mockResolvedValueOnce({
+        items: [makeTransaction({ id: "tx-page-2", occurredAt })],
+        nextCursor: null,
+      });
+      const tree = await renderScreen();
+      await settle();
+      const range = expect.objectContaining({
+        categoryId, startAt: occurredAt, endBefore: new Date("2026-08-01T05:00:00Z"),
+      });
+      expect(mockedListTransactionsPage).toHaveBeenNthCalledWith(1, "space-1", range, 20, undefined);
+      expect(useStore.getState().periodKey).toBe("2026-08");
+      const list = () => tree.root.findByType(SectionList);
+      expect(list().props.sections[0].data.map((item: FinanceTransaction) => item.id)).toEqual(["tx-posted"]);
+      act(() => seedStore({ periodKey: "2026-09" }));
+      expect(mockedListTransactionsPage).toHaveBeenCalledTimes(1);
+      await act(async () => { list().props.onEndReached(); });
+      await settle();
+      expect(mockedListTransactionsPage).toHaveBeenNthCalledWith(2, "space-1", range, 20, cursor);
+      expect(list().props.sections[0].data.map((item: FinanceTransaction) => item.id))
+        .toEqual(["tx-posted", "tx-page-2"]);
+      await openFilterSheet(tree, "filter-chip-period");
+      const allPeriods = tree.root.findAllByType(PressableType).find((node) =>
+        node.props.accessibilityRole === "menuitem" && node.props.accessibilityLabel === "Todos",
+      )!;
+      await act(async () => { allPeriods.props.onPress(); });
+      await settle();
+      expect(mockedListTransactionsPage).toHaveBeenLastCalledWith("space-1", expect.objectContaining({
+        startAt: undefined, endAt: undefined,
+      }), 20, undefined);
+      expect(useStore.getState().periodKey).toBe("2026-09");
+      act(() => tree.unmount());
+    },
+  );
+
+  it.each([
+    { hasFirstMatch: false, hasNextMatch: true, fails: false },
+    { hasFirstMatch: false, hasNextMatch: true, fails: true },
+    { hasFirstMatch: true, hasNextMatch: true, fails: true },
+    { hasFirstMatch: false, hasNextMatch: false, fails: false },
+  ])("distingue resultados incompletos y reintenta el cursor ($hasFirstMatch/$hasNextMatch/$fails)",
+    async ({ hasFirstMatch, hasNextMatch, fails }) => {
+      mockRouteName = "TransactionsListV2";
+      mockRouteParams = {
+        budgetMonth: { periodKey: "2026-07", timezone: "America/Bogota" },
+        type: "expense",
+        status: "posted",
+      };
+      const occurredAt = new Date("2026-07-20T15:00:00Z");
+      const cursor = { occurredAt: Timestamp.fromDate(occurredAt), id: "void" };
+      const firstIds = hasFirstMatch ? ["first"] : [];
+      mockedListTransactionsPage.mockResolvedValueOnce({
+        items: [
+          ...(hasFirstMatch ? [makeTransaction({ id: "first", occurredAt })] : []),
+          makeTransaction({ id: "income", occurredAt, type: "income" }),
+          makeTransaction({ id: "void", occurredAt, status: "void" }),
+        ],
+        nextCursor: cursor,
+      });
+      if (fails) mockedListTransactionsPage.mockRejectedValueOnce(new FirebaseError("unavailable", "fixture"));
+      mockedListTransactionsPage.mockResolvedValueOnce({
+        items: [makeTransaction({ id: "second", occurredAt, status: hasNextMatch ? "posted" : "void" })],
+        nextCursor: null,
+      });
+
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const tree = await renderScreen();
+      try {
+        await settle();
+        const list = () => tree.root.findByType(SectionList);
+        const visibleIds = () => list().props.sections.flatMap((section: { data: FinanceTransaction[] }) =>
+          section.data.map(({ id }) => id),
+        );
+        const pressables = () => tree.root.findAllByType(PressableType);
+        expect(visibleIds()).toEqual(firstIds);
+        if (!hasFirstMatch) {
+          expect(list().props.onEndReached).toBeUndefined();
+          expect(tree.root.findAllByType(Text).some((node) => node.props.children === "Quedan movimientos por revisar.")).toBe(true);
+          expect(pressables().some((node) => node.props.accessibilityLabel?.startsWith("Limpiar"))).toBe(false);
+        }
+        expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+        expect(mockedListTransactionsPage).toHaveBeenCalledTimes(1);
+        const loadMore = pressables().find((node) => node.props.accessibilityLabel === "Cargar más movimientos")!;
+        await act(async () => { await loadMore.props.onPress(); });
+
+        if (fails) {
+          const error = tree.root.findByType(ErrorState);
+          expect(error.props.message).toBe("No pudimos cargar más movimientos.");
+          expect(list().props.onEndReached).toBeUndefined();
+          expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+          expect(visibleIds()).toEqual(firstIds);
+          await act(async () => { await error.props.onRetry(); });
+        }
+        expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+        expect(visibleIds()).toEqual([...firstIds, ...(hasNextMatch ? ["second"] : [])]);
+        expect(mockedListTransactionsPage.mock.calls.map((call) => call[3]))
+          .toEqual(fails ? [undefined, cursor, cursor] : [undefined, cursor]);
+        const diagnostics = warn.mock.calls.filter(([line]) => String(line).startsWith(loadLogPrefix));
+        expect(diagnostics).toEqual(fails ? [[loadLogPrefix + JSON.stringify({
+          operation: "transactions-page", code: "unavailable", phase: "getDocs", page: "next",
+          transactionsQuery: { hasCategory: false, order: "desc" },
+        })]] : []);
+        if (!hasNextMatch) expect(tree.root.findByType(EmptyState).props.title).toBe("Sin resultados");
+      } finally {
+        act(() => tree.unmount());
+        warn.mockRestore();
+      }
+    },
+  );
+});
+
 describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
   it("respeta categoría, periodo, tipo, estado y naturaleza recibidos por navegación en el primer montaje", async () => {
+    mockRouteName = "TransactionsListV2";
     mockRouteParams = {
       categoryId: "cat-1",
       period: "thisMonth",
@@ -293,9 +524,12 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
       expect.any(Number),
       undefined
     );
+    const buttonByLabel = (label: string) => tree.root.findAllByType(PressableType)
+      .find((button) => button.props.accessibilityLabel === label);
+    expect(buttonByLabel("Gastos")?.props.accessibilityState.selected).toBe(true);
+    expect(buttonByLabel("Periodo: Este mes")).toBeTruthy();
+    await act(async () => { buttonByLabel("Filtros, 5 activos")!.props.onPress(); });
     const chips = tree.root.findAllByType(FilterChip);
-    expect(chips.find((chip) => chip.props.label === "Gastos")?.props.selected).toBe(true);
-    expect(chips.find((chip) => chip.props.label === "Periodo: Este mes")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Categoría: Mercado")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Estado: Publicada")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Naturaleza: Variable")?.props.selected).toBe(true);
@@ -467,6 +701,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
   it("el toggle de orden vuelve a pedir la lista con order 'asc' y cambia su etiqueta", async () => {
     const tree = await renderScreen();
     await settle();
+    openAdvancedFilters(tree);
 
     expect(
       tree.root.findAllByType(Text).some((t) => t.props.children === "Más recientes")
@@ -488,6 +723,9 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
   });
 
   it("'Limpiar' resetea cuenta, categoría, periodo, tipo y estado pero no la búsqueda", async () => {
+    mockedListTransactionsPage.mockResolvedValue({
+      items: [makeTransaction({ type: "income", payee: "Farmacia" })], nextCursor: null,
+    });
     const tree = await renderScreen();
     await settle();
 
@@ -501,7 +739,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
 
     const clearButton = tree.root
       .findAllByType(PressableType)
-      .find((node) => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.startsWith("Limpiar"))!;
+      .find((node) => /^Limpiar \d+ filtros activos$/.test(node.props.accessibilityLabel ?? ""))!;
     act(() => {
       clearButton.props.onPress();
     });
@@ -512,7 +750,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     ).toBe("farmacia");
     expect(
       tree.root.findAllByType(PressableType).some(
-        (node) => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.startsWith("Limpiar")
+        (node) => /^Limpiar \d+ filtros activos$/.test(node.props.accessibilityLabel ?? "")
       )
     ).toBe(false);
     act(() => tree.unmount());
@@ -592,7 +830,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
   });
 
   it("onEndReached pide la siguiente página con el cursor devuelto", async () => {
-    const cursor = { occurredAt: new Date("2026-07-01"), id: "tx-20" };
+    const cursor = { occurredAt: Timestamp.fromDate(new Date("2026-07-01")), id: "tx-20" };
     mockedListTransactionsPage.mockResolvedValueOnce({
       items: [makeTransaction({ id: "tx-1" })],
       nextCursor: cursor,
@@ -641,7 +879,11 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     });
     let rowTree!: ReturnType<typeof renderer.create>;
     act(() => {
-      rowTree = renderer.create(rowElement);
+      rowTree = renderer.create(
+        <ThemeProvider>
+          {rowElement}
+        </ThemeProvider>
+      );
     });
     const pressable = rowTree.root.findAllByProps({ accessibilityRole: "button" })[0];
     act(() => {
@@ -672,7 +914,11 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     });
     let rowTree!: ReturnType<typeof renderer.create>;
     act(() => {
-      rowTree = renderer.create(rowElement);
+      rowTree = renderer.create(
+        <ThemeProvider>
+          {rowElement}
+        </ThemeProvider>
+      );
     });
 
     expect(rowTree.root.findAllByType(Text).some((t) => t.props.children === "Anulada")).toBe(true);

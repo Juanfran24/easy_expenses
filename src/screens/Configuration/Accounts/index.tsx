@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
-import AppTopBar from "@/src/components/AppTopBar";
-import { AppButton } from "@/src/components/AppButton";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
 import { AccountCard } from "@/src/components/AccountCard";
 import { FilterChip } from "@/src/components/FilterChip";
 import EmptyState from "@/src/components/EmptyState";
@@ -21,9 +22,11 @@ import {
 } from "@/src/features/accounts";
 import { useTransactions } from "@/src/features/transactions";
 import { formatMoney } from "@/src/domain/money";
-import { color } from "@/src/shared/theme/colors";
+import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
+
+const { colors } = darkTheme;
 
 // Anexo §8.3: total del espacio, cuentas activas agrupadas por tipo, CTA
 // "Agregar cuenta" y archivadas fuera de la lista principal (accesibles con
@@ -34,6 +37,7 @@ import { Navigation } from "@/src/utils";
 const Accounts = () => {
   const navigation = Navigation();
   const { activeSpace } = useActiveSpace();
+  const canWrite = !!activeSpace && activeSpace.role !== "viewer";
   const { data: accounts = [], isLoading, isError, refetch } = useAccounts();
   // Balance real (S-04.5): el saldo inicial ya no basta una vez que existen
   // transacciones v2 — `calculateAccountBalance`/`calculateSpaceBalance`
@@ -47,81 +51,155 @@ const Accounts = () => {
   const visibleAccounts = showArchived ? archivedAccounts : activeAccounts;
   const groups = groupAccountsByType(visibleAccounts);
   const spaceBalanceMinor = calculateSpaceBalance(accounts, transactions);
+  const balanceLabel = formatMoney(spaceBalanceMinor, currency);
+  const accountCount = activeAccounts.length;
 
   const openAccount = (accountId: string) => navigation.navigate("AccountDetail", { accountId });
 
   return (
-    <ScreenScaffold scroll>
-      <AppTopBar title="Cuentas" onBack={() => navigation.goBack()} activeSpaceSlot={<SpaceSwitcher />} />
+    <ScreenScaffold
+      scroll
+      horizontalPadding={spacing[16]}
+      contentContainerStyle={styles.screen}
+      background={<LinearGradient colors={immersiveGradient} locations={[0, 0.38, 0.85]} style={StyleSheet.absoluteFill} />}
+    >
+      <ScreenBackHeader title="Cuentas" onBack={() => navigation.goBack()} />
+      <SpaceSwitcher variant="home" onSwitch={() => setShowArchived(false)} />
 
-      <View style={{ marginTop: spacing[16], marginBottom: spacing[20] }}>
-        <Typography.Caption styles={{ color: color.textMuted }}>Total del espacio</Typography.Caption>
-        <Typography.TitleLarge>{formatMoney(spaceBalanceMinor, currency)}</Typography.TitleLarge>
+      <View style={styles.balance}>
+        <Typography.LabelMedium styles={styles.accent}>Saldo total del espacio</Typography.LabelMedium>
+        {isLoading || isError ? (
+          <Typography.BodyMedium styles={styles.secondary}>
+            {isLoading ? "Cargando cuentas…" : "Saldo no disponible"}
+          </Typography.BodyMedium>
+        ) : (
+          <>
+            <Typography.Display styles={styles.total}>{balanceLabel}</Typography.Display>
+            <Typography.Caption styles={styles.secondary}>
+              {`${accountCount} ${accountCount === 1 ? "cuenta activa" : "cuentas activas"} · ${currency}`}
+            </Typography.Caption>
+          </>
+        )}
       </View>
 
-      <FilterChip
-        label="Archivadas"
-        selected={showArchived}
-        count={archivedAccounts.length}
-        onPress={() => setShowArchived((current) => !current)}
-        onClear={() => setShowArchived(false)}
-        testID="filter-chip-archived"
-      />
-
-      {isError ? (
-        <View style={{ marginTop: spacing[24] }}>
-          <ErrorState message="No pudimos cargar tus cuentas." onRetry={() => refetch()} />
-        </View>
-      ) : isLoading ? (
-        <View style={{ marginTop: spacing[24], gap: spacing[12] }}>
-          <Skeleton height={72} borderRadius={12} />
-          <Skeleton height={72} borderRadius={12} />
-          <Skeleton height={72} borderRadius={12} />
-        </View>
-      ) : (
-        <ScrollView style={{ marginTop: spacing[24] }} scrollEnabled={false}>
-          {groups.map((group) => (
-            <View key={group.type} style={{ marginBottom: spacing[24] }}>
-              <Typography.LabelMedium styles={{ color: color.textMuted, marginBottom: spacing[12] }}>
-                {group.label}
-              </Typography.LabelMedium>
-              <View style={{ gap: spacing[12] }}>
-                {group.accounts.map((account) => (
-                  <AccountCard
-                    key={account.id}
-                    name={account.name}
-                    type={account.type}
-                    typeLabel={ACCOUNT_TYPE_LABELS[account.type]}
-                    balanceMinor={calculateAccountBalance(account, transactions)}
-                    currency={account.currency}
-                    includeInTotal={account.includeInTotal}
-                    archived={isAccountArchived(account)}
-                    accountColor={account.color}
-                    onPress={() => openAccount(account.id)}
-                  />
-                ))}
-              </View>
-            </View>
-          ))}
-          {visibleAccounts.length === 0 ? (
-            showArchived ? (
-              <EmptyState icon="archive" title="No tienes cuentas archivadas." />
-            ) : (
-              <EmptyState
-                icon="account-balance-wallet"
-                title="Aún no tienes cuentas."
-                description="Crea tu primera cuenta para empezar a ubicar tu dinero."
-              />
-            )
+      <View style={styles.directory}>
+        <View style={styles.heading}>
+          <Typography.TitleMedium accessibilityRole="header" styles={styles.headingTitle}>
+            {showArchived ? "Cuentas archivadas" : "Elige una cuenta"}
+          </Typography.TitleMedium>
+          {canWrite && !showArchived ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Agregar cuenta"
+              onPress={() => navigation.navigate("CreateAccount", {})}
+              style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+            >
+              <Feather name="plus" size={18} color={colors.brandText} importantForAccessibility="no" />
+              <Typography.LabelMedium styles={styles.accent}>Agregar</Typography.LabelMedium>
+            </Pressable>
           ) : null}
-        </ScrollView>
-      )}
+        </View>
+        {!showArchived && visibleAccounts.length > 0 ? (
+          <Typography.BodyMedium styles={styles.secondary}>Consulta el saldo y los movimientos de cada cuenta.</Typography.BodyMedium>
+        ) : null}
 
-      <View style={{ marginTop: spacing[8], marginBottom: spacing[32] }}>
-        <AppButton title="Agregar cuenta" onPress={() => navigation.navigate("CreateAccount", {})} />
+        {isError ? (
+          <ErrorState message="No pudimos cargar tus cuentas." onRetry={() => refetch()} />
+        ) : isLoading ? (
+          <View style={styles.group}>
+            <Skeleton height={72} borderRadius={12} />
+            <Skeleton height={72} borderRadius={12} />
+            <Skeleton height={72} borderRadius={12} />
+          </View>
+        ) : (
+          <View style={styles.groups}>
+            {groups.map((group) => (
+              <View key={group.type} style={styles.group}>
+                <Typography.LabelMedium styles={styles.secondary}>
+                  {group.label}
+                </Typography.LabelMedium>
+                <View style={styles.cards}>
+                  {group.accounts.map((account) => (
+                    <AccountCard
+                      key={account.id}
+                      name={account.name}
+                      type={account.type}
+                      typeLabel={ACCOUNT_TYPE_LABELS[account.type]}
+                      balanceMinor={calculateAccountBalance(account, transactions)}
+                      currency={account.currency}
+                      includeInTotal={account.includeInTotal}
+                      archived={isAccountArchived(account)}
+                      accountColor={account.color}
+                      onPress={() => openAccount(account.id)}
+                    />
+                  ))}
+                </View>
+              </View>
+            ))}
+            {visibleAccounts.length === 0 ? (
+              showArchived ? (
+                <EmptyState icon="archive" title="No tienes cuentas archivadas." />
+              ) : (
+                <EmptyState
+                  icon="account-balance-wallet"
+                  title="Aún no tienes cuentas."
+                  description={canWrite ? "Crea tu primera cuenta para empezar a ubicar tu dinero." : undefined}
+                />
+              )
+            ) : null}
+          </View>
+        )}
+
+        {archivedAccounts.length > 0 || showArchived ? (
+          <View style={styles.archived}>
+            <FilterChip
+              label="Archivadas"
+              selected={showArchived}
+              count={archivedAccounts.length}
+              onPress={() => setShowArchived((current) => !current)}
+              onClear={() => setShowArchived(false)}
+              testID="filter-chip-archived"
+            />
+          </View>
+        ) : null}
       </View>
     </ScreenScaffold>
   );
 };
 
 export default Accounts;
+
+const styles = StyleSheet.create({
+  screen: { paddingBottom: spacing[24] },
+  balance: {
+    alignItems: "center",
+    gap: spacing[6],
+    paddingHorizontal: spacing[16],
+    paddingVertical: spacing[32],
+  },
+  accent: { color: colors.brandText },
+  total: { color: colors.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
+  secondary: { color: colors.textSecondary },
+  directory: {
+    gap: spacing[16],
+    borderRadius: 24,
+    backgroundColor: colors.surfaceBase,
+    padding: spacing[16],
+  },
+  heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing[8] },
+  headingTitle: { flexGrow: 1, flexShrink: 1 },
+  add: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[4],
+    paddingHorizontal: spacing[12],
+    borderRadius: 24,
+    backgroundColor: colors.brandSubtle,
+  },
+  pressed: { opacity: 0.7 },
+  groups: { gap: spacing[20] },
+  group: { gap: spacing[8] },
+  cards: { gap: spacing[8] },
+  archived: { alignSelf: "flex-start" },
+});

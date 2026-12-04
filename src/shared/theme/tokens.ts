@@ -3,6 +3,15 @@
  * Designed for a modern, sleek Fintech aesthetic suitable for developer portfolio showcase.
  */
 
+export const midnightEmerald = {
+  canvas: "#071D16",
+  surface: "#0E3B2E",
+  elevated: "#174D38",
+  border: "#2E7D5B",
+  accent: "#5EBE97",
+  text: "#D6F7E8",
+} as const;
+
 export const palette = {
   // Neutral Slate scale (Cool, modern dark/light tones)
   slate950: "#090D16",

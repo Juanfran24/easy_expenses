@@ -1,24 +1,26 @@
 import React from "react";
-import { Alert, ScrollView } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { DateTimeField } from "@/src/components/DateTimeField";
-import { FilterChip } from "@/src/components/FilterChip";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
+import { TextField } from "@/src/components/TextField";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { ErrorState } from "@/src/components/ErrorState";
 import { Account } from "@/src/models/Account";
 import { Space } from "@/src/models/Space";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
-import { FinanceTransaction, SerializedFinanceTransaction } from "@/src/models/FinanceTransaction";
+import { FinanceTransaction, SerializedFinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { getSpaceCategory, listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { createTransaction, listTransactions, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
 import { createRecurringRule } from "@/src/data/firebase/repositories/recurringRulesRepository";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
@@ -37,6 +39,13 @@ let mockRouteParams: RouteParams | undefined = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useRoute: () => ({ params: mockRouteParams }),
+  usePreventRemove: (dirty: boolean, callback: typeof beforeRemoveListener) => {
+    beforeRemoveListener = (event) => {
+      if (!dirty) return;
+      event.preventDefault();
+      callback?.(event);
+    };
+  },
 }));
 jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({ listSpaceCategories: jest.fn(), getSpaceCategory: jest.fn() }));
@@ -114,7 +123,7 @@ const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
     tree = renderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>{withQueryClient(<CreateTransactionV2 />, queryClient)}</SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={METRICS}>{withQueryClient(<CreateTransactionV2 />, queryClient)}</SafeAreaProvider>,
     );
     await Promise.resolve();
     await Promise.resolve();
@@ -126,19 +135,57 @@ const select = (tree: ReturnType<typeof renderer.create>, label: string) =>
   tree.root.findAllByType(SelectField).find((field) => field.props.label === label)!;
 const amount = (tree: ReturnType<typeof renderer.create>) => tree.root.findByType(AmountField);
 const submit = (tree: ReturnType<typeof renderer.create>) =>
-  tree.root.findAllByType(AppButton).find((button) => ["Agregar transacción", "Guardar cambios"].includes(button.props.title))!;
+  tree.root.findAllByType(AppButton).find((button) => ["Registrar gasto", "Registrar ingreso", "Registrar transferencia", "Guardar cambios"].includes(button.props.title))!;
+
+it("mantiene Registrar gasto en un pie fijo que deja ver el fondo y reserva espacio inferior", async () => {
+  const tree = await renderScreen();
+  const scaffold = tree.root.findByType(ScreenScaffold);
+  expect(scaffold.props.footer.props.title).toBe("Registrar gasto");
+  expect(StyleSheet.flatten(scaffold.props.footerStyle)).toMatchObject({
+    backgroundColor: "transparent",
+    paddingBottom: 24,
+  });
+  act(() => tree.unmount());
+});
+
+it("desactiva Guardar cuando el Editor pasa a Lector con la edición abierta", async () => {
+  mockRouteParams = { isEditing: true, transaction: serializeFinanceTransaction(makeTransaction()) };
+  const tree = await renderScreen();
+  act(() => {
+    queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { ...personalSpace, type: "household" }, role: "viewer" }]);
+  });
+  expect(submit(tree).props.disabled).toBe(true);
+  await act(async () => { await submit(tree).props.onPress(); });
+  expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
 const chooseType = (tree: ReturnType<typeof renderer.create>, value: string) =>
-  tree.root.findAllByType(FilterChip).find((chip) => chip.props.testID === `transaction-type-${value}`)!.props.onPress();
+  tree.root.find((node) => node.props.testID === `transaction-type-${value}` && typeof node.props.onPress === "function").props.onPress();
 const validExpense = (tree: ReturnType<typeof renderer.create>) => {
   amount(tree).props.onChangeAmount(50_000);
-  select(tree, "Cuenta origen").props.onChange("acc-1");
+  select(tree, "Pagar desde").props.onChange("acc-1");
   select(tree, "Categoría").props.onChange("cat-1");
 };
 
 describe("CreateTransactionV2 — creación", () => {
+  it("abre el alta v2 desde el vacío y consume la categoría nueva sin perder el borrador", async () => {
+    mockedListSpaceCategories.mockResolvedValue([]);
+    const tree = await renderScreen();
+    act(() => { amount(tree).props.onChangeAmount(50_000); select(tree, "Pagar desde").props.onChange("acc-1"); });
+    act(() => select(tree, "Categoría").props.footerAction.onPress());
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateCategory", { spaceId: "space-1", type: "expense", lockType: true });
+
+    await act(async () => { queryClient.setQueryData(queryKeys.spaceCategories("space-1"), [categories[0]]); });
+    expect(select(tree, "Categoría").props.options).toEqual([{ label: "Mercado", value: "cat-1" }]);
+    expect(amount(tree).props.amountMinor).toBe(50_000);
+    expect(select(tree, "Pagar desde").props.value).toBe("acc-1");
+    expect(select(tree, "Categoría").props.footerAction.label).toBe("Crear categoría");
+    act(() => tree.unmount());
+  });
+
   it("por defecto abre en gasto y muestra error de categoría sin alert global", async () => {
     const tree = await renderScreen();
-    act(() => { amount(tree).props.onChangeAmount(50_000); select(tree, "Cuenta origen").props.onChange("acc-1"); });
+    act(() => { amount(tree).props.onChangeAmount(50_000); select(tree, "Pagar desde").props.onChange("acc-1"); });
     await act(async () => submit(tree).props.onPress());
     expect(select(tree, "Categoría").props.errorText).toBe("Selecciona una categoría.");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
@@ -168,8 +215,8 @@ describe("CreateTransactionV2 — creación", () => {
     act(() => chooseType(tree, "transfer"));
     expect(tree.root.findAllByType(SelectField).some((field) => field.props.label === "Categoría")).toBe(false);
     expect(tree.root.findAllByType(AppSwitch)).toHaveLength(0);
-    expect(select(tree, "Cuenta origen")).toBeTruthy();
-    expect(select(tree, "Cuenta destino")).toBeTruthy();
+    expect(select(tree, "Desde qué cuenta")).toBeTruthy();
+    expect(select(tree, "Hacia qué cuenta")).toBeTruthy();
     act(() => tree.unmount());
   });
 
@@ -178,10 +225,10 @@ describe("CreateTransactionV2 — creación", () => {
     act(() => chooseType(tree, "transfer"));
     act(() => {
       amount(tree).props.onChangeAmount(50_000);
-      select(tree, "Cuenta origen").props.onChange("acc-1"); select(tree, "Cuenta destino").props.onChange("acc-1");
+      select(tree, "Desde qué cuenta").props.onChange("acc-1"); select(tree, "Hacia qué cuenta").props.onChange("acc-1");
     });
     await act(async () => submit(tree).props.onPress());
-    expect(select(tree, "Cuenta destino").props.errorText).toContain("deben ser distintas");
+    expect(select(tree, "Hacia qué cuenta").props.errorText).toContain("deben ser distintas");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -191,7 +238,7 @@ describe("CreateTransactionV2 — creación", () => {
     act(() => chooseType(tree, "transfer"));
     act(() => {
       amount(tree).props.onChangeAmount(15_000);
-      select(tree, "Cuenta origen").props.onChange("acc-1"); select(tree, "Cuenta destino").props.onChange("acc-2");
+      select(tree, "Desde qué cuenta").props.onChange("acc-1"); select(tree, "Hacia qué cuenta").props.onChange("acc-2");
     });
     await act(async () => submit(tree).props.onPress());
     const payload = mockedCreateTransaction.mock.calls[0][2];
@@ -204,26 +251,18 @@ describe("CreateTransactionV2 — creación", () => {
   it("no aplica la sugerencia reciente hasta que se toca", async () => {
     mockedListTransactions.mockResolvedValue([makeTransaction({ accountId: "acc-2" })]);
     const tree = await renderScreen();
-    expect(select(tree, "Cuenta origen").props.value).toBe("");
+    expect(select(tree, "Pagar desde").props.value).toBe("");
     act(() => tree.root.findByProps({ accessibilityLabel: "Usar reciente: Bancolombia" }).props.onPress());
-    expect(select(tree, "Cuenta origen").props.value).toBe("acc-2");
+    expect(select(tree, "Pagar desde").props.value).toBe("acc-2");
     act(() => tree.unmount());
   });
 
-  it("renderiza todos los errores y desplaza al primero inválido", async () => {
-    const scrollSpy = jest.spyOn(ScrollView.prototype, "scrollTo").mockImplementation(() => {});
+  it("renderiza juntos los errores de cuenta y categoría", async () => {
     const tree = await renderScreen();
-    act(() => {
-      tree.root.findByProps({ testID: "field-account" }).props.onLayout({ nativeEvent: { layout: { y: 200 } } });
-      tree.root.findByProps({ testID: "field-category" }).props.onLayout({ nativeEvent: { layout: { y: 300 } } });
-    });
     act(() => amount(tree).props.onChangeAmount(50_000));
     await act(async () => submit(tree).props.onPress());
-    expect(select(tree, "Cuenta origen").props.errorText).toBeTruthy();
+    expect(select(tree, "Pagar desde").props.errorText).toBeTruthy();
     expect(select(tree, "Categoría").props.errorText).toBeTruthy();
-    expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ y: expect.any(Number), animated: true }));
-    expect(scrollSpy.mock.calls.some((call) => typeof call[0] === "object" && (call[0].y ?? 0) > 0)).toBe(true);
-    scrollSpy.mockRestore();
     act(() => tree.unmount());
   });
 });
@@ -286,7 +325,26 @@ describe("CreateTransactionV2 — navegación y edición", () => {
     const event = { preventDefault: jest.fn(), data: { action: { type: "GO_BACK" } } };
     act(() => beforeRemoveListener!(event));
     expect(event.preventDefault).toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledWith("Descartar cambios", expect.any(String), expect.any(Array));
+    const discard = () => tree.root.findByType(ConfirmDialog);
+    expect(discard().props.visible).toBe(true);
+    act(() => discard().props.onCancel());
+    expect(tree.root.findAllByType(ConfirmDialog)).toHaveLength(0);
+    expect(amount(tree).props.amountMinor).toBe(10_000);
+    expect(mockNavigation.dispatch).not.toHaveBeenCalled();
+    act(() => beforeRemoveListener!(event));
+    act(() => discard().props.onConfirm());
+    expect(mockNavigation.dispatch).toHaveBeenCalledWith(event.data.action);
+    act(() => tree.unmount());
+  });
+
+  it("no pide confirmación al restaurar el monto inicial", async () => {
+    const tree = await renderScreen();
+    act(() => amount(tree).props.onChangeAmount(10_000));
+    act(() => amount(tree).props.onChangeAmount(null));
+    const event = { preventDefault: jest.fn(), data: { action: { type: "GO_BACK" } } };
+    act(() => beforeRemoveListener!(event));
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(ConfirmDialog)).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -304,16 +362,16 @@ describe("CreateTransactionV2 — navegación y edición", () => {
   it("edición precarga valores, bloquea tipo y oculta recurrencia", async () => {
     mockRouteParams = { isEditing: true, transaction: editingTransaction };
     const tree = await renderScreen();
-    expect(tree.root.findAllByType(FilterChip)).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: "transaction-type-expense" })).toHaveLength(0);
     expect(tree.root.findAllByType(AppSwitch)).toHaveLength(0);
-    expect(tree.root.findByType(AppTextInput).props.value).toBe("Nota original");
+    expect(tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota (opcional)")?.props.value).toBe("Nota original");
     act(() => tree.unmount());
   });
 
   it("edición llama updateTransaction y no createTransaction", async () => {
     mockRouteParams = { isEditing: true, transaction: editingTransaction };
     const tree = await renderScreen();
-    act(() => tree.root.findByType(AppTextInput).props.onChangeText("Nota editada"));
+    act(() => tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota (opcional)")!.props.onChangeText("Nota editada"));
     await act(async () => submit(tree).props.onPress());
     expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", expect.objectContaining({ note: "Nota editada", accountId: "acc-1", categoryId: "cat-1" }));
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
@@ -339,7 +397,7 @@ describe("CreateTransactionV2 — estados de datos", () => {
   it("durante carga de cuentas muestra el placeholder correspondiente", async () => {
     mockedListAccounts.mockReturnValue(new Promise(() => {}));
     const tree = await renderScreen();
-    expect(select(tree, "Cuenta origen").props.placeholder).toBe("Cargando cuentas...");
+    expect(select(tree, "Pagar desde").props.placeholder).toBe("Cargando cuentas...");
     act(() => tree.unmount());
   });
 });

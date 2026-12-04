@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from "react";
-import { AuthContext } from "./AuthContext";
+import { AuthContext, type WorkspaceStatus } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
-import { ensureCutoverFlag } from "../../data/firebase/repositories/cutoverFlagsRepository";
-import { queryKeys } from "../../data/firebase/queries/queryKeys";
+import { getCutoverFlagFromServer } from "../../data/firebase/repositories/cutoverFlagsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
@@ -35,9 +34,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const loadTransactions = useStore((state) => state.loadTransactions);
-  const loadPayments = useStore((state) => state.loadPayments);
+  const [workspace, setWorkspace] = useState<{ uid: string; status: WorkspaceStatus }>();
+  const [workspaceAttempt, setWorkspaceAttempt] = useState(0);
   const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
+  const uid = user?.uid;
+  const displayName = user?.displayName ?? user?.email ?? "Usuario";
   const {
     handleGoogleAuth,
     request: googleAuthRequest,
@@ -72,83 +73,54 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => unsubscribe?.();
   }, []);
 
-  // Bootstrap de datos separado del evento de sesión: reacciona a que
-  // cambie `user` en vez de vivir dentro del callback de
-  // onAuthStateChanged, para que el listener de arriba solo se preocupe de
-  // la identidad de sesión. Las cargas son independientes entre sí (S-02.2):
-  // antes se esperaban una tras otra (await secuencial), así que un fallo o
-  // demora en una retrasaba a las demás sin motivo. Cada `loadX` ya atrapa
-  // sus propios errores (ver store), así que Promise.all no necesita manejo
-  // adicional de rechazo.
-  // Categorías ya no se precargan aquí (S-04.2): `useCategories` (React
-  // Query) se autogestiona por pantalla, con su propio loading/error/
-  // reintento. Al cerrar sesión, `queryClient.clear()` evita que la cache de
-  // un usuario se filtre a la sesión del siguiente.
-  // S-04.3 (ADR-0005): "todo usuario recibe un espacio personal al
-  // registrarse" se resuelve aquí, no en `handleRegister` — un registro por
-  // email/password hace signOut() inmediatamente (pendiente de verificar
-  // correo) y nunca pasa por `user`, así que crear el espacio en ese punto
-  // no cubriría ni Google (login directo) ni una cuenta ya existente sin
-  // espacio. `ensurePersonalSpace` es idempotente: crea el espacio solo si
-  // el usuario todavía no tiene uno. Un fallo aquí no bloquea transacciones
-  // ni pagos (Promise.all no espera a que se resuelva antes de continuar) y
-  // se registra en consola en vez de silenciarse.
-  // S-04.4 (ADR-0004): "cada espacio recibe automáticamente una cuenta 'Sin
-  // asignar' al crearse" se encadena aquí, después de resolver el espacio
-  // (no dentro del mismo batch de `ensurePersonalSpace`): así también
-  // repara un espacio ya existente que no la tuviera, sin acoplar el
-  // repositorio de espacios al de cuentas.
-  // S-07.1 (plan §8.4): "materializa... al abrir la app" se encadena en el
-  // mismo punto de arranque de espacio, después de fijar `activeSpaceId`
-  // (no antes: no bloquea la activación del espacio ni la primera pintura
-  // de las pantallas que dependen de él). `materializeSpaceRecurrences`
-  // nunca lanza por diseño (reporta a consola internamente), pero se le
-  // agrega `.catch` igual, mismo criterio defensivo que `ensurePersonalSpace`
-  // arriba.
-  // S-INS.3 (ADR-0012): `ensureCutoverFlag` corre en paralelo a la cadena de
-  // espacio, no encadenado a ella — son bootstraps independientes, mismo
-  // criterio que separa `loadTransactions`/`loadPayments` de la cadena de
-  // espacio. Tras crearlo, invalida `queryKeys.cutoverFlag` para que
-  // `useDataVersion` (y por lo tanto HomeGate/TransactionsGate/PaymentsGate/
-  // ReportsGate) recojan v2 en la misma sesión, sin reiniciar la app — sin
-  // esto, la primera lectura de esa query pudo haber corrido antes de que el
-  // flag existiera y se habría quedado cacheada en "v1" hasta el próximo
-  // remount.
+  // Limpiar estado entre identidades, también al restaurar una sesión distinta.
   useEffect(() => {
-    if (user) {
-      Promise.all([
-        loadTransactions(),
-        loadPayments(),
-        ensurePersonalSpace(user.uid, user.displayName ?? user.email ?? "Usuario")
-          .then(async (spaceId) => {
-            await ensureUnassignedAccount(spaceId, user.uid);
-            setActiveSpaceId(spaceId);
-            materializeSpaceRecurrences(spaceId).catch((error) => {
-              console.error("No se pudieron materializar las recurrencias del espacio:", error);
-            });
-            reconcileSpaceBillNotifications(spaceId).catch((error) => {
-              console.error(
-                "No se pudieron reconciliar las notificaciones de obligaciones:",
-                error
-              );
-            });
-          })
-          .catch((error) => {
-            console.error("No se pudo preparar el espacio personal:", error);
-          }),
-        ensureCutoverFlag(user.uid)
-          .then(() => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.cutoverFlag(user.uid) });
-          })
-          .catch((error) => {
-            console.error("No se pudo activar el flag de cutover:", error);
-          }),
-      ]);
-    } else {
-      useStore.getState().reset();
-      queryClient.clear();
+    useStore.getState().reset();
+    queryClient.clear();
+  }, [uid]);
+
+  // Preparar el espacio tras iniciar sesión con una identidad verificada,
+  // no durante el registro por correo. El flag nunca se crea ni se modifica:
+  // solo se respeta el rollback explícito; no tener flag no impide usar v2.
+  useEffect(() => {
+    if (!uid) {
+      setWorkspace(undefined);
+      return;
     }
-  }, [user, loadTransactions, loadPayments, setActiveSpaceId]);
+
+    let current = true;
+    const prepare = async () => {
+      try {
+        const flag = await getCutoverFlagFromServer(uid);
+        if (!current) return;
+        if (flag?.schemaVersion === 1) {
+          setWorkspace({ uid, status: "legacy" });
+          return;
+        }
+
+        const spaceId = await ensurePersonalSpace(uid, displayName);
+        if (!current) return;
+        await ensureUnassignedAccount(spaceId, uid);
+        if (!current) return;
+
+        setActiveSpaceId(spaceId);
+        setWorkspace({ uid, status: "ready" });
+        void materializeSpaceRecurrences(spaceId).catch((error) => {
+          console.error("No se pudieron materializar las recurrencias del espacio:", error);
+        });
+        void reconcileSpaceBillNotifications(spaceId).catch((error) => {
+          console.error("No se pudieron reconciliar las notificaciones de obligaciones:", error);
+        });
+      } catch (error) {
+        if (!current) return;
+        console.error("No se pudo preparar el espacio personal:", error);
+        setWorkspace({ uid, status: "error" });
+      }
+    };
+    setWorkspace({ uid, status: "loading" });
+    void prepare();
+    return () => { current = false; };
+  }, [uid, displayName, workspaceAttempt, setActiveSpaceId]);
 
   const handleRegister = async (
     email: string,
@@ -302,6 +274,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     <AuthContext.Provider
       value={{
         isLoading,
+        workspaceStatus: workspace?.uid === uid ? workspace?.status ?? "loading" : "loading",
+        retryWorkspace: () => {
+          setWorkspace(undefined);
+          setWorkspaceAttempt((attempt) => attempt + 1);
+        },
         user,
         error,
         unverifiedEmail,

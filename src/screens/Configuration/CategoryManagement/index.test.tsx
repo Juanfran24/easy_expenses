@@ -1,184 +1,66 @@
-// S-02.4: antes de esta sesión no existía forma de listar, editar ni
-// archivar una categoría — solo se podían crear. Cubre el listado por tipo,
-// las etiquetas de estado (predeterminada/archivada/en uso) y que archivar
-// llama al servicio con `archivedAt`, nunca a un borrado real (anexo §8.8:
-// "si una categoría está referenciada, archivar en lugar de borrar").
-//
-// S-04.2: categorías migró de Zustand a React Query (useCategories/
-// useUpdateCategory); el fixture ya no se siembra con seedStore, se mockea
-// `listCategories` del repositorio y la pantalla se monta bajo un
-// QueryClientProvider de prueba.
-
 import React from "react";
-import { Alert, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
-import { createNavigationMock } from "@/src/test/navigationMock";
-import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
-import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
-import { Category } from "@/src/models/Category";
-import { Transaction } from "@/src/models/Transaction";
-import { listCategories, updateCategory } from "@/src/data/firebase/repositories/categoriesRepository";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { AppButton } from "@/src/components/AppButton";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { EmptyState } from "@/src/components/EmptyState";
+import { FilterChip } from "@/src/components/FilterChip";
 import CategoryManagement from "./index";
 
-const mockNavigation = createNavigationMock();
-jest.mock("@/src/utils", () => ({
-  ...jest.requireActual("@/src/utils"),
-  Navigation: () => mockNavigation,
+const mockNavigate = jest.fn();
+const mockMutateAsync = jest.fn();
+let mockRole: "owner" | "viewer";
+jest.mock("@/src/utils", () => ({ Navigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }) }));
+jest.mock("@/src/features/spaces", () => ({ useActiveSpace: () => ({ activeSpace: { space: { id: "s1" }, role: mockRole } }) }));
+jest.mock("@/src/features/categories/hooks/useSaveSpaceCategory", () => ({ useSaveSpaceCategory: () => ({ mutateAsync: mockMutateAsync }) }));
+jest.mock("@/src/features/categories/hooks/useSpaceCategories", () => ({
+  useSpaceCategories: () => ({ isRefetching: false, data: [
+    { id: "c1", name: "Mercado", type: "expense", icon: "category", color: "#37CAA0", archivedAt: null },
+    { id: "c2", name: "Viajes", type: "expense", icon: "category", color: "#37CAA0", archivedAt: new Date() },
+  ] }),
 }));
 
-jest.mock("@/src/context/AuthContext/useAuth", () => ({
-  useAuth: () => ({ user: { uid: "u1" } }),
-}));
+beforeEach(() => { jest.clearAllMocks(); mockRole = "owner"; });
 
-// Mismo motivo que en CreateCategory/index.test.tsx: el store importa los
-// servicios de transacciones/pagos a nivel de módulo, así que hay que
-// mockearlos para que no se cargue src/database (AsyncStorage no tiene
-// módulo nativo aquí). Categorías ya no pasa por el store ni por
-// services/categories (retirado en S-04.2): se mockea el repositorio.
-jest.mock("@/src/data/firebase/repositories/categoriesRepository", () => ({
-  listCategories: jest.fn(),
-  updateCategory: jest.fn(),
-}));
-jest.mock("@/src/services/transactions", () => ({
-  getUserTransactions: jest.fn(),
-}));
-jest.mock("@/src/services/payments", () => ({
-  getUserPayments: jest.fn(),
-}));
-
-const mockedListCategories = listCategories as jest.Mock;
-const mockedUpdateCategory = updateCategory as jest.Mock;
-
-const categories: Category[] = [
-  { id: "default-Ingreso-Salario", name: "Salario", type: "Ingreso", icon: "work", color: "#37CAA0" },
-  { id: "cat-freelance", name: "Freelance", type: "Ingreso", icon: "work", color: "#7667F9" },
-  {
-    id: "cat-archived",
-    name: "Bonos",
-    type: "Ingreso",
-    icon: "work",
-    color: "#FDA23B",
-    archivedAt: new Date("2026-01-01"),
-  },
-];
-
-const transactions: Transaction[] = [
-  {
-    id: "tx-1",
-    name: "Pago",
-    amount: 1000,
-    date: new Date(),
-    category: "cat-freelance",
-    type: "ingreso",
-    paymentMethod: "cash",
-  },
-];
-
-let queryClient: ReturnType<typeof createTestQueryClient>;
-
-beforeEach(() => {
+function mount() {
+  let tree!: renderer.ReactTestRenderer;
   act(() => {
-    resetStore();
-  });
-  seedStore({ transactions, payments: [] });
-  queryClient = createTestQueryClient();
-  mockedListCategories.mockReset().mockResolvedValue(categories);
-  mockedUpdateCategory.mockReset();
-  mockNavigation.navigate.mockReset();
-});
-
-const renderScreen = async () => {
-  let tree!: ReturnType<typeof renderer.create>;
-  await act(async () => {
-    tree = renderer.create(withQueryClient(<CategoryManagement />, queryClient));
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>
+        <CategoryManagement />
+      </SafeAreaProvider>
+    );
   });
   return tree;
-};
+}
+const pressLabel = (tree: renderer.ReactTestRenderer, label: string) =>
+  act(() => tree.root.find((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function").props.onPress());
 
-describe("CategoryManagement", () => {
-  it("lista las categorías del tipo seleccionado con sus etiquetas de estado", async () => {
-    const tree = await renderScreen();
+it("usa el tipo elegido al abrir el formulario desde una lista vacía", () => {
+  const tree = mount();
+  act(() => tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === "Ingresos")!.props.onPress());
+  expect(tree.root.findByType(EmptyState).props.title).toBe("No hay categorías de ingreso.");
+  act(() => tree.root.findByType(AppButton).props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith("CreateCategory", { spaceId: "s1", type: "income" });
+  act(() => tree.unmount());
+});
 
-    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Salario");
-    expect(texts).toContain("Freelance");
-    expect(texts).toContain("Bonos");
-    expect(texts).toContain("Predeterminada");
-    expect(texts).toContain("Archivada");
-    expect(texts).toContain("En uso");
-    act(() => tree.unmount());
-  });
+it("archiva o restaura conservando el mismo ID", async () => {
+  const tree = mount();
+  pressLabel(tree, "Archivar Mercado");
+  await act(async () => tree.root.findByType(ConfirmDialog).props.onConfirm());
+  expect(mockMutateAsync).toHaveBeenLastCalledWith({ spaceId: "s1", categoryId: "c1", kind: "update", change: { kind: "archive", archived: true } });
+  act(() => tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === "Archivadas")!.props.onPress());
+  pressLabel(tree, "Restaurar Viajes");
+  await act(async () => tree.root.findByType(ConfirmDialog).props.onConfirm());
+  expect(mockMutateAsync).toHaveBeenLastCalledWith({ spaceId: "s1", categoryId: "c2", kind: "update", change: { kind: "archive", archived: false } });
+  act(() => tree.unmount());
+});
 
-  it("navega a editar una categoría no predeterminada", async () => {
-    const tree = await renderScreen();
-
-    const row = tree.root
-      .findAllByProps({ disabled: false })
-      .find((instance) =>
-        instance.findAllByType(Text).some((t) => t.props.children === "Freelance")
-      )!;
-
-    act(() => {
-      row.props.onPress();
-    });
-
-    expect(mockNavigation.navigate).toHaveBeenCalledWith(
-      "CreateCategory",
-      expect.objectContaining({ category: expect.objectContaining({ id: "cat-freelance" }) })
-    );
-    act(() => tree.unmount());
-  });
-
-  it("archivar llama a updateCategory con archivedAt, no a un borrado", async () => {
-    mockedUpdateCategory.mockResolvedValue({
-      id: "cat-freelance",
-      archivedAt: new Date(),
-    });
-    let confirmHandler: (() => void) | undefined;
-    jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
-      confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
-    });
-
-    const tree = await renderScreen();
-
-    const archiveButton = tree.root.findByProps({
-      accessibilityLabel: "Archivar categoría",
-    });
-    act(() => {
-      archiveButton.props.onPress();
-    });
-
-    await act(async () => {
-      confirmHandler?.();
-    });
-
-    expect(mockedUpdateCategory).toHaveBeenCalledWith(
-      "cat-freelance",
-      expect.objectContaining({ archivedAt: expect.any(Date) })
-    );
-    act(() => tree.unmount());
-  });
-
-  it("una categoría predeterminada no tiene botón de archivar ni se puede tocar para editar", async () => {
-    const tree = await renderScreen();
-
-    // { deep: false }: TouchableOpacity reenvía accessibilityLabel a su
-    // Animated.View interno, así que una búsqueda profunda cuenta el mismo
-    // botón lógico varias veces (una por capa). No profundizar una vez
-    // encontrado el primer nodo que matchea es lo que da el conteo real de
-    // botones en pantalla.
-    expect(
-      tree.root.findAllByProps(
-        { accessibilityLabel: "Archivar categoría" },
-        { deep: false }
-      )
-    ).toHaveLength(1); // solo "Freelance"; "Salario" es predeterminada y "Bonos" está archivada (su botón dice "Restaurar")
-    expect(
-      tree.root.findAllByProps(
-        { accessibilityLabel: "Restaurar categoría" },
-        { deep: false }
-      )
-    ).toHaveLength(1);
-    act(() => tree.unmount());
-  });
+it("mantiene el listado en modo lectura para un viewer", () => {
+  mockRole = "viewer";
+  const tree = mount();
+  expect(tree.root.findAll((node) => node.props.accessibilityLabel === "Editar Mercado")).toHaveLength(0);
+  expect(tree.root.findAllByType(AppButton).some((node) => node.props.title === "Crear categoría")).toBe(false);
+  act(() => tree.unmount());
 });

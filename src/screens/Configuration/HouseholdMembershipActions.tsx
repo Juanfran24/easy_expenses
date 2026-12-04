@@ -8,7 +8,7 @@ import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import {
   hasSpaceRefFromServer,
   manageHouseholdMembership,
-  type HouseholdMembershipRequest,
+  type HouseholdTransferRequest,
   type HouseholdMembershipResult,
 } from "@/src/data/firebase/repositories/householdMembershipRepository";
 import { auth } from "@/src/database";
@@ -50,7 +50,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
     void client.invalidateQueries({ queryKey: listKey, exact: true });
   }
 
-  async function execute(input: HouseholdMembershipRequest) {
+  async function execute(input: HouseholdTransferRequest) {
     const session = auth.currentUser;
     if (pending.current || session?.uid !== uid) return;
     pending.current = true;
@@ -73,6 +73,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
         await finishExit(session);
         return;
       }
+      if (result.kind !== "transferred") throw new Error("Respuesta de transferencia inesperada.");
 
       await client.cancelQueries({ queryKey: listKey, exact: true });
       if (auth.currentUser !== session) return;

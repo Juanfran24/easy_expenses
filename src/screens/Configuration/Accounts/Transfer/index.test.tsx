@@ -10,6 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
@@ -34,6 +35,7 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 let mockRouteParams: { sourceAccountId?: string } | undefined = undefined;
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
+  usePreventRemove: jest.fn(),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 
@@ -127,6 +129,17 @@ const renderScreen = async () => {
 };
 
 describe("Transfer", () => {
+  it("desactiva el envío al pasar a Lector con el formulario abierto", async () => {
+    const tree = await renderScreen();
+    act(() => {
+      queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { ...personalSpace, type: "household" }, role: "viewer" }]);
+    });
+    const submit = tree.root.findAllByType(AppButton).find((button) => button.props.title === "Transferir");
+    expect(submit?.props.disabled).toBe(true);
+    await act(async () => { await submit?.props.onPress(); });
+    expect(mockedCreateTransaction).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
   it("precarga la cuenta de origen cuando llega por parámetro", async () => {
     mockRouteParams = { sourceAccountId: "acc-1" };
     const tree = await renderScreen();

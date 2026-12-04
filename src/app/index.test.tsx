@@ -1,16 +1,12 @@
-// S-02.1 — reproduce el bug real de src/app/index.tsx: `App()` llamaba
-// `useAuth()` por encima de `AppProvider`, así que solo veía el valor por
-// defecto del contexto (`isLoading: false`) y nunca la sesión real — el
-// splash se ocultaba en cuanto cargaban las fuentes, sin esperar a que la
-// verificación de sesión resolviera. El fix mueve ese consumo a `AppGate`,
-// montado como hijo de `AppProvider`; esta prueba lo verifica en aislado,
-// sin la fachada completa de fuentes/navegación de `App()`.
-
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import * as SplashScreen from "expo-splash-screen";
+import { AccessibilityInfo, Animated } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { AuthProvider } from "../context/AuthContext/AuthProvider";
+import { LaunchSplash } from "../components/LaunchSplash";
+import RootLayout from "../layout";
 import { AppGate } from "./index";
 
 jest.mock("expo-splash-screen", () => ({
@@ -18,13 +14,15 @@ jest.mock("expo-splash-screen", () => ({
   hideAsync: jest.fn().mockResolvedValue(true),
 }));
 jest.mock("../database", () => ({ auth: {} }));
-jest.mock("../services/transactions", () => ({
-  getUserTransactions: jest.fn().mockResolvedValue([]),
-}));
-jest.mock("../services/payments", () => ({
-  getUserPayments: jest.fn().mockResolvedValue([]),
+jest.mock("@react-navigation/native", () => ({
+  NavigationContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock("../layout", () => () => null);
+jest.mock("../data/firebase/repositories/spacesRepository", () => ({ ensurePersonalSpace: jest.fn() }));
+jest.mock("../data/firebase/repositories/accountsRepository", () => ({ ensureUnassignedAccount: jest.fn() }));
+jest.mock("../data/firebase/repositories/cutoverFlagsRepository", () => ({ getCutoverFlagFromServer: jest.fn() }));
+jest.mock("../features/recurrence/materializeSpaceRecurrences", () => ({ materializeSpaceRecurrences: jest.fn() }));
+jest.mock("../features/notifications/reconcileSpaceBillNotifications", () => ({ reconcileSpaceBillNotifications: jest.fn() }));
 jest.mock("../features/notifications/notificationSetup", () => ({
   configureNotificationHandler: jest.fn(),
 }));
@@ -55,31 +53,56 @@ jest.mock("firebase/auth", () => ({
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
 
 describe("AppGate", () => {
-  it("no oculta el splash mientras la verificación de sesión real está en curso", async () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("entrega al intro tras su layout y monta la navegación al resolver la sesión, sin esperar el final del intro", async () => {
     let authCallback!: (user: User | null) => void;
+    const unsubscribe = jest.fn();
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
       authCallback = cb;
-      return jest.fn();
+      return unsubscribe;
     });
     const hideSpy = SplashScreen.hideAsync as jest.Mock;
+    hideSpy.mockClear();
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
 
     let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
+    await act(async () => {
       tree = renderer.create(
-        <AuthProvider>
-          <AppGate />
-        </AuthProvider>
+        <SafeAreaInsetsContext.Provider value={{ top: 32, right: 0, bottom: 20, left: 0 }}>
+          <AuthProvider>
+            <AppGate />
+          </AuthProvider>
+        </SafeAreaInsetsContext.Provider>,
       );
     });
 
-    // La verificación de sesión aún no resolvió (no se invocó authCallback).
     expect(hideSpy).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(RootLayout)).toHaveLength(0);
+    expect(tree.root.findByType(LaunchSplash).props.ready).toBe(false);
+    const intro = tree.root.findAllByType(Animated.View).find((node) => node.props.onLayout)!;
+    act(() => {
+      intro.props.onLayout();
+      intro.props.onLayout();
+    });
+    expect(hideSpy).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByType(RootLayout)).toHaveLength(0);
 
     await act(async () => {
       authCallback(null);
     });
 
-    expect(hideSpy).toHaveBeenCalled();
+    expect(hideSpy).toHaveBeenCalledTimes(1);
+    expect(tree.root.findByType(LaunchSplash).props.ready).toBe(true);
+    const layout = tree.root.findByType(RootLayout);
+    expect(layout.props.introVisible).toBe(true);
+    act(() => tree.root.findByType(LaunchSplash).props.onFinished());
+    expect(tree.root.findAllByType(LaunchSplash)).toHaveLength(0);
+    expect(tree.root.findByType(RootLayout)).toBe(layout);
+    expect(layout.props.introVisible).toBe(false);
     act(() => tree.unmount());
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });

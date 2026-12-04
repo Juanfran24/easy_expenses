@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
+import { useActiveSpace } from "@/src/features/spaces";
 import { Alert, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
+import { DetailScene, detailStyles } from "@/src/components/DetailScene";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { ErrorState } from "@/src/components/ErrorState";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
@@ -67,6 +69,7 @@ const TransactionDetailV2 = () => {
   const navigation = Navigation();
   const route = useRoute<TransactionDetailV2RouteProp>();
   const { user } = useAuth();
+  const { activeSpace } = useActiveSpace();
 
   const [transaction, setTransaction] = useState<FinanceTransaction>(() =>
     deserializeFinanceTransaction(route.params.transaction)
@@ -100,11 +103,6 @@ const TransactionDetailV2 = () => {
     ? accountNameById[transaction.destinationAccountId]
     : undefined;
 
-  const amountColor = isTransfer
-    ? color.textPrimary
-    : transaction.type === "income"
-    ? color.positive
-    : color.negative;
   const amountPrefix = isTransfer ? "" : transaction.type === "income" ? "+" : "-";
   const formattedAmount = formatMoney(transaction.amountMinor, transaction.currency);
   const amountLabel = `${amountPrefix}${formattedAmount}`;
@@ -118,15 +116,18 @@ const TransactionDetailV2 = () => {
 
   const authorLabel = transaction.createdBy === user?.uid ? "Tú" : transaction.createdBy;
 
-  const canEdit = transaction.status !== "void";
-  const canVoid = transaction.status === "pending" || transaction.status === "posted";
-  const canConfirm = transaction.status === "pending";
+  const canWrite = !!activeSpace && activeSpace.role !== "viewer";
+  const canEdit = canWrite && transaction.status !== "void";
+  const canVoid = canWrite && (transaction.status === "pending" || transaction.status === "posted");
+  const canConfirm = canWrite && transaction.status === "pending";
+  if (!canVoid && confirmVoidVisible) setConfirmVoidVisible(false);
 
   const loadError = accountsQuery.error ?? categoriesQuery.error;
   const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
   const isLoading = accountsQuery.isLoading || categoriesQuery.isLoading;
 
   const handleEdit = () => {
+    if (!canEdit) return;
     navigation.navigate("CreateTransactionV2", {
       type: transaction.type,
       isEditing: true,
@@ -135,6 +136,7 @@ const TransactionDetailV2 = () => {
   };
 
   const handleDuplicate = () => {
+    if (!canWrite) return;
     const draft = buildDuplicateTransactionDraft(transaction);
     navigation.navigate("CreateTransactionV2", {
       type: draft.type,
@@ -144,7 +146,7 @@ const TransactionDetailV2 = () => {
   };
 
   const changeStatus = async (nextStatus: TransactionStatus) => {
-    if (!user?.uid) return;
+    if (!user?.uid || !canWrite) return;
     try {
       await updateTransactionMutation.mutateAsync({
         transactionId: transaction.id,
@@ -207,11 +209,21 @@ const TransactionDetailV2 = () => {
   const statusPresentation = STATUS_PRESENTATION[transaction.status];
 
   return (
-    <ScreenScaffold scroll contentContainerStyle={styles.screenContent}>
-      <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
-
-      <View style={styles.content}>
-        <View style={styles.summary}>
+    <DetailScene
+      title="Detalle de movimiento"
+      onBack={() => navigation.goBack()}
+      hero={
+        <>
+          <Typography.BodyLarge styles={detailStyles.eyebrow}>
+            {transaction.payee || TYPE_LABELS[transaction.type]}
+          </Typography.BodyLarge>
+          <Typography.Display
+            styles={[detailStyles.amount, {
+              textDecorationLine: transaction.status === "void" ? "line-through" : "none",
+            }]}
+          >
+            {amountLabel}
+          </Typography.Display>
           <View style={styles.badgeRow}>
             <StatusBadge
               label={TYPE_LABELS[transaction.type]}
@@ -224,18 +236,11 @@ const TransactionDetailV2 = () => {
               icon={statusPresentation.icon}
             />
           </View>
-
-          <Typography.TitleLarge
-            styles={{
-              color: amountColor,
-              textDecorationLine: transaction.status === "void" ? "line-through" : "none",
-            }}
-          >
-            {amountLabel}
-          </Typography.TitleLarge>
-        </View>
-
-        <View style={styles.details}>
+        </>
+      }
+    >
+        <View>
+          <Typography.TitleSmall>Datos del movimiento</Typography.TitleSmall>
           {isTransfer ? (
             <DetailRow
               label="Cuentas"
@@ -254,7 +259,7 @@ const TransactionDetailV2 = () => {
           {linkedEntityLabel ? <DetailRow label="Entidad relacionada" value={linkedEntityLabel} /> : null}
         </View>
 
-        <View style={styles.actions}>
+        {canWrite ? <View style={styles.actions}>
           {canConfirm ? (
             <AppButton
               title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
@@ -264,7 +269,7 @@ const TransactionDetailV2 = () => {
             />
           ) : null}
           {canEdit ? <AppButton title="Editar" onPress={handleEdit} variant="secondary" /> : null}
-          <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" />
+          {canWrite ? <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" /> : null}
           {canVoid ? (
             <AppButton
               title={updateTransactionMutation.isPending ? "Anulando..." : "Anular"}
@@ -275,27 +280,26 @@ const TransactionDetailV2 = () => {
               textAndIconColor={color.negative}
             />
           ) : null}
-        </View>
-      </View>
+        </View> : null}
 
       <ConfirmDialog
-        visible={confirmVoidVisible}
+        visible={canVoid && confirmVoidVisible}
         title="Anular movimiento"
         message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.`}
-        confirmLabel="Anular movimiento"
+        confirmLabel="Anular"
         tone="destructive"
         loading={updateTransactionMutation.isPending}
         onConfirm={handleVoidConfirm}
         onCancel={() => setConfirmVoidVisible(false)}
       />
-    </ScreenScaffold>
+    </DetailScene>
   );
 };
 
 const DetailRow = ({ label, value }: { label: string; value: string }) => (
-  <View style={styles.detailRow}>
-    <Typography.Caption styles={styles.detailLabel}>{label}</Typography.Caption>
-    <Typography.BodyMedium styles={styles.detailValue}>{value}</Typography.BodyMedium>
+  <View style={detailStyles.row}>
+    <Typography.Caption styles={detailStyles.label}>{label}</Typography.Caption>
+    <Typography.BodyMedium styles={detailStyles.value}>{value}</Typography.BodyMedium>
   </View>
 );
 
@@ -309,29 +313,11 @@ const styles = StyleSheet.create({
     marginTop: spacing[24],
     gap: spacing[12],
   },
-  content: {
-    marginTop: spacing[16],
-    gap: spacing[24],
-  },
-  summary: {
-    gap: spacing[16],
-  },
   badgeRow: {
     flexDirection: "row",
     flexWrap: "wrap",
+    justifyContent: "center",
     gap: spacing[12],
-  },
-  details: {
-    gap: spacing[16],
-  },
-  detailRow: {
-    gap: spacing[4],
-  },
-  detailLabel: {
-    color: color.textMuted,
-  },
-  detailValue: {
-    color: color.textPrimary,
   },
   actions: {
     gap: spacing[12],

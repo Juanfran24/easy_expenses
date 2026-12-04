@@ -1,92 +1,103 @@
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Pressable, StyleSheet, TouchableOpacity, View } from "react-native";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
 import { FlexBetween } from "../FlexBox/FlexBetween";
 import StatusBadge from "../StatusBadge";
-import colors from "@/src/constants/colors";
 import { formatMoney } from "@/src/domain/money";
 import { BillOccurrenceWithBill } from "@/src/features/bills";
+import { useTheme } from "@/src/shared/theme/ThemeProvider";
+import { color } from "@/src/shared/theme/colors";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
+import { formatBillDate, formatBillOriginalDue } from "./formatBillDate";
 
 interface BillCardProps {
   occurrence: BillOccurrenceWithBill;
   timezone: string;
   accountName?: string;
   categoryName?: string;
+  frequencyLabel?: string;
+  overdueCount?: number;
   onPress?: () => void;
-  // S-06.5: batch atómico de "Marcar pagado"/"deshacer" (plan §8.3). Solo se
-  // ofrece la acción que corresponde al estado PERSISTIDO (no al efectivo):
-  // `onMarkPaid` con `occurrence.status === "scheduled"` (cubre due/overdue,
-  // que en disco siguen siendo "scheduled") y `onUndo` con `status ===
-  // "paid"`; "skipped" es terminal, sin acción (billInvariants.ts). El
-  // caller (BillsListV2) decide si `onMarkPaid` ejecuta directo o `onUndo`
-  // abre el `ConfirmDialog` — aquí solo se renderiza el botón.
   onMarkPaid?: () => void;
   onUndo?: () => void;
   isMutating?: boolean;
 }
 
-const formatDueAt = (dueAt: Date, timezone: string): string =>
-  new Intl.DateTimeFormat("es-CO", {
-    timeZone: timezone,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(dueAt);
-
-// Anexo §6.4/§8.5: reemplaza a PaymentCard, que mostraba `createdAt` en vez
-// del vencimiento y no tenía ningún concepto de estado. `onPress` (S-06.4)
-// abre el formulario para revisar/editar la obligación. "Marcar pagado"/
-// "Deshacer pago" (S-06.5) son botones anidados dentro de la tarjeta
-// tappable: React Native resuelve el toque al respondedor más profundo, así
-// que tocarlos no dispara también el `onPress` de la tarjeta (mismo patrón
-// que el botón de archivar dentro de la fila de Configuration/Accounts).
 export const BillCard = ({
   occurrence,
   timezone,
   accountName,
   categoryName,
+  frequencyLabel,
+  overdueCount = 0,
   onPress,
   onMarkPaid,
   onUndo,
   isMutating = false,
 }: BillCardProps) => {
+  const theme = useTheme();
+  const expenseText = theme.mode === "dark" ? color.negative : theme.colors.expense;
   const subtitle = [accountName, categoryName].filter(Boolean).join(" · ") || "Sin cuenta predeterminada";
 
-  const content = (
+  // El listado necesita que nombre, monto y fecha puedan leerse completos,
+  // y que revisar y pagar/deshacer sean focos separados. Inicio conserva su tarjeta.
+  const isListCard = frequencyLabel !== undefined;
+  const paidAt = occurrence.status === "paid" ? occurrence.paidAt : undefined;
+  const originalDue = isListCard && occurrence.status === "paid"
+    ? formatBillOriginalDue(occurrence.dueAt, timezone)
+    : undefined;
+  const CardRow = isListCard ? FlexBox : FlexBetween;
+  const details = (
     <>
-      <FlexBetween>
-        <FlexBox style={{ flex: 1, gap: 2 }}>
-          <Typography.H6.SemiBold numberOfLines={1} ellipsizeMode="tail">
+      <CardRow style={isListCard ? styles.listDetails : undefined}>
+        <FlexBox style={isListCard ? styles.listCopy : styles.compactCopy}>
+          <Typography.TitleSmall numberOfLines={isListCard ? undefined : 1} ellipsizeMode="tail" styles={{ color: theme.colors.textPrimary }}>
             {occurrence.billName}
-          </Typography.H6.SemiBold>
-          <Typography.P4.Regular
-            numberOfLines={1}
+          </Typography.TitleSmall>
+          <Typography.Caption
+            numberOfLines={isListCard ? undefined : 1}
             ellipsizeMode="tail"
-            styles={{ color: colors.textsAndIcons.dark }}
+            styles={{ color: theme.colors.textMuted }}
           >
             {subtitle}
-          </Typography.P4.Regular>
+          </Typography.Caption>
         </FlexBox>
-        <Typography.H6.SemiBold styles={{ color: colors.error.main }}>
+        <Typography.BodyMedium styles={{ color: expenseText, fontWeight: "600" }}>
           -{formatMoney(occurrence.amountMinor, occurrence.currency)}
-        </Typography.H6.SemiBold>
-      </FlexBetween>
+        </Typography.BodyMedium>
+      </CardRow>
 
-      <FlexBetween style={{ marginTop: 10 }}>
-        <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
-          {occurrence.status === "paid" && occurrence.paidAt
-            ? `Pagado el ${formatDueAt(occurrence.paidAt, timezone)}`
-            : `Vence: ${formatDueAt(occurrence.dueAt, timezone)}`}
-        </Typography.P4.Regular>
+      <CardRow style={isListCard ? styles.listMetadata : styles.compactMetadata}>
+        <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+          {paidAt
+            ? `Pagado el ${formatBillDate(paidAt, timezone)}`
+            : originalDue ?? `Vence: ${formatBillDate(occurrence.dueAt, timezone)}`}
+        </Typography.Caption>
+        {paidAt && originalDue ? (
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>{originalDue}</Typography.Caption>
+        ) : null}
         <StatusBadge status={occurrence.effectiveStatus} />
-      </FlexBetween>
+        {isListCard ? (
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+            {frequencyLabel}
+          </Typography.Caption>
+        ) : null}
+        {isListCard && overdueCount > 1 ? (
+          <Typography.LabelMedium styles={{ color: expenseText }}>
+            {`${overdueCount} cuotas vencidas`}
+          </Typography.LabelMedium>
+        ) : null}
+      </CardRow>
+    </>
+  );
 
+  const actions = (
+    <>
       {occurrence.status === "scheduled" && onMarkPaid && (
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginTop: spacing[12] }}>
           <AppButton
             variant="secondary"
             title={isMutating ? "Marcando..." : "Marcar pagado"}
@@ -96,10 +107,13 @@ export const BillCard = ({
         </View>
       )}
       {occurrence.status === "paid" && onUndo && (
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginTop: spacing[12] }}>
           <AppButton
             variant="destructive"
             title={isMutating ? "Deshaciendo..." : "Deshacer pago"}
+            accessibilityLabel={originalDue && !isMutating
+              ? `Deshacer pago de ${occurrence.billName}. ${originalDue}`
+              : undefined}
             loading={isMutating}
             onPress={onUndo}
           />
@@ -108,18 +122,46 @@ export const BillCard = ({
     </>
   );
 
+  const cardStyle = [
+    styles.card,
+    {
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+    },
+  ];
+
+  if (isListCard) {
+    return (
+      <View style={cardStyle}>
+        {onPress ? (
+          <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityHint="Revisa este pago programado"
+            style={({ pressed }) => pressed ? styles.pressed : undefined}
+          >
+            {details}
+          </Pressable>
+        ) : details}
+        {actions}
+      </View>
+    );
+  }
+
   if (!onPress) {
-    return <View style={styles.card}>{content}</View>;
+    return <View style={cardStyle}>{details}{actions}</View>;
   }
 
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={cardStyle}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Revisar obligación ${occurrence.billName}`}
     >
-      {content}
+      {details}
+      {actions}
     </TouchableOpacity>
   );
 };
@@ -128,9 +170,29 @@ export default BillCard;
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.backgrounds.medium,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    borderRadius: radius.lg,
+    paddingVertical: spacing[16],
+    paddingHorizontal: spacing[16],
+    borderCurve: "continuous",
+  },
+  compactCopy: {
+    flex: 1,
+    gap: spacing[2],
+  },
+  compactMetadata: {
+    marginTop: spacing[10],
+  },
+  listCopy: {
+    gap: spacing[2],
+  },
+  listDetails: {
+    gap: spacing[6],
+  },
+  listMetadata: {
+    marginTop: spacing[8],
+    gap: spacing[4],
+  },
+  pressed: {
+    opacity: 0.7,
   },
 });

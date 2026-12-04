@@ -3,27 +3,32 @@
 // de prueba.
 
 import React from "react";
-import { Alert } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import Typography from "@/src/components/Typography";
-import { FlexBox } from "@/src/components/FlexBox";
 import { AppButton } from "@/src/components/AppButton";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { FilterChip } from "@/src/components/FilterChip";
+import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
+import { PlanAddButton } from "../PlanAddButton";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { ErrorState } from "@/src/components/ErrorState";
 import { EmptyState } from "@/src/components/EmptyState";
 import Skeleton from "@/src/components/Skeleton";
 import BillCard from "@/src/components/BillCard";
 import OfflineBanner from "@/src/components/OfflineBanner";
+import { formatMoney } from "@/src/domain/money";
 import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { Space } from "@/src/models/Space";
 import { SpaceRef } from "@/src/models/Space";
 import { Bill, serializeBill } from "@/src/models/Bill";
 import { BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
@@ -85,6 +90,7 @@ const mockedUndoBillOccurrencePayment = undoBillOccurrencePayment as jest.Mock;
 
 const SPACE_ID = "space-1";
 const TZ = "America/Bogota";
+const now = new Date("2026-08-15T01:00:00Z"); // Aún es 14 de agosto en Bogotá.
 
 const testSpace: Space = {
   id: SPACE_ID,
@@ -158,9 +164,15 @@ const makeOccurrence = (overrides: Partial<BillOccurrence> = {}): BillOccurrence
   ...overrides,
 });
 
+const paidSameMinute = [
+  makeOccurrence({ id: "occ-paid-older", status: "paid", dueAt: new Date("2026-05-21T01:00:00Z"), paidAt: now, linkedTransactionId: "tx-older" }),
+  makeOccurrence({ id: "occ-paid", status: "paid", dueAt: new Date("2026-08-13T01:00:00Z"), paidAt: now, linkedTransactionId: "tx-paid" }),
+];
+
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
+  jest.useFakeTimers({ now });
   act(() => {
     resetStore();
     seedStore({ activeSpaceId: SPACE_ID });
@@ -177,10 +189,18 @@ beforeEach(() => {
   mockNavigation.navigate.mockReset();
 });
 
-const renderScreen = async () => {
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const renderScreen = async (canCreate = true) => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<BillsListV2 />, queryClient));
+    tree = renderer.create(withQueryClient(
+      <ThemeProvider><BillsListV2 canCreate={canCreate} /></ThemeProvider>,
+      queryClient
+    ));
   });
   return tree;
 };
@@ -196,8 +216,19 @@ const settle = async () => {
 
 const groupHeadingTexts = (tree: renderer.ReactTestRenderer): React.ReactNode[] =>
   tree.root
-    .findAllByType(Typography.H6.SemiBold)
+    .findAllByType(Typography.TitleSmall)
+    .filter((instance) => instance.props.accessibilityRole === "header")
     .map((instance: ReactTestInstance) => instance.props.children);
+
+const cardIds = (tree: renderer.ReactTestRenderer) =>
+  tree.root.findAllByType(BillCard).map(({ props }) => props.occurrence.id);
+const findText = (tree: renderer.ReactTestRenderer, value: string) =>
+  tree.root.findAllByType(Text).find(({ props }) => props.children === value);
+const findButton = (tree: renderer.ReactTestRenderer, label: string) =>
+  tree.root.find(({ props }) => props.accessibilityRole === "button"
+    && props.accessibilityLabel === label && typeof props.onPress === "function");
+const select = (tree: renderer.ReactTestRenderer, label: string) =>
+  act(() => findButton(tree, label).props.onPress());
 
 describe("BillsListV2 — estados de carga", () => {
   it("muestra skeleton mientras cargan espacio, cuentas, categorías, bills y ocurrencias", async () => {
@@ -218,6 +249,7 @@ describe("BillsListV2 — estados de carga", () => {
   });
 
   it('sin obligaciones muestra "No tienes pagos programados."', async () => {
+    mockedListBills.mockResolvedValue([]);
     const tree = await renderScreen();
     await settle();
 
@@ -229,40 +261,58 @@ describe("BillsListV2 — estados de carga", () => {
 });
 
 describe("BillsListV2 — agrupación", () => {
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it("agrupa por Vencidas/Próximas/Futuras/Pagadas/Omitidas usando la zona horaria del espacio", async () => {
-    const now = new Date("2026-08-14T12:00:00Z");
-    jest.useFakeTimers().setSystemTime(now);
-
+  it("muestra la pendiente más antigua por Bill, en Vencidas, Para hoy y Próximas según la zona del espacio", async () => {
+    mockedListBills.mockResolvedValue([
+      makeBill({ recurrence: { frequency: "monthly", interval: 2, startsAt: now } }),
+      makeBill({ id: "bill-2" }),
+      makeBill({ id: "bill-3" }),
+    ]);
     mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ id: "occ-overdue-later", dueAt: new Date("2026-08-12T12:00:00Z") }),
+      makeOccurrence({ id: "occ-future-copy", dueAt: new Date("2026-09-01T12:00:00Z") }),
+      makeOccurrence({ id: "occ-due", billId: "bill-2", dueAt: new Date("2026-08-14T12:00:00Z") }),
+      makeOccurrence({ id: "occ-scheduled", billId: "bill-3", dueAt: new Date("2026-09-01T12:00:00Z") }),
       makeOccurrence({ id: "occ-overdue", dueAt: new Date("2026-08-10T12:00:00Z") }),
-      makeOccurrence({ id: "occ-due", dueAt: now }),
-      makeOccurrence({ id: "occ-scheduled", dueAt: new Date("2026-09-01T12:00:00Z") }),
-      makeOccurrence({ id: "occ-paid", status: "paid", paidAt: now }),
+      ...paidSameMinute,
       makeOccurrence({ id: "occ-skipped", status: "skipped" }),
+      makeOccurrence({ id: "occ-skipped-older", status: "skipped", dueAt: new Date("2026-04-20T17:00:00Z") }),
     ]);
 
     const tree = await renderScreen();
     await settle();
 
-    const texts = groupHeadingTexts(tree);
-    expect(texts).toContain("Vencidas (1)");
-    expect(texts).toContain("Próximas (1)");
-    expect(texts).toContain("Futuras (1)");
-    expect(texts).toContain("Pagadas (1)");
-    expect(texts).toContain("Omitidas (1)");
+    expect(findButton(tree, "✓ Pendientes").props.accessibilityState.selected).toBe(true);
+    expect(findButton(tree, "✓ Todas").props.accessibilityState.selected).toBe(true);
+    expect(groupHeadingTexts(tree)).toEqual(["Vencidas", "Para hoy", "Próximas"]);
+    expect(cardIds(tree)).toEqual(["occ-overdue", "occ-due", "occ-scheduled"]);
+    expect(findText(tree, "Pendientes: 3 pagos")).toBeDefined();
+    expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
+    expect(findText(tree, "Vence hoy")).toBeDefined();
+    expect(findText(tree, "Cada 2 meses")).toBeDefined();
+    expect(findText(tree, "Sin repetición")).toBeDefined();
 
-    const cards = tree.root.findAllByType(BillCard);
-    expect(cards).toHaveLength(5);
+    select(tree, "Mensual");
+    expect(findButton(tree, "✓ Mensual").props.accessibilityState.selected).toBe(true);
+    expect(cardIds(tree)).toEqual(["occ-overdue"]);
+    expect(findText(tree, "Pendientes: 1 pago")).toBeDefined();
+    select(tree, "Historial");
+    expect(findButton(tree, "✓ Historial").props.accessibilityState.selected).toBe(true);
+    expect(findButton(tree, "✓ Mensual").props.accessibilityState.selected).toBe(true);
+    expect(groupHeadingTexts(tree)).toEqual(["Pagadas", "Omitidas"]);
+    expect(cardIds(tree)).toEqual(["occ-paid-older", "occ-paid", "occ-skipped-older", "occ-skipped"]);
+    expect(findText(tree, "Historial: 4 pagos")).toBeDefined();
+    expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title)).not.toContain("Marcar pagado");
+
+    select(tree, "Semanal");
+    expect(tree.root.findByType(EmptyState).props.title).toBe("No hay resultados para esta repetición.");
+    expect(findText(tree, "Historial: 0 pagos")).toBeDefined();
+    select(tree, "Todas");
+    expect(cardIds(tree)).toHaveLength(4);
 
     act(() => tree.unmount());
   });
 
   it("no renderiza un encabezado de grupo sin ocurrencias", async () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-08-14T12:00:00Z"));
     mockedListBillOccurrences.mockResolvedValue([
       makeOccurrence({ id: "occ-scheduled", dueAt: new Date("2026-09-01T12:00:00Z") }),
     ]);
@@ -271,8 +321,7 @@ describe("BillsListV2 — agrupación", () => {
     await settle();
 
     const texts = groupHeadingTexts(tree);
-    expect(texts).toContain("Futuras (1)");
-    expect(texts).not.toContain("Vencidas (0)");
+    expect(texts).toEqual(["Próximas"]);
     expect(tree.root.findAllByType(BillCard)).toHaveLength(1);
 
     act(() => tree.unmount());
@@ -291,19 +340,81 @@ describe("BillsListV2 — agrupación", () => {
 
     act(() => tree.unmount());
   });
-});
 
-describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
-  it('"Agregar obligación" navega a CreateBillV2 sin parámetros (modo creación)', async () => {
+  it("si solo hay historial, distingue que no quedan pendientes y mantiene el historial accesible", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ status: "paid", paidAt: now })]);
     const tree = await renderScreen();
     await settle();
 
-    const cta = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Agregar obligación")!;
-    act(() => cta.props.onPress());
+    expect(tree.root.findByType(EmptyState).props.title).toBe("No tienes pagos pendientes.");
+    expect(findText(tree, "Pendientes: 0 pagos")).toBeDefined();
+    select(tree, "Historial");
+    expect(cardIds(tree)).toEqual(["occ-1"]);
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
+  it('"Crear pago programado" abre CreateBillV2 sin parámetros', async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findByType(PlanSectionIntro).props.description).toBeTruthy();
+    expect(tree.root.findByType(PlanAddButton).findAllByProps({ accessibilityLabel: "Crear pago programado" }).length).toBeGreaterThan(0);
+    act(() => tree.root.findByType(PlanAddButton).props.onPress());
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", undefined);
+    act(() => tree.unmount());
+  });
+
+  it("mantiene la descripción sin CTA cuando no se permite crear", async () => {
+    const tree = await renderScreen(false);
+    await settle();
+
+    expect(tree.root.findByType(PlanSectionIntro).props.description).toBeTruthy();
+    expect(tree.root.findAllByType(PlanAddButton)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("el viewer puede abrir el detalle de pagos en Pendientes e Historial, sin marcar ni deshacer", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence(), ...paidSameMinute]);
+    const tree = await renderScreen(false);
+    await settle();
+
+    for (const tab of ["Pendientes", "Historial"]) {
+      if (tab === "Historial") select(tree, tab);
+      const card = tree.root.findAllByType(BillCard)[0];
+      expect(card).toBeDefined();
+      expect(card.props.onMarkPaid).toBeUndefined();
+      expect(card.props.onUndo).toBeUndefined();
+      expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+      act(() => card.props.onPress());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateBillV2", expect.objectContaining({
+        occurrence: expect.objectContaining({ id: card.props.occurrence.id }),
+      }));
+    }
+    expect(mockedPayBillOccurrence).not.toHaveBeenCalled();
+    expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it.each(["viewer", "otro espacio"] as const)("no deshace un pago con una confirmación retenida tras pasar a %s", async (change) => {
+    mockedListBillOccurrences.mockResolvedValue(paidSameMinute);
+    const tree = await renderScreen();
+    await settle();
+    select(tree, "Historial");
+    act(() => tree.root.findAllByType(BillCard)[0].props.onUndo());
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
+    const confirm = tree.root.findByType(ConfirmDialog).props.onConfirm;
+
+    await act(async () => {
+      if (change === "viewer") queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: testSpace, role: "viewer" }]);
+      else seedStore({ activeSpaceId: "space-2" });
+    });
+    await settle();
+    expect(tree.root.findAllByType(ConfirmDialog).some(({ props }) => props.visible)).toBe(false);
+    act(() => confirm());
+    expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
@@ -349,6 +460,33 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
     act(() => tree.unmount());
   });
 
+  it("paga solo el vencimiento mostrado y avanza al siguiente al invalidarse y recargarse las ocurrencias", async () => {
+    const oldest = makeOccurrence({ id: "oldest", dueAt: new Date("2026-08-08T12:00:00Z") });
+    const next = makeOccurrence({ id: "next", dueAt: new Date("2026-08-10T12:00:00Z") });
+    const future = makeOccurrence({ id: "future" });
+    mockedListBillOccurrences.mockResolvedValue([future, next, oldest]);
+    mockedPayBillOccurrence.mockImplementation(async () => {
+      mockedListBillOccurrences.mockResolvedValue([future, next, { ...oldest, status: "paid", paidAt: now }]);
+      return { occurrenceId: oldest.id, transactionId: "tx-1" };
+    });
+    const tree = await renderScreen();
+    await settle();
+
+    expect(cardIds(tree)).toEqual(["oldest"]);
+    expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
+    await act(async () => {
+      findButton(tree, "Marcar pagado").props.onPress();
+    });
+    await settle();
+
+    expect(mockedPayBillOccurrence).toHaveBeenCalledTimes(1);
+    expect(mockedPayBillOccurrence).toHaveBeenCalledWith(SPACE_ID, "u1", { occurrenceId: oldest.id });
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+    expect(cardIds(tree)).toEqual(["next"]);
+    expect(findText(tree, "2 cuotas vencidas")).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
   it('un fallo al marcar pagado muestra una alerta y conserva la obligación como programada', async () => {
     mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
     mockedPayBillOccurrence.mockRejectedValue(new Error("boom"));
@@ -380,6 +518,7 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
 
     const tree = await renderScreen();
     await settle();
+    select(tree, "Historial");
 
     const undoButton = tree.root
       .findAllByType(AppButton)
@@ -395,34 +534,69 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
     act(() => tree.unmount());
   });
 
-  it("confirmar el diálogo ejecuta el batch de deshacer pago y lo cierra", async () => {
-    mockedListBillOccurrences.mockResolvedValue([
-      makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
-    ]);
-    mockedUndoBillOccurrencePayment.mockResolvedValue({
-      occurrenceId: "occ-1",
-      transactionId: "tx-1",
+  it("distingue cuotas pagadas el mismo minuto y confirma deshacer solo la segunda", async () => {
+    const [first, second] = paidSameMinute;
+    const bill = makeBill({ recurrence: { frequency: "monthly", interval: 1, startsAt: first.dueAt } });
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue(paidSameMinute);
+    mockedUndoBillOccurrencePayment.mockImplementation(async () => {
+      mockedListBillOccurrences.mockResolvedValue([
+        first,
+        { ...second, status: "scheduled", paidAt: null, linkedTransactionId: null },
+      ]);
+      return { occurrenceId: second.id, transactionId: second.linkedTransactionId };
     });
 
     const tree = await renderScreen();
     await settle();
+    select(tree, "Historial");
+    expect(cardIds(tree)).toEqual([first.id, second.id]);
 
-    const undoButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Deshacer pago")!;
-    act(() => undoButton.props.onPress());
+    const reviewButtons = tree.root.findAllByType(BillCard).map((card) =>
+      card.find(({ props }) => props.accessibilityRole === "button"
+        && props.accessibilityHint === "Revisa este pago programado" && typeof props.onPress === "function")
+    );
+    const reviewDates = reviewButtons.map((review) => {
+      const texts = review.findAllByType(Text).map(({ props }) => props.children);
+      return {
+        paid: texts.find((text) => typeof text === "string" && text.startsWith("Pagado el")),
+        due: texts.find((text) => typeof text === "string" && text.startsWith("Vencimiento original:")),
+      };
+    });
+    expect(reviewDates).toEqual([
+      { paid: expect.stringMatching(/^Pagado el 14 de ago de 2026, 08:00/), due: expect.stringMatching(/^Vencimiento original: 20 de may de 2026, 08:00/) },
+      { paid: reviewDates[0].paid, due: expect.stringMatching(/^Vencimiento original: 12 de ago de 2026, 08:00/) },
+    ]);
+
+    act(() => reviewButtons[1].props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", {
+      bill: serializeBill(bill),
+      occurrence: serializeBillOccurrence(second),
+    });
+
+    const undoLabel = (due: string) => `Deshacer pago de ${bill.name}. ${due}`;
+    expect(findButton(tree, undoLabel(reviewDates[0].due))).toBeDefined();
+    select(tree, undoLabel(reviewDates[1].due));
 
     const dialog = tree.root.findByType(ConfirmDialog);
+    expect(dialog.props.visible).toBe(true);
+    expect(dialog.props.message).toContain(`"${bill.name}" por ${formatMoney(second.amountMinor, bill.currency)}`);
+    expect(dialog.props.message).toContain(reviewDates[1].due);
+    expect(dialog.props.message).not.toContain(reviewDates[0].due);
+    expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
     await act(async () => {
       dialog.props.onConfirm();
       await Promise.resolve();
     });
     await settle();
 
-    expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledWith("space-1", "u1", {
-      occurrenceId: "occ-1",
+    expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledTimes(1);
+    expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledWith(SPACE_ID, "u1", {
+      occurrenceId: second.id,
     });
     expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    expect(cardIds(tree)).toEqual([first.id]);
+    expect(findText(tree, reviewDates[0].due)).toBeDefined();
 
     act(() => tree.unmount());
   });
@@ -434,6 +608,7 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
 
     const tree = await renderScreen();
     await settle();
+    select(tree, "Historial");
 
     const undoButton = tree.root
       .findAllByType(AppButton)
@@ -458,6 +633,7 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
 
     const tree = await renderScreen();
     await settle();
+    select(tree, "Historial");
 
     const undoButton = tree.root
       .findAllByType(AppButton)
@@ -482,15 +658,16 @@ describe("BillsListV2 — Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () =>
 });
 
 describe("BillsListV2 — layout responsivo", () => {
-  it('el encabezado ("Obligaciones" + "Agregar obligación") permite wrap para no recortarse a 360dp o con texto ampliado (S-06.5, riesgo 3)', async () => {
+  it("las filas de vista y filtros permiten wrap y conservan la selección anunciada", async () => {
     const tree = await renderScreen();
     await settle();
 
-    const header = tree.root.findAllByType(FlexBox)[0];
-    const flatStyle = Array.isArray(header.props.style)
-      ? Object.assign({}, ...header.props.style)
-      : header.props.style;
-    expect(flatStyle.flexWrap).toBe("wrap");
+    const wrappingRows = tree.root.findAllByType(View).filter((view) => (
+      StyleSheet.flatten(view.props.style)?.flexWrap === "wrap"
+      && view.findAllByType(FilterChip).length > 0
+    ));
+    expect(wrappingRows.map((row) => row.findAllByType(FilterChip).length)).toEqual([2, 5]);
+    expect(findButton(tree, "✓ Todas").props.accessibilityState.selected).toBe(true);
 
     act(() => tree.unmount());
   });

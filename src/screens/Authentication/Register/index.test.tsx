@@ -9,12 +9,16 @@ import { Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
+import { TextField } from "@/src/components/TextField";
 import Register from "./index";
+import { withAuthSafeArea } from "../authTestScreen";
+
+jest.mock("../../../../assets/images/google_icon.svg", () => () => null);
 
 const mockNavigate = jest.fn();
 const mockReset = jest.fn();
 jest.mock("@react-navigation/native", () => ({
+  usePreventRemove: jest.fn(),
   useNavigation: () => ({ navigate: mockNavigate, reset: mockReset }),
 }));
 
@@ -36,7 +40,7 @@ beforeEach(() => {
 
 const fillForm = (tree: ReturnType<typeof renderer.create>) => {
   const [username, email, password, confirmPassword] =
-    tree.root.findAllByType(AppTextInput);
+    tree.root.findAllByType(TextField);
   act(() => {
     username.props.onChangeText("Juan");
     email.props.onChangeText("a@a.com");
@@ -49,7 +53,7 @@ describe("Register", () => {
   it("no muestra botón de Apple (sigue sin implementar)", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Register />);
+      tree = renderer.create(withAuthSafeArea(<Register />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -57,20 +61,18 @@ describe("Register", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra el botón de Google y llama a handleGoogleLogin al presionarlo", () => {
+  it("muestra el botón de Google y llama a handleGoogleLogin al presionarlo", async () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Register />);
+      tree = renderer.create(withAuthSafeArea(<Register />));
     });
 
     const googleButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Continuar con Google")!;
+      .findAllByProps({ accessibilityLabel: "Continuar con Google" })
+      .find((button) => typeof button.props.onPress === "function")!;
     expect(googleButton).toBeTruthy();
 
-    act(() => {
-      googleButton.props.onPress();
-    });
+    await act(async () => { await googleButton.props.onPress(); });
     expect(mockHandleGoogleLogin).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
@@ -78,11 +80,11 @@ describe("Register", () => {
   it("muestra los requisitos de contraseña antes del submit", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Register />);
+      tree = renderer.create(withAuthSafeArea(<Register />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Debe tener al menos 6 caracteres");
+    expect(texts).toContain("Al menos 6 caracteres. Puedes pegar una contraseña de tu gestor.");
     act(() => tree.unmount());
   });
 
@@ -92,20 +94,20 @@ describe("Register", () => {
     );
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Register />);
+      tree = renderer.create(withAuthSafeArea(<Register />));
     });
     fillForm(tree);
 
     const registerButton = tree.root
       .findAllByType(AppButton)
-      .find((b) => b.props.title === "Registrarse")!;
+      .find((b) => b.props.title === "Crear cuenta")!;
 
     await act(async () => {
       registerButton.props.onPress();
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Sin conexión. Verifica tu internet e inténtalo de nuevo");
+    expect(texts).toContain("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 });

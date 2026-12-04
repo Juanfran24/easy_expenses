@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
+import { FirebaseError } from "firebase/app";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
   getSpace,
+  getSpaceRefFromServer,
   listUserSpaceRefs,
 } from "../../../data/firebase/repositories/spacesRepository";
 import { Space, SpaceRole } from "../../../models/Space";
@@ -16,11 +18,23 @@ export interface UserSpace {
 // Un índice obsoleto de Firestore no debe reabrir un Hogar que el servidor
 // acaba de confirmar que el usuario abandonó.
 const departedHouseholds = new WeakMap<User, Set<string>>();
+const confirmedRoles = new WeakMap<User, Map<string, SpaceRole>>();
 
 export function rememberHouseholdExit(user: User, spaceId: string) {
   const departed = departedHouseholds.get(user) ?? new Set<string>();
   departed.add(spaceId);
   departedHouseholds.set(user, departed);
+  confirmedRoles.get(user)?.delete(spaceId);
+}
+
+export function rememberHouseholdRejoin(user: User, spaceId: string) {
+  departedHouseholds.get(user)?.delete(spaceId);
+}
+
+export function rememberHouseholdRole(user: User, spaceId: string, role: SpaceRole) {
+  const roles = confirmedRoles.get(user) ?? new Map<string, SpaceRole>();
+  roles.set(spaceId, role);
+  confirmedRoles.set(user, roles);
 }
 
 export const listUserSpaces = async (
@@ -29,12 +43,18 @@ export const listUserSpaces = async (
   excludedSpaces?: ReadonlySet<string>
 ): Promise<UserSpace[]> => {
   const refs = await (source ? listUserSpaceRefs(uid, source) : listUserSpaceRefs(uid));
-  return Promise.all(
-    refs.filter((ref) => !excludedSpaces?.has(ref.spaceId)).map(async (ref) => ({
-      role: ref.role,
-      space: await (source ? getSpace(ref.spaceId, source) : getSpace(ref.spaceId)),
-    }))
+  const resolved = await Promise.all(
+    refs.filter((ref) => !excludedSpaces?.has(ref.spaceId)).map(async ({ role, spaceId }) => {
+      try {
+        return { role, space: await (source ? getSpace(spaceId, source) : getSpace(spaceId)) };
+      } catch (error) {
+        if (error instanceof FirebaseError && error.code === "permission-denied"
+            && await getSpaceRefFromServer(uid, spaceId) === null) return null;
+        throw error;
+      }
+    })
   );
+  return resolved.filter((entry): entry is UserSpace => entry !== null);
 };
 
 // Lista los espacios del usuario resolviendo el índice denormalizado
@@ -47,7 +67,13 @@ export const useUserSpaces = () => {
 
   return useQuery({
     queryKey: queryKeys.spaces(uid ?? "anonymous"),
-    queryFn: () => listUserSpaces(uid as string, undefined, user ? departedHouseholds.get(user) : undefined),
+    queryFn: async () => {
+      const entries = await listUserSpaces(uid as string, undefined, user ? departedHouseholds.get(user) : undefined);
+      const departed = user && departedHouseholds.get(user);
+      const roles = user && confirmedRoles.get(user);
+      return entries.filter(({ space }) => !departed?.has(space.id))
+        .map(({ role, space }) => ({ space, role: roles?.get(space.id) ?? role }));
+    },
     enabled: !!uid,
   });
 };

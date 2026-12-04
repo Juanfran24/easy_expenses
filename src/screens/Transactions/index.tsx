@@ -15,7 +15,10 @@ import { AppComboBox } from "@/src/components/Inputs/AppComboBox";
 import SpeedFabView from "@/src/components/FABButtom";
 import { deleteTransaction } from "@/src/services/transactions";
 import Typography from "@/src/components/Typography";
-import { Navigation, getCategoryTransaction } from "@/src/utils";
+import { getCategoryTransaction } from "@/src/utils";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { LegacyTransactionRoutes } from "./CreateAndEdit";
 import { AppButton } from "@/src/components/AppButton";
 import EmptyState from "@/src/components/EmptyState";
 import ErrorState from "@/src/components/ErrorState";
@@ -42,7 +45,7 @@ const SORT_OPTIONS = [
 ];
 
 const Transactions = () => {
-  const navigation = Navigation();
+  const navigation = useNavigation<NativeStackNavigationProp<LegacyTransactionRoutes>>();
   const [selectedTabId, setSelectedTabId] = useState<string>("income");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedPaymentType, setSelectedPaymentType] = useState<string>("all");

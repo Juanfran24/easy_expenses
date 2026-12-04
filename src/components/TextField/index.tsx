@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useKeyboardField } from "@/src/components/KeyboardForm";
 import {
   ActivityIndicator,
   KeyboardTypeOptions,
@@ -42,6 +43,7 @@ export interface TextFieldProps {
   onBlur?: () => void;
   autoCapitalize?: TextInputProps["autoCapitalize"];
   autoComplete?: TextInputProps["autoComplete"];
+  autoCorrect?: TextInputProps["autoCorrect"];
   testID?: string;
   appearance?: "default" | "prominent";
 }
@@ -86,11 +88,13 @@ export const TextField = ({
   onBlur,
   autoCapitalize,
   autoComplete,
+  autoCorrect,
   testID,
   appearance = "default",
 }: TextFieldProps) => {
   const [isFocused, setIsFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const keyboardField = useKeyboardField();
   const isInert = disabled || readOnly || loading;
   const hasError = error || Boolean(errorText);
   const tone = resolveFieldTone({ error: hasError, focused: isFocused, disabled });
@@ -98,6 +102,7 @@ export const TextField = ({
 
   const handleFocus = () => {
     setIsFocused(true);
+    keyboardField.onFocus();
     onFocus?.();
   };
   const handleBlur = () => {
@@ -108,7 +113,7 @@ export const TextField = ({
   const helperMessage = hasError ? errorText : helperText;
 
   return (
-    <View>
+    <View ref={keyboardField.fieldRef} collapsable={false}>
       <Typography.LabelMedium styles={[{ color: tone.label, marginBottom: spacing[8] }, prominent && styles.prominentLabel]}>
         {label}
       </Typography.LabelMedium>
@@ -126,6 +131,7 @@ export const TextField = ({
           </Typography.BodyLarge>
         ) : null}
         <TextInput
+          ref={keyboardField.inputRef}
           testID={testID}
           value={value}
           onChangeText={onChangeText}
@@ -142,6 +148,7 @@ export const TextField = ({
           numberOfLines={numberOfLines}
           autoCapitalize={autoCapitalize ?? (type === "email" ? "none" : "sentences")}
           autoComplete={autoComplete}
+          autoCorrect={autoCorrect}
           accessibilityLabel={label}
           accessibilityHint={helperMessage}
           accessibilityState={{ disabled }}

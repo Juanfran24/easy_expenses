@@ -34,30 +34,36 @@ interface AppTopBarProps {
 // (mismo error ya documentado para el tab bar en navigation/bottomTab).
 export const AppTopBar = ({ title, onBack, activeSpaceSlot, actions = [] }: AppTopBarProps) => {
   return (
-    <FlexBox style={styles.row}>
-      <FlexBox style={styles.leading}>
-        {onBack ? (
-          <IconButton name="arrow-back" onPress={onBack} accessibilityLabel="Volver" />
-        ) : null}
-        <View style={onBack ? undefined : styles.noBackPadding}>
-          <Typography.TitleMedium numberOfLines={1}>{title}</Typography.TitleMedium>
-          {activeSpaceSlot}
-        </View>
-      </FlexBox>
-      {actions.length > 0 ? (
-        <FlexBox style={styles.actions}>
-          {actions.map((action) => (
-            <IconButton
-              key={action.accessibilityLabel}
-              name={action.icon}
-              onPress={action.onPress}
-              accessibilityLabel={action.accessibilityLabel}
-              accessibilityHint={action.accessibilityHint}
-            />
-          ))}
+    <View>
+      <FlexBox style={styles.row}>
+        <FlexBox style={styles.leading}>
+          {onBack ? (
+            <IconButton name="arrow-back" onPress={onBack} accessibilityLabel="Volver" />
+          ) : null}
+          <Typography.TitleMedium
+            accessibilityRole="header"
+            numberOfLines={1}
+            styles={[styles.title, !onBack && styles.noBackPadding]}
+          >
+            {title}
+          </Typography.TitleMedium>
         </FlexBox>
-      ) : null}
-    </FlexBox>
+        {actions.length > 0 ? (
+          <FlexBox style={styles.actions}>
+            {actions.map((action) => (
+              <IconButton
+                key={action.accessibilityLabel}
+                name={action.icon}
+                onPress={action.onPress}
+                accessibilityLabel={action.accessibilityLabel}
+                accessibilityHint={action.accessibilityHint}
+              />
+            ))}
+          </FlexBox>
+        ) : null}
+      </FlexBox>
+      {activeSpaceSlot ? <View style={styles.spaceRow}>{activeSpaceSlot}</View> : null}
+    </View>
   );
 };
 
@@ -74,9 +80,11 @@ const styles = StyleSheet.create({
   leading: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 1,
+    flex: 1,
     gap: spacing[8],
   },
+  title: { flexShrink: 1 },
+  spaceRow: { alignSelf: "stretch" },
   noBackPadding: {
     paddingLeft: spacing[16],
   },

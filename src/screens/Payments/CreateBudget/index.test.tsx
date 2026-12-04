@@ -18,6 +18,8 @@ import { createNavigationMock } from "@/src/test/navigationMock";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import CreateBudget from "./index";
+import type { RootStackParamList } from "@/src/navigation";
+import { useStore } from "@/src/store";
 
 const mockNavigation = createNavigationMock();
 jest.mock("@/src/utils", () => ({
@@ -27,9 +29,10 @@ jest.mock("@/src/utils", () => ({
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({ user: { uid: "u1" } }),
 }));
-let mockRouteParams: { budget?: ReturnType<typeof serializeBudget> } | undefined;
+let mockRouteParams: RootStackParamList["CreateBudget"];
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
+  usePreventRemove: jest.fn(),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 jest.mock("@/src/data/firebase/repositories/budgetsRepository", () => ({
@@ -138,7 +141,67 @@ const field = (tree: renderer.ReactTestRenderer, label: string) =>
 const submit = (tree: renderer.ReactTestRenderer, title: string) =>
   tree.root.findAllByType(AppButton).find((candidate) => candidate.props.title === title)!;
 
-describe("CreateBudget — creación", () => {
+const openPreferences = (tree: renderer.ReactTestRenderer) => {
+  const control = tree.root.find((node) => node.props.accessibilityLabel === "Preferencias" && typeof node.props.onPress === "function");
+  if (!control.props.accessibilityState.expanded) act(() => control.props.onPress());
+};
+
+describe("CreateBudget - creación", () => {
+  it.each([["space-1", "2026-07"], ["space-2", "2026-08"]])("el periodo inicial solo se hereda en el espacio de origen (%s) y sigue editable", async (spaceId, expected) => {
+    act(() => seedStore({ periodKey: "2026-08" }));
+    mockRouteParams = { initialMonth: { spaceId, periodKey: "2026-07" } };
+    const tree = await renderScreen();
+    expect(field(tree, "Periodo").props.value).toBe(expected);
+    act(() => field(tree, "Periodo").props.onChange("2026-06"));
+    expect(field(tree, "Periodo").props.value).toBe("2026-06");
+    expect(useStore.getState().periodKey).toBe("2026-08");
+    act(() => tree.unmount());
+  });
+  it("no muestra ni guarda el borrador de A al pasar a B; reentrar en B abre el alta nueva", async () => {
+    const otherSpace = { ...space, id: "space-2" };
+    mockedListUserSpaceRefs.mockResolvedValue([
+      { spaceId: space.id, role: "owner" }, { spaceId: otherSpace.id, role: "editor" },
+    ]);
+    mockedGetSpace.mockImplementation(async (spaceId) => spaceId === otherSpace.id ? otherSpace : space);
+    mockRouteParams = { budget: serializeBudget(editingBudget) };
+    const tree = await renderScreen();
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(90_000));
+    const save = submit(tree, "Guardar cambios").props.onPress;
+
+    act(() => seedStore({ activeSpaceId: otherSpace.id }));
+    expect(tree.root.findAllByType(AmountField)).toHaveLength(0);
+    await act(async () => save());
+    expect(mockedUpdateBudget).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+
+    mockRouteParams = undefined;
+    const reopened = await renderScreen();
+    expect(reopened.root.findByType(AmountField).props.amountMinor).toBeNull();
+    expect(submit(reopened, "Crear presupuesto")).toBeDefined();
+    act(() => reopened.unmount());
+  });
+
+  it("no expone campos ni acciones de alta si el espacio es de solo lectura", async () => {
+    mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: "space-1", role: "viewer" }]);
+    const tree = await renderScreen();
+    expect(tree.root.findAllByType(AmountField)).toHaveLength(0);
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+    expect(mockedCreateBudget).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("permite crear una categoría de gasto desde el selector sin perder el límite", async () => {
+    const tree = await renderScreen();
+    act(() => {
+      field(tree, "Alcance").props.onChange("category");
+      tree.root.findByType(AmountField).props.onChangeAmount(50_000);
+    });
+    act(() => field(tree, "Categoría").props.footerAction.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateCategory", { spaceId: "space-1", type: "expense", lockType: true });
+    expect(tree.root.findByType(AmountField).props.amountMinor).toBe(50_000);
+    act(() => tree.unmount());
+  });
+
   it("precarga el periodo compartido cuando se crea desde otro mes", async () => {
     act(() => seedStore({ periodKey: "2026-07" }));
 
@@ -153,6 +216,7 @@ describe("CreateBudget — creación", () => {
     const tree = await renderScreen();
 
     act(() => field(tree, "Alcance").props.onChange("category"));
+    openPreferences(tree);
     act(() => {
       field(tree, "Categoría").props.onChange("cat-1");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
@@ -238,6 +302,7 @@ describe("CreateBudget — edición", () => {
   it("actualiza únicamente límite y repetición mensual", async () => {
     mockedUpdateBudget.mockResolvedValue({ id: editingBudget.id });
     const tree = await renderScreen();
+    openPreferences(tree);
     act(() => {
       tree.root.findByType(AmountField).props.onChangeAmount(90_000);
       tree.root.findByType(Switch).props.onValueChange(true);

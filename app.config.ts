@@ -48,9 +48,9 @@ export default {
       [
         "expo-splash-screen",
         {
-          image: "./assets/images/splash-icon.png",
-          imageWidth: 200,
-          backgroundColor: "#18181B",
+          image: "./assets/images/splash-mark.png",
+          imageWidth: 144,
+          backgroundColor: "#0E3B2E",
         },
       ],
     ],

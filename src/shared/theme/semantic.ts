@@ -1,4 +1,15 @@
-import { palette } from "./tokens";
+import { midnightEmerald, palette } from "./tokens";
+
+export const immersiveGradient = [
+  midnightEmerald.elevated,
+  midnightEmerald.surface,
+  midnightEmerald.canvas,
+] as const;
+
+export const immersiveChrome = {
+  surface: `${midnightEmerald.text}1A`,
+  border: `${midnightEmerald.text}29`,
+} as const;
 
 export type ThemeMode = "dark" | "light";
 
@@ -48,24 +59,24 @@ export interface SemanticTheme {
 export const darkTheme: SemanticTheme = {
   mode: "dark",
   colors: {
-    surfaceBase: palette.slate950,
-    surfaceCard: palette.slate900,
-    surfaceElevated: palette.slate850,
-    surfaceSubtle: palette.slate800,
+    surfaceBase: midnightEmerald.canvas,
+    surfaceCard: midnightEmerald.surface,
+    surfaceElevated: midnightEmerald.elevated,
+    surfaceSubtle: midnightEmerald.surface,
 
-    borderSubtle: palette.slate800,
-    borderDefault: palette.slate700,
-    borderFocus: palette.cyan500,
+    borderSubtle: midnightEmerald.elevated,
+    borderDefault: midnightEmerald.border,
+    borderFocus: midnightEmerald.accent,
 
-    textPrimary: palette.white,
-    textSecondary: palette.slate300,
-    textMuted: palette.slate400,
-    textInverse: palette.slate950,
+    textPrimary: midnightEmerald.text,
+    textSecondary: midnightEmerald.text,
+    textMuted: `${midnightEmerald.text}CC`,
+    textInverse: midnightEmerald.canvas,
 
-    brandPrimary: palette.mint300,
-    brandHover: palette.mint400,
-    brandSubtle: palette.forest950,
-    brandText: palette.mint300,
+    brandPrimary: midnightEmerald.accent,
+    brandHover: midnightEmerald.text,
+    brandSubtle: midnightEmerald.surface,
+    brandText: midnightEmerald.text,
 
     income: palette.emerald500,
     incomeSubtle: palette.emerald950,
@@ -76,7 +87,7 @@ export const darkTheme: SemanticTheme = {
     transfer: palette.blue500,
     transferSubtle: palette.blue950,
 
-    overlay: "rgba(9, 13, 22, 0.8)",
+    overlay: `${midnightEmerald.canvas}CC`,
     success: palette.emerald500,
     danger: palette.rose500,
   },

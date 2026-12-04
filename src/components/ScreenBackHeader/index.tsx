@@ -1,0 +1,40 @@
+import React from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { spacing } from "@/src/shared/theme/spacing";
+import Typography from "../Typography";
+
+export function ScreenBackHeader({ title, onBack, backLabel = "Volver", compact }: {
+  title: string;
+  onBack: () => void;
+  backLabel?: string;
+  compact?: boolean;
+}) {
+  return (
+    <View style={[styles.header, compact && styles.compact]}>
+      <Pressable
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel={backLabel}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+      >
+        <Feather name="arrow-left" size={22} color={darkTheme.colors.textPrimary} importantForAccessibility="no" />
+      </Pressable>
+      <Typography.TitleMedium accessibilityRole="header" styles={styles.title}>
+        {title}
+      </Typography.TitleMedium>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "center", gap: spacing[16], paddingTop: spacing[16], paddingBottom: spacing[8] },
+  compact: { paddingTop: 0 },
+  back: {
+    width: spacing[48], height: spacing[48], borderRadius: spacing[24],
+    alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface,
+  },
+  title: { flexShrink: 1 },
+  pressed: { opacity: 0.65 },
+});

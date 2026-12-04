@@ -1,5 +1,5 @@
 import React from "react";
-import { ActivityIndicator, GestureResponderEvent, Pressable, StyleSheet } from "react-native";
+import { ActivityIndicator, GestureResponderEvent, Pressable, StyleSheet, type AccessibilityState } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
@@ -22,6 +22,7 @@ interface AppButtonProps {
   textAndIconColor?: string;
   nameIcon?: string;
   accessibilityLabel?: string;
+  accessibilityState?: Pick<AccessibilityState, "expanded" | "selected">;
 }
 
 // Colores por variante y estado `pressed` (anexo §6.3: default/pressed son
@@ -32,11 +33,11 @@ interface AppButtonProps {
 // solo la que S-06.5 parcheó), el bug real que tenía la versión anterior:
 // animaba el fondo de "contained" hacia transparent mientras el texto se
 // quedaba fijo en el mismo tono oscuro, invisible durante todo el press.
-function resolveColors(variant: AppButtonVariant, pressed: boolean) {
+function resolveColors(variant: Exclude<AppButtonVariant, "text">, pressed: boolean) {
   switch (variant) {
     case "primary":
       return pressed
-        ? { background: "transparent", border: color.brand, text: color.brand }
+        ? { background: "transparent", border: color.brand, text: color.textPrimary }
         : { background: color.brand, border: color.brand, text: color.onBrand };
     case "destructive":
       return pressed
@@ -45,10 +46,7 @@ function resolveColors(variant: AppButtonVariant, pressed: boolean) {
     case "secondary":
       return pressed
         ? { background: color.brand, border: color.brand, text: color.onBrand }
-        : { background: "transparent", border: color.brand, text: color.brand };
-    case "text":
-    default:
-      return { background: "transparent", border: "transparent", text: color.brand };
+        : { background: "transparent", border: color.brand, text: color.textPrimary };
   }
 }
 
@@ -61,6 +59,7 @@ export const AppButton = ({
   textAndIconColor,
   nameIcon,
   accessibilityLabel,
+  accessibilityState,
 }: AppButtonProps) => {
   const isInert = disabled || loading;
 
@@ -70,14 +69,14 @@ export const AppButton = ({
   };
 
   if (variant === "text") {
-    const textColor = textAndIconColor ?? color.brand;
+    const textColor = textAndIconColor ?? color.textPrimary;
     return (
       <Pressable
         onPress={handlePress}
         disabled={isInert}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
-        accessibilityState={{ disabled: isInert, busy: loading }}
+        accessibilityState={{ ...accessibilityState, disabled: isInert, busy: loading }}
         // §5.5: "preferir el estado pressed de Pressable para botones
         // sencillos" — sin Animated.Value, un cambio de opacidad instantáneo
         // basta como feedback de una variante sin fondo/borde propios.
@@ -107,7 +106,7 @@ export const AppButton = ({
       disabled={isInert}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityState={{ disabled: isInert, busy: loading }}
+      accessibilityState={{ ...accessibilityState, disabled: isInert, busy: loading }}
       style={({ pressed }) => {
         const { background, border } = resolveColors(variant, pressed);
         return [

@@ -5,7 +5,7 @@ import { FlexBox } from "../FlexBox";
 import { FlexBetween } from "../FlexBox/FlexBetween";
 import { IconButton } from "../IconButton";
 import StatusBadge, { StatusBadgeTone } from "../StatusBadge";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 import { CurrencyCode, formatMoney } from "@/src/domain/money";
 import type { BudgetHealthStatus, BudgetProgress } from "@/src/features/budgets";
 
@@ -26,19 +26,19 @@ const STATUS_PRESENTATION: Record<
     label: "Saludable",
     tone: "positive",
     icon: "check-circle",
-    color: colors.success,
+    color: color.positive,
   },
   atRisk: {
     label: "En riesgo",
     tone: "warning",
     icon: "warning",
-    color: colors.complements.yellow,
+    color: color.warning,
   },
   exceeded: {
     label: "Excedido",
     tone: "negative",
     icon: "error",
-    color: colors.error.main,
+    color: color.negative,
   },
 };
 
@@ -91,10 +91,10 @@ export const BudgetCard = ({
       </Typography.P4.Regular>
 
       <FlexBox style={styles.details}>
-        <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
+        <Typography.P4.Regular styles={{ color: color.textSecondary }}>
           {`Límite: ${formatMoney(limitMinor, currency)} - Restante: ${formatMoney(progress.remainingMinor, currency)}`}
         </Typography.P4.Regular>
-        <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
+        <Typography.P4.Regular styles={{ color: color.textSecondary }}>
           {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${formatMoney(progress.projectedSpentMinor, currency)}`}
         </Typography.P4.Regular>
       </FlexBox>
@@ -121,7 +121,7 @@ export default BudgetCard;
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.backgrounds.medium,
+    backgroundColor: color.surface,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   progressTrack: {
-    backgroundColor: colors.backgrounds.light,
+    backgroundColor: color.surfaceElevated,
     height: 6,
     borderRadius: 3,
     marginTop: 12,
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   progressLabel: {
-    color: colors.textsAndIcons.dark,
+    color: color.textSecondary,
     marginTop: 4,
   },
   details: {

@@ -1,133 +1,164 @@
-// S-06.3: prueba del gate v1/v2, no de las pantallas que envuelve — mismo
-// patrón que TransactionsGate.test.tsx (S-05.8a). Las dos ramas se mockean
-// como stand-ins triviales; cada una ya tiene su propia cobertura
-// (index.test.tsx / BillsListV2/index.test.tsx).
 import React from "react";
+import { BackHandler, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
-import { Text } from "react-native";
-import { FilterChip } from "@/src/components/FilterChip";
-import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
-import { getCutoverFlag } from "@/src/data/firebase/repositories/cutoverFlagsRepository";
-import PaymentsGate from "./PaymentsGate";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
+import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
+import { SpaceHeader } from "@/src/features/spaces/ui/SpaceHeader";
+import PlanWorkspace from "./PaymentsGate";
+import BillsListV2 from "./BillsListV2";
+import BudgetsList from "./BudgetsList";
+import GoalsList from "./GoalsList";
 
-jest.mock("@/src/context/AuthContext/useAuth", () => ({
-  useAuth: () => ({ user: { uid: "u1" } }),
-}));
-jest.mock("@/src/data/firebase/repositories/cutoverFlagsRepository", () => ({
-  getCutoverFlag: jest.fn(),
-}));
-// Los factories de jest.mock se hoistean por encima de las declaraciones
-// `const` locales del archivo (mismo motivo documentado en
-// TransactionsGate.test.tsx): `require()` dentro del propio factory evita
-// referenciar una constante que todavía no existe en tiempo de hoisting.
-jest.mock("./index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement } = require("react");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Text: RNText } = require("react-native");
-  function MockPaymentsV1() {
-    return createElement(RNText, null, "pantalla-v1");
-  }
-  return MockPaymentsV1;
-});
-jest.mock("./BillsListV2", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement } = require("react");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Text: RNText } = require("react-native");
-  function MockBillsListV2() {
-    return createElement(RNText, null, "obligaciones-v2");
-  }
-  return MockBillsListV2;
-});
-jest.mock("./BudgetsList", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement } = require("react");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Text: RNText } = require("react-native");
-  function MockBudgetsList() {
-    return createElement(RNText, null, "presupuestos-v2");
-  }
-  return MockBudgetsList;
-});
-jest.mock("./GoalsList", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createElement } = require("react");
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Text: RNText } = require("react-native");
-  function MockGoalsList() {
-    return createElement(RNText, null, "metas-v2");
-  }
-  return MockGoalsList;
-});
+let mockParams: BottomTabParamList["Plan"];
+let mockRole: "owner" | "editor" | "viewer";
+let mockSpaceType: "personal" | "household";
+const mockTabs = { setParams: jest.fn() };
 
-const mockedGetCutoverFlag = getCutoverFlag as jest.Mock;
+jest.mock("@react-navigation/native", () => ({
+  useRoute: () => ({ params: mockParams }),
+  useNavigation: () => mockTabs,
+  useFocusEffect: jest.requireActual("react").useEffect,
+}));
+jest.mock("@/src/features/spaces", () => ({
+  useActiveSpace: () => ({ activeSpace: { role: mockRole, space: { type: mockSpaceType } } }),
+}));
+jest.mock("@/src/features/spaces/ui/SpaceHeader", () => ({ SpaceHeader: () => null }));
+jest.mock("@/src/components/BottomSheet", () => ({ BottomSheet: () => null }));
+jest.mock("@/src/utils", () => ({ Navigation: () => ({ navigate: jest.fn() }) }));
+jest.mock("./BillsListV2", () => () => null);
+jest.mock("./BudgetsList", () => () => null);
+jest.mock("./GoalsList", () => () => null);
+
+let tree: renderer.ReactTestRenderer;
+let back: (() => boolean | null | undefined) | undefined;
+const remove = jest.fn();
 
 beforeEach(() => {
-  mockedGetCutoverFlag.mockReset();
+  mockParams = undefined;
+  mockRole = "owner";
+  mockSpaceType = "personal";
+  mockTabs.setParams.mockClear();
+  back = undefined;
+  remove.mockClear();
+  jest.spyOn(BackHandler, "addEventListener").mockImplementation((event, handler) => {
+    expect(event).toBe("hardwareBackPress");
+    back = () => handler({ type: "hardwareBackPress", timeStamp: 0 });
+    return { remove };
+  });
 });
 
-const renderGate = async () => {
-  const client = createTestQueryClient();
-  let root!: renderer.ReactTestRenderer;
-  await act(async () => {
-    root = renderer.create(withQueryClient(<PaymentsGate />, client));
+afterEach(() => {
+  act(() => tree?.unmount());
+  jest.restoreAllMocks();
+});
+
+const screen = () => (
+  <SafeAreaProvider initialMetrics={{
+    frame: { x: 0, y: 0, width: 360, height: 800 },
+    insets: { top: 24, left: 0, right: 0, bottom: 0 },
+  }}>
+    <PlanWorkspace />
+  </SafeAreaProvider>
+);
+const mount = () => act(() => { tree = renderer.create(screen()); });
+const button = (label: string) => tree.root.findAllByProps({ accessibilityLabel: label })
+  .find((entry) => typeof entry.props.onPress === "function")!;
+const open = (label: string) => act(() => button(label).props.onPress());
+const lists = [BillsListV2, BudgetsList, GoalsList];
+
+it("consume el mes de Reportes una vez y admite otra entrada después de Atrás", () => {
+  const month = { spaceId: "space-1", periodKey: "2026-07" };
+  mockParams = { section: "budgets", budgetPreview: month };
+  mockTabs.setParams.mockImplementation((patch) => { mockParams = { ...mockParams, ...patch }; });
+  mount();
+  const list = () => tree.root.findByType(BudgetsList);
+  const first = list();
+  expect(first.props.initialMonth).toEqual(month);
+  expect(mockParams.budgetPreview).toBeUndefined();
+  act(() => tree.update(screen()));
+  expect(list()).toBe(first);
+  act(() => { back?.(); });
+  open("Presupuestos");
+  expect(list().props.initialMonth).toBeUndefined();
+  mockParams = { section: "budgets", budgetPreview: month };
+  act(() => tree.update(screen()));
+  expect(list().props.initialMonth).toEqual(month);
+});
+
+it.each([
+  ["Pagos programados", BillsListV2],
+  ["Presupuestos", BudgetsList],
+  ["Metas de ahorro", GoalsList],
+] as const)("abre %s desde Mi plan y vuelve con la cabecera", (label, list) => {
+  mount();
+  const spaceHeader = tree.root.findByType(SpaceHeader);
+  expect(lists.every((component) => tree.root.findAllByType(component).length === 0)).toBe(true);
+  open(label);
+  expect(tree.root.findByType(list).props.canCreate).toBe(true);
+  expect(tree.root.findByType(SpaceHeader)).toBe(spaceHeader);
+  open("Volver a Mi plan");
+  expect(tree.root.findAllByType(list)).toHaveLength(0);
+  expect(button(label)).toBeDefined();
+});
+
+it("cambia entre listas de Plan desde sus pestañas sin habilitar pagos de Hogar", () => {
+  mockSpaceType = "household";
+  mount();
+  open("Presupuestos");
+  open("Pagos");
+  expect(button("Pagos").props.accessibilityState.selected).toBe(true);
+  expect(tree.root.findByType(BillsListV2).props.canCreate).toBe(false);
+  open("Metas");
+  expect(tree.root.findByType(GoalsList)).toBeDefined();
+  expect(tree.root.findAllByType(BillsListV2)).toHaveLength(0);
+});
+
+it.each(["personal", "household"] as const)("mantiene el fondo v2 en las tres secciones de %s", (type) => {
+  mockSpaceType = type;
+  mockRole = type === "household" ? "viewer" : "owner";
+  mount();
+  for (const label of ["Pagos programados", "Presupuestos", "Metas de ahorro"]) {
+    open(label);
+    expect(tree.root.findByType(SpaceScreen).props.background).toBeTruthy();
+    open("Volver a Mi plan");
+  }
+});
+
+it("abre la sección indicada por la ruta y limpia el parámetro con Atrás de Android", () => {
+  mockParams = { section: "goals" };
+  mockTabs.setParams.mockImplementation(() => { mockParams = undefined; });
+  mount();
+  expect(tree.root.findAllByType(GoalsList)).toHaveLength(1);
+
+  act(() => { expect(back?.()).toBe(true); });
+  expect(mockTabs.setParams).toHaveBeenCalledWith({ section: undefined });
+  expect(remove).toHaveBeenCalled();
+  expect(tree.root.findAllByType(GoalsList)).toHaveLength(0);
+  expect(button("Metas de ahorro")).toBeDefined();
+
+  mockParams = { section: "budgets" };
+  act(() => tree.update(screen()));
+  expect(tree.root.findAllByType(BudgetsList)).toHaveLength(1);
+});
+
+it.each(["editor", "viewer"] as const)("mantiene la navegación de consulta para %s", (role) => {
+  mockRole = role;
+  mount();
+  expect(tree.root.findAllByType(Text).some(({ props }) => props.children === "Añadir al plan")).toBe(role === "editor");
+  (["Pagos programados", "Presupuestos", "Metas de ahorro"] as const).forEach((label, index) => {
+    open(label);
+    expect(tree.root.findByType(lists[index]).props.canCreate).toBe(role === "editor");
+    open("Volver a Mi plan");
   });
-  return root!;
-};
+});
 
-describe("PaymentsGate", () => {
-  it("muestra v1 cuando no hay CutoverFlag (caso normal: usuario sin migrar)", async () => {
-    mockedGetCutoverFlag.mockResolvedValue(null);
-
-    const root = await renderGate();
-
-    expect(root.root.findAllByType(Text)[0].props.children).toBe("pantalla-v1");
-  });
-
-  it("muestra v1 mientras el flag existe pero schemaVersion es 1", async () => {
-    mockedGetCutoverFlag.mockResolvedValue({ uid: "u1", schemaVersion: 1 });
-
-    const root = await renderGate();
-
-    expect(root.root.findAllByType(Text)[0].props.children).toBe("pantalla-v1");
-  });
-
-  it("muestra segmentos con Obligaciones seleccionado y la lista de obligaciones en v2", async () => {
-    mockedGetCutoverFlag.mockResolvedValue({
-      uid: "u1",
-      schemaVersion: 2,
-      activatedAt: new Date(),
-    });
-
-    const root = await renderGate();
-
-    const chips = root.root.findAllByType(FilterChip);
-    expect(chips.map((chip) => chip.props.label)).toEqual(["Obligaciones", "Presupuestos", "Metas"]);
-    expect(chips[0].props.selected).toBe(true);
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(true);
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "presupuestos-v2")).toBe(false);
-  });
-
-  it("cambia a Metas y renderiza GoalsList", async () => {
-    mockedGetCutoverFlag.mockResolvedValue({ uid: "u1", schemaVersion: 2, activatedAt: new Date() });
-    const root = await renderGate();
-    act(() => root.root.findAllByType(FilterChip)[2].props.onPress());
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "metas-v2")).toBe(true);
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(false);
-  });
-
-  it("cambia a Presupuestos y desmonta la lista de obligaciones", async () => {
-    mockedGetCutoverFlag.mockResolvedValue({
-      uid: "u1",
-      schemaVersion: 2,
-      activatedAt: new Date(),
-    });
-    const root = await renderGate();
-
-    act(() => root.root.findAllByType(FilterChip)[1].props.onPress());
-
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "presupuestos-v2")).toBe(true);
-    expect(root.root.findAllByType(Text).some((node) => node.props.children === "obligaciones-v2")).toBe(false);
-  });
+it("muestra Plan v2 en Hogar sin habilitar operaciones de cuotas", () => {
+  mockSpaceType = "household";
+  mount();
+  open("Pagos programados");
+  expect(tree.root.findByType(BillsListV2).props.canCreate).toBe(false);
+  open("Volver a Mi plan");
+  open("Presupuestos");
+  expect(tree.root.findByType(BudgetsList).props.canCreate).toBe(true);
 });

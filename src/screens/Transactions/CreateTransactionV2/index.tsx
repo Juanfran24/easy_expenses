@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Alert, LayoutChangeEvent, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { MaterialIcons } from "@expo/vector-icons";
-import ScreenScaffold from "@/src/components/ScreenScaffold";
-import AppTopBar from "@/src/components/AppTopBar";
+import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
+import { SegmentedTabs } from "@/src/components/SegmentedTabs";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { DateTimeField } from "@/src/components/DateTimeField";
 import { TextField } from "@/src/components/TextField";
-import { FilterChip } from "@/src/components/FilterChip";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import AppRadio from "@/src/components/Inputs/AppRadio";
+import { OptionalFields, PlanFormGroup } from "@/src/components/PlanningForm";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { ErrorState } from "@/src/components/ErrorState";
 import Typography from "@/src/components/Typography";
@@ -41,11 +42,11 @@ type CreateTransactionV2RouteProp = RouteProp<RootStackParamList, "CreateTransac
 type Frequency = "weekly" | "monthly" | "yearly";
 type EndType = "never" | "date" | "count";
 
-const TYPE_OPTIONS: { label: string; value: TransactionType }[] = [
-  { label: "Gasto", value: "expense" },
-  { label: "Ingreso", value: "income" },
-  { label: "Transferencia", value: "transfer" },
-];
+const TYPE_OPTIONS = [
+  { label: "Gasto", value: "expense", testID: "transaction-type-expense" },
+  { label: "Ingreso", value: "income", testID: "transaction-type-income" },
+  { label: "Transferencia", value: "transfer", testID: "transaction-type-transfer" },
+] as const;
 const COST_NATURE_OPTIONS = [
   { label: "Fijo", value: "fixed" },
   { label: "Variable", value: "variable" },
@@ -96,6 +97,7 @@ const CreateTransactionV2 = () => {
   const route = useRoute<CreateTransactionV2RouteProp>();
   const { type: presetType, isEditing, transaction } = route.params ?? {};
   const { activeSpace } = useActiveSpace();
+  const canWrite = !!activeSpace && activeSpace.role !== "viewer";
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const timezone =
     activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -138,35 +140,20 @@ const CreateTransactionV2 = () => {
   const [errors, setErrors] = useState<FormErrors>({});
 
   const scrollViewRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const fieldNodes = useRef<Partial<Record<FieldKey, View>>>({});
+  const fieldNode = (key: FieldKey) => (node: View | null) => { fieldNodes.current[key] = node ?? undefined; };
   const fieldOffsets = useRef<Partial<Record<FieldKey, number>>>({});
-  const isDirtyRef = useRef(false);
-  const markDirty = () => {
-    isDirtyRef.current = true;
-  };
+  const discard = useDiscardChanges(navigation, [
+    type, amountMinor, occurredAt, accountId, sourceAccountId, destinationAccountId, categoryId,
+    payee, note, costNature, isRecurring, frequency, intervalText, weekday, dayOfMonth, endType, endsAt, countText,
+  ]);
+  const notifySuccess = useSuccessNotice();
   const fieldLayout = (key: FieldKey) => (event: LayoutChangeEvent) => {
     fieldOffsets.current[key] = event.nativeEvent.layout.y;
   };
   const clearError = (key: FieldKey) =>
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
-
-  useEffect(() => {
-    return navigation.addListener("beforeRemove", (event) => {
-      if (!isDirtyRef.current) return;
-      event.preventDefault();
-      Alert.alert(
-        "Descartar cambios",
-        "Tienes cambios sin guardar. Quieres salir sin guardarlos?",
-        [
-          { text: "Cancelar", style: "cancel" },
-          {
-            text: "Descartar",
-            style: "destructive",
-            onPress: () => navigation.dispatch(event.data.action),
-          },
-        ]
-      );
-    });
-  }, [navigation]);
 
   const isTransfer = type === "transfer";
   const categoryType = type === "income" || type === "expense" ? type : undefined;
@@ -210,7 +197,6 @@ const CreateTransactionV2 = () => {
     setType(nextType);
     if (nextType === "transfer") setIsRecurring(false);
     setErrors({});
-    markDirty();
   };
 
   const isSaving =
@@ -219,6 +205,7 @@ const CreateTransactionV2 = () => {
     createRecurringRuleMutation.isPending;
 
   const handleSave = async () => {
+    if (!canWrite) return;
     const nextErrors: FormErrors = {};
     const invalidFields: FieldKey[] = [];
     const invalidate = (key: FieldKey, message: string) => {
@@ -277,7 +264,10 @@ const CreateTransactionV2 = () => {
     setErrors(nextErrors);
     if (invalidFields.length > 0) {
       const y = fieldOffsets.current[invalidFields[0]] ?? 0;
-      scrollViewRef.current?.scrollTo({ y: Math.max(0, y - spacing[16]), animated: true });
+      const scrollTo = (offset: number) => scrollViewRef.current?.scrollTo({ y: Math.max(0, offset - spacing[16]), animated: true });
+      const target = fieldNodes.current[invalidFields[0]];
+      if (target && contentRef.current) target.measureLayout(contentRef.current, (_x, offset) => scrollTo(offset), () => scrollTo(y));
+      else scrollTo(y);
       return;
     }
 
@@ -351,22 +341,17 @@ const CreateTransactionV2 = () => {
         });
       } catch (error) {
         console.error("Error al crear la regla recurrente:", error);
-        isDirtyRef.current = false;
         Alert.alert(
           "Transaccion guardada",
           "La transaccion se guardo, pero no se pudo crear la regla recurrente. Puedes intentarlo de nuevo mas tarde."
         );
-        navigation.goBack();
+        discard.leaveAfterSave(() => navigation.goBack());
         return;
       }
     }
 
-    isDirtyRef.current = false;
-    Alert.alert(
-      "Éxito",
-      isEditing ? "Transacción actualizada correctamente" : "Transacción registrada correctamente"
-    );
-    navigation.goBack();
+    notifySuccess(isEditing ? "Movimiento actualizado" : isTransfer ? "Transferencia registrada" : type === "income" ? "Ingreso registrado" : "Gasto registrado");
+    discard.leaveAfterSave(() => navigation.goBack());
   };
 
   const loadError = accountsQuery.error ?? categoriesQuery.error;
@@ -382,8 +367,9 @@ const CreateTransactionV2 = () => {
   if (hasBlockingError) {
     const { message } = classifyLoadError(loadError);
     return (
-      <ScreenScaffold>
-        <AppTopBar title={title} onBack={() => navigation.goBack()} />
+      <FinanceFormScaffold>
+        {discard.dialog}
+        <ScreenBackHeader title={title} onBack={() => navigation.goBack()} />
         <ErrorState
           message={message}
           onRetry={() => {
@@ -391,34 +377,32 @@ const CreateTransactionV2 = () => {
             categoriesQuery.refetch();
           }}
         />
-      </ScreenScaffold>
+      </FinanceFormScaffold>
     );
   }
 
   const applySuggestion = (apply: () => void, errorKey: FieldKey) => {
     apply();
     clearError(errorKey);
-    markDirty();
   };
 
   return (
-    <ScreenScaffold
+    <FinanceFormScaffold
+      scroll
+      scrollRef={scrollViewRef}
       footer={
         <AppButton
-          title={isSaving ? "Guardando..." : isEditing ? "Guardar cambios" : "Agregar transacción"}
+          title={isEditing ? "Guardar cambios" : isTransfer ? "Registrar transferencia" : type === "income" ? "Registrar ingreso" : "Registrar gasto"}
           onPress={handleSave}
+          disabled={!canWrite}
           loading={isSaving}
           variant="primary"
         />
       }
     >
-      <ScrollView
-        ref={scrollViewRef}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
-      >
-        <AppTopBar title={title} onBack={() => navigation.goBack()} />
-        <View style={styles.form}>
+        {discard.dialog}
+        <View ref={contentRef} collapsable={false} pointerEvents={isSaving ? "none" : "auto"} style={styles.content}>
+        <ScreenBackHeader title={title} onBack={() => navigation.goBack()} />
           {isEditing ? (
             <View>
               <Typography.LabelMedium styles={styles.readOnlyLabel}>Tipo</Typography.LabelMedium>
@@ -427,53 +411,42 @@ const CreateTransactionV2 = () => {
               </Typography.BodyLarge>
             </View>
           ) : (
-            <View>
-              <Typography.LabelMedium styles={styles.typeLabel}>Tipo</Typography.LabelMedium>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.typeChips}
-              >
-                {TYPE_OPTIONS.map((option) => (
-                  <FilterChip
-                    key={option.value}
-                    label={option.label}
-                    selected={type === option.value}
-                    onPress={() => changeType(option.value)}
-                    testID={`transaction-type-${option.value}`}
-                  />
-                ))}
-              </ScrollView>
-            </View>
+            <SegmentedTabs label="Tipo de movimiento" options={TYPE_OPTIONS} value={type} onChange={changeType} disabled={isSaving} />
           )}
 
-          <View testID="field-amount" onLayout={fieldLayout("amount")}>
+          <Typography.BodyMedium styles={styles.heroHint}>{isTransfer ? "Mueve dinero entre tus cuentas. No se cuenta como ingreso ni gasto." : type === "income" ? "Dinero que entra a una de tus cuentas." : "Dinero que sale de una de tus cuentas."}</Typography.BodyMedium>
+          <View ref={fieldNode("amount")} testID="field-amount" onLayout={fieldLayout("amount")}>
             <AmountField
+              appearance="hero"
+              disabled={isSaving}
               label="Monto"
               amountMinor={amountMinor}
               currency={currency}
               onChangeAmount={(value) => {
                 setAmountMinor(value);
                 clearError("amount");
-                markDirty();
               }}
               error={!!errors.amount}
               errorText={errors.amount}
             />
           </View>
+        <PlanFormGroup title={isTransfer ? "De dónde sale y a dónde va" : "Los detalles del movimiento"}>
+          {!accountsQuery.isLoading && accountItems.length < (isTransfer ? 2 : 1) ? <View style={styles.accountHint}>
+            <Typography.BodyMedium styles={{ color: color.textSecondary }}>{isTransfer ? "Necesitas dos cuentas distintas para registrar una transferencia." : "Crea una cuenta para indicar dónde se mueve tu dinero."}</Typography.BodyMedium>
+            <AppButton variant="text" title="Crear cuenta" onPress={() => navigation.navigate("CreateAccount", {})} />
+          </View> : null}
 
           {isTransfer ? (
             <>
-              <View testID="field-sourceAccount" onLayout={fieldLayout("sourceAccount")}>
+              <View ref={fieldNode("sourceAccount")} testID="field-sourceAccount" onLayout={fieldLayout("sourceAccount")}>
                 <SelectField
-                  label="Cuenta origen"
+                  label="Desde qué cuenta"
                   placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
                   options={accountItems}
                   value={sourceAccountId}
                   onChange={(value) => {
                     setSourceAccountId(value);
                     clearError("sourceAccount");
-                    markDirty();
                   }}
                   errorText={errors.sourceAccount}
                 />
@@ -489,16 +462,15 @@ const CreateTransactionV2 = () => {
                   }
                 />
               ) : null}
-              <View testID="field-destinationAccount" onLayout={fieldLayout("destinationAccount")}>
+              <View ref={fieldNode("destinationAccount")} testID="field-destinationAccount" onLayout={fieldLayout("destinationAccount")}>
                 <SelectField
-                  label="Cuenta destino"
+                  label="Hacia qué cuenta"
                   placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
                   options={accountItems}
                   value={destinationAccountId}
                   onChange={(value) => {
                     setDestinationAccountId(value);
                     clearError("destinationAccount");
-                    markDirty();
                   }}
                   errorText={errors.destinationAccount}
                 />
@@ -517,16 +489,15 @@ const CreateTransactionV2 = () => {
             </>
           ) : (
             <>
-              <View testID="field-account" onLayout={fieldLayout("account")}>
+              <View ref={fieldNode("account")} testID="field-account" onLayout={fieldLayout("account")}>
                 <SelectField
-                  label={type === "income" ? "Cuenta destino" : "Cuenta origen"}
+                  label={type === "income" ? "Recibir en" : "Pagar desde"}
                   placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
                   options={accountItems}
                   value={accountId}
                   onChange={(value) => {
                     setAccountId(value);
                     clearError("account");
-                    markDirty();
                   }}
                   errorText={errors.account}
                 />
@@ -539,7 +510,7 @@ const CreateTransactionV2 = () => {
                   }
                 />
               ) : null}
-              <View testID="field-category" onLayout={fieldLayout("category")}>
+              <View ref={fieldNode("category")} testID="field-category" onLayout={fieldLayout("category")}>
                 <SelectField
                   label="Categoría"
                   placeholder={
@@ -554,9 +525,12 @@ const CreateTransactionV2 = () => {
                   onChange={(value) => {
                     setCategoryId(value);
                     clearError("category");
-                    markDirty();
                   }}
                   errorText={errors.category}
+                  footerAction={!isSaving && categoriesQuery.isSuccess && activeSpace && activeSpace.role !== "viewer" && (type === "expense" || type === "income") ? {
+                    label: "Crear categoría",
+                    onPress: () => navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type, lockType: true }),
+                  } : undefined}
                 />
               </View>
               {categorySuggestionLabel ? (
@@ -575,64 +549,61 @@ const CreateTransactionV2 = () => {
             value={occurredAt}
             onChange={(value) => {
               setOccurredAt(value);
-              markDirty();
             }}
             variant="datetime"
             timezone={timezone}
           />
 
+          <OptionalFields title={isTransfer ? "Añadir una nota (opcional)" : "Comercio, nota y clasificación (opcional)"} initiallyOpen={!!(payee || note || costNature)}>
           {!isTransfer ? (
             <TextField
-              label="Comercio/pagador (opcional)"
-              placeholder="Ejemplo: Éxito"
+              label={type === "income" ? "Quién te pagó" : "Dónde gastaste"}
+              placeholder={type === "income" ? "Ejemplo: Empresa, cliente" : "Ejemplo: Supermercado"}
               value={payee}
               onChangeText={(value) => {
                 setPayee(value);
-                markDirty();
               }}
               maxLength={40}
             />
           ) : null}
 
           {type === "expense" ? (
-            <AppRadio
-              label="Naturaleza (opcional)"
+            <SelectField
+              label="Tipo de gasto"
               value={costNature}
-              onValueChange={(value) => {
+              onChange={(value) => {
                 setCostNature(value as "fixed" | "variable");
-                markDirty();
               }}
-              items={COST_NATURE_OPTIONS}
+              options={COST_NATURE_OPTIONS}
             />
           ) : null}
 
-          <AppTextInput
-            style={styles.textArea}
-            label="Nota (opcional)"
-            placeholder="Ingresar nota"
-            value={note}
-            onChangeText={(value) => {
-              setNote(value);
-              markDirty();
-            }}
-            multiline
-            numberOfLines={4}
-          />
+            <TextField
+              label="Nota (opcional)"
+              placeholder="Ingresar nota"
+              value={note}
+              onChangeText={(value) => {
+                setNote(value);
+              }}
+              multiline
+              numberOfLines={4}
+            />
+          </OptionalFields>
 
           {!isEditing && !isTransfer ? (
             <View style={styles.recurrenceSection}>
               <AppSwitch
-                label="Hacer recurrente"
+                label="Repetir este movimiento"
                 value={isRecurring}
                 onValueChange={(value) => {
                   setIsRecurring(value);
                   setErrors({});
-                  markDirty();
                 }}
               />
+              <Typography.Caption styles={{ color: color.textMuted }}>Se guarda el movimiento actual y, si activas esta opción, también su regla de repetición.</Typography.Caption>
               {isRecurring ? (
                 <View style={styles.recurrenceFields}>
-                  <View testID="field-frequency" onLayout={fieldLayout("frequency")}>
+                  <View ref={fieldNode("frequency")} testID="field-frequency" onLayout={fieldLayout("frequency")}>
                     <SelectField
                       label="Frecuencia"
                       options={FREQUENCY_OPTIONS}
@@ -640,12 +611,11 @@ const CreateTransactionV2 = () => {
                       onChange={(value) => {
                         setFrequency(value as Frequency);
                         clearError("frequency");
-                        markDirty();
                       }}
                       errorText={errors.frequency}
                     />
                   </View>
-                  <View testID="field-interval" onLayout={fieldLayout("interval")}>
+                  <View ref={fieldNode("interval")} testID="field-interval" onLayout={fieldLayout("interval")}>
                     <TextField
                       label={intervalLabel(frequency)}
                       type="number"
@@ -653,13 +623,12 @@ const CreateTransactionV2 = () => {
                       onChangeText={(value) => {
                         setIntervalText(value);
                         clearError("interval");
-                        markDirty();
                       }}
                       errorText={errors.interval}
                     />
                   </View>
                   {frequency === "weekly" ? (
-                    <View testID="field-weekday" onLayout={fieldLayout("weekday")}>
+                    <View ref={fieldNode("weekday")} testID="field-weekday" onLayout={fieldLayout("weekday")}>
                       <SelectField
                         label="Día de la semana"
                         options={WEEKDAY_OPTIONS}
@@ -667,14 +636,13 @@ const CreateTransactionV2 = () => {
                         onChange={(value) => {
                           setWeekday(value);
                           clearError("weekday");
-                          markDirty();
                         }}
                         errorText={errors.weekday}
                       />
                     </View>
                   ) : null}
                   {frequency === "monthly" ? (
-                    <View testID="field-dayOfMonth" onLayout={fieldLayout("dayOfMonth")}>
+                    <View ref={fieldNode("dayOfMonth")} testID="field-dayOfMonth" onLayout={fieldLayout("dayOfMonth")}>
                       <TextField
                         label="Día del mes"
                         type="number"
@@ -683,7 +651,6 @@ const CreateTransactionV2 = () => {
                         onChangeText={(value) => {
                           setDayOfMonth(value);
                           clearError("dayOfMonth");
-                          markDirty();
                         }}
                         errorText={errors.dayOfMonth}
                       />
@@ -695,18 +662,16 @@ const CreateTransactionV2 = () => {
                     value={endType}
                     onChange={(value) => {
                       setEndType(value as EndType);
-                      markDirty();
                     }}
                   />
                   {endType === "date" ? (
-                    <View testID="field-endsAt" onLayout={fieldLayout("endsAt")}>
+                    <View ref={fieldNode("endsAt")} testID="field-endsAt" onLayout={fieldLayout("endsAt")}>
                       <DateTimeField
                         label="Fecha de fin"
                         value={endsAt}
                         onChange={(value) => {
                           setEndsAt(value);
                           clearError("endsAt");
-                          markDirty();
                         }}
                         variant="date"
                         errorText={errors.endsAt}
@@ -714,7 +679,7 @@ const CreateTransactionV2 = () => {
                     </View>
                   ) : null}
                   {endType === "count" ? (
-                    <View testID="field-count" onLayout={fieldLayout("count")}>
+                    <View ref={fieldNode("count")} testID="field-count" onLayout={fieldLayout("count")}>
                       <TextField
                         label="Número de ocurrencias"
                         type="number"
@@ -722,7 +687,6 @@ const CreateTransactionV2 = () => {
                         onChangeText={(value) => {
                           setCountText(value);
                           clearError("count");
-                          markDirty();
                         }}
                         errorText={errors.count}
                       />
@@ -732,9 +696,9 @@ const CreateTransactionV2 = () => {
               ) : null}
             </View>
           ) : null}
+        </PlanFormGroup>
         </View>
-      </ScrollView>
-    </ScreenScaffold>
+    </FinanceFormScaffold>
   );
 };
 
@@ -755,21 +719,9 @@ const SuggestionChip = ({ label, onPress }: { label: string; onPress: () => void
 export default CreateTransactionV2;
 
 const styles = StyleSheet.create({
-  content: {
-    paddingBottom: spacing[24],
-  },
-  form: {
-    gap: formFieldGap,
-    paddingTop: spacing[16],
-  },
-  typeLabel: {
-    color: color.textPrimary,
-    marginBottom: spacing[8],
-  },
-  typeChips: {
-    flexDirection: "row",
-    gap: spacing[8],
-  },
+  heroHint: { color: color.textSecondary },
+  accountHint: { borderLeftWidth: 2, borderLeftColor: color.brand, paddingLeft: 12, gap: 4 },
+  content: { gap: spacing[16] },
   readOnlyLabel: {
     color: color.textMuted,
     marginBottom: spacing[8],

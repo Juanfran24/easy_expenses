@@ -2,7 +2,7 @@ import React from "react";
 import { Switch, SwitchProps } from "react-native";
 import { FlexBetween } from "../../FlexBox/FlexBetween";
 import Typography from "../../Typography";
-import colors from "@/src/constants/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 interface AppSwitchProps extends SwitchProps {
   label: string;
@@ -24,19 +24,20 @@ const AppSwitch: React.FC<AppSwitchProps> = ({
   return (
     <FlexBetween>
       {label && labelPosition === "left" && (
-        <Typography.H6.Light>{label}</Typography.H6.Light>
+        <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>
       )}
       <Switch
         {...props}
         value={value}
+        accessibilityLabel={label}
         trackColor={{
-          false: colors.backgrounds.light,
-          true: colors.primary.main,
+          false: darkTheme.colors.surfaceSubtle,
+          true: darkTheme.colors.brandPrimary,
         }}
-        thumbColor={value ? colors.backgrounds.primary : colors.textsAndIcons.dark}
+        thumbColor={value ? darkTheme.colors.textInverse : darkTheme.colors.textMuted}
       />
       {label && labelPosition === "right" && (
-        <Typography.H6.Light>{label}</Typography.H6.Light>
+        <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>
       )}
     </FlexBetween>
   );

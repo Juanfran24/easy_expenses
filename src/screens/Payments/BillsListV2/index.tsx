@@ -1,24 +1,24 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { AppButton } from "@/src/components/AppButton";
+import { Alert, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
+import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
+import { FilterChip } from "@/src/components/FilterChip";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
 import { FlexBox } from "@/src/components/FlexBox";
 import BillCard from "@/src/components/BillCard";
-import colors from "@/src/constants/colors";
+import { formatBillOriginalDue } from "@/src/components/BillCard/formatBillDate";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useUserSpaces } from "@/src/features/spaces";
 import {
-  BILL_GROUP_LABELS,
-  BILL_GROUP_ORDER,
   BillOccurrenceWithBill,
-  groupBillOccurrences,
   joinBillOccurrencesWithBills,
   usePayBillOccurrence,
   useUndoBillOccurrencePayment,
@@ -27,8 +27,23 @@ import {
 } from "@/src/features/bills";
 import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
+import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
 import { classifyLoadError, Navigation } from "@/src/utils";
+import {
+  buildBillListSections,
+  filterBillListSections,
+  FREQUENCY_FILTERS,
+  type BillListRow,
+  type BillListView,
+  type FrequencyFilter,
+} from "./billListPresentation";
+import { canWritePlan, usePlanWriteGuard } from "../planAccess";
+
+const VIEW_LABELS = { pending: "Pendientes", history: "Historial" } satisfies Record<BillListView, string>;
+const viewOptions = Object.keys(VIEW_LABELS) as BillListView[];
+const frequencyOptions = Object.keys(FREQUENCY_FILTERS) as FrequencyFilter[];
+const billRowKey = ({ occurrence }: BillListRow) => occurrence.id;
 
 // Sin Space cargado todavía (primer render, antes de que useUserSpaces
 // resuelva), no hay forma de saber la zona horaria real del espacio. Se usa
@@ -46,11 +61,37 @@ const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 // acción destructiva, no pasa por `ConfirmDialog` (anexo/U-06.3 solo lo pide
 // para "deshacer pago"). "Deshacer pago" sí abre `ConfirmDialog` porque
 // anula una transacción ya registrada.
-const BillsListV2 = () => {
-  const navigation = Navigation();
+const BillsListV2 = ({ canCreate = true }: { canCreate?: boolean }) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
+  const [view, setView] = useState<BillListView>("pending");
+  const [frequency, setFrequency] = useState<FrequencyFilter>("all");
+  return <SpaceBillsList
+    key={activeSpaceId}
+    activeSpaceId={activeSpaceId}
+    canCreate={canCreate}
+    view={view}
+    setView={setView}
+    frequency={frequency}
+    setFrequency={setFrequency}
+  />;
+};
+
+// Keep list filters, but do not reuse mutation observers or confirmation state
+// for a different space.
+const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, setFrequency }: {
+  activeSpaceId: string | null;
+  canCreate: boolean;
+  view: BillListView;
+  setView: (view: BillListView) => void;
+  frequency: FrequencyFilter;
+  setFrequency: (frequency: FrequencyFilter) => void;
+}) => {
+  const navigation = Navigation();
   const [refreshing, setRefreshing] = useState(false);
-  const [undoTarget, setUndoTarget] = useState<BillOccurrenceWithBill | null>(null);
+  const [pendingUndo, setPendingUndo] = useState<{
+    occurrence: BillOccurrenceWithBill;
+    stillAllowed: () => boolean;
+  } | null>(null);
 
   const userSpacesQuery = useUserSpaces();
   const accountsQuery = useAccounts();
@@ -65,9 +106,19 @@ const BillsListV2 = () => {
   const bills = useMemo(() => billsQuery.data ?? [], [billsQuery.data]);
   const occurrences = useMemo(() => occurrencesQuery.data ?? [], [occurrencesQuery.data]);
 
-  const timezone =
-    userSpacesQuery.data?.find((entry) => entry.space.id === activeSpaceId)?.space.timezone ??
-    FALLBACK_TIMEZONE;
+  const membership = userSpacesQuery.data?.find((entry) => entry.space.id === activeSpaceId);
+  const canWrite = canCreate && canWritePlan(membership?.role);
+  const beginWrite = usePlanWriteGuard(activeSpaceId, canWrite);
+  const timezone = membership?.space.timezone ?? FALLBACK_TIMEZONE;
+
+  // Close an open confirmation when its space or permission changes. The
+  // callback also checks its lease in case the previous handler was retained.
+  const [previousCanWrite, setPreviousCanWrite] = useState(canWrite);
+  if (previousCanWrite !== canWrite) {
+    setPreviousCanWrite(canWrite);
+    setPendingUndo(null);
+  }
+  const undoTarget = pendingUndo?.occurrence;
 
   const accountNameById = useMemo(
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name])),
@@ -78,10 +129,16 @@ const BillsListV2 = () => {
     [categories]
   );
 
-  const groups = useMemo(
-    () => groupBillOccurrences(joinBillOccurrencesWithBills(occurrences, bills, timezone)),
+  const sectionsByView = useMemo(
+    () => buildBillListSections(joinBillOccurrencesWithBills(occurrences, bills, timezone), bills),
     [occurrences, bills, timezone]
   );
+  const sections = useMemo(
+    () => filterBillListSections(sectionsByView[view], frequency),
+    [sectionsByView, view, frequency]
+  );
+  const visibleCount = sections.reduce((count, section) => count + section.data.length, 0);
+  const hasItemsInView = sectionsByView[view].some((section) => section.data.length > 0);
 
   const loadError =
     userSpacesQuery.error ??
@@ -121,30 +178,69 @@ const BillsListV2 = () => {
 
   const handleMarkPaid = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
+      const stillAllowed = beginWrite();
+      if (!stillAllowed) return;
       payMutation.mutate(
         { occurrenceId: occurrence.id },
         {
           onError: () => {
-            Alert.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
+            if (stillAllowed()) Alert.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
           },
         }
       );
     },
-    [payMutation]
+    [beginWrite, payMutation]
   );
 
   const handleConfirmUndo = useCallback(() => {
-    if (!undoTarget) return;
+    if (!pendingUndo?.stillAllowed()) return;
     undoMutation.mutate(
-      { occurrenceId: undoTarget.id },
+      { occurrenceId: pendingUndo.occurrence.id },
       {
-        onSuccess: () => setUndoTarget(null),
+        onSuccess: () => setPendingUndo((current) => current === pendingUndo ? null : current),
         onError: () => {
-          Alert.alert("Error", "No se pudo deshacer el pago. Inténtalo de nuevo.");
+          if (pendingUndo.stillAllowed()) Alert.alert("Error", "No se pudo deshacer el pago. Inténtalo de nuevo.");
         },
       }
     );
-  }, [undoMutation, undoTarget]);
+  }, [undoMutation, pendingUndo]);
+
+  const renderBill = useCallback(({ item }: { item: BillListRow }) => {
+    const { occurrence, frequencyLabel, overdueCount } = item;
+    return (
+      <BillCard
+        occurrence={occurrence}
+        timezone={timezone}
+        frequencyLabel={frequencyLabel}
+        overdueCount={overdueCount}
+        accountName={
+          occurrence.defaultAccountId ? accountNameById[occurrence.defaultAccountId] : undefined
+        }
+        categoryName={categoryNameById[occurrence.categoryId]}
+        onPress={() => {
+          const bill = bills.find((candidate) => candidate.id === occurrence.billId);
+          const rawOccurrence = occurrences.find((candidate) => candidate.id === occurrence.id);
+          if (!bill || !rawOccurrence) return;
+          navigation.navigate("CreateBillV2", {
+            bill: serializeBill(bill),
+            occurrence: serializeBillOccurrence(rawOccurrence),
+          });
+        }}
+        onMarkPaid={canWrite ? () => handleMarkPaid(occurrence) : undefined}
+        onUndo={canWrite ? () => {
+          const stillAllowed = beginWrite();
+          if (stillAllowed) setPendingUndo({ occurrence, stillAllowed });
+        } : undefined}
+        isMutating={
+          (payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id) ||
+          (undoMutation.isPending && undoMutation.variables?.occurrenceId === occurrence.id)
+        }
+      />
+    );
+  }, [
+    timezone, accountNameById, categoryNameById, bills, occurrences, navigation, handleMarkPaid,
+    beginWrite, canWrite, payMutation.isPending, payMutation.variables, undoMutation.isPending, undoMutation.variables,
+  ]);
 
   if (hasBlockingError) {
     return (
@@ -167,129 +263,149 @@ const BillsListV2 = () => {
     );
   }
 
+  const isEmptyPlan = hasNoData && bills.length === 0;
+  const emptyState = isEmptyPlan ? (
+    <EmptyState
+      icon="event-available"
+      title="No tienes pagos programados."
+      description={canWrite ? "Agrega uno para anticipar su vencimiento." : undefined}
+    />
+  ) : hasItemsInView ? (
+    <EmptyState icon="filter-list" title="No hay resultados para esta repetición." />
+  ) : view === "pending" ? (
+    <EmptyState icon="event-available" title="No tienes pagos pendientes." description="Consulta tus pagos realizados u omitidos en Historial." />
+  ) : (
+    <EmptyState icon="history" title="Aún no hay pagos en el historial." />
+  );
+
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={handleRefresh}
-          colors={[colors.primary.medium]}
-          progressBackgroundColor={colors.backgrounds.medium}
+    <>
+      <SectionList
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        sections={sections}
+        keyExtractor={billRowKey}
+        renderItem={renderBill}
+        renderSectionHeader={({ section }) => (
+          <Typography.TitleSmall accessibilityRole="header" styles={styles.groupHeading}>
+            {section.title}
+          </Typography.TitleSmall>
+        )}
+        ItemSeparatorComponent={BillSeparator}
+        stickySectionHeadersEnabled={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[darkTheme.colors.brandPrimary]}
+            progressBackgroundColor={darkTheme.colors.surfaceCard}
+          />
+        }
+        ListHeaderComponent={
+          <>
+            <PlanSectionIntro
+              description="Consulta tus vencimientos y los pagos que ya realizaste."
+            />
+            {offline ? <OfflineBanner /> : null}
+            {!isEmptyPlan ? (
+              <View style={styles.controls}>
+                <View style={styles.chipRow}>
+                  {viewOptions.map((option) => (
+                    <View key={option} style={styles.chip}>
+                      <FilterChip
+                        appearance="subtle"
+                        label={view === option ? `✓ ${VIEW_LABELS[option]}` : VIEW_LABELS[option]}
+                        selected={view === option}
+                        onPress={() => setView(option)}
+                      />
+                    </View>
+                  ))}
+                </View>
+                <Typography.LabelMedium styles={styles.secondaryText}>Filtrar por repetición</Typography.LabelMedium>
+                <View style={styles.chipRow}>
+                  {frequencyOptions.map((option) => (
+                    <View key={option} style={styles.chip}>
+                      <FilterChip
+                        appearance="subtle"
+                        label={frequency === option ? `✓ ${FREQUENCY_FILTERS[option]}` : FREQUENCY_FILTERS[option]}
+                        selected={frequency === option}
+                        onPress={() => setFrequency(option)}
+                      />
+                    </View>
+                  ))}
+                </View>
+                <Typography.Caption accessibilityLiveRegion="polite" styles={styles.secondaryText}>
+                  {`${VIEW_LABELS[view]}: ${visibleCount} ${visibleCount === 1 ? "pago" : "pagos"}`}
+                </Typography.Caption>
+              </View>
+            ) : null}
+          </>
+        }
+        ListEmptyComponent={emptyState}
+      />
+      {canWrite ? (
+        <PlanAddButton
+          section="bills"
+          onPress={() => { if (beginWrite()) navigation.navigate("CreateBillV2", undefined); }}
         />
-      }
-    >
-      <FlexBox style={styles.header}>
-        <Typography.H5.SemiBold>Obligaciones</Typography.H5.SemiBold>
-        <AppButton
-          variant="secondary"
-          title="Agregar obligación"
-          onPress={() => navigation.navigate("CreateBillV2", undefined)}
-        />
-      </FlexBox>
-      {offline && (
-        <View style={{ marginTop: 16 }}>
-          <OfflineBanner />
-        </View>
-      )}
-
-      {hasNoData ? (
-        <EmptyState
-          icon="event-available"
-          title="No tienes pagos programados."
-          description="Agrega uno para anticipar su vencimiento."
-        />
-      ) : (
-        BILL_GROUP_ORDER.map((key) => {
-          const items = groups[key];
-          if (items.length === 0) return null;
-          return (
-            <FlexBox key={key} style={styles.group}>
-              <Typography.H6.SemiBold styles={{ color: colors.textsAndIcons.dark }}>
-                {`${BILL_GROUP_LABELS[key]} (${items.length})`}
-              </Typography.H6.SemiBold>
-              <FlexBox style={{ gap: 10 }}>
-                {items.map((occurrence) => (
-                  <BillCard
-                    key={occurrence.id}
-                    occurrence={occurrence}
-                    timezone={timezone}
-                    accountName={
-                      occurrence.defaultAccountId
-                        ? accountNameById[occurrence.defaultAccountId]
-                        : undefined
-                    }
-                    categoryName={categoryNameById[occurrence.categoryId]}
-                    onPress={() => {
-                      const bill = bills.find((candidate) => candidate.id === occurrence.billId);
-                      const rawOccurrence = occurrences.find(
-                        (candidate) => candidate.id === occurrence.id
-                      );
-                      if (!bill || !rawOccurrence) return;
-                      navigation.navigate("CreateBillV2", {
-                        bill: serializeBill(bill),
-                        occurrence: serializeBillOccurrence(rawOccurrence),
-                      });
-                    }}
-                    onMarkPaid={() => handleMarkPaid(occurrence)}
-                    onUndo={() => setUndoTarget(occurrence)}
-                    isMutating={
-                      (payMutation.isPending &&
-                        payMutation.variables?.occurrenceId === occurrence.id) ||
-                      (undoMutation.isPending &&
-                        undoMutation.variables?.occurrenceId === occurrence.id)
-                    }
-                  />
-                ))}
-              </FlexBox>
-            </FlexBox>
-          );
-        })
-      )}
-
+      ) : null}
       <ConfirmDialog
-        visible={!!undoTarget}
+        visible={canWrite && !!undoTarget}
         title="Deshacer pago"
         message={
           undoTarget
             ? `¿Deshacer el pago de "${undoTarget.billName}" por ${formatMoney(
                 undoTarget.amountMinor,
                 undoTarget.currency
-              )}? Se anulará la transacción vinculada y la obligación volverá a estar programada.`
+              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará la transacción vinculada y la obligación volverá a estar programada.`
             : ""
         }
         confirmLabel="Deshacer pago"
         tone="destructive"
         loading={undoMutation.isPending}
         onConfirm={handleConfirmUndo}
-        onCancel={() => setUndoTarget(null)}
+        onCancel={() => setPendingUndo(null)}
       />
-    </ScrollView>
+    </>
   );
 };
+
+const BillSeparator = () => <View style={styles.separator} />;
 
 export default BillsListV2;
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-  },
   container: {
     flex: 1,
-    backgroundColor: colors.backgrounds.base,
   },
   content: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 110,
+    paddingHorizontal: 0,
+    paddingTop: 8,
+    paddingBottom: planAddListPadding,
   },
-  group: {
-    gap: 12,
-    marginTop: 24,
+  controls: {
+    gap: spacing[8],
+    paddingTop: spacing[8],
+  },
+  chipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[6],
+  },
+  chip: {
+    maxWidth: "100%",
+  },
+  secondaryText: {
+    color: darkTheme.colors.textSecondary,
+  },
+  groupHeading: {
+    color: darkTheme.colors.textPrimary,
+    marginTop: spacing[16],
+    marginBottom: spacing[8],
+  },
+  separator: {
+    height: spacing[10],
   },
 });

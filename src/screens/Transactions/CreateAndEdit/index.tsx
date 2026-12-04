@@ -20,13 +20,22 @@ import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import { useStore } from "../../../store";
 import { useCategories } from "@/src/features/categories";
-import { RootStackParamList } from "@/src/navigation";
-import { Transaction } from "@/src/models/Transaction";
+import { SerializedTransaction, Transaction } from "@/src/models/Transaction";
 import { Formik } from "formik";
 import * as Yup from "yup";
 
+// Tipos del flujo conservado como código inactivo, no registrado en RootStack.
+export type LegacyTransactionRoutes = {
+  CreateAndEditTransactions: {
+    type: "ingreso" | "gasto";
+    id?: string;
+    isEditing?: boolean;
+    transaction?: SerializedTransaction;
+  };
+};
+
 type CreateAndEditTransactionsRouteProp = RouteProp<
-  RootStackParamList,
+  LegacyTransactionRoutes,
   "CreateAndEditTransactions"
 >;
 

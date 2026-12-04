@@ -5,6 +5,9 @@ describe("radius", () => {
     expect(radius).toEqual({
       control: 8,
       surface: 12,
+      md: 12,
+      lg: 16,
+      xl: 20,
       full: 9999,
     });
   });

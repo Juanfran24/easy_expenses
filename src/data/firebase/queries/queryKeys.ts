@@ -11,6 +11,8 @@ export const queryKeys = {
   // resuelto a los documentos `spaces/{spaceId}` completos). Ancla a uid,
   // no a spaceId, porque lista TODOS los espacios del usuario.
   spaces: (uid: string) => ["spaces", uid] as const,
+  householdMembers: (spaceId: string, uid: string) => ["space", spaceId, "members", uid] as const,
+  householdInvites: (spaceId: string, uid: string) => ["space", spaceId, "invites", uid] as const,
   // S-04.4: primera colección que ya vive bajo `spaces/{spaceId}/...`
   // (ADR-0006) — la key se ancla directo a spaceId, sin uid, siguiendo la
   // convención `["space", spaceId, "accounts"]` del plan §11.

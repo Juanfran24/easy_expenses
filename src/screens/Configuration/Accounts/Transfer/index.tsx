@@ -3,11 +3,16 @@ import { Alert, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import AppTopBar from "@/src/components/AppTopBar";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { DateTimeField } from "@/src/components/DateTimeField";
 import { TextField } from "@/src/components/TextField";
+import { OptionalFields, PlanFormGroup } from "@/src/components/PlanningForm";
+import Typography from "@/src/components/Typography";
+import { color } from "@/src/shared/theme/colors";
 import { RootStackParamList } from "@/src/navigation";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
@@ -25,8 +30,10 @@ type AccountTransferRouteProp = RouteProp<RootStackParamList, "AccountTransfer">
 // `type: "transfer"`, no dos movimientos de ingreso/gasto separados).
 const Transfer = () => {
   const navigation = Navigation();
+  const notifySuccess = useSuccessNotice();
   const route = useRoute<AccountTransferRouteProp>();
   const { activeSpace } = useActiveSpace();
+  const canTransfer = !!activeSpace && activeSpace.role !== "viewer";
   const { data: accounts = [] } = useAccounts();
   const createTransactionMutation = useCreateTransaction();
 
@@ -39,10 +46,12 @@ const Transfer = () => {
   const [occurredAt, setOccurredAt] = useState<Date>(new Date());
   const [note, setNote] = useState("");
   const [amountError, setAmountError] = useState<string | undefined>();
+  const discard = useDiscardChanges(navigation, [amountMinor, sourceAccountId, destinationAccountId, occurredAt, note]);
 
   const destinationOptions = options.filter((option) => option.value !== sourceAccountId);
 
   const handleTransfer = async () => {
+    if (!canTransfer) return;
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
       setAmountError("El monto debe ser un valor mayor que cero.");
       return;
@@ -68,8 +77,8 @@ const Transfer = () => {
         destinationAccountId,
         note: note.trim() || undefined,
       });
-      Alert.alert("Éxito", "Transferencia registrada correctamente");
-      navigation.goBack();
+      notifySuccess("Transferencia registrada");
+      discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
       console.error("Error al registrar la transferencia:", error);
       Alert.alert("Error", "No se pudo registrar la transferencia. Inténtalo de nuevo.");
@@ -77,43 +86,50 @@ const Transfer = () => {
   };
 
   return (
-    <ScreenScaffold scroll>
-      <AppTopBar title="Transferir" onBack={() => navigation.goBack()} />
+    <ScreenScaffold
+      scroll
+      header={<AppTopBar title="Transferir" onBack={() => navigation.goBack()} />}
+      footer={<AppButton title="Transferir" onPress={handleTransfer} disabled={!canTransfer} loading={createTransactionMutation.isPending} />}
+    >
+      {discard.dialog}
 
       <View style={{ marginTop: spacing[16], marginBottom: spacing[32], gap: formFieldGap }}>
-        <AmountField
-          label="Monto"
-          amountMinor={amountMinor}
-          currency={currency}
-          onChangeAmount={setAmountMinor}
-          error={!!amountError}
-          errorText={amountError}
-        />
+        <Typography.BodyMedium styles={{ color: color.textSecondary }}>Mueve dinero entre tus cuentas sin registrar un ingreso ni un gasto.</Typography.BodyMedium>
+        <View style={{ backgroundColor: color.brandStrong, borderRadius: 20, padding: spacing[16] }}>
+          <AmountField
+            label="Monto"
+            appearance="prominent"
+            amountMinor={amountMinor}
+            currency={currency}
+            onChangeAmount={setAmountMinor}
+            error={!!amountError}
+            errorText={amountError}
+          />
+        </View>
 
-        <SelectField
-          label="Cuenta de origen"
-          value={sourceAccountId}
-          options={options}
-          onChange={(value) => {
-            setSourceAccountId(value);
-            if (value === destinationAccountId) setDestinationAccountId(null);
-          }}
-        />
-
-        <SelectField
-          label="Cuenta de destino"
-          value={destinationAccountId}
-          options={destinationOptions}
-          onChange={setDestinationAccountId}
-        />
+        <PlanFormGroup title="Entre tus cuentas">
+          <SelectField
+            label="Cuenta de origen"
+            value={sourceAccountId}
+            options={options}
+            onChange={(value) => {
+              setSourceAccountId(value);
+              if (value === destinationAccountId) setDestinationAccountId(null);
+            }}
+          />
+          <SelectField
+            label="Cuenta de destino"
+            value={destinationAccountId}
+            options={destinationOptions}
+            onChange={setDestinationAccountId}
+          />
+        </PlanFormGroup>
 
         <DateTimeField label="Fecha y hora" value={occurredAt} onChange={setOccurredAt} variant="datetime" />
 
-        <TextField label="Nota (opcional)" value={note} onChangeText={setNote} placeholder="Ejemplo: Ahorro del mes" />
-      </View>
-
-      <View style={{ marginBottom: spacing[32] }}>
-        <AppButton title="Transferir" onPress={handleTransfer} loading={createTransactionMutation.isPending} />
+        <OptionalFields title="Añadir una nota (opcional)">
+          <TextField label="Nota (opcional)" value={note} onChangeText={setNote} placeholder="Ejemplo: Ahorro del mes" />
+        </OptionalFields>
       </View>
     </ScreenScaffold>
   );

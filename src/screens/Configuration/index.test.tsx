@@ -1,33 +1,50 @@
 import React from "react";
-import { Alert, Linking, Pressable, Text } from "react-native";
+import { Linking, Platform, Pressable, Share, Text } from "react-native";
 import renderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { FirebaseError } from "firebase/app";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { hasSpaceRefFromServer, manageHouseholdMembership } from "@/src/data/firebase/repositories/householdMembershipRepository";
+import { observeSpaceMembership } from "@/src/data/firebase/repositories/spacesRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { useStore } from "@/src/store";
+import type { SpaceRole } from "@/src/models/Space";
+import type { UserSpace } from "@/src/features/spaces/hooks/useUserSpaces";
+import { TextField } from "@/src/components/TextField";
+import { BottomSheet } from "@/src/components/BottomSheet";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import AppBarMenu from "@/src/components/AppBarMenu";
+import { rememberHouseholdRejoin } from "@/src/features/spaces/hooks/useUserSpaces";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import Configuration from "./index";
+import { HouseholdMembershipActions } from "./HouseholdMembershipActions";
+import { HouseholdDetail, Spaces } from "./Spaces";
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 const mockHandleLogout = jest.fn();
+const testUser = { uid: "u1", displayName: "Juan", email: "juan@example.test" };
+let mockCurrentUser = testUser;
 
-jest.mock("@/src/database", () => ({ auth: { currentUser: { uid: "u1" } } }));
+jest.mock("@/src/database", () => ({ auth: { get currentUser() { return mockCurrentUser; } } }));
 jest.mock("@/src/data/firebase/repositories/householdMembershipRepository", () => ({
   hasSpaceRefFromServer: jest.fn(),
   manageHouseholdMembership: jest.fn(),
 }));
-jest.mock("@/src/features/spaces/hooks/useUserSpaces", () => ({ rememberHouseholdExit: jest.fn() }));
+jest.mock("@/src/features/spaces/hooks/useUserSpaces", () => ({
+  rememberHouseholdExit: jest.fn(), rememberHouseholdRejoin: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({ observeSpaceMembership: jest.fn() }));
 jest.mock("firebase/auth", () => ({ updateProfile: jest.fn() }));
+jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), usePreventRemove: jest.fn() }));
 jest.mock("@/src/utils", () => ({
   Navigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({
-    user: { uid: "u1", displayName: "Juan", email: "juan@example.test" },
+    user: mockCurrentUser,
     handleLogout: mockHandleLogout,
   }),
 }));
@@ -48,10 +65,14 @@ let client: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCurrentUser = testUser;
+  jest.mocked(manageHouseholdMembership).mockReset();
+  jest.mocked(hasSpaceRefFromServer).mockReset();
   client = createTestQueryClient();
   useStore.getState().setActiveSpaceId(null);
   (useActiveSpace as jest.Mock).mockReturnValue({
     activeSpace: { space: { baseCurrency: "COP", timezone: "America/Bogota" } },
+    spaces: [],
   });
   (useNotificationPermission as jest.Mock).mockReturnValue({ data: { status: "granted" } });
 });
@@ -62,9 +83,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const mount = () => act(() => {
+const mount = (content = <Configuration />) => act(() => {
   tree = renderer.create(
-    <SafeAreaProvider initialMetrics={metrics}>{withQueryClient(<Configuration />, client)}</SafeAreaProvider>,
+    <SafeAreaProvider initialMetrics={metrics}>{withQueryClient(content, client)}</SafeAreaProvider>,
   );
 });
 const text = (label: string) =>
@@ -76,7 +97,7 @@ const row = (label: string) => {
   return node;
 };
 
-it.each([["Categorías", "CategoryManagement"], ["Cuentas", "Accounts"]])(
+it.each([["Categorías", "CategoryManagement"], ["Cuentas", "Accounts"], ["Espacios", "Spaces"]])(
   "abre la ruta v2 desde %s",
   (label, route) => {
     mount();
@@ -109,6 +130,156 @@ it("muestra el selector actual y los datos de solo lectura del espacio", () => {
   expect(text("America/Bogota")).toBeDefined();
   expect(text("Transferir propiedad")).toBeUndefined();
 });
+const homeEntry = (role: SpaceRole): UserSpace => ({
+  role,
+  space: {
+    id: "home", type: "household", name: "Hogar Luna", baseCurrency: "COP",
+    timezone: "America/Bogota", ownerId: "u1", createdAt: new Date(0), updatedAt: new Date(0), schemaVersion: 2,
+  },
+});
+const mountDetail = (role: SpaceRole, onSubscribe?: (onRole: (role: SpaceRole | null) => void) => void) => {
+  (useActiveSpace as jest.Mock).mockReturnValue({ spaces: [homeEntry(role)] });
+  jest.mocked(observeSpaceMembership).mockImplementation((_uid, _id, onRole) => {
+    onRole(role);
+    onSubscribe?.(onRole);
+    return jest.fn();
+  });
+  const props = { route: { key: "home-route", name: "HouseholdDetail", params: { spaceId: "home" } } } as React.ComponentProps<typeof HouseholdDetail>;
+  return mount(<HouseholdDetail {...props} />);
+};
+
+const invitation = "aB0123456789_-aB0123456789_-abcd";
+
+it("consultar un Hogar navega con su ID sin cambiar el espacio activo", () => {
+  useStore.getState().setActiveSpaceId("personal");
+  (useActiveSpace as jest.Mock).mockReturnValue({
+    spaces: [homeEntry("editor")], activeSpaceId: "personal",
+  });
+  mount(<Spaces />);
+  act(() => row("Hogar Luna").props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith("HouseholdDetail", { spaceId: "home" });
+  expect(useStore.getState().activeSpaceId).toBe("personal");
+});
+
+it("permite pegar un código desde Personal y reintentar sin cambiar el espacio activo", async () => {
+  useStore.getState().setActiveSpaceId("personal");
+  const manage = jest.mocked(manageHouseholdMembership);
+  manage.mockRejectedValueOnce(new Error("sin respuesta"))
+    .mockResolvedValueOnce({ kind: "joined", spaceId: "home", role: "viewer" });
+  mount(<Spaces />);
+  act(() => row("Unirme a un Hogar").props.onPress());
+  const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
+  act(() => field!.props.onChangeText("corto"));
+  await act(async () => row("Aceptar invitación").props.onPress());
+  expect(manage).not.toHaveBeenCalled();
+  act(() => field!.props.onChangeText(` ${invitation} `));
+  await act(async () => row("Aceptar invitación").props.onPress());
+  expect(text("No pudimos confirmar el ingreso. Puedes volver a intentar con el mismo código.")).toBeDefined();
+  await act(async () => row("Aceptar invitación").props.onPress());
+  expect(manage).toHaveBeenLastCalledWith({ action: "acceptInvite", code: invitation });
+  expect(rememberHouseholdRejoin).toHaveBeenCalledWith(expect.objectContaining({ uid: "u1" }), "home");
+  expect(text("Ya puedes elegir el Hogar en el selector de espacios.")).toBeDefined();
+  expect(useStore.getState().activeSpaceId).toBe("personal");
+});
+
+it("pide otra invitación si Firebase confirma que el código dejó de estar disponible", async () => {
+  jest.mocked(manageHouseholdMembership)
+    .mockRejectedValueOnce(new FirebaseError("functions/failed-precondition", "expired"));
+  mount(<Spaces />);
+  act(() => row("Unirme a un Hogar").props.onPress());
+  const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
+  act(() => field!.props.onChangeText(invitation));
+  await act(async () => row("Aceptar invitación").props.onPress());
+  expect(text("Este código ya no está disponible. Pide una invitación nueva.")).toBeDefined();
+  expect(rememberHouseholdRejoin).not.toHaveBeenCalled();
+});
+
+it("ignora un canje confirmado para una cuenta que ya cambió de sesión", async () => {
+  let resolve!: (value: Awaited<ReturnType<typeof manageHouseholdMembership>>) => void;
+  jest.mocked(manageHouseholdMembership).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  mount(<Spaces />);
+  act(() => row("Unirme a un Hogar").props.onPress());
+  const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
+  act(() => field!.props.onChangeText(invitation));
+  act(() => row("Aceptar invitación").props.onPress());
+  mockCurrentUser = { ...testUser, uid: "u2" };
+  await act(async () => resolve({ kind: "joined", spaceId: "home", role: "viewer" }));
+  expect(rememberHouseholdRejoin).not.toHaveBeenCalled();
+  expect(text("Ya puedes elegir el Hogar en el selector de espacios.")).toBeUndefined();
+});
+
+it.each(["editor", "viewer"] as const)("lista miembros sin controles de gestión para %s", async (role) => {
+  const joinedAt = { seconds: 1, nanoseconds: 0 };
+  jest.mocked(manageHouseholdMembership).mockResolvedValueOnce({
+    kind: "members", members: [{ uid: "ana", name: "Ana", role: "owner", joinedAt, version: joinedAt }],
+  });
+  await act(async () => mountDetail(role));
+  expect(text("Ana")).toBeDefined();
+  expect(text("Propietario")).toBeDefined();
+  expect(text("Crear invitación")).toBeUndefined();
+  expect(text("Retirar a Ana")).toBeUndefined();
+  expect(text("Invitar a alguien")).toBeUndefined();
+  expect(text("Gestionar invitaciones")).toBeUndefined();
+});
+
+it("cierra la hoja y oculta datos si se pierde acceso al Hogar consultado", async () => {
+  let publish: (role: SpaceRole | null) => void = () => {};
+  jest.mocked(manageHouseholdMembership).mockResolvedValue({ kind: "members", members: [] });
+  await act(async () => mountDetail("owner", (onRole) => { publish = onRole; }));
+  act(() => row("Invitar a alguien").props.onPress());
+  expect(text("Crear invitación")).toBeDefined();
+  act(() => publish(null));
+  expect(text("Ya no tienes acceso a este Hogar.")).toBeDefined();
+  expect(text("Crear invitación")).toBeUndefined();
+  expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+});
+
+it("permite crear, compartir y revocar una invitación y exige confirmación para cambiar el rol", async () => {
+  const timestamp = { seconds: 1, nanoseconds: 0 };
+  const invite = { inviteId: "a".repeat(64), role: "viewer" as const, expiresAt: 1800604800000 };
+  const manage = jest.mocked(manageHouseholdMembership).mockImplementation(async (input) => {
+    switch (input.action) {
+      case "listMembers": return { kind: "members", members: [{ uid: "ana", name: "Ana", role: "editor", joinedAt: timestamp, version: timestamp }] };
+      case "listInvites": return { kind: "invites", invites: [invite] };
+      case "createInvite": return { kind: "invite-created", ...invite, code: invitation };
+      case "revokeInvite": return { kind: "invite-revoked" };
+      case "removeMember": return { kind: "member-removed" };
+      default: return { kind: "role-changed" };
+    }
+  });
+  const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction });
+  await act(async () => mountDetail("owner"));
+  act(() => row("Invitar a alguien").props.onPress());
+  expect(row("Lector").props.accessibilityState.checked).toBe(true);
+  await act(async () => row("Crear invitación").props.onPress());
+  expect(manage).toHaveBeenCalledWith({ action: "createInvite", spaceId: "home", role: "viewer" });
+  expect(text(invitation)).toBeDefined();
+  await act(async () => row("Compartir código").props.onPress());
+  expect(share).toHaveBeenCalledWith({ message: expect.stringContaining(invitation) });
+  act(() => tree.root.findByType(BottomSheet).props.onClose());
+  expect(text(invitation)).toBeUndefined();
+  await act(async () => row("Gestionar invitaciones").props.onPress());
+  await act(async () => row("Revocar invitación").props.onPress());
+  expect(manage).toHaveBeenCalledWith({ action: "revokeInvite", spaceId: "home", inviteId: invite.inviteId });
+  act(() => tree.root.findByType(BottomSheet).props.onClose());
+  act(() => row("Ana").props.onPress());
+  act(() => row("Cambiar rol de Ana").props.onPress());
+  expect(text("Ana pasará de Editor a Lector.")).toBeDefined();
+  expect(manage.mock.calls.some(([input]) => input.action === "changeRole")).toBe(false);
+  await act(async () => row("Confirmar cambio de rol").props.onPress());
+  expect(manage).toHaveBeenCalledWith({
+    action: "changeRole", spaceId: "home", memberUid: "ana", role: "viewer",
+    expected: { role: "editor", joinedAt: timestamp, version: timestamp },
+  });
+  act(() => row("Retirar a Ana").props.onPress());
+  expect(text("Ana perderá el acceso. El historial del Hogar se conservará.")).toBeDefined();
+  expect(manage.mock.calls.some(([input]) => input.action === "removeMember")).toBe(false);
+  await act(async () => row("Confirmar retiro").props.onPress());
+  expect(manage).toHaveBeenCalledWith({
+    action: "removeMember", spaceId: "home", memberUid: "ana",
+    expected: { role: "editor", joinedAt: timestamp, version: timestamp },
+  });
+});
 
 it("pide otra confirmación cuando cambió el sucesor y conserva el historial", async () => {
   (useActiveSpace as jest.Mock).mockReturnValue({
@@ -119,7 +290,7 @@ it("pide otra confirmación cuando cambió el sucesor y conserva el historial", 
   manage.mockResolvedValueOnce({ kind: "candidate", uid: "ana", name: "Ana" })
     .mockResolvedValueOnce({ kind: "candidate", uid: "luz", name: "Luz" })
     .mockResolvedValueOnce({ kind: "transferred", ownerId: "luz" });
-  mount();
+  mount(<HouseholdMembershipActions entry={homeEntry("owner")} uid="u1" personalSpaceId={null} />);
   await act(async () => row("Transferir propiedad").props.onPress());
   expect(text("Ana")).toBeDefined();
   expect(manage.mock.calls).toEqual([[{ action: "preview", spaceId: "home" }]]);
@@ -135,7 +306,7 @@ it("pide otra confirmación cuando cambió el sucesor y conserva el historial", 
 it.each([["home", "personal"], ["other-home", "other-home"]])(
   "al salir limpia el Hogar y conserva el espacio activo correcto (%s)",
   async (activeId, expectedId) => {
-    const home = { role: "editor", space: { id: "home", type: "household" } };
+    const home = homeEntry("editor");
     const personal = { role: "owner", space: { id: "personal", type: "personal" } };
     (useActiveSpace as jest.Mock).mockReturnValue({ activeSpace: home, spaces: [home, personal] });
     const spacesKey = queryKeys.spaces("u1");
@@ -145,7 +316,7 @@ it.each([["home", "personal"], ["other-home", "other-home"]])(
     client.setQueryData(homeKey, [{ id: "historic" }]);
     const manage = jest.mocked(manageHouseholdMembership);
     manage.mockResolvedValueOnce({ kind: "left" });
-    mount();
+    mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
     act(() => row("Salir del Hogar").props.onPress());
     expect(manage).not.toHaveBeenCalled();
     await act(async () => row("Confirmar salida del Hogar").props.onPress());
@@ -156,7 +327,7 @@ it.each([["home", "personal"], ["other-home", "other-home"]])(
 );
 
 it("recupera la salida confirmada en servidor si se perdió la respuesta del callable", async () => {
-  const home = { role: "editor", space: { id: "home", type: "household" } };
+  const home = homeEntry("editor");
   const personal = { role: "owner", space: { id: "personal", type: "personal" } };
   (useActiveSpace as jest.Mock).mockReturnValue({ activeSpace: home, spaces: [home, personal] });
   useStore.getState().setActiveSpaceId("home");
@@ -164,7 +335,7 @@ it("recupera la salida confirmada en servidor si se perdió la respuesta del cal
   client.setQueryData(queryKeys.transactions("home"), [{ id: "historic" }]);
   jest.mocked(manageHouseholdMembership).mockRejectedValueOnce(new Error("sin respuesta"));
   jest.mocked(hasSpaceRefFromServer).mockResolvedValueOnce(false);
-  mount();
+  mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
   act(() => row("Salir del Hogar").props.onPress());
   await act(async () => row("Confirmar salida del Hogar").props.onPress());
   expect(useStore.getState().activeSpaceId).toBe("personal");
@@ -172,16 +343,36 @@ it("recupera la salida confirmada en servidor si se perdió la respuesta del cal
   expect(client.getQueryData(queryKeys.transactions("home"))).toBeUndefined();
 });
 
-it("no cierra sesión hasta confirmar", async () => {
-  let confirm: (() => void) | undefined;
-  jest.spyOn(Alert, "alert").mockImplementation((_title, _message, actions) => {
-    confirm = actions?.find((action) => action.text === "Cerrar sesión")?.onPress;
-  });
-  mount();
-  act(() => row("Cerrar sesión").props.onPress());
-  expect(confirm).toBeDefined();
+it.each([
+  ["Configuración", <Configuration />],
+  ["el menú", <AppBarMenu />],
+])("pide confirmar el cierre de sesión con el diálogo compartido desde %s", async (_, content) => {
+  mount(content);
+  const openMenu = () => {
+    const trigger = tree.root.findAllByType(PressableType)
+      .find((node) => node.props.accessibilityLabel === "Opciones de la aplicación");
+    if (trigger) act(() => trigger.props.onPress());
+  };
+  const dialog = () => tree.root.findAllByType(ConfirmDialog)
+    .find((node) => node.props.title === "Cerrar sesión" && node.props.visible);
+
+  const requestLogout = () => {
+    openMenu();
+    act(() => row("Cerrar sesión").props.onPress());
+    if (Platform.OS === "ios" && content.type === AppBarMenu) {
+      expect(dialog()).toBeUndefined();
+      act(() => tree.root.findByType(BottomSheet).props.onDismiss());
+    }
+  };
+
+  requestLogout();
+  expect(dialog()).toBeDefined();
+  act(() => dialog()!.props.onCancel());
+  expect(dialog()).toBeUndefined();
   expect(mockHandleLogout).not.toHaveBeenCalled();
-  await act(async () => confirm?.());
+
+  requestLogout();
+  await act(async () => dialog()!.props.onConfirm());
   expect(mockHandleLogout).toHaveBeenCalledTimes(1);
 });
 

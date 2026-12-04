@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 import { BillOccurrenceEffectiveStatus } from "@/src/models/BillOccurrence";
 
 interface StatusPresentation {
@@ -14,26 +14,22 @@ interface StatusPresentation {
 
 // Anexo §6.1 (primitiva obligatoria) y §8.5 ("Estados y etiquetas"): texto +
 // icono + tono, nunca solo color (§13: "no usar color como único
-// indicador"). Extraído de BillCard (S-06.3) a un componente compartido en
-// U-06.2, que es quien lo pide explícitamente. Los 4 tonos reutilizan los
-// mismos hex que el anexo define como tokens semánticos (color.positive/
-// negative/warning/textMuted, §5.1) bajo los nombres que ya existen en
-// src/constants/colors.ts — no se crea una capa de tokens nueva.
+// indicador").
 const STATUS_PRESENTATION: Record<BillOccurrenceEffectiveStatus, StatusPresentation> = {
-  scheduled: { label: "Programado", icon: "event", color: colors.textsAndIcons.main },
-  due: { label: "Vence hoy", icon: "today", color: colors.complements.yellow },
-  overdue: { label: "Vencido", icon: "error-outline", color: colors.error.main },
-  paid: { label: "Pagado", icon: "check-circle", color: colors.success },
-  skipped: { label: "Omitido", icon: "remove-circle-outline", color: colors.textsAndIcons.dark },
+  scheduled: { label: "Programado", icon: "event", color: color.textPrimary },
+  due: { label: "Vence hoy", icon: "today", color: color.warning },
+  overdue: { label: "Vencido", icon: "error-outline", color: color.negative },
+  paid: { label: "Pagado", icon: "check-circle", color: color.positive },
+  skipped: { label: "Omitido", icon: "remove-circle-outline", color: color.textMuted },
 };
 
 export type StatusBadgeTone = "positive" | "negative" | "warning" | "neutral";
 
 const TONE_COLOR: Record<StatusBadgeTone, string> = {
-  positive: colors.success,
-  negative: colors.error.main,
-  warning: colors.complements.yellow,
-  neutral: colors.textsAndIcons.dark,
+  positive: color.positive,
+  negative: color.negative,
+  warning: color.warning,
+  neutral: color.textMuted,
 };
 
 // U-04.5: el §6.1 del anexo describe esta primitiva como genérica ("estados

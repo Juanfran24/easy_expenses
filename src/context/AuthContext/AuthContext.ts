@@ -1,8 +1,12 @@
 import { createContext } from "react";
 import { User } from "firebase/auth";
 
+export type WorkspaceStatus = "loading" | "ready" | "error" | "legacy";
+
 interface AuthContextType {
   isLoading: boolean;
+  workspaceStatus: WorkspaceStatus;
+  retryWorkspace: () => void;
   user: User | null;
   error: string | null;
   unverifiedEmail: string | null;
@@ -19,6 +23,8 @@ interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType>({
   isLoading: false,
+  workspaceStatus: "loading",
+  retryWorkspace: () => {},
   user: null,
   error: null,
   unverifiedEmail: null,

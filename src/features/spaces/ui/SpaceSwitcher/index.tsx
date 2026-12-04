@@ -4,6 +4,7 @@ import { Feather, MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { color } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { SpaceType } from "@/src/models/Space";
@@ -68,7 +69,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         {variant !== "default" ? (
           <>
             <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
-              <MaterialIcons name={activeSpace?.space.type === "household" ? "home" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color="#BAF4D9" />
+              <MaterialIcons name={activeSpace?.space.type === "household" ? "home" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color={darkTheme.colors.brandPrimary} />
             </View>
             <View style={[styles.homeText, variant === "immersive" && styles.immersiveText]}>
               {variant !== "immersive" ? <Typography.Caption styles={styles.homeLabel}>ESPACIO ACTUAL</Typography.Caption> : null}
@@ -89,12 +90,12 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
           </View>
         ) : null}
         {displayReady && variant === "immersive" ? (
-          <Feather name="chevron-down" size={16} color="#BAF4D9" importantForAccessibility="no" />
+          <Feather name="chevron-down" size={16} color={darkTheme.colors.brandPrimary} importantForAccessibility="no" />
         ) : displayReady ? (
           <MaterialIcons
             name="expand-more"
             size={variant === "home" ? 22 : 16}
-            color={variant !== "default" ? "#BAF4D9" : color.textMuted}
+            color={variant !== "default" ? darkTheme.colors.brandPrimary : color.textMuted}
             importantForAccessibility="no"
           />
         ) : null}
@@ -116,22 +117,29 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
                   item.role === "viewer" ? ", solo lectura" : ""
                 }`}
                 accessibilityState={{ selected: isSelected }}
-                style={({ pressed }) => [styles.option, pressed && styles.pressedOpacity]}
+                style={({ pressed }) => [styles.option, isSelected && styles.selectedOption, pressed && styles.pressedOpacity]}
               >
+                <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
+                  <MaterialIcons
+                    name={item.space.type === "household" ? "home" : item.space.type === "group" ? "people" : "person"}
+                    size={21}
+                    color={darkTheme.colors.brandText}
+                  />
+                </View>
                 <View style={styles.optionText}>
                   <Typography.BodyLarge
-                    styles={{ color: isSelected ? color.brand : color.textPrimary }}
+                    styles={{ color: isSelected ? darkTheme.colors.brandText : darkTheme.colors.textPrimary }}
                   >
                     {item.space.name}
                   </Typography.BodyLarge>
-                  <Typography.Caption styles={{ color: color.textMuted }}>
+                  <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>
                     {`${SPACE_TYPE_LABEL[item.space.type]}${
                       item.role === "viewer" ? " · Solo lectura" : ""
                     }`}
                   </Typography.Caption>
                 </View>
                 {isSelected ? (
-                  <MaterialIcons name="check" size={20} color={color.brand} importantForAccessibility="no" />
+                  <MaterialIcons name="check" size={20} color={darkTheme.colors.brandText} importantForAccessibility="no" />
                 ) : null}
               </Pressable>
             );
@@ -161,8 +169,8 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     paddingHorizontal: spacing[12],
     paddingVertical: spacing[8],
-    backgroundColor: "#102420",
-    borderColor: "#31504B",
+    backgroundColor: darkTheme.colors.surfaceBase,
+    borderColor: darkTheme.colors.borderDefault,
     borderWidth: 1,
     borderRadius: 18,
   },
@@ -174,12 +182,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#234D43",
+    backgroundColor: darkTheme.colors.surfaceElevated,
   },
   homeText: { flex: 1, minWidth: 0, gap: 2 },
-  homeLabel: { color: "#A9C9BF", letterSpacing: 1.1, fontSize: 10 },
-  homeName: { color: "#F2FCF7" },
-  homeReadOnly: { color: "#C6DDD4" },
+  homeLabel: { color: color.brand, letterSpacing: 1.1, fontSize: 10 },
+  homeName: { color: color.textPrimary },
+  homeReadOnly: { color: color.textSecondary },
   readOnlyPill: {
     paddingHorizontal: spacing[8],
     paddingVertical: 2,
@@ -190,9 +198,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: 56,
-    paddingHorizontal: spacing[20],
-    gap: spacing[8],
+    marginHorizontal: spacing[16],
+    marginBottom: spacing[8],
+    paddingHorizontal: spacing[12],
+    paddingVertical: spacing[8],
+    gap: spacing[12],
+    borderRadius: radius.lg,
   },
+  selectedOption: { backgroundColor: darkTheme.colors.brandSubtle },
   optionText: {
     flex: 1,
     gap: 2,

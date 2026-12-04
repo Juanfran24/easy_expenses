@@ -4,6 +4,7 @@ import { RouteProp, useRoute } from "@react-navigation/native";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
+import { DetailAction, DetailScene, detailStyles } from "@/src/components/DetailScene";
 import { FilterChip } from "@/src/components/FilterChip";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { BottomSheet } from "@/src/components/BottomSheet";
@@ -29,6 +30,7 @@ import {
   useTransactions,
 } from "@/src/features/transactions";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
+import { useActiveSpace } from "@/src/features/spaces";
 import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
@@ -78,6 +80,8 @@ const AccountDetail = () => {
   const navigation = Navigation();
   const route = useRoute<AccountDetailRouteProp>();
   const { accountId } = route.params;
+  const { activeSpace } = useActiveSpace();
+  const canWrite = !!activeSpace && activeSpace.role !== "viewer";
 
   const { data: accounts = [], isLoading: isLoadingAccounts, isError: isAccountsError, refetch: refetchAccounts } =
     useAccounts();
@@ -87,6 +91,8 @@ const AccountDetail = () => {
   const [period, setPeriod] = useState<TransactionPeriodPreset>("all");
   const [menuVisible, setMenuVisible] = useState(false);
   const [confirmArchiveVisible, setConfirmArchiveVisible] = useState(false);
+  if (!canWrite && menuVisible) setMenuVisible(false);
+  if (!canWrite && confirmArchiveVisible) setConfirmArchiveVisible(false);
 
   const account = accounts.find((entry) => entry.id === accountId);
 
@@ -135,9 +141,11 @@ const AccountDetail = () => {
 
   const archived = isAccountArchived(account);
   const protectedAccount = isUnassignedAccount(account);
+  const canManage = canWrite && !protectedAccount;
   const balanceMinor = calculateAccountBalance(account, transactions);
 
   const handleEdit = () => {
+    if (!canManage) return;
     setMenuVisible(false);
     navigation.navigate("CreateAccount", {
       account: {
@@ -153,6 +161,7 @@ const AccountDetail = () => {
   };
 
   const handleArchiveToggle = async () => {
+    if (!canManage) return;
     try {
       await updateAccountMutation.mutateAsync({
         accountId: account.id,
@@ -164,43 +173,30 @@ const AccountDetail = () => {
   };
 
   return (
-    <ScreenScaffold scroll>
-      <AppTopBar
-        title={account.name}
-        onBack={() => navigation.goBack()}
-        actions={
-          protectedAccount
-            ? []
-            : [{ icon: "more-vert", onPress: () => setMenuVisible(true), accessibilityLabel: "Más opciones de la cuenta" }]
-        }
-      />
-
-      <View style={{ marginTop: spacing[16], marginBottom: spacing[20] }}>
-        <Typography.Caption styles={{ color: color.textMuted }}>
-          {ACCOUNT_TYPE_LABELS[account.type]}
-          {archived ? " · Archivada" : ""}
-        </Typography.Caption>
-        <Typography.TitleLarge>{formatMoney(balanceMinor, account.currency)}</Typography.TitleLarge>
-      </View>
-
-      <View style={{ flexDirection: "row", gap: spacing[12], marginBottom: spacing[24] }}>
-        <View style={{ flex: 1 }}>
-          <AppButton
-            title="Registrar movimiento"
-            variant="secondary"
-            onPress={() => navigation.navigate("CreateTransactionV2", undefined)}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <AppButton
-            title="Transferir"
-            onPress={() => navigation.navigate("AccountTransfer", { sourceAccountId: account.id })}
-          />
-        </View>
-      </View>
-
-      <Typography.TitleSmall styles={{ marginBottom: spacing[12] }}>Historial</Typography.TitleSmall>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8], marginBottom: spacing[12] }}>
+    <DetailScene
+      title={account.name}
+      onBack={() => navigation.goBack()}
+      onMore={canManage ? () => setMenuVisible(true) : undefined}
+      moreLabel="Más opciones de la cuenta"
+      hero={
+        <>
+          <Typography.Caption styles={detailStyles.eyebrow}>
+            {ACCOUNT_TYPE_LABELS[account.type]}
+            {archived ? " · Archivada" : ""}
+          </Typography.Caption>
+          <Typography.Display styles={detailStyles.amount}>{formatMoney(balanceMinor, account.currency)}</Typography.Display>
+          {canWrite ? (
+            <View style={detailStyles.actions}>
+              <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} />
+              <DetailAction icon="repeat" label="Transferir" onPress={() => navigation.navigate("AccountTransfer", { sourceAccountId: account.id })} />
+            </View>
+          ) : null}
+        </>
+      }
+    >
+      <View style={detailStyles.section}>
+      <Typography.TitleSmall>Historial</Typography.TitleSmall>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8] }}>
         {TRANSACTION_PERIOD_OPTIONS.map((option) => (
           <FilterChip
             key={option.value}
@@ -223,8 +219,9 @@ const AccountDetail = () => {
           <HistoryRow key={transaction.id} transaction={transaction} accountId={account.id} />
         ))
       )}
+      </View>
 
-      <BottomSheet visible={menuVisible} onClose={() => setMenuVisible(false)} title="Más opciones">
+      {canManage ? <BottomSheet visible={menuVisible} onClose={() => setMenuVisible(false)} title="Más opciones">
         <View style={{ paddingHorizontal: spacing[20], paddingBottom: spacing[20], gap: spacing[12] }}>
           <AppButton title="Editar cuenta" variant="secondary" onPress={handleEdit} />
           <AppButton
@@ -236,10 +233,10 @@ const AccountDetail = () => {
             }}
           />
         </View>
-      </BottomSheet>
+      </BottomSheet> : null}
 
       <ConfirmDialog
-        visible={confirmArchiveVisible}
+        visible={canManage && confirmArchiveVisible}
         title={archived ? "Restaurar cuenta" : "Archivar cuenta"}
         message={
           archived
@@ -252,7 +249,7 @@ const AccountDetail = () => {
         onConfirm={handleArchiveToggle}
         onCancel={() => setConfirmArchiveVisible(false)}
       />
-    </ScreenScaffold>
+    </DetailScene>
   );
 };
 

@@ -1,10 +1,13 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { AppButton } from "@/src/components/AppButton";
+import { FirebaseError } from "firebase/app";
+import { ScrollView } from "react-native";
+import { PlanAddButton } from "../PlanAddButton";
 import BudgetCard from "@/src/components/BudgetCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
+import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { listBudgets } from "@/src/data/firebase/repositories/budgetsRepository";
@@ -15,6 +18,8 @@ import { Budget, serializeBudget } from "@/src/models/Budget";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { Space } from "@/src/models/Space";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
+import { useStore } from "@/src/store";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -136,12 +141,12 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const renderScreen = async () => {
+const renderScreen = async (canCreate = true, initialMonth?: { spaceId: string; periodKey: string }) => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        {withQueryClient(<BudgetsList />, queryClient)}
+        <ThemeProvider>{withQueryClient(<BudgetsList canCreate={canCreate} initialMonth={initialMonth} />, queryClient)}</ThemeProvider>
       </SafeAreaProvider>
     );
   });
@@ -166,6 +171,21 @@ describe("BudgetsList", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    [SPACE_ID, "2026-06", "2026-06"],
+    [SPACE_ID, "2025-01", "2026-08"],
+    ["other", "2026-07", "2026-08"],
+  ])("aplica el mes local solo si pertenece al espacio y al selector: %s %s", async (spaceId, periodKey, expected) => {
+    const tree = await renderScreen(false, { spaceId, periodKey });
+    await settle();
+    const selector = () => tree.root.findByType(SelectField);
+    expect(selector().props.value).toBe(expected);
+    act(() => selector().props.onChange("2026-09"));
+    act(() => seedStore({ periodKey: "2026-07" }));
+    expect(selector().props.value).toBe("2026-09");
+    act(() => tree.unmount());
+  });
+
   it("muestra error y permite reintentar", async () => {
     mockedListBudgets.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce([]);
     const tree = await renderScreen();
@@ -179,18 +199,20 @@ describe("BudgetsList", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra estado vacío con CTA y navega a crear sin parámetros", async () => {
-    const tree = await renderScreen();
+  it("desde el mes explorado de Reportes el alta recibe la selección local sin cambiar Inicio", async () => {
+    act(() => seedStore({ periodKey: "2026-08" }));
+    const tree = await renderScreen(true, { spaceId: SPACE_ID, periodKey: "2026-07" });
     await settle();
 
     expect(tree.root.findByType(EmptyState).props.title).toBe(
       "Aún no tienes presupuestos para este mes."
     );
-    const button = tree.root
-      .findAllByType(AppButton)
-      .find((candidate) => candidate.props.title === "Agregar presupuesto")!;
+    const button = tree.root.findByType(PlanAddButton);
+    expect(button.findAllByProps({ accessibilityLabel: "Crear presupuesto" }).length).toBeGreaterThan(0);
+    expect(tree.root.findByType(ScrollView).findAllByType(PlanAddButton)).toHaveLength(0);
     act(() => button.props.onPress());
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", undefined);
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", { initialMonth: { spaceId: SPACE_ID, periodKey: "2026-07" } });
+    expect(useStore.getState().periodKey).toBe("2026-08");
     act(() => tree.unmount());
   });
 
@@ -209,8 +231,9 @@ describe("BudgetsList", () => {
     act(() => tree.unmount());
   });
 
-  it("filtra los presupuestos con el periodo guardado", async () => {
-    act(() => seedStore({ periodKey: "2026-07" }));
+  it("usa el mes vigente en la zona del espacio, aunque Inicio tenga otro mes", async () => {
+    jest.setSystemTime(new Date("2026-08-01T02:00:00Z"));
+    act(() => seedStore({ periodKey: "2026-08" }));
     mockedListBudgets.mockResolvedValue([
       makeBudget(),
       makeBudget({
@@ -259,23 +282,28 @@ describe("BudgetsList", () => {
     act(() => tree.unmount());
   });
 
-  it("abre los movimientos filtrados al tocar una categoría", async () => {
-    const categoryBudget = makeBudget({
-      id: "2026-08_category_cat-1",
-      scope: "category",
-      categoryId: "cat-1",
-    });
-    mockedListBudgets.mockResolvedValue([categoryBudget]);
+  it.each([
+    { scope: "total", categoryId: undefined },
+    { scope: "category", categoryId: "cat-1" },
+  ] as const)("abre los gastos de $scope en el mes elegido en el selector", async ({ scope, categoryId }) => {
+    act(() => seedStore({ periodKey: "2026-08" }));
+    mockedListBudgets.mockResolvedValue([
+      makeBudget(),
+      makeBudget({ id: `2026-07_${scope}`, periodKey: "2026-07", scope, categoryId }),
+    ]);
     const tree = await renderScreen();
     await settle();
 
+    act(() => tree.root.findByType(SelectField).props.onChange("2026-07"));
     act(() => tree.root.findByType(BudgetCard).props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
-      categoryId: "cat-1",
-      period: "thisMonth",
+      categoryId,
+      budgetMonth: { periodKey: "2026-07", timezone: "America/Bogota" },
       type: "expense",
       status: "posted",
     });
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-07");
+    expect(useStore.getState().periodKey).toBe("2026-08");
     act(() => tree.unmount());
   });
 
@@ -289,6 +317,41 @@ describe("BudgetsList", () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", {
       budget: serializeBudget(budget),
     });
+    act(() => tree.unmount());
+  });
+
+  it("permite consultar movimientos del presupuesto sin ofrecer altas ni edición al viewer", async () => {
+    mockedListBudgets.mockResolvedValue([makeBudget()]);
+    const tree = await renderScreen(false);
+    await settle();
+
+    expect(tree.root.findAllByType(PlanAddButton)).toHaveLength(0);
+    const card = tree.root.findByType(BudgetCard);
+    expect(card.props.onEditPress).toBeUndefined();
+    act(() => card.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
+      categoryId: undefined,
+      budgetMonth: { periodKey: "2026-08", timezone: "America/Bogota" },
+      type: "expense",
+      status: "posted",
+    });
+    act(() => tree.unmount());
+  });
+
+  it.each([true, false])("muestra el banner offline y conserva el selector (con caché: %s)", async (hasCache) => {
+    mockedListBudgets.mockResolvedValue(hasCache ? [makeBudget()] : []);
+    const tree = await renderScreen();
+    await settle();
+
+    mockedListBudgets.mockRejectedValue(new FirebaseError("unavailable", "Sin conexión"));
+    await act(async () => { await queryClient.invalidateQueries(); });
+    await settle();
+
+    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-08");
+    expect(tree.root.findAllByType(BudgetCard)).toHaveLength(hasCache ? 1 : 0);
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(hasCache ? 0 : 1);
     act(() => tree.unmount());
   });
 });

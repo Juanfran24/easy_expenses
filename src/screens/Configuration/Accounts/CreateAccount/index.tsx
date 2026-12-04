@@ -1,8 +1,11 @@
 import React, { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
-import ScreenScaffold from "@/src/components/ScreenScaffold";
-import AppTopBar from "@/src/components/AppTopBar";
+import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
+import { PlanFormGroup } from "@/src/components/PlanningForm";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
 import { TextField } from "@/src/components/TextField";
 import { AmountField } from "@/src/components/AmountField";
@@ -17,7 +20,7 @@ import { useUserSpaces } from "@/src/features/spaces";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
 import { color } from "@/src/shared/theme/colors";
-import { formFieldGap, spacing } from "@/src/shared/theme/spacing";
+import { spacing } from "@/src/shared/theme/spacing";
 import { radius } from "@/src/shared/theme/radius";
 
 type CreateAccountRouteProp = RouteProp<RootStackParamList, "CreateAccount">;
@@ -44,6 +47,7 @@ const COLOR_PALETTE = [
 
 const CreateAccount = () => {
   const navigation = Navigation();
+  const notifySuccess = useSuccessNotice();
   const route = useRoute<CreateAccountRouteProp>();
   const editingAccount = route.params?.account;
   const isEditing = !!editingAccount;
@@ -52,8 +56,9 @@ const CreateAccount = () => {
   // selector propio.
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const { data: userSpaces } = useUserSpaces();
-  const currency =
-    userSpaces?.find((entry) => entry.space.id === activeSpaceId)?.space.baseCurrency ?? "COP";
+  const membership = userSpaces?.find((entry) => entry.space.id === activeSpaceId);
+  const currency = membership?.space.baseCurrency ?? "COP";
+  const canWrite = !!membership && membership.role !== "viewer";
 
   const { data: accounts = [] } = useAccounts();
   const createAccountMutation = useCreateAccount();
@@ -67,8 +72,10 @@ const CreateAccount = () => {
   const [includeInTotal, setIncludeInTotal] = useState(editingAccount?.includeInTotal ?? true);
   const [nameError, setNameError] = useState<string | undefined>();
   const [amountError, setAmountError] = useState<string | undefined>();
+  const discard = useDiscardChanges(navigation, [type, name, amountMinor, accountColor, includeInTotal]);
 
   const handleSave = async () => {
+    if (!canWrite || isSaving) return;
     let hasError = false;
     if (!name.trim()) {
       setNameError("El nombre de la cuenta es obligatorio");
@@ -92,7 +99,6 @@ const CreateAccount = () => {
           accountId: editingAccount.id,
           patch: { name, color: accountColor, openingBalanceMinor: amountMinor as number, includeInTotal },
         });
-        Alert.alert("Éxito", `Cuenta ${name} actualizada correctamente`);
       } else {
         await createAccountMutation.mutateAsync({
           name,
@@ -103,10 +109,10 @@ const CreateAccount = () => {
           sortOrder: accounts.length,
           color: accountColor,
         });
-        Alert.alert("Éxito", `Cuenta ${name} creada correctamente`);
       }
 
-      navigation.goBack();
+      notifySuccess(isEditing ? "Cuenta actualizada" : "Cuenta creada");
+      discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
       console.error("Error al guardar la cuenta:", error);
       Alert.alert("Error", "No se pudo guardar la cuenta");
@@ -114,10 +120,22 @@ const CreateAccount = () => {
   };
 
   return (
-    <ScreenScaffold scroll>
-      <AppTopBar title={isEditing ? "Editar cuenta" : "Crear cuenta"} onBack={() => navigation.goBack()} />
-
-      <View style={{ marginTop: spacing[16], marginBottom: spacing[32], gap: formFieldGap }}>
+    <FinanceFormScaffold
+      scroll
+      footer={<AppButton title={isEditing ? "Guardar cambios" : "Crear cuenta"} onPress={handleSave} disabled={!canWrite} loading={isSaving} />}
+    >
+      {discard.dialog}
+      <ScreenBackHeader title={isEditing ? "Editar cuenta" : "Crear cuenta"} onBack={() => navigation.goBack()} />
+      <AmountField
+        label="Saldo inicial"
+        appearance="hero"
+        amountMinor={amountMinor}
+        currency={currency}
+        onChangeAmount={setAmountMinor}
+        error={!!amountError}
+        errorText={amountError}
+      />
+      <PlanFormGroup title="Datos de la cuenta">
         {isEditing ? (
           <View>
             <Typography.LabelMedium styles={{ color: color.textSecondary, marginBottom: spacing[8] }}>
@@ -146,15 +164,6 @@ const CreateAccount = () => {
           errorText={nameError}
         />
 
-        <AmountField
-          label="Saldo inicial"
-          amountMinor={amountMinor}
-          currency={currency}
-          onChangeAmount={setAmountMinor}
-          error={!!amountError}
-          errorText={amountError}
-        />
-
         <View>
           <Typography.LabelMedium styles={{ color: color.textSecondary, marginBottom: spacing[8] }}>
             Color
@@ -167,7 +176,7 @@ const CreateAccount = () => {
                 accessibilityLabel={`Color ${paletteColor}`}
                 accessibilityState={{ selected: accountColor === paletteColor }}
                 onPress={() => setAccountColor(paletteColor)}
-                style={accountColor === paletteColor ? styles.swatchSelected : undefined}
+                style={({ pressed }) => [styles.swatchControl, accountColor === paletteColor && styles.swatchSelected, pressed && styles.pressed]}
               >
                 <View style={[styles.swatch, { backgroundColor: paletteColor }]} />
               </Pressable>
@@ -176,16 +185,9 @@ const CreateAccount = () => {
         </View>
 
         <AppSwitch label="Incluir en el total del espacio" value={includeInTotal} onValueChange={setIncludeInTotal} />
-      </View>
+      </PlanFormGroup>
 
-      <View style={{ marginBottom: spacing[32] }}>
-        <AppButton
-          title={isEditing ? "Guardar cambios" : "Crear cuenta"}
-          onPress={handleSave}
-          loading={isSaving}
-        />
-      </View>
-    </ScreenScaffold>
+    </FinanceFormScaffold>
   );
 };
 
@@ -203,9 +205,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   swatchSelected: {
-    borderWidth: 2,
     borderColor: color.brand,
-    borderRadius: radius.full + 2,
-    padding: 2,
   },
+  swatchControl: { width: 48, height: 48, borderWidth: 1, borderColor: color.border, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.65 },
 });

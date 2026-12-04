@@ -113,11 +113,11 @@ describe("AppButton", () => {
   });
 
   it.each([
-    ["primary", color.brand, color.onBrand, color.brand],
-    ["destructive", color.negative, color.onBrand, color.negative],
+    ["primary", color.brand, color.onBrand, color.brand, color.textPrimary],
+    ["destructive", color.negative, color.onBrand, color.negative, color.negative],
   ] as const)(
     "variante %s: relleno en reposo, contorno al presionar — el texto nunca iguala su propio fondo",
-    (variant, restBackground, restText, pressedBorder) => {
+    (variant, restBackground, restText, pressedBorder, pressedText) => {
       let tree!: ReturnType<typeof renderer.create>;
       act(() => {
         tree = renderer.create(<AppButton title="Acción" variant={variant} />);
@@ -129,7 +129,7 @@ describe("AppButton", () => {
       const pressedStyle = resolveStyle(tree, true);
       expect(pressedStyle.backgroundColor).toBe("transparent");
       expect(pressedStyle.borderColor).toBe(pressedBorder);
-      expect(resolveChildrenColor(tree, true)).toBe(pressedBorder);
+      expect(resolveChildrenColor(tree, true)).toBe(pressedText);
       act(() => tree.unmount());
     }
   );
@@ -141,7 +141,7 @@ describe("AppButton", () => {
     });
 
     expect(resolveStyle(tree, false)).toMatchObject({ backgroundColor: "transparent" });
-    expect(resolveChildrenColor(tree, false)).toBe(color.brand);
+    expect(resolveChildrenColor(tree, false)).toBe(color.textPrimary);
 
     expect(resolveStyle(tree, true)).toMatchObject({ backgroundColor: color.brand });
     expect(resolveChildrenColor(tree, true)).toBe(color.onBrand);

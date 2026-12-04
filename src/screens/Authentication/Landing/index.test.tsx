@@ -7,6 +7,7 @@ import { Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
 import Landing from "./index";
+import { withAuthSafeArea } from "../authTestScreen";
 
 const mockNavigate = jest.fn();
 jest.mock("@/src/navigation/auth/useAuthNavigation", () => ({
@@ -29,7 +30,7 @@ describe("Landing", () => {
   it("no promete alcanzar objetivos financieros ni aumentar riqueza", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Landing />);
+      tree = renderer.create(withAuthSafeArea(<Landing />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -42,17 +43,15 @@ describe("Landing", () => {
     act(() => tree.unmount());
   });
 
-  it("usa el copy del anexo §8.1 y los CTA 'Crear cuenta' / 'Iniciar sesión'", () => {
+  it("muestra la bienvenida v2 y conserva las dos entradas de autenticación", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Landing />);
+      tree = renderer.create(withAuthSafeArea(<Landing />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Organiza tu dinero con claridad");
-    expect(texts).toContain(
-      "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar."
-    );
+    expect(texts).toContain("Tu dinero.");
+    expect(texts).toContain("Tus decisiones.");
 
     const buttons = tree.root.findAllByType(AppButton);
     expect(buttons.map((b) => b.props.title)).toEqual([

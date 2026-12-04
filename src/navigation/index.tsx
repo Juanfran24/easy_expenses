@@ -1,13 +1,8 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
 import Configuration from "../screens/Configuration";
+import { Spaces, HouseholdDetail } from "../screens/Configuration/Spaces";
 import BottomTabStack, { BottomTabParamList } from "./bottomTab";
-import colors from "../constants/colors";
-import { FlexBetween } from "../components/FlexBox/FlexBetween";
-import IconApp from "../../assets/images/icon_app.svg";
-import EasyExpenses from "../../assets/images/easy_expenses.svg";
-import AppBarMenu from "../components/AppBarMenu";
-import Typography from "../components/Typography";
 import CreateCategory from "../screens/Configuration/CreateCategory";
 import CategoryManagement from "../screens/Configuration/CategoryManagement";
 import Accounts from "../screens/Configuration/Accounts";
@@ -15,8 +10,6 @@ import CreateAccount from "../screens/Configuration/Accounts/CreateAccount";
 import AccountDetail from "../screens/Configuration/Accounts/AccountDetail";
 import AccountTransfer from "../screens/Configuration/Accounts/Transfer";
 import { NavigatorScreenParams } from "@react-navigation/native";
-import BackButtonHeader from "../components/BackButtonHeader";
-import CreateAndEditTransactions from "../screens/Transactions/CreateAndEdit";
 import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
 import TransactionDetailV2 from "../screens/Transactions/TransactionDetailV2";
@@ -28,8 +21,8 @@ import { SerializedBill } from "../models/Bill";
 import { SerializedBudget } from "../models/Budget";
 import { SerializedSavingsGoal } from "../models/SavingsGoal";
 import { SerializedBillOccurrence } from "../models/BillOccurrence";
-import { SerializedTransaction } from "../models/Transaction";
 import { AccountType } from "../models/Account";
+import type { SpaceCategoryType } from "../models/SpaceCategory";
 import { SerializedFinanceTransaction, TransactionType } from "../models/FinanceTransaction";
 import { TransactionPeriodPreset } from "../features/transactions/transactionPeriods";
 import {
@@ -42,16 +35,15 @@ import {
 export type RootStackParamList = {
   Home: NavigatorScreenParams<BottomTabParamList>;
   Configuration: undefined;
+  Spaces: undefined;
+  HouseholdDetail: { spaceId: string };
   CategoryManagement: undefined;
   CreateCategory: {
-    category?: {
-      id: string;
-      name: string;
-      type: "Ingreso" | "Gasto";
-      icon: string;
-      color: string;
-    };
-  } | undefined;
+    spaceId: string;
+    type: SpaceCategoryType;
+    categoryId?: string;
+    lockType?: boolean;
+  };
   Accounts: undefined;
   CreateAccount: {
     account?: {
@@ -71,31 +63,15 @@ export type RootStackParamList = {
   // que usan el resto de pantallas del stack.
   AccountDetail: { accountId: string };
   AccountTransfer: { sourceAccountId?: string } | undefined;
-  CreateAndEditTransactions: {
-    type: "ingreso" | "gasto";
-    id?: string;
-    isEditing?: boolean;
-    transaction?: SerializedTransaction;
-  };
-  // S-05.5: pantalla v2, registrada para poder probarla y navegar a ella
-  // directamente, pero deliberadamente sin enlazar todavía desde el FAB ni
-  // la lista de Transacciones — esos siguen creando/editando v1 hasta el
-  // cutover con feature flag de S-05.8 (spaces/{spaceId}/transactions y
-  // spaces/{spaceId}/categories todavía no tienen reglas de Firestore
-  // propias, así que conectar el flujo principal ahora fallaría con
-  // permission-denied contra un backend real).
   CreateTransactionV2: {
     type?: TransactionType;
     isEditing?: boolean;
     transaction?: SerializedFinanceTransaction;
   } | undefined;
-  // S-05.6: mismo criterio que CreateTransactionV2 arriba — pantalla v2
-  // registrada para probarla y navegar directo, pero sin enlazar desde la
-  // pestaña de Transacciones (esa sigue mostrando v1) hasta el cutover de
-  // S-05.8. `spaces/{spaceId}/transactions` todavía no tiene reglas propias.
   TransactionsListV2: {
     categoryId?: string;
     period?: TransactionPeriodPreset;
+    budgetMonth?: { periodKey: string; timezone: string };
     reportMonth?: { periodKey: string; timezone: string };
     type?: TransactionTypeFilter;
     status?: TransactionStatusFilter;
@@ -120,7 +96,7 @@ export type RootStackParamList = {
   // serializado (mismo patrón que CreateBillV2/CreateTransactionV2), no
   // buscarlo por id contra useBudgets() porque esa query puede seguir en
   // vuelo en el primer render.
-  CreateBudget: { budget?: SerializedBudget } | undefined;
+  CreateBudget: { budget?: SerializedBudget; initialMonth?: { spaceId: string; periodKey: string } } | undefined;
   CreateGoal: { goal?: SerializedSavingsGoal } | undefined;
   GoalContributions: { goalId: string };
 };
@@ -133,95 +109,29 @@ const RootStack = () => {
       <Stack.Screen
         name="Home"
         component={BottomTabStack}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerRight: () => <AppBarMenu />,
-          headerLeft: () => (
-            <FlexBetween style={{ gap: 11, marginLeft: 10 }}>
-              <IconApp />
-              <EasyExpenses />
-            </FlexBetween>
-          ),
-          headerTitle: "",
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="Configuration"
         component={Configuration}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>Configuración</Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="CategoryManagement"
         component={CategoryManagement}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>Categorías</Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="CreateCategory"
         component={CreateCategory}
-        options={({ route }) => ({
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>
-              {route.params?.category ? "Editar categoría" : "Crear categoría"}
-            </Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        })}
+        options={{ headerShown: false }}
       />
       <Stack.Screen name="Accounts" component={Accounts} options={{ headerShown: false }} />
+      <Stack.Screen name="Spaces" component={Spaces} options={{ headerShown: false }} />
+      <Stack.Screen name="HouseholdDetail" component={HouseholdDetail} options={{ headerShown: false }} />
       <Stack.Screen name="CreateAccount" component={CreateAccount} options={{ headerShown: false }} />
       <Stack.Screen name="AccountDetail" component={AccountDetail} options={{ headerShown: false }} />
       <Stack.Screen name="AccountTransfer" component={AccountTransfer} options={{ headerShown: false }} />
-      <Stack.Screen
-        name="CreateAndEditTransactions"
-        component={CreateAndEditTransactions}
-        options={({ route }) => {
-          const { type } = route.params;
-
-          return {
-            headerStyle: {
-              backgroundColor: colors.backgrounds.light,
-            },
-            headerShadowVisible: false,
-            headerTitle: () => (
-              <Typography.H5.Regular>{`Agregar ${type}`}</Typography.H5.Regular>
-            ),
-            headerLeft: () => <BackButtonHeader />,
-            headerTitleAlign: "center",
-            headerTintColor: colors.textsAndIcons.main,
-          };
-        }}
-      />
       <Stack.Screen
         name="CreateTransactionV2"
         component={CreateTransactionV2}
@@ -230,16 +140,7 @@ const RootStack = () => {
       <Stack.Screen
         name="TransactionsListV2"
         component={TransactionsListV2}
-        options={{
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => <Typography.H5.Regular>Movimientos</Typography.H5.Regular>,
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="TransactionDetailV2"
@@ -249,20 +150,7 @@ const RootStack = () => {
       <Stack.Screen
         name="CreateBillV2"
         component={CreateBillV2}
-        options={({ route }) => ({
-          headerStyle: {
-            backgroundColor: colors.backgrounds.light,
-          },
-          headerShadowVisible: false,
-          headerTitle: () => (
-            <Typography.H5.Regular>
-              {route.params ? "Editar obligación" : "Nueva obligación"}
-            </Typography.H5.Regular>
-          ),
-          headerLeft: () => <BackButtonHeader />,
-          headerTitleAlign: "center",
-          headerTintColor: colors.textsAndIcons.main,
-        })}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="CreateBudget"

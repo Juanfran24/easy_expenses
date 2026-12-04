@@ -14,10 +14,10 @@ import { AppButton } from "@/src/components/AppButton";
 import { AttentionCard } from "@/src/components/AttentionCard";
 import BillCard from "@/src/components/BillCard";
 import BudgetCard from "@/src/components/BudgetCard";
-import GoalCard from "@/src/components/GoalCard";
+import { GoalSnapshot } from "./GoalSnapshot";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import SpeedFabView from "@/src/components/FABButtom";
+import { SpaceHeader } from "@/src/features/spaces/ui/SpaceHeader";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
@@ -44,9 +44,17 @@ import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import HomeV2 from "./index";
+import { FlowOverview } from "./FlowOverview";
 
 const mockNavigation = createNavigationMock();
+jest.mock("react-native-reanimated", () => ({
+  __esModule: true,
+  default: { View: jest.requireActual("react-native").View },
+  FadeInDown: { duration: () => ({ reduceMotion: () => undefined }) },
+  ReduceMotion: { System: "system" },
+}));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
   Navigation: () => mockNavigation,
@@ -259,7 +267,9 @@ const renderScreen = async () => {
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        {withQueryClient(<HomeV2 />, queryClient)}
+        <ThemeProvider>
+          {withQueryClient(<HomeV2 />, queryClient)}
+        </ThemeProvider>
       </SafeAreaProvider>
     );
   });
@@ -362,9 +372,8 @@ describe("HomeV2", () => {
     expect(findByText(tree, formatMoney(480_000, "COP")).length).toBeGreaterThan(0); // 500.000 - 20.000
     expect(findByText(tree, "Efectivo").length).toBeGreaterThan(0);
 
-    const verCuentas = tree.root
-      .findAllByType(AppButton)
-      .find((candidate) => candidate.props.title === "Ver cuentas")!;
+    const verCuentas = tree.root.findAllByProps({ accessibilityLabel: "Ver todas las cuentas y sus saldos" })
+      .find((candidate) => typeof candidate.props.onPress === "function")!;
     act(() => verCuentas.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Accounts", undefined);
     act(() => tree.unmount());
@@ -456,12 +465,12 @@ describe("HomeV2", () => {
     mockedListGoals.mockResolvedValue([savingsGoal]);
     mockedListGoalContributions.mockResolvedValue([goalContribution]);
     const tree = await renderScreen(); await settle();
-    const card = tree.root.findByType(GoalCard);
+    const card = tree.root.findByType(GoalSnapshot);
     expect(card.props.goal.id).toBe("goal-1");
     expect(card.props.progress).toMatchObject({ contributedMinor: 60_000, remainingMinor: 40_000 });
     act(() => card.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("GoalContributions", { goalId: "goal-1" });
-    act(() => card.props.onEditPress());
+    act(() => card.props.onEdit());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateGoal", { goal: serializeSavingsGoal(savingsGoal) });
     act(() => tree.unmount());
   });
@@ -471,8 +480,8 @@ describe("HomeV2", () => {
     mockedListTransactions.mockResolvedValue([makeTransaction()]);
     mockedListGoals.mockResolvedValue([{ ...savingsGoal, status: "paused" }]);
     const tree = await renderScreen(); await settle();
-    expect(tree.root.findAllByType(GoalCard)).toHaveLength(0);
-    expect(findByText(tree, "Meta de ahorro")).toHaveLength(0);
+    expect(tree.root.findAllByType(GoalSnapshot)).toHaveLength(0);
+    expect(findByText(tree, "Tu meta")).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -530,7 +539,7 @@ describe("HomeV2", () => {
       .findAllByType(AttentionCard)
       .find((node) => node.props.title === message)!;
     act(() => insightCard.props.onPress());
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan" });
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan", params: { section: "bills" } });
     act(() => tree.unmount());
   });
 
@@ -557,7 +566,7 @@ describe("HomeV2", () => {
 
     const verMas = tree.root
       .findAllByType(AppButton)
-      .find((candidate) => candidate.props.title === "Ver más")!;
+      .find((candidate) => candidate.props.title === "Ver todos")!;
     act(() => verMas.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Movimientos" });
     act(() => tree.unmount());
@@ -574,7 +583,7 @@ describe("HomeV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(findByText(tree, "Aún no hay movimientos este mes.").length).toBeGreaterThan(0);
+    expect(findByText(tree, "Aún no hay movimientos en el mes seleccionado.").length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -583,16 +592,19 @@ describe("HomeV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findByProps({ title: "Inicio" })).toBeTruthy();
+    expect(tree.root.findByType(SpaceHeader)).toBeTruthy();
     act(() => tree.unmount());
   });
 
-  it("incluye el FAB para registrar movimientos", async () => {
+  it("permite registrar desde las acciones del saldo", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findAllByType(SpeedFabView)).toHaveLength(1);
+    const expense = tree.root.findAllByProps({ accessibilityLabel: "Registrar gasto" })
+      .find((candidate) => typeof candidate.props.onPress === "function")!;
+    act(() => expense.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", { type: "expense" });
     act(() => tree.unmount());
   });
 
@@ -612,14 +624,14 @@ describe("HomeV2", () => {
   });
 
   describe("HomeV2 — sin movimientos jamás (empty state progresivo)", () => {
-    it("cuenta creada sin ningún movimiento, obligación ni presupuesto ofrece 'Registrar primer movimiento'", async () => {
+    it("con cuenta creada y ningún movimiento, el resumen ofrece registrar uno", async () => {
       mockedListAccounts.mockResolvedValue([account]);
       const tree = await renderScreen();
       await settle();
 
-      const empty = tree.root.findByType(EmptyState);
-      expect(empty.props.title).toBe("Ya tienes cuenta. ¡Registra tu primer movimiento!");
-      act(() => empty.props.onAction());
+      expect(findByText(tree, "Registrar movimiento")).toHaveLength(1);
+      const flow = tree.root.findByType(FlowOverview);
+      act(() => flow.props.onRegister());
       expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", undefined);
       act(() => tree.unmount());
     });

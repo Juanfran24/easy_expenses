@@ -1,142 +1,53 @@
-import React, { useState } from "react";
-import { FlexBox } from "@/src/components/FlexBox";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import Typography from "@/src/components/Typography";
-import colors from "@/src/constants/colors";
-import { AppButton } from "@/src/components/AppButton";
-import { useAuth } from "@/src/context/AuthContext/useAuth";
-import Divider from "@/src/components/Divider";
-import { TouchableOpacity } from "react-native";
-import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
+import React, { useRef, useState } from "react";
+import { View } from "react-native";
 import { FirebaseError } from "firebase/app";
-import { MaterialIcons } from "@expo/vector-icons";
+import { TextField } from "@/src/components/TextField";
+import { AppButton } from "@/src/components/AppButton";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
+import { useAuth } from "@/src/context/AuthContext/useAuth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
+import { AuthLink, AuthMessage, AuthShell, GoogleButton, authStyles } from "../AuthShell";
 
-const Login = () => {
+export default function Login() {
   const navigation = useAuthNavigation();
-  const {
-    handleLogin,
-    handleGoogleLogin,
-    unverifiedEmail,
-    error: contextError,
-  } = useAuth();
-  const [email, setEmail] = useState("");
+  const { handleLogin, handleGoogleLogin, unverifiedEmail, error: contextError } = useAuth();
+  const [email, setEmail] = useState(unverifiedEmail ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState<"email" | "google" | null>(null);
+  const submitting = useRef(false);
+  const discard = useDiscardChanges(navigation, [email, password]);
+  const notifySuccess = useSuccessNotice();
   const onLogin = async () => {
-    setError(null);
-    try {
-      if (!email || !password) {
-        setError("Por favor, complete todos los campos");
-        return;
-      }
-      await handleLogin(email, password);
-    } catch (err) {
-      if (err instanceof Error) {
-        const code = err instanceof FirebaseError ? err.code : undefined;
-        if (
-          code === "auth/email-not-verified" ||
-          err.message.includes("email-not-verified") ||
-          err.message.includes("verifica tu correo")
-        ) {
-          setError("Por favor, verifica tu correo electrónico antes de iniciar sesión");
-        } else if (code === "auth/invalid-email" || err.message.includes("auth/invalid-email")) {
-          setError("Correo electrónico inválido");
-        } else if (code === "auth/user-not-found" || err.message.includes("auth/user-not-found")) {
-          setError("Usuario no encontrado");
-        } else if (code === "auth/network-request-failed") {
-          setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
-        } else {
-          setError("Error al iniciar sesión. Por favor, intente nuevamente");
-        }
-      }
-    }
+    if (submitting.current) return;
+    setAttempted(true); setError(null);
+    if (!email || !password) { setError("Escribe tu correo y contraseña para continuar."); return; }
+    submitting.current = true; setBusy("email");
+    try { await handleLogin(email, password); notifySuccess("Sesión iniciada"); }
+    catch (err) {
+      const code = err instanceof FirebaseError ? err.code : undefined;
+      const message = err instanceof Error ? err.message : "";
+      if (code === "auth/email-not-verified" || message.includes("email-not-verified") || message.includes("verifica tu correo")) setError("Verifica tu correo electrónico antes de iniciar sesión.");
+      else if (code === "auth/invalid-email" || message.includes("auth/invalid-email")) setError("Revisa el formato de tu correo electrónico.");
+      else if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code ?? "")) setError("El correo o la contraseña no coinciden. Revísalos e inténtalo de nuevo.");
+      else if (code === "auth/network-request-failed") setError("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+      else setError("No pudimos iniciar sesión. Inténtalo de nuevo.");
+    } finally { submitting.current = false; setBusy(null); }
   };
-
-  return (
-    <FlexBox
-      style={{
-        backgroundColor: colors.backgrounds.base,
-        flex: 1,
-        paddingHorizontal: 20,
-        justifyContent: "center",
-      }}
-    >
-      <FlexBox style={{ gap: 40 }}>
-        <Typography.H2>Iniciar sesión</Typography.H2>
-        <FlexBox style={{ width: "100%", gap: 20 }}>
-          <AppTextInput
-            label="Correo electrónico"
-            placeholder="ejemplo@correo.com"
-            type="email"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-          />
-          <AppTextInput
-            label="Contraseña"
-            placeholder="Ingresar"
-            type="password"
-            value={password}
-            onChangeText={setPassword}
-          />
-          {(error || contextError) && (
-            <Typography.P3.Regular styles={{ color: colors.error.main }}>
-              {error || contextError}
-            </Typography.P3.Regular>
-          )}
-        </FlexBox>
-        {unverifiedEmail && (
-          <FlexBox
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              backgroundColor: colors.backgrounds.light,
-              borderRadius: 8,
-              padding: 12,
-            }}
-          >
-            <MaterialIcons name="mail-outline" size={20} color={colors.textsAndIcons.dark} />
-            <FlexBox style={{ flex: 1 }}>
-              <Typography.P4.Regular styles={{ color: colors.textsAndIcons.dark }}>
-                {`Te enviamos un correo de verificación a ${unverifiedEmail}. Revísalo antes de iniciar sesión.`}
-              </Typography.P4.Regular>
-            </FlexBox>
-          </FlexBox>
-        )}
-        <TouchableOpacity
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          onPress={() => {
-            navigation.navigate("ResetPassword");
-          }}
-        >
-          <Typography.P3.Underline
-            styles={{ textAlign: "right", color: colors.primary.main }}
-          >
-            ¿Olvidaste tu contraseña?
-          </Typography.P3.Underline>
-        </TouchableOpacity>
-        <FlexBox style={{ width: "100%", gap: 16 }}>
-          <AppButton
-            title="Iniciar sesión"
-            variant="primary"
-            onPress={onLogin}
-          />
-          <Divider style={{ marginHorizontal: 0, marginVertical: 0 }} />
-          <AppButton
-            title="Registrarse"
-            variant="secondary"
-            onPress={() => navigation.navigate("Register")}
-          />
-          <AppButton
-            title="Continuar con Google"
-            variant="secondary"
-            onPress={() => handleGoogleLogin()}
-          />
-        </FlexBox>
-      </FlexBox>
-    </FlexBox>
-  );
-};
-
-export default Login;
+  const google = async () => { if (submitting.current) return; submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(); } catch { setError("No pudimos conectar con Google. Inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
+  return <AuthShell title="Qué bueno verte de nuevo." description="Entra para consultar tus cuentas y seguir con tus planes." onBack={() => navigation.canGoBack() ? navigation.goBack() : discard.request(() => { discard.markSaved([unverifiedEmail ?? "", ""]); setEmail(unverifiedEmail ?? ""); setPassword(""); navigation.navigate("Landing"); })}>
+    {discard.dialog}
+    {unverifiedEmail ? <AuthMessage>{`Revisa el correo de verificación que enviamos a ${unverifiedEmail}. Abre el enlace antes de iniciar sesión.`}</AuthMessage> : null}
+    <View style={authStyles.fields}>
+      <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoComplete="email" autoCapitalize="none" value={email} onChangeText={setEmail} disabled={!!busy} />
+      <TextField label="Contraseña" placeholder="Tu contraseña" type="password" autoCapitalize="none" autoComplete="current-password" value={password} onChangeText={setPassword} disabled={!!busy} />
+      <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigation.navigate("ResetPassword", { email })} disabled={!!busy} />
+      {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
+    </View>
+    <AppButton title="Iniciar sesión" onPress={onLogin} loading={busy === "email"} disabled={busy === "google"} />
+    <GoogleButton onPress={google} loading={busy === "google"} disabled={!!busy} />
+    <AuthLink prompt="¿Primera vez aquí?" label="Crear cuenta" onPress={() => navigation.navigate("Register")} disabled={!!busy} />
+  </AuthShell>;
+}
