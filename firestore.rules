@@ -313,6 +313,10 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /membershipAudit/{entryId} {
+        allow read, write: if false;
+      }
+
       // ---- spaces/{spaceId}/accounts ---------------------------------
       // accountsRepository.ts es la única escritura real hoy: createAccount
       // manda las claves de `accountCreateValid` exactas (createdBy =
@@ -938,6 +942,10 @@ service cloud.firestore {
         allow update: if isSpaceEditorOrOwner(spaceId) && recurringOccurrenceUpdateValid();
         allow delete: if false;
       }
+    }
+
+    match /spaceInvites/{inviteId} {
+      allow read, write: if false;
     }
 
     // ---- users/{uid}/spaceRefs -----------------------------------------

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
+const { setTimeout, clearTimeout } = require("node:timers");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 const { manageHousehold } = require("./householdMembership");
@@ -152,4 +153,88 @@ test("el callable obtiene la identidad del token y confirma la transferencia", a
   assert.equal(transfer.status, 200);
   assert.deepEqual((await transfer.json()).result, { kind: "transferred", ownerId: "oldest" });
   assert.equal((await space.get()).get("ownerId"), "oldest");
+});
+
+test("dos sesiones reciben el cambio de rol y la baja mientras observan el mismo Hogar", async () => {
+  const { initializeApp: initClient, deleteApp: deleteClient } = require("firebase/app");
+  const { connectAuthEmulator, getAuth, signInAnonymously } = require("firebase/auth");
+  const {
+    connectFirestoreEmulator, doc, getFirestore: clientFirestore, getDocFromServer, onSnapshot, terminate,
+  } = require("firebase/firestore");
+  const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "";
+  assert.match(authHost, /^127\.0\.0\.1:\d+$/);
+  const applications = [];
+  async function session(name) {
+    const client = initClient({ projectId, apiKey: "fake-key" }, name);
+    applications.push(client);
+    const auth = getAuth(client);
+    connectAuthEmulator(auth, `http://${authHost}`, { disableWarnings: true });
+    return (await signInAnonymously(auth)).user;
+  }
+  async function callable(user, data) {
+    const token = await user.getIdToken();
+    const url = `http://127.0.0.1:5001/${projectId}/us-central1/manageHouseholdMembership`;
+    const response = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ data }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200, body.error?.message);
+    return body.result;
+  }
+
+  const spaceId = "callable-observed-membership";
+  let guestDb;
+  let unsubscribe;
+  try {
+    const owner = await session("observing-owner");
+    const guest = await session("observing-guest");
+    const home = await seed(spaceId, "household", owner.uid);
+    const invite = await callable(owner, { action: "createInvite", spaceId, role: "editor" });
+    assert.deepEqual(await callable(guest, { action: "acceptInvite", code: invite.code }), {
+      kind: "joined", spaceId, role: "editor",
+    });
+    guestDb = clientFirestore(applications[1]);
+    const port = Number(process.env.FIRESTORE_EMULATOR_HOST.split(":")[1]);
+    connectFirestoreEmulator(guestDb, "127.0.0.1", port);
+    const membershipRef = doc(guestDb, "spaces", spaceId, "members", guest.uid);
+    const events = [];
+    let dispatch;
+    function nextEvent() {
+      if (events.length) return Promise.resolve(events.shift());
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("No llegó el evento del servidor")), 8000);
+        dispatch = (event) => {
+          clearTimeout(timeout);
+          dispatch = undefined;
+          resolve(event);
+        };
+      });
+    }
+    function enqueue(event) {
+      if (dispatch) dispatch(event);
+      else events.push(event);
+    }
+    unsubscribe = onSnapshot(membershipRef, { includeMetadataChanges: true }, (snapshot) => {
+      if (!snapshot.metadata.fromCache) enqueue(snapshot.exists() ? snapshot.get("role") : "missing");
+    }, (error) => enqueue(error.code));
+    assert.equal(await nextEvent(), "editor");
+
+    async function expectedMember() {
+      const { members } = await callable(owner, { action: "listMembers", spaceId });
+      const { role, joinedAt, version } = members.find(({ uid }) => uid === guest.uid);
+      return { role, joinedAt, version };
+    }
+    await callable(owner, { action: "changeRole", spaceId, memberUid: guest.uid, expected: await expectedMember(), role: "viewer" });
+    assert.equal(await nextEvent(), "viewer");
+    await callable(owner, { action: "removeMember", spaceId, memberUid: guest.uid, expected: await expectedMember() });
+    assert.match(await nextEvent(), /^(permission-denied|missing)$/);
+    const index = await getDocFromServer(doc(guestDb, "users", guest.uid, "spaceRefs", spaceId));
+    assert.equal(index.exists(), false);
+    assert.equal((await home.collection("transactions").doc("historic").get()).exists, true);
+  } finally {
+    unsubscribe?.();
+    if (guestDb) await terminate(guestDb);
+    await Promise.all(applications.map(deleteClient));
+  }
 });

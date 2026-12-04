@@ -6,5 +6,7 @@ const { manageHousehold } = require("./householdMembership");
 initializeApp();
 
 exports.manageHouseholdMembership = onCall((request) =>
-  manageHousehold(getFirestore(), request.auth?.uid, request.data)
+  manageHousehold(getFirestore(), request.auth?.uid, request.data, {
+    displayName: typeof request.auth?.token.name === "string" ? request.auth.token.name : undefined,
+  })
 );

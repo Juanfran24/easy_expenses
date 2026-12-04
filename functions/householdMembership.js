@@ -1,37 +1,24 @@
-const { Buffer } = require("node:buffer");
 const { FieldPath, FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { audit, householdRefs, inconsistentMembership, invalidRequest, isDocumentId, readHouseholdActor } = require("./householdAccess");
+const { inviteActions, manageInvite } = require("./householdInvites");
+const { memberActions, manageMembers } = require("./householdMembers");
 
-const isDocumentId = (value) =>
-  typeof value === "string" && value.length > 0 && value !== "." && value !== ".."
-  && !value.includes("/") && Buffer.byteLength(value) <= 1500 && !/^__.*__$/s.test(value);
-
-const isMemberRole = (role) => role === "owner" || role === "editor" || role === "viewer";
-
-async function manageHousehold(db, uid, input) {
+async function manageHousehold(db, uid, input, context) {
   if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para gestionar tu Hogar.");
+  if (inviteActions.includes(input?.action)) return manageInvite(db, uid, input, context);
+  if (memberActions.includes(input?.action)) return manageMembers(db, uid, input);
   if (!input || !isDocumentId(input.spaceId) || !["preview", "transfer", "leave"].includes(input.action)
       || (input.action === "transfer" && !isDocumentId(input.successorUid))) {
-    throw new HttpsError("invalid-argument", "La solicitud de gestión de Hogar no es válida.");
+    throw invalidRequest();
   }
 
   const { action, spaceId, successorUid } = input;
-  const spaceRef = db.collection("spaces").doc(spaceId);
-  const members = spaceRef.collection("members");
-  const actorRef = members.doc(uid);
-  const indexFor = (memberUid) => db.collection("users").doc(memberUid).collection("spaceRefs").doc(spaceId);
+  const refs = householdRefs(db, spaceId);
+  const { spaceRef, members, indexFor } = refs;
 
   return db.runTransaction(async (tx) => {
-    const [space, actor, actorIndex] = await tx.getAll(spaceRef, actorRef, indexFor(uid));
-    const actorRole = actor.get("role");
-    if (space.get("type") !== "household" || !isMemberRole(actorRole)) {
-      throw new HttpsError("permission-denied", "No tienes acceso a este Hogar.");
-    }
-
-    const isOwner = space.get("ownerId") === uid;
-    if (isOwner !== (actorRole === "owner") || actorIndex.get("role") !== actorRole) {
-      throw inconsistentMembership();
-    }
+    const { space, actor, actorIndex, isOwner } = await readHouseholdActor(tx, refs, uid);
 
     if (action === "leave") {
       if (isOwner) {
@@ -42,8 +29,9 @@ async function manageHousehold(db, uid, input) {
       if (!isDocumentId(ownerId)) throw inconsistentMembership();
       const owner = await tx.get(members.doc(ownerId));
       if (owner.get("role") !== "owner") throw inconsistentMembership();
-      tx.delete(actorRef);
+      tx.delete(actor.ref);
       tx.delete(actorIndex.ref);
+      audit(tx, spaceRef, { actorUid: uid, action, memberUid: uid });
       return { kind: "left" };
     }
 
@@ -68,16 +56,13 @@ async function manageHousehold(db, uid, input) {
     }
 
     tx.update(spaceRef, { ownerId: successor.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(actorRef, { role: "editor" });
+    tx.update(actor.ref, { role: "editor" });
     tx.update(actorIndex.ref, { role: "editor" });
     tx.update(successor.ref, { role: "owner" });
     tx.update(successorIndex.ref, { role: "owner" });
+    audit(tx, spaceRef, { actorUid: uid, action, memberUid: successor.id, role: "owner" });
     return { kind: "transferred", ownerId: successor.id };
   });
-}
-
-function inconsistentMembership() {
-  return new HttpsError("failed-precondition", "La membresía del Hogar necesita revisión.");
 }
 
 module.exports = { manageHousehold };
