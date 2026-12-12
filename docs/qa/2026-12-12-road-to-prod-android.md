@@ -36,6 +36,10 @@ Invitar a más de 12 personas para absorber bajas; mantener un recuento de inscr
 
 La revisión identificó que Google podía iniciar sesión antes de verificar la disponibilidad de la política de privacidad. La prueba reprodujo la llamada prematura; ahora el flujo comprueba la política antes de iniciar Google, igual que el alta por correo. Las 24 pruebas de `AuthProvider`, TypeScript, ESLint y la exportación Android con configuración de emulador pasaron.
 
+Firebase local: 29 pruebas de Functions de Hogar en `demo-easy-expenses-household`, 16 de eliminación y consentimiento en `demo-easy-expenses-privacy-http`, y 214 de reglas (3 suites). Cada grupo de Functions se ejecutó con su proyecto de prueba explícito, `GCLOUD_PROJECT` alineado y la URL local de Functions; ejecutarlos todos bajo un solo proyecto produjo discrepancias de fixtures y rutas de callables.
+
+Jest aprobó 1.425 pruebas en 185 suites en la primera corrida, pero no cerró dentro del tiempo porque una prueba de `useActiveSpace` dejó abierto un temporizador de React Query. La prueba ahora desmonta el componente y limpia su cliente, incluso si falla una aserción. Las 7 pruebas de esa suite terminaron con `--detectOpenHandles` sin volver a reportar el temporizador. La corrida completa posterior y el APK nativo están en verificación.
+
 **Pendientes para certificar eliminación (sesión 07):** ofrecer la cancelación o solicitud de eliminación a quien queda en recuperación de consentimiento; confirmar el comportamiento de Google Sign-In en la página externa con una identidad que nunca se registró; medir y hacer reanudable el recorrido de Hogares a escala si alcanza el límite del trabajador. No se ha certificado la eliminación en producción.
 
 ## Sesiones y criterios de salida

@@ -72,14 +72,6 @@ const Harness = () => {
   return null;
 };
 
-const renderHarness = () => {
-  let tree!: ReturnType<typeof renderer.create>;
-  act(() => {
-    tree = renderer.create(withQueryClient(<Harness />, createTestQueryClient()));
-  });
-  return tree;
-};
-
 describe("useActiveSpace", () => {
   beforeEach(() => {
     mockUser = { uid: "u1" } as User;
@@ -145,11 +137,18 @@ describe("useActiveSpace", () => {
     mockedListRefs.mockReturnValue(new Promise(() => {})); // nunca resuelve en este test
     seedStore({ activeSpaceId: "space-personal" });
 
-    const tree = renderHarness();
-
-    expect(latest?.isLoading).toBe(true);
-    expect(latest?.activeSpace).toBeNull();
-    act(() => tree.unmount());
+    const queryClient = createTestQueryClient();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(withQueryClient(<Harness />, queryClient));
+    });
+    try {
+      expect(latest?.isLoading).toBe(true);
+      expect(latest?.activeSpace).toBeNull();
+    } finally {
+      act(() => tree.unmount());
+      queryClient.clear();
+    }
   });
 
   it("activeSpaceId que todavía no aparece en spaces (transición): isLoading true, sin mezclar datos", async () => {
