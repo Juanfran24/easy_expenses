@@ -38,7 +38,9 @@ La revisión identificó que Google podía iniciar sesión antes de verificar la
 
 Firebase local: 29 pruebas de Functions de Hogar en `demo-easy-expenses-household`, 16 de eliminación y consentimiento en `demo-easy-expenses-privacy-http`, y 214 de reglas (3 suites). Cada grupo de Functions se ejecutó con su proyecto de prueba explícito, `GCLOUD_PROJECT` alineado y la URL local de Functions; ejecutarlos todos bajo un solo proyecto produjo discrepancias de fixtures y rutas de callables.
 
-Jest aprobó 1.425 pruebas en 185 suites en la primera corrida, pero no cerró dentro del tiempo porque una prueba de `useActiveSpace` dejó abierto un temporizador de React Query. La prueba ahora desmonta el componente y limpia su cliente, incluso si falla una aserción. Las 7 pruebas de esa suite terminaron con `--detectOpenHandles` sin volver a reportar el temporizador. La corrida completa posterior y el APK nativo están en verificación.
+Jest aprobó **1.425 pruebas en 185 suites** con `--detectOpenHandles` y cerró sin reportar recursos abiertos. En el primer intento, una prueba de `useActiveSpace` dejó un temporizador de React Query vivo; ahora desmonta el componente y limpia su cliente, incluso si falla una aserción.
+
+APK de QA compilado con `:app:assembleRelease -PreactNativeArchitectures=arm64-v8a`: `com.easyexpenses.app`, Android mínimo API 24, objetivo API 36, versión visible `1.0.0`, `versionCode` 1. Firma de depuración válida; SHA-256 `C07113AE3B725F62D303BC630B9182E2449A2A8140984FB6F5123C1A58672E05`. El bundle apunta al emulador Firebase (`demo-easy-expenses-rc0`, `10.0.2.2`). El manifiesto efectivo no contiene permisos SMS ni lector de notificaciones. Incluye `POST_NOTIFICATIONS` para avisos propios; revisar `SYSTEM_ALERT_WINDOW` y permisos de almacenamiento hasta API 32 antes del AAB. No se instaló este APK ni se certificó un AAB de distribución.
 
 **Pendientes para certificar eliminación (sesión 07):** ofrecer la cancelación o solicitud de eliminación a quien queda en recuperación de consentimiento; confirmar el comportamiento de Google Sign-In en la página externa con una identidad que nunca se registró; medir y hacer reanudable el recorrido de Hogares a escala si alcanza el límite del trabajador. No se ha certificado la eliminación en producción.
 
@@ -47,7 +49,7 @@ Jest aprobó 1.425 pruebas en 185 suites en la primera corrida, pero no cerró d
 14 sesiones de 90–150 minutos (21–35 horas), más 3 de contingencia. Las esperas de Google Play se miden aparte.
 
 - [x] **01 · Inventario:** ramas, alcance, configuración Android, bloqueos y ruta hacia RC0 documentados.
-- [ ] **02 · RC0:** integrar Hogar, pagos, eliminación, Espacios y consentimiento. Repetir Jest, reglas, Functions, TypeScript y ESLint; producir build Android QA con entorno explícito.
+- [x] **02 · RC0:** integrar Hogar, pagos, eliminación, Espacios y consentimiento. Repetir Jest, reglas, Functions, TypeScript y ESLint; producir build Android QA con entorno explícito.
 - [ ] **03 · Afinación visual:** revisar Midnight Emerald, accesibilidad y estados. Mostrar cambios relevantes en Chrome con datos ficticios antes de implementarlos.
 - [ ] **04 · Personal:** certificar registro, consentimiento, cuentas, movimientos, planificación y reportes.
 - [ ] **05 · Hogar:** probar con dos usuarios roles, invitaciones, pagos, salida y separación de espacios.
