@@ -1,21 +1,24 @@
 import colors from "@/src/constants/colors";
+import { darkTheme } from "./semantic";
+
+const { colors: dark } = darkTheme;
 
 // Los 13 tokens semánticos del anexo §5.1. Ningún componente debe importar
 // `@/src/constants/colors` (la escala cruda) directamente — solo estos tokens.
 export const color = {
-  canvas: colors.backgrounds.base,
-  surface: colors.backgrounds.medium,
-  surfaceElevated: colors.backgrounds.light,
-  brand: colors.primary.main,
-  brandStrong: colors.backgrounds.primary,
-  textPrimary: colors.textsAndIcons.main,
-  textSecondary: colors.textsAndIcons.inputsLabel,
-  textMuted: colors.textsAndIcons.dark,
-  border: colors.borders.main,
+  canvas: dark.surfaceBase,
+  surface: dark.surfaceCard,
+  surfaceElevated: dark.surfaceElevated,
+  brand: dark.brandPrimary,
+  brandStrong: dark.brandSubtle,
+  textPrimary: dark.textPrimary,
+  textSecondary: dark.textSecondary,
+  textMuted: dark.textMuted,
+  border: dark.borderDefault,
   positive: colors.success,
   negative: colors.error.main,
   warning: colors.complements.yellow,
-  onBrand: colors.textsAndIcons.onColor,
+  onBrand: dark.textInverse,
 } as const;
 
 export type ColorToken = keyof typeof color;

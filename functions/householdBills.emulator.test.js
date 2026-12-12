@@ -1,0 +1,209 @@
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { after, test } = require("node:test");
+const { deleteApp, initializeApp } = require("firebase-admin/app");
+const { getFirestore } = require("firebase-admin/firestore");
+
+if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
+  test("Pagos de Hogar requiere Firestore Emulator", { skip: true }, () => {});
+} else {
+  const projectId = "demo-easy-expenses-household";
+  const app = initializeApp({ projectId }, "household-bills-test");
+  const db = getFirestore(app);
+  after(() => deleteApp(app));
+
+  async function fixture() {
+    const space = db.collection("spaces").doc(`household_${randomUUID()}`);
+    await Promise.all([
+      space.set({ type: "household", ownerId: "owner", timezone: "America/Bogota", baseCurrency: "COP" }),
+      space.collection("members").doc("owner").set({ role: "owner" }),
+      space.collection("members").doc("editor").set({ role: "editor" }),
+      space.collection("categories").doc("internet").set({ type: "expense" }),
+      space.collection("accounts").doc("unassigned").set({ currency: "COP" }),
+    ]);
+    const call = (action, fields, uid = "owner") => {
+      const { manageHouseholdBill } = require("./index");
+      return manageHouseholdBill.run({
+        auth: { uid },
+        data: { action, spaceId: space.id, requestId: randomUUID(), ...fields },
+      });
+    };
+    return { space, call };
+  }
+
+  const dueAt = "2026-12-05T02:00:00.000Z";
+  const bill = { name: "Internet", defaultAmountMinor: 85000, categoryId: "internet", reminderOffsetsDays: [] };
+  const recurrence = { frequency: "weekly", interval: 1, startsAt: dueAt, count: 2 };
+
+  test("un reintento de creación y dos materializaciones conservan una cuota por día civil", async () => {
+    const { space, call } = await fixture();
+    const input = { requestId: randomUUID(), bill: { ...bill, recurrence }, dueAt };
+    const [created, replay] = await Promise.all([call("create", input), call("create", input)]);
+    assert.deepEqual(replay, created);
+    const recovered = await call("create", { ...input, bill: { ...input.bill, name: "New draft" } });
+    assert.deepEqual(recovered, { ...created, recovered: true });
+    assert.equal((await space.collection("bills").get()).size, 1);
+    await Promise.all([
+      call("materialize", { billId: created.billId }),
+      call("materialize", { billId: created.billId }, "editor"),
+    ]);
+    const cuotas = await space.collection("billOccurrences").get();
+    assert.equal(cuotas.size, 2);
+    assert.equal(cuotas.docs.filter((doc) => doc.id === created.occurrenceId).length, 1);
+    const reservations = await space.collection("bills").doc(created.billId).collection("cycles").get();
+    assert.deepEqual(reservations.docs.map((doc) => doc.id), ["2026-12-04", "2026-12-11"]);
+  });
+
+  test("reanclar durante materialización no reclama dos veces el ciclo de destino", async () => {
+    const { space, call } = await fixture();
+    const created = await call("create", { bill: { ...bill, recurrence }, dueAt });
+    const target = "2026-12-12T02:00:00.000Z";
+    const edit = {
+      ...created, expectedRevision: 1, dueAt: target, reanchor: true, scope: "alsoNext",
+      bill: { ...bill, recurrence: { ...recurrence, startsAt: target } },
+    };
+    const [change, generated] = await Promise.allSettled([
+      call("edit", edit), call("materialize", { billId: created.billId }, "editor"),
+    ]);
+    assert.equal(generated.status, "fulfilled");
+    if (change.status === "rejected") assert.equal(change.reason.code, "already-exists");
+    const byBill = space.collection("bills").doc(created.billId);
+    const targetReservation = await byBill.collection("cycles").doc("2026-12-11").get();
+    assert.equal(targetReservation.exists, true);
+    const occurrences = await space.collection("billOccurrences").get();
+    assert.equal(occurrences.docs.filter((doc) => +doc.get("cycleDueAt").toDate() === +new Date(target)).length, 1);
+    assert.equal(occurrences.docs.some((doc) => doc.id === created.occurrenceId), true);
+    if (change.status === "fulfilled") {
+      assert.equal(targetReservation.get("occurrenceId"), created.occurrenceId);
+      await assert.rejects(call("edit", edit), { code: "failed-precondition" });
+    }
+  });
+
+  test("sin reservas, una cuota histórica duplicada bloquea sin cambiar los registros", async () => {
+    const { space, call } = await fixture();
+    const billRef = space.collection("bills").doc("historical");
+    const cuotas = space.collection("billOccurrences");
+    await billRef.set({ ...bill, active: true, currency: "COP", timezone: "America/Bogota" });
+    const data = { billId: billRef.id, dueAt: new Date(dueAt), amountMinor: 85000, status: "scheduled" };
+    await Promise.all([cuotas.doc("legacy").set(data), cuotas.doc("duplicate").set(data)]);
+    await assert.rejects(call("pay", { occurrenceId: "legacy" }), { code: "failed-precondition" });
+    assert.equal((await cuotas.get()).size, 2);
+    assert.equal((await cuotas.doc("legacy").get()).get("status"), "scheduled");
+    assert.equal((await billRef.collection("cycles").get()).size, 0);
+  });
+
+  test("mover solo el vencimiento conserva la reserva y no recrea la cuota", async () => {
+    const { space, call } = await fixture();
+    const created = await call("create", { bill: { ...bill, recurrence }, dueAt });
+    const moved = "2026-12-08T02:00:00.000Z";
+    await call("edit", {
+      ...created, dueAt: moved, expectedRevision: 1, expectedStatus: "scheduled",
+      bill: { ...bill, recurrence: { ...recurrence, startsAt: moved } },
+    });
+    await call("materialize", { billId: created.billId });
+    const reservations = await space.collection("bills").doc(created.billId).collection("cycles").get();
+    assert.deepEqual(reservations.docs.map((doc) => doc.id), ["2026-12-04", "2026-12-11"]);
+    assert.equal(reservations.docs[0].get("occurrenceId"), created.occurrenceId);
+    const occurrence = await space.collection("billOccurrences").doc(created.occurrenceId).get();
+    assert.equal(occurrence.get("dueAt").toDate().toISOString(), moved);
+  });
+
+  test("quitar y restaurar la repetición conserva la próxima y las omisiones anteriores", async () => {
+    const { space, call } = await fixture();
+    const firstDate = new Date(Date.now() + 86_400_000).toISOString();
+    const rule = { frequency: "weekly", interval: 1, startsAt: firstDate, count: 4 };
+    const created = await call("create", { bill: { ...bill, recurrence: rule }, dueAt: firstDate });
+    await call("materialize", { billId: created.billId });
+    await call("edit", {
+      ...created, dueAt: firstDate, expectedRevision: 1, scope: "onlyFuture",
+      bill: { ...bill, recurrence: null },
+    });
+    const occurrences = space.collection("billOccurrences").orderBy("dueAt");
+    const beforeRestore = await occurrences.get();
+    assert.deepEqual(beforeRestore.docs.map((doc) => doc.get("status")), ["scheduled", "scheduled", "skipped", "skipped"]);
+    await call("edit", {
+      ...created, dueAt: firstDate, expectedRevision: 2,
+      bill: { ...bill, recurrence: rule },
+    });
+    await call("materialize", { billId: created.billId });
+    const afterRestore = await occurrences.get();
+    assert.deepEqual(afterRestore.docs.map((doc) => [doc.id, doc.get("status")]),
+      beforeRestore.docs.map((doc) => [doc.id, doc.get("status")]));
+  });
+
+  test("un gasto histórico activo impide pagar de nuevo una cuota programada", async () => {
+    const { space, call } = await fixture();
+    const { occurrenceId } = await call("create", { bill, dueAt });
+    const transactions = space.collection("transactions");
+    await transactions.doc("legacy").set({ type: "expense", status: "posted", billOccurrenceId: occurrenceId });
+    await assert.rejects(call("pay", { occurrenceId }), { code: "failed-precondition" });
+    assert.equal((await transactions.get()).size, 1);
+    assert.equal((await space.collection("billOccurrences").doc(occurrenceId).get()).get("status"), "scheduled");
+  });
+
+  test("deshacer reabre la cuota si su único gasto vinculado ya está anulado", async () => {
+    const { space, call } = await fixture();
+    const { occurrenceId } = await call("create", { bill, dueAt });
+    const { transactionId } = await call("pay", { occurrenceId });
+    await space.collection("transactions").doc(transactionId).update({ status: "void" });
+    await call("undo", { occurrenceId, transactionId });
+    const occurrence = await space.collection("billOccurrences").doc(occurrenceId).get();
+    assert.equal(occurrence.get("status"), "scheduled");
+    assert.equal(occurrence.get("linkedTransactionId"), undefined);
+  });
+
+  const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "";
+  const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST ?? "";
+  const hasCallable = [authHost, functionsHost].every((host) => /^127\.0\.0\.1:\d+$/.test(host));
+  test("el callable usa el token y aplica el rol vigente", { skip: !hasCallable }, async () => {
+    const { space } = await fixture();
+    const signup = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-key`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ returnSecureToken: true }),
+    });
+    assert.equal(signup.status, 200);
+    const { localId, idToken } = await signup.json();
+    const member = space.collection("members").doc(localId);
+    const send = (token, data) => fetch(`http://${functionsHost}/${projectId}/us-central1/manageHouseholdBill`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ data }),
+    });
+    const data = { action: "create", spaceId: space.id, requestId: randomUUID(), bill, dueAt };
+    assert.equal((await send(undefined, data)).status, 401);
+    await member.set({ role: "editor" });
+    const created = await send(idToken, data);
+    assert.equal(created.status, 200, await created.clone().text());
+    const { result } = await created.json();
+    assert.equal((await space.collection("bills").doc(result.billId).get()).get("createdBy"), localId);
+    await member.update({ role: "viewer" });
+    assert.equal((await send(idToken, data)).status, 403);
+    await member.delete();
+    assert.equal((await send(idToken, data)).status, 403);
+  });
+
+  test("dos pagos concurrentes dejan un único gasto; reintentar tras deshacer no vuelve a pagar", async () => {
+    const { space, call } = await fixture();
+    const { occurrenceId } = await call("create", { bill, dueAt });
+    const operations = [
+      { occurrenceId, requestId: randomUUID() },
+      { occurrenceId, requestId: randomUUID() },
+    ];
+    const roles = ["owner", "editor"];
+    const attempts = await Promise.allSettled(operations.map((input, i) => call("pay", input, roles[i])));
+    assert.equal(attempts.filter((attempt) => attempt.status === "fulfilled").length, 1);
+    const winner = attempts.findIndex((attempt) => attempt.status === "fulfilled");
+    const paid = attempts[winner].value;
+    const undo = { occurrenceId, transactionId: paid.transactionId };
+    const reversals = await Promise.allSettled([call("undo", undo), call("undo", undo, "editor")]);
+    assert.equal(reversals.filter((attempt) => attempt.status === "fulfilled").length, 1);
+    assert.deepEqual(await call("pay", operations[winner], roles[winner]), paid);
+    const gastos = await space.collection("transactions").get();
+    assert.equal(gastos.size, 1);
+    assert.equal(gastos.docs[0].get("status"), "void");
+    const cuota = await space.collection("billOccurrences").doc(occurrenceId).get();
+    assert.equal(cuota.get("status"), "scheduled");
+    assert.equal(cuota.get("linkedTransactionId"), undefined);
+  });
+}

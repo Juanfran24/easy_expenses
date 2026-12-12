@@ -5,7 +5,7 @@ export default {
     slug: "easy-expenses-app",
     version: "1.0.0",
     orientation: "portrait",
-    icon: "./assets/images/icon.png",
+    icon: "./assets/images/icon-midnight.png",
     scheme: "myapp",
     // Fijo en dark: la app solo tiene paleta dark (anexo §5.1, decisión de
     // U-04.1). "automatic" heredaría el light mode del sistema sin que
@@ -17,7 +17,8 @@ export default {
     },
     android: {
       adaptiveIcon: {
-        foregroundImage: "./assets/images/icon.png",
+        foregroundImage: "./assets/images/adaptive-midnight.png",
+        backgroundColor: "#071D16",
       },
       package: "com.easyexpenses.app",
     },
@@ -27,13 +28,16 @@ export default {
       // de archivo). Al retirar expo-router en S-01.5 (ver ADR-0001), ya no
       // aplica — "single" es el modo correcto para una SPA sin ese router.
       output: "single",
-      favicon: "./assets/images/favicon.png",
+      favicon: "./assets/images/favicon-midnight.png",
     },
     plugins: [
       "expo-asset",
       "@react-native-community/datetimepicker",
       "expo-font",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        { icon: "./assets/images/notification-mark.png" },
+      ],
       "expo-status-bar",
       // Sin objeto de opciones a propósito: esa variante del plugin exige
       // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS
@@ -48,9 +52,9 @@ export default {
       [
         "expo-splash-screen",
         {
-          image: "./assets/images/splash-icon.png",
-          imageWidth: 200,
-          backgroundColor: "#18181B",
+          image: "./assets/images/splash-mark.png",
+          imageWidth: 144,
+          backgroundColor: "#0E3B2E",
         },
       ],
     ],

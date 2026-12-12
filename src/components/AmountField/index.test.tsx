@@ -97,6 +97,51 @@ describe("AmountField", () => {
     act(() => tree.unmount());
   });
 
+  it("formatea el valor en vivo mientras se escribe (símbolo y miles)", () => {
+    const onChangeAmount = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={null} currency="COP" onChangeAmount={onChangeAmount} />
+      );
+    });
+    act(() => findInput(tree).props.onFocus());
+    act(() => findInput(tree).props.onChangeText("35000"));
+    expect(findInput(tree).props.value).toContain("$");
+    expect(findInput(tree).props.value).toContain("35.000");
+    expect(onChangeAmount).toHaveBeenLastCalledWith(35000);
+    act(() => tree.unmount());
+  });
+
+  it("USD: no completa decimales mientras se escribe", () => {
+    const onChangeAmount = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Monto" amountMinor={null} currency="USD" onChangeAmount={onChangeAmount} />
+      );
+    });
+    act(() => findInput(tree).props.onFocus());
+    act(() => findInput(tree).props.onChangeText("1,5"));
+    expect(findInput(tree).props.value).toMatch(/1,5$/);
+    expect(onChangeAmount).toHaveBeenLastCalledWith(150);
+    act(() => tree.unmount());
+  });
+
+  it("hero: muestra el código de moneda sobre el label Monto", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField appearance="hero" label="Monto" amountMinor={35000} currency="COP" onChangeAmount={jest.fn()} />
+      );
+    });
+    const texts = tree.root.findAllByType(Text).map((node) => node.props.children);
+    expect(texts).toContain("COP");
+    expect(texts).toContain("Monto");
+    expect(findInput(tree).props.value).toBe(formatMoney(35000, "COP"));
+    act(() => tree.unmount());
+  });
+
   it("propaga disabled/error/helperText a TextField", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -115,6 +160,27 @@ describe("AmountField", () => {
     expect(findInput(tree).props.editable).toBe(false);
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "El monto debe ser mayor a cero")).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("hero: muestra el cursor centrado solo cuando el monto enfocado está vacío", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    const onChangeAmount = jest.fn();
+    act(() => {
+      tree = renderer.create(<AmountField appearance="hero" label="Monto" amountMinor={null} currency="COP" onChangeAmount={onChangeAmount} />);
+    });
+    expect(findInput(tree).props.caretHidden).not.toBe(true);
+    act(() => findInput(tree).props.onFocus());
+    expect(findInput(tree).props.caretHidden).toBe(true);
+    expect(findInput(tree).props.placeholder).toBe(formatMoney(0, "COP"));
+    expect(onChangeAmount).not.toHaveBeenCalled();
+    act(() => findInput(tree).props.onChangeText("12"));
+    expect(onChangeAmount).toHaveBeenLastCalledWith(12);
+    expect(findInput(tree).props.caretHidden).toBe(false);
+    act(() => findInput(tree).props.onChangeText(""));
+    expect(findInput(tree).props.caretHidden).toBe(true);
+    act(() => findInput(tree).props.onBlur());
+    expect(findInput(tree).props.caretHidden).toBe(false);
     act(() => tree.unmount());
   });
 });

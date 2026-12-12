@@ -209,6 +209,28 @@ it("reserva el ID canónico para Personal y para el UID correspondiente", async 
   await expect(ensurePersonalSpace(UID, "Uno", a)).resolves.toBe(CANONICAL_ID);
 });
 
+it("exige crear el espacio propio al dar de alta la membresía inicial y su índice", async () => {
+  const db = client();
+  const spaceId = "hogar-inicial";
+  await expect(setDoc(member(db, spaceId), { ...owner, displayNameSnapshot: "Uno", joinedAt: NOW }))
+    .rejects.toMatchObject({ code: "permission-denied" });
+  await expect(setDoc(ownRef(db, spaceId), owner))
+    .rejects.toMatchObject({ code: "permission-denied" });
+  const batch = writeBatch(db);
+  batch.set(doc(db, "spaces", spaceId), spaceData(UID, "household"));
+  batch.set(member(db, spaceId), { ...owner, displayNameSnapshot: "Uno", joinedAt: NOW });
+  batch.set(ownRef(db, spaceId), owner);
+  await batch.commit();
+  expect((await readBootstrap(db, spaceId)).space).toMatchObject({ ownerId: UID, type: "household" });
+});
+
+it("reserva los IDs de creación de Hogar para el servidor", async () => {
+  const db = client();
+  const spaceId = `household_${"a".repeat(64)}`;
+  await expect(setDoc(doc(db, "spaces", spaceId), spaceData(UID, "household")))
+    .rejects.toMatchObject({ code: "permission-denied" });
+});
+
 it("no reemplaza ni repara un ID canónico ocupado antes de la reserva", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = dbFor(ctx);

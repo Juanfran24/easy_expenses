@@ -29,6 +29,7 @@ export interface Bill {
   reminderOffsetsDays: number[];
   timezone: string;
   active: boolean;
+  householdRevision?: number;
   note?: string;
   // S-06.2 (mismo patrón aditivo que ADR-0008/ADR-0009): el plan §9 no
   // incluye estos campos en la forma "objetivo" de Bill, pero §12.1 exige

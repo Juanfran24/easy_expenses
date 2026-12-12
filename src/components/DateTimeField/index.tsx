@@ -24,6 +24,8 @@ export interface DateTimeFieldProps {
   // variant="datetime": una fecha sin hora no tiene un instante al que un
   // huso horario le cambie el valor mostrado.
   timezone?: string;
+  /** Date-only picker follows the space rather than the device when supplied. */
+  dateTimezone?: string;
   placeholder?: string;
   helperText?: string;
   errorText?: string;
@@ -61,6 +63,7 @@ export const DateTimeField = ({
   variant = "date",
   locale = DEFAULT_LOCALE,
   timezone,
+  dateTimezone,
   placeholder,
   helperText,
   errorText,
@@ -107,7 +110,7 @@ export const DateTimeField = ({
       month: "2-digit",
       day: "2-digit",
       ...(variant === "datetime" ? { hour: "2-digit", minute: "2-digit" } : {}),
-      ...(timezone ? { timeZone: timezone } : {}),
+      ...(dateTimezone || timezone ? { timeZone: dateTimezone ?? timezone } : {}),
     };
     return new Intl.DateTimeFormat(locale, options).format(date);
   };
@@ -176,6 +179,7 @@ export const DateTimeField = ({
           testID={testID ? `${testID}-native-picker` : undefined}
           value={(pickerStep === "time" ? pendingDate : value) ?? new Date()}
           mode={pickerStep}
+          timeZoneName={dateTimezone}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onValueChange={handleNativeValueChange}
           onDismiss={dismiss}

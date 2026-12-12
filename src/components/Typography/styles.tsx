@@ -1,10 +1,8 @@
 import { color } from "@/src/shared/theme/colors";
 import { StyleSheet } from "react-native";
 
-// API legado (H1..P4): mismos valores visuales que antes de U-04.1, ahora
-// leídos desde los tokens de `shared/theme/colors` en vez de la escala cruda
-// de `constants/colors` — sin diferencia de hex, es el mismo color. Deuda
-// documentada: los tamaños/pesos que no caen en la escala de nueve estilos
+// API legado (H1..P4): toma el color de `shared/theme/colors`.
+// Los tamaños/pesos que no caen en la escala de nueve estilos
 // del anexo §5.2 (h2, h5Bold, h5Regular, h6SemiBold, h6Light, p1SemiBold,
 // p2Regular, p3Regular, p3UnderlineRegular, p3Light, p4Regular) se mantienen
 // tal cual — migrarlos exige elegir a qué estilo semántico corresponde cada

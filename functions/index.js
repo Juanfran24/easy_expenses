@@ -1,0 +1,43 @@
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onCall } = require("firebase-functions/v2/https");
+const { manageAccountDeletion } = require("./accountDeletion");
+const { recordPrivacyConsent } = require("./privacyConsent");
+const { processAccountDeletion } = require("./accountDeletionWorker");
+const { isDocumentId } = require("./householdAccess");
+const { manageHousehold } = require("./householdMembership");
+const { manageHouseholdBill } = require("./householdBills");
+
+initializeApp();
+
+exports.manageHouseholdMembership = onCall((request) =>
+  manageHousehold(getFirestore(), request.auth?.uid, request.data, {
+    displayName: typeof request.auth?.token.name === "string" ? request.auth.token.name : undefined,
+  })
+);
+
+exports.manageHouseholdBill = onCall((request) =>
+  manageHouseholdBill(getFirestore(), request.auth?.uid, request.data)
+);
+
+exports.manageAccountDeletion = onCall((request) => manageAccountDeletion(getFirestore(), request));
+exports.recordPrivacyConsent = onCall((request) => recordPrivacyConsent(getFirestore(), request));
+
+exports.processAccountDeletion = onDocumentCreated({
+  document: "accountDeletions/{uid}",
+  retry: true,
+  timeoutSeconds: 540,
+}, (event) => processAccountDeletion(getFirestore(), getAuth(), event.params.uid));
+
+exports.retryAccountDeletion = onDocumentCreated({
+  document: "accountDeletionRetries/{requestId}",
+  retry: true,
+  timeoutSeconds: 540,
+}, async ({ data }) => {
+  const uid = data?.get("uid");
+  if (!isDocumentId(uid)) return;
+  await processAccountDeletion(getFirestore(), getAuth(), uid, { resumeReview: true });
+  await data.ref.delete();
+});

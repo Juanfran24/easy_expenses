@@ -14,11 +14,16 @@ import { IconButton } from "../IconButton";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
+import { KeyboardViewport } from "@/src/components/KeyboardForm";
 
 interface BottomSheetProps {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   title?: string;
+  dismissible?: boolean;
+  keyboardAware?: boolean;
+  overlay?: React.ReactNode;
   children: React.ReactNode;
   testID?: string;
 }
@@ -31,7 +36,7 @@ const ANIMATION_MS = 200; // dentro del rango 120-220 ms del anexo §5.5
 // respetando reducción de movimiento (§5.5) en vez del `animationType`
 // nativo (sin control de duración ni de "reduce motion"), y foco inicial en
 // el título al abrir.
-export const BottomSheet = ({ visible, onClose, title, children, testID }: BottomSheetProps) => {
+export const BottomSheet = ({ visible, onClose, onDismiss, title, children, overlay, testID, dismissible = true, keyboardAware = false }: BottomSheetProps) => {
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(1)).current;
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -55,7 +60,10 @@ export const BottomSheet = ({ visible, onClose, title, children, testID }: Botto
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      translateY.setValue(1);
+      return;
+    }
     Animated.timing(translateY, {
       toValue: 0,
       duration: reduceMotion ? 0 : ANIMATION_MS,
@@ -70,7 +78,7 @@ export const BottomSheet = ({ visible, onClose, title, children, testID }: Botto
   }, [visible, reduceMotion, translateY]);
 
   const handleRequestClose = () => {
-    translateY.setValue(1);
+    if (!dismissible) return;
     onClose();
   };
 
@@ -80,6 +88,7 @@ export const BottomSheet = ({ visible, onClose, title, children, testID }: Botto
       transparent
       animationType="none"
       onRequestClose={handleRequestClose}
+      onDismiss={onDismiss}
       testID={testID}
     >
       <Pressable
@@ -87,35 +96,39 @@ export const BottomSheet = ({ visible, onClose, title, children, testID }: Botto
         onPress={handleRequestClose}
         accessibilityRole="button"
         accessibilityLabel="Cerrar"
+        disabled={!dismissible}
       />
-      <Animated.View
-        accessibilityViewIsModal
-        style={[
-          styles.panel,
-          {
-            paddingBottom: insets.bottom + spacing[16],
-            transform: [
-              {
-                translateY: translateY.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 400],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
-        <View style={styles.handle} />
-        {title ? (
-          <View style={styles.header}>
-            <View ref={titleRef} accessible accessibilityRole="header" style={styles.headerTitle}>
-              <Typography.TitleSmall>{title}</Typography.TitleSmall>
+      <KeyboardViewport enabled={visible && keyboardAware} pointerEvents="box-none">
+        <Animated.View
+          accessibilityViewIsModal
+          style={[
+            styles.panel,
+            {
+              paddingBottom: insets.bottom + spacing[16],
+              transform: [
+                {
+                  translateY: translateY.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, 400],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.handle} />
+          {title ? (
+            <View style={styles.header}>
+              <View ref={titleRef} accessible accessibilityRole="header" style={styles.headerTitle}>
+                <Typography.TitleSmall>{title}</Typography.TitleSmall>
+              </View>
+              {dismissible ? <IconButton name="close" onPress={handleRequestClose} accessibilityLabel="Cerrar" /> : null}
             </View>
-            <IconButton name="close" onPress={handleRequestClose} accessibilityLabel="Cerrar" />
-          </View>
-        ) : null}
-        {children}
-      </Animated.View>
+          ) : null}
+          {children}
+        </Animated.View>
+      </KeyboardViewport>
+      {visible ? overlay : null}
     </Modal>
   );
 };
@@ -125,7 +138,7 @@ export default BottomSheet;
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: `${color.canvas}80`,
   },
   panel: {
     marginTop: "auto",

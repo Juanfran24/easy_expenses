@@ -10,6 +10,7 @@ import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
+import { DetailScene } from "@/src/components/DetailScene";
 import { ErrorState } from "@/src/components/ErrorState";
 import { Skeleton } from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
@@ -18,6 +19,8 @@ import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/Fi
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import TransactionDetailV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -49,6 +52,10 @@ jest.mock("@/src/services/transactions", () => ({
 }));
 jest.mock("@/src/services/payments", () => ({
   getUserPayments: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn().mockResolvedValue([{ spaceId: "space-1", role: "editor" }]),
+  getSpace: jest.fn().mockResolvedValue({ id: "space-1", type: "household" }),
 }));
 
 const mockedListAccounts = listAccounts as jest.Mock;
@@ -156,7 +163,34 @@ const settle = async () => {
 const buttonByTitle = (tree: ReturnType<typeof renderer.create>, title: string) =>
   tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!;
 
+it("cierra la confirmación y retira las acciones si el Editor se convierte en Lector con el detalle abierto", async () => {
+  mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ status: "pending" })) };
+  const tree = await renderScreen();
+  await settle();
+  act(() => buttonByTitle(tree, "Anular").props.onPress());
+  expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
+  const setRole = (role: "editor" | "viewer") => {
+    queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role }]);
+  };
+  act(() => setRole("viewer"));
+  for (const title of ["Confirmar", "Editar", "Duplicar", "Anular"]) expect(buttonByTitle(tree, title)).toBeUndefined();
+  expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+  act(() => setRole("editor"));
+  expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+  expect(JSON.stringify(tree.toJSON())).toContain("Nequi");
+  act(() => tree.unmount());
+});
+
 describe("TransactionDetailV2 — contenido", () => {
+  it("presenta el movimiento en la escena v2 con Atrás", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    const tree = await renderScreen();
+    await settle();
+    const scene = tree.root.findByType(DetailScene);
+    expect(scene.props.title).toBe("Detalle de movimiento");
+    expect(typeof scene.props.onBack).toBe("function");
+    act(() => tree.unmount());
+  });
   it("muestra tipo, estado, monto, cuenta, categoría, fecha y autor", async () => {
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
@@ -288,7 +322,9 @@ describe("TransactionDetailV2 — acciones", () => {
     expect(JSON.stringify(tree.toJSON())).toContain("permanecerá en el historial");
 
     await act(async () => {
-      buttonByTitle(tree, "Anular movimiento").props.onPress();
+      const dialog = tree.root.findByType(ConfirmDialog);
+      expect(dialog.props.title).toBe("Anular movimiento");
+      dialog.findAllByType(AppButton).find((button) => button.props.title === "Anular")!.props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });

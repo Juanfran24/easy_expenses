@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { AppButton } from "@/src/components/AppButton";
+import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
+import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import BudgetCard from "@/src/components/BudgetCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
@@ -8,14 +9,15 @@ import { FlexBox } from "@/src/components/FlexBox";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
-import Typography from "@/src/components/Typography";
-import colors from "@/src/constants/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { calculateBudgetProgress, useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useUserSpaces } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions";
 import { serializeBudget } from "@/src/models/Budget";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
 import { classifyLoadError, Navigation } from "@/src/utils";
 
@@ -23,12 +25,10 @@ import { classifyLoadError, Navigation } from "@/src/utils";
 // el contenido espera la query, por lo que este valor solo es de arranque.
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; periodKey: string } } = {}) => {
+const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; initialMonth?: { spaceId: string; periodKey: string } }) => {
   const navigation = Navigation();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
-  const storedPeriodKey = useStore((state) => state.periodKey);
-  const setPeriodKey = useStore((state) => state.setPeriodKey);
-  const [preview, setPreview] = useState(initialMonth);
+  const [selection, setSelection] = useState<{ spaceId: string | null; periodKey: string } | undefined>(initialMonth);
   const [refreshing, setRefreshing] = useState(false);
 
   const userSpacesQuery = useUserSpaces();
@@ -42,7 +42,12 @@ const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; perio
   const timezone = activeSpace?.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.baseCurrency ?? "COP";
   const now = new Date();
-  const currentPeriodKey = resolveActivePeriodKey(preview?.spaceId === activeSpaceId ? preview?.periodKey ?? storedPeriodKey : storedPeriodKey, timezone, now);
+  const options = buildPeriodOptions(timezone, now);
+  const currentPeriodKey = resolveActivePeriodKey(
+    selection && selection.spaceId === activeSpaceId && options.some(({ value }) => value === selection.periodKey) ? selection.periodKey : null,
+    timezone,
+    now,
+  );
 
   const budgets = useMemo(() => budgetsQuery.data ?? [], [budgetsQuery.data]);
   const transactions = useMemo(
@@ -107,10 +112,10 @@ const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; perio
   if (isInitialLoading) {
     return (
       <View style={styles.container}>
-        <FlexBox style={{ gap: 16, padding: 24 }}>
-          <Skeleton width="50%" height={24} />
+        <FlexBox style={styles.skeletons}>
+          <Skeleton width="50%" height={spacing[24]} />
           {[0, 1, 2].map((index) => (
-            <Skeleton key={index} width="100%" height={150} borderRadius={12} />
+            <Skeleton key={index} width="100%" height={150} borderRadius={radius.surface} />
           ))}
         </FlexBox>
       </View>
@@ -124,66 +129,56 @@ const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; perio
       progress={calculateBudgetProgress(budget, transactions, { timezone })}
       limitMinor={budget.limitMinor}
       currency={currency}
-      // Limitación heredada de S-05.6: `thisMonth` se resuelve con la zona
-      // del dispositivo, no con la del espacio. Corregir ese selector queda
-      // fuera de S-08.3; aquí se conserva el preset exigido por el drill-down.
-      onPress={() =>
+      onPress={activeSpace ? () =>
         navigation.navigate("TransactionsListV2", {
           categoryId: budget.scope === "category" ? budget.categoryId : undefined,
-          period: "thisMonth",
+          budgetMonth: { periodKey: budget.periodKey, timezone: activeSpace.timezone },
           type: "expense",
           status: "posted",
         })
-      }
-      onEditPress={() =>
+        : undefined}
+      onEditPress={canCreate ? () =>
         navigation.navigate("CreateBudget", { budget: serializeBudget(budget) })
-      }
+        : undefined}
     />
   );
 
   return (
+    <>
     <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       style={styles.container}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
           onRefresh={handleRefresh}
-          colors={[colors.primary.medium]}
-          progressBackgroundColor={colors.backgrounds.medium}
+          colors={[darkTheme.colors.brandPrimary]}
+          progressBackgroundColor={darkTheme.colors.surfaceCard}
         />
       }
     >
-      <FlexBox style={styles.header}>
-        <Typography.H5.SemiBold>Presupuestos</Typography.H5.SemiBold>
-        <AppButton
-          variant="secondary"
-          title="Agregar presupuesto"
-          onPress={() => navigation.navigate("CreateBudget", undefined)}
-        />
-      </FlexBox>
+      <PlanSectionIntro description="Consulta cuánto llevas gastado frente al límite de cada mes." />
+
+      {offline ? <OfflineBanner /> : null}
 
       <View style={styles.periodSelector}>
         <SelectField
+          compact
           label="Periodo"
           value={currentPeriodKey}
-          options={buildPeriodOptions(timezone, now)}
-          onChange={(next) => { setPreview(undefined); setPeriodKey(next); }}
+          options={options}
+          onChange={(periodKey) => setSelection({ spaceId: activeSpaceId, periodKey })}
           testID="budgets-period-select"
         />
       </View>
-
-      {offline ? (
-        <View style={styles.offlineBanner}>
-          <OfflineBanner />
-        </View>
-      ) : null}
 
       {hasNoData ? (
         <EmptyState
           icon="account-balance-wallet"
           title="Aún no tienes presupuestos para este mes."
-          description="Agrega uno para seguir tus límites de gasto."
+          description={canCreate ? "Agrega uno para seguir tus límites de gasto." : undefined}
         />
       ) : (
         <FlexBox style={styles.list}>
@@ -197,36 +192,38 @@ const BudgetsList = ({ initialMonth }: { initialMonth?: { spaceId: string; perio
         </FlexBox>
       )}
     </ScrollView>
+    {canCreate && activeSpace ? (
+      <PlanAddButton
+        section="budgets"
+        onPress={() => navigation.navigate("CreateBudget", {
+          initialMonth: { spaceId: activeSpace.id, periodKey: currentPeriodKey },
+        })}
+      />
+    ) : null}
+    </>
   );
 };
 
 export default BudgetsList;
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-  },
   container: {
     flex: 1,
-    backgroundColor: colors.backgrounds.base,
   },
   content: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 110,
+    paddingHorizontal: 0,
+    paddingTop: spacing[8],
+    paddingBottom: planAddListPadding,
   },
-  offlineBanner: {
-    marginTop: 16,
+  skeletons: {
+    gap: spacing[16],
+    padding: spacing[24],
   },
   periodSelector: {
-    marginTop: 24,
+    paddingTop: spacing[8],
   },
   list: {
-    gap: 12,
-    marginTop: 24,
+    gap: spacing[10],
+    marginTop: spacing[8],
   },
 });

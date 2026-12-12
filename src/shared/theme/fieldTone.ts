@@ -19,9 +19,8 @@ export interface FieldToneColors {
 // resuelva sus colores de forma divergente. disabled atenúa todo a
 // `textMuted` (incluso si error/focused también son true: un campo
 // deshabilitado no debe leerse como "en error"). error tiene prioridad
-// sobre focused. `text` nunca cae a `textMuted` salvo disabled — arregla de
-// raíz la deuda del anexo §6.4 en `AppTextInput` ("color de texto equivale
-// al muted", indistinguible del placeholder).
+// sobre focused. El borde activo se aclara y el borde en reposo usa un
+// verde que sigue siendo visible sobre el fondo, tarjetas y hojas.
 export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): FieldToneColors {
   if (disabled) {
     return {
@@ -43,7 +42,7 @@ export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): 
   }
   if (focused) {
     return {
-      border: color.brand,
+      border: color.textPrimary,
       label: color.textSecondary,
       text: color.textPrimary,
       helper: color.textMuted,
@@ -51,7 +50,7 @@ export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): 
     };
   }
   return {
-    border: color.border,
+    border: color.brand,
     label: color.textSecondary,
     text: color.textPrimary,
     helper: color.textMuted,

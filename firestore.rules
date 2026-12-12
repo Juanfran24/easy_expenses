@@ -51,7 +51,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && !exists(/databases/$(database)/documents/accountDeletions/$(request.auth.uid));
     }
 
     function isOwner(userId) {
@@ -81,6 +82,10 @@ service cloud.firestore {
 
     function isSpaceEditorOrOwner(spaceId) {
       return isSpaceMember(spaceId) && get(memberDoc(spaceId)).data.role in ['owner', 'editor'];
+    }
+
+    function isPersonalFinanceSpace(spaceId) {
+      return get(/databases/$(database)/documents/spaces/$(spaceId)).data.type == 'personal';
     }
 
     match /{document=**} {
@@ -263,10 +268,17 @@ service cloud.firestore {
         && data.schemaVersion == 2;
     }
 
+    // La membresía y el índice inicial solo se crean junto al espacio propio.
+    function createsOwnedSpace(spaceId) {
+      let space = /databases/$(database)/documents/spaces/$(spaceId);
+      return !exists(space) && getAfter(space).data.ownerId == request.auth.uid;
+    }
+
     match /spaces/{spaceId} {
       allow read: if isSpaceMember(spaceId);
       // Reservar el ID determinista del bootstrap sin exigirlo a los clientes anteriores.
       allow create: if isSignedIn() && spaceCreateValid()
+        && !spaceId.matches('(?s)household_.*')
         && (!spaceId.matches('(?s)personal_.*')
             || (request.resource.data.type == 'personal'
                 && spaceId == 'personal_' + request.auth.uid));
@@ -299,12 +311,16 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow read: if isSpaceMember(spaceId);
-        allow create: if request.auth.uid == uid
+        allow create: if isSignedIn() && request.auth.uid == uid
           && request.resource.data.role == 'owner'
-          && !exists(/databases/$(database)/documents/spaces/$(spaceId))
+          && createsOwnedSpace(spaceId)
           && memberCreateValid();
         allow update: if false;
         allow delete: if false;
+      }
+
+      match /membershipAudit/{entryId} {
+        allow read, write: if false;
       }
 
       // ---- spaces/{spaceId}/accounts ---------------------------------
@@ -424,7 +440,12 @@ service cloud.firestore {
       // el update, no solo "cambió de valor"). Sin `allow delete`: anular
       // es una transición de estado (`status: "void"`), no un borrado
       // (S-05.7).
-      function financeTransactionCreateValid() {
+      function validPayer(spaceId, uid) {
+        return uid is string && uid.size() > 0 && !uid.matches('(?s).*/.*')
+          && exists(/databases/$(database)/documents/spaces/$(spaceId)/members/$(uid));
+      }
+
+      function financeTransactionCreateValid(spaceId) {
         let data = request.resource.data;
         let keys = data.keys();
         return keys.hasOnly(
@@ -453,7 +474,7 @@ service cloud.firestore {
           && (!('costNature' in keys) || data.costNature in ['fixed', 'variable'])
           && (!('billOccurrenceId' in keys) || (data.billOccurrenceId is string && data.billOccurrenceId.size() > 0))
           && (!('recurringOccurrenceId' in keys) || (data.recurringOccurrenceId is string && data.recurringOccurrenceId.size() > 0))
-          && (!('paidByMemberId' in keys) || (data.paidByMemberId is string && data.paidByMemberId.size() > 0))
+          && (!('paidByMemberId' in keys) || validPayer(spaceId, data.paidByMemberId))
           && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
           && (!('migratedAt' in keys) || data.migratedAt is timestamp)
           && (!('paymentMethod' in keys) || data.paymentMethod in ['cash', 'electronic'])
@@ -474,7 +495,7 @@ service cloud.firestore {
           || (current == 'posted' && next == 'void');
       }
 
-      function financeTransactionUpdateValid() {
+      function financeTransactionUpdateValid(spaceId) {
         let data = request.resource.data;
         let changed = data.diff(resource.data).affectedKeys();
         return changed.hasOnly(
@@ -501,13 +522,16 @@ service cloud.firestore {
           && (!('costNature' in changed) || data.costNature in ['fixed', 'variable'])
           && (!('status' in changed) || (data.status in ['pending', 'posted', 'void']
               && isValidStatusTransition(resource.data.status, data.status)))
-          && (!('paidByMemberId' in changed) || (data.paidByMemberId is string && data.paidByMemberId.size() > 0));
+          && (!('paidByMemberId' in changed) || validPayer(spaceId, data.paidByMemberId));
       }
 
       match /transactions/{transactionId} {
         allow read: if isSpaceMember(spaceId);
-        allow create: if isSpaceEditorOrOwner(spaceId) && financeTransactionCreateValid();
-        allow update: if isSpaceEditorOrOwner(spaceId) && financeTransactionUpdateValid();
+        allow create: if isSpaceEditorOrOwner(spaceId) && financeTransactionCreateValid(spaceId)
+          && (!('billOccurrenceId' in request.resource.data) || isPersonalFinanceSpace(spaceId));
+        allow update: if isSpaceEditorOrOwner(spaceId) && financeTransactionUpdateValid(spaceId)
+          && ((!('billOccurrenceId' in resource.data) && !('billOccurrenceId' in request.resource.data))
+              || isPersonalFinanceSpace(spaceId));
         allow delete: if false;
       }
 
@@ -580,8 +604,8 @@ service cloud.firestore {
 
       match /bills/{billId} {
         allow read: if isSpaceMember(spaceId);
-        allow create: if isSpaceEditorOrOwner(spaceId) && billCreateValid();
-        allow update: if isSpaceEditorOrOwner(spaceId) && billUpdateValid();
+        allow create: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billUpdateValid();
         allow delete: if false;
       }
 
@@ -670,8 +694,8 @@ service cloud.firestore {
 
       match /billOccurrences/{occurrenceId} {
         allow read: if isSpaceMember(spaceId);
-        allow create: if isSpaceEditorOrOwner(spaceId) && billOccurrenceCreateValid();
-        allow update: if isSpaceEditorOrOwner(spaceId) && billOccurrenceUpdateValid();
+        allow create: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billOccurrenceCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billOccurrenceUpdateValid();
         allow delete: if false;
       }
 
@@ -934,12 +958,15 @@ service cloud.firestore {
       }
     }
 
+    match /spaceInvites/{inviteId} {
+      allow read, write: if false;
+    }
+
     // ---- users/{uid}/spaceRefs -----------------------------------------
     // Índice denormalizado (plan §10) que solo lista espacios; nunca se lee
     // como fuente de autorización (esa es `members/{uid}`). Mismo criterio
-    // que el `create` de members: solo se puede autoescribir "owner" de un
-    // espacio que no existía antes de esta petición — un usuario no puede
-    // fabricarse una entrada apuntando a un espacio ajeno ya existente.
+    // que el `create` de members: solo se puede autoescribir "owner" al
+    // crear el espacio propio dentro de la misma petición.
     // Aceptar invitaciones (roles editor/viewer sobre espacios existentes)
     // es PR-11.
     match /users/{uid}/spaceRefs/{spaceId} {
@@ -947,7 +974,7 @@ service cloud.firestore {
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['role'])
         && request.resource.data.role == 'owner'
-        && !exists(/databases/$(database)/documents/spaces/$(spaceId));
+        && createsOwnedSpace(spaceId);
       allow update: if false;
       allow delete: if false;
     }

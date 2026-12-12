@@ -1,0 +1,68 @@
+:root {
+  color-scheme: dark;
+  --canvas: #071d16;
+  --surface: #0e3b2e;
+  --elevated: #174d38;
+  --border: #2e7d5b;
+  --mint: #5ebe97;
+  --text: #d6f7e8;
+  --quiet: #afd8c7;
+  --danger: #fb7185;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(168deg, var(--elevated), var(--canvas) 340px);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+main { max-width: 720px; margin: auto; padding: clamp(16px, 5vw, 40px); }
+header { margin-bottom: 24px; }
+h1, h2, h3 { line-height: 1.25; margin: 0 0 12px; }
+h1 { font-size: clamp(27px, 6vw, 38px); }
+h2 { font-size: 22px; }
+h3 { font-size: 17px; }
+p { color: var(--quiet); margin: 0 0 12px; }
+p:empty { display: none; }
+.eyebrow { text-transform: uppercase; font-size: 13px; letter-spacing: .09em; }
+section { padding: clamp(16px, 4vw, 24px); margin: 16px 0; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); }
+.effect { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.effect p { margin: 0; }
+.destructive-text, .message { color: var(--danger); }
+label { display: block; }
+form { display: grid; gap: 12px; margin: 12px 0; }
+input, button { font: inherit; }
+input:not([type="checkbox"]) {
+  display: block;
+  color: var(--text);
+  background: var(--canvas);
+  min-height: 48px;
+  border: 1px solid var(--mint);
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+  margin-top: 4px;
+}
+input[type="checkbox"] { accent-color: var(--mint); width: 20px; height: 20px; margin: 0; flex: none; }
+.choice { min-height: 48px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+button {
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-weight: 650;
+  color: var(--canvas);
+  background: var(--mint);
+  cursor: pointer;
+}
+button:disabled { opacity: .65; cursor: default; }
+button:not(:disabled):hover { filter: brightness(1.12); }
+button.secondary { background: var(--canvas); color: var(--text); border-color: var(--mint); }
+button.danger { background: var(--danger); }
+section > button + button { margin-top: 8px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+a { color: var(--text); min-height: 44px; display: inline-flex; align-items: center; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }

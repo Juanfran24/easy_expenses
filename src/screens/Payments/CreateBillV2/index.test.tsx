@@ -6,16 +6,17 @@
 // S-05.7): no hay lookup contra useBills()/useBillOccurrences() aquí.
 
 import React from "react";
-import { Alert, Linking, Text } from "react-native";
+import { Alert, Linking, Text, TextInput } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import { AppSelect } from "@/src/components/Inputs/AppSelect";
-import { AppDateField } from "@/src/components/Inputs/AppDateField";
-import AppRadio from "@/src/components/Inputs/AppRadio";
+import { PlanningForm } from "@/src/components/PlanningForm";
+import { TextField } from "@/src/components/TextField";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SelectField } from "@/src/components/SelectField";
+import { DateTimeField } from "@/src/components/DateTimeField";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import { ErrorState } from "@/src/components/ErrorState";
 import { Account } from "@/src/models/Account";
@@ -31,6 +32,7 @@ import {
   updateBillOccurrence,
 } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
+import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { reconcileBillOccurrenceNotifications } from "@/src/features/notifications/billOccurrenceNotifications";
@@ -54,6 +56,7 @@ jest.mock("@/src/features/notifications/billOccurrenceNotifications", () => ({
 let mockRouteParams: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
+  usePreventRemove: jest.fn(),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 
@@ -96,6 +99,25 @@ jest.mock("@/src/features/recurrence/materializeBillOccurrences", () => ({
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
   getSpace: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/householdBillsRepository", () => ({
+  manageHouseholdBill: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/householdFunctions", () => ({
+  newHouseholdRequestId: jest.fn()
+    .mockReturnValueOnce("first-household-request")
+    .mockReturnValue("another-household-request"),
+}));
+jest.mock("@/src/features/bills/hooks/useHouseholdBillSync", () => ({
+  syncSavedHouseholdBill: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn().mockResolvedValue(null),
+    setItem: jest.fn().mockResolvedValue(undefined),
+    removeItem: jest.fn().mockResolvedValue(undefined),
+  },
 }));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
@@ -224,7 +246,15 @@ beforeEach(() => {
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(withQueryClient(<CreateBillV2 />, queryClient));
+    tree = renderer.create(withQueryClient(
+      <SafeAreaProvider initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 24, left: 0, right: 0, bottom: 24 },
+      }}>
+        <CreateBillV2 />
+      </SafeAreaProvider>,
+      queryClient,
+    ));
   });
   return tree;
 };
@@ -238,13 +268,53 @@ const settle = async () => {
 };
 
 const inputByLabel = (tree: ReturnType<typeof renderer.create>, label: string) =>
-  tree.root.findAllByType(AppTextInput).find((i) => i.props.label === label)!;
+  label === "Monto"
+    ? tree.root.findAllByType(TextInput).find((input) => input.props.accessibilityLabel?.startsWith("Monto, "))!
+    : tree.root.findAllByType(TextField).find((input) => input.props.label === label)!;
 const selectByLabel = (tree: ReturnType<typeof renderer.create>, label: string) =>
-  tree.root.findAllByType(AppSelect).find((i) => i.props.label === label)!;
+  tree.root.findAllByType(SelectField).find((i) => i.props.label === label)!;
 const buttonByTitle = (tree: ReturnType<typeof renderer.create>, title: string) =>
   tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!;
 
-describe("CreateBillV2 — creación", () => {
+describe("CreateBillV2 - creación", () => {
+  it("Hogar reintenta el mismo envío tras perder la respuesta sin escribir desde el cliente", async () => {
+    mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
+    const call = jest.mocked(manageHouseholdBill);
+    call.mockRejectedValueOnce(new Error("Sin respuesta"))
+      .mockResolvedValueOnce({ billId: "created", occurrenceId: "first" });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    act(() => {
+      inputByLabel(tree, "Nombre").props.onChangeText("Internet");
+      inputByLabel(tree, "Monto").props.onChangeText("85000");
+      selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await act(async () => { await buttonByTitle(tree, "Agregar obligación").props.onPress(); });
+      await settle();
+    }
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[0][0]).toEqual(expect.objectContaining({
+      action: "create", spaceId: SPACE_ID, requestId: "first-household-request",
+      bill: expect.objectContaining({ name: "Internet", defaultAmountMinor: 85000 }),
+    }));
+    expect(call.mock.calls[1]).toEqual(call.mock.calls[0]);
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+    expect(mockedCreateBillOccurrence).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith("Error", "Sin respuesta");
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+  it("mantiene el título y Atrás en su propia cabecera", async () => {
+    const tree = await renderScreen();
+    const form = tree.root.findByType(PlanningForm);
+    expect(form.props.amount.props.appearance).toBe("hero");
+    expect(form.props.title).toBe("Nueva obligación");
+    act(() => form.props.onBack());
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
   it("bloquea un nombre vacío y no llama al repositorio", async () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
@@ -288,7 +358,7 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
 
     await act(async () => {
       buttonByTitle(tree, "Agregar obligación").props.onPress();
@@ -322,9 +392,9 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
     act(() => {
-      tree.root.findByType(AppRadio).props.onValueChange("weekly");
+      selectByLabel(tree, "Repetición").props.onChange("weekly");
     });
 
     await act(async () => {
@@ -350,9 +420,9 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
-    act(() => tree.root.findByType(AppRadio).props.onValueChange("weekly"));
-    act(() => selectByLabel(tree, "Día de la semana").props.onValueChange("1"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
+    act(() => selectByLabel(tree, "Repetición").props.onChange("weekly"));
+    act(() => selectByLabel(tree, "Día de la semana").props.onChange("1"));
 
     await act(async () => {
       buttonByTitle(tree, "Agregar obligación").props.onPress();
@@ -384,7 +454,7 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
     act(() => {
       tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3", "7"]);
     });
@@ -418,8 +488,8 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
-    act(() => tree.root.findByType(AppDateField).props.onChange(dueAt));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
+    act(() => tree.root.findByType(DateTimeField).props.onChange(dueAt));
     act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
 
     await act(async () => {
@@ -521,7 +591,7 @@ describe("CreateBillV2 — creación", () => {
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onValueChange("cat-1"));
+    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
     act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
 
     await act(async () => {
@@ -596,7 +666,7 @@ describe("CreateBillV2 — edición", () => {
     const tree = await renderScreen();
     await settle();
 
-    act(() => tree.root.findByType(AppDateField).props.onChange(updatedDueAt));
+    act(() => tree.root.findByType(DateTimeField).props.onChange(updatedDueAt));
     act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["1"]));
     await act(async () => {
       buttonByTitle(tree, "Guardar cambios").props.onPress();
@@ -621,7 +691,7 @@ describe("CreateBillV2 — edición", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(inputByLabel(tree, "Monto").props.disabled).toBe(true);
+    expect(inputByLabel(tree, "Monto").props.editable).toBe(false);
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo apto"));
     await act(async () => {
@@ -639,7 +709,7 @@ describe("CreateBillV2 — edición", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(inputByLabel(tree, "Monto").props.disabled).toBe(true);
+    expect(inputByLabel(tree, "Monto").props.editable).toBe(false);
     act(() => tree.unmount());
   });
 
@@ -752,10 +822,7 @@ describe("CreateBillV2 — edición", () => {
       const tree = await renderScreen();
       await settle();
       act(() => {
-        tree.root
-          .findAllByType(AppRadio)
-          .find((radio) => radio.props.label === "Repetición")!
-          .props.onValueChange("");
+        selectByLabel(tree, "Repetición").props.onChange("");
       });
 
       await act(async () => {

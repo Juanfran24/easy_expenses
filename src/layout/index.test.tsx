@@ -1,0 +1,195 @@
+import React from "react";
+import renderer, { act } from "react-test-renderer";
+import { AccessibilityInfo, ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, UIManager, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import LottieView from "lottie-react-native";
+import { useAuth } from "../context/AuthContext/useAuth";
+import { useUserSpaces } from "../features/spaces";
+import { AppButton } from "../components/AppButton";
+import { launchBrand } from "../components/LaunchSplash/brand";
+import RootStack from "../navigation";
+import AuthStack from "../navigation/auth";
+import { WorkspaceHalo } from "./WorkspaceHalo";
+import RootLayout from "./index";
+
+jest.mock("../context/AuthContext/useAuth", () => ({ useAuth: jest.fn() }));
+jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
+jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({
+  useActiveHouseholdAccess: () => ({ blocked: false, navigationRevision: 0 }),
+}));
+jest.mock("../navigation", () => () => null);
+jest.mock("../navigation/auth", () => () => null);
+jest.mock("lottie-react-native", () => ({ __esModule: true, default: () => null }));
+jest.mock("../store", () => ({
+  useStore: (select: (state: { activeSpaceId: string }) => unknown) =>
+    select({ activeSpaceId: "personal" }),
+}));
+
+const auth = useAuth as jest.Mock;
+const spaces = useUserSpaces as jest.Mock;
+const user = { uid: "verified" };
+const handleLogout = jest.fn();
+const renderLayout = (introVisible = false) => (
+  <SafeAreaInsetsContext.Provider value={{ top: 36, bottom: 22, left: 0, right: 0 }}>
+    <RootLayout introVisible={introVisible} />
+  </SafeAreaInsetsContext.Provider>
+);
+
+let tree: renderer.ReactTestRenderer;
+const refresh = (introVisible = false) => act(() => tree.update(renderLayout(introVisible)));
+const shell = () => tree.root.findAllByType(RootStack);
+const retry = () => tree.root.findAllByType(AppButton).find((node) => node.props.title === "Reintentar");
+const isLogout = (node: renderer.ReactTestInstance) =>
+  node.props.accessibilityLabel === "Cerrar sesión" && typeof node.props.onPress === "function";
+const logout = () => tree.root.find(isLogout);
+const message = () => tree.root.findAllByType(Text).find((node) => node.props.accessibilityLiveRegion)!;
+const views = () => tree.root.findAllByType(View);
+const scene = () => views().find((node) => StyleSheet.flatten(node.props.style)?.backgroundColor === launchBrand.background)!;
+const viewport = () => tree.root.findByType(ScrollView);
+const measure = (sceneHeight: number, viewportHeight: number) => act(() => {
+  scene().props.onLayout({ nativeEvent: { layout: { height: sceneHeight } } });
+  viewport().props.onLayout({ nativeEvent: { layout: { height: viewportHeight } } });
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockReturnValue(new Promise<boolean>(() => {}));
+});
+
+afterEach(() => {
+  if (tree) act(() => tree.unmount());
+  jest.restoreAllMocks();
+});
+
+it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar al halo", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+  auth.mockReturnValue({ user: null, unverifiedEmail: "test@example.test" });
+  act(() => { tree = renderer.create(renderLayout()); });
+  expect(tree.root.findByType(AuthStack).props.initialRouteName).toBe("Login");
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
+
+  auth.mockReturnValue({ user, workspaceStatus: "loading", handleLogout });
+  refresh();
+  expect(shell()).toHaveLength(0);
+  expect(spaces).not.toHaveBeenCalled();
+  expect(message().props.children).toBe("Preparando tu espacio…");
+  expect(message().props.accessibilityLiveRegion).toBe("polite");
+  expect(retry()).toBeUndefined();
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(1);
+  expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+  act(() => logout().props.onPress());
+
+  auth.mockReturnValue({ user, workspaceStatus: "ready", handleLogout });
+  spaces.mockReturnValue({ isFetching: true });
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+  jest.spyOn(UIManager, "hasViewManagerConfig").mockReturnValue(true);
+  await act(async () => tree.update(renderLayout()));
+  expect(shell()).toHaveLength(0);
+  expect(message().props.children).toBe("Cargando tu espacio…");
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(1);
+  expect(tree.root.findByType(LottieView).props.onAnimationFinish).toBeUndefined();
+  act(() => logout().props.onPress());
+  expect(handleLogout).toHaveBeenCalledTimes(2);
+
+  spaces.mockReturnValue({ data: [{ space: { id: "personal" } }], isFetching: true });
+  refresh();
+  expect(shell()).toHaveLength(1);
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
+  expect(tree.root.findAllByType(Image)).toHaveLength(0);
+  expect(announce).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["error", "No pudimos preparar tu espacio. Revisa tu conexión e inténtalo de nuevo."],
+  ["legacy", "Esta cuenta está marcada para la versión anterior. Contacta con soporte para confirmar cómo continuar; aquí no se migran datos."],
+])("conserva el aviso y los callbacks de bootstrap (%s) con el logo estático", (workspaceStatus, copy) => {
+  const retryWorkspace = jest.fn();
+  const nativeCheck = jest.spyOn(UIManager, "hasViewManagerConfig");
+  auth.mockReturnValue({ user, workspaceStatus, retryWorkspace, handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  expect(message().props).toMatchObject({ children: copy, accessibilityRole: "alert" });
+  expect(tree.root.findByType(Image).props.source).toBe(launchBrand.mark);
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
+  expect(nativeCheck).not.toHaveBeenCalled();
+  expect(shell()).toHaveLength(0);
+  expect(spaces).not.toHaveBeenCalled();
+  expect(retry()?.props.variant).toBe("primary");
+  act(() => retry()?.props.onPress());
+  act(() => logout().props.onPress());
+  expect(retryWorkspace).toHaveBeenCalledTimes(1);
+  expect(handleLogout).toHaveBeenCalledTimes(1);
+});
+
+it("reintenta la consulta propia, sin abrir el shell con un espacio ajeno", () => {
+  const retryWorkspace = jest.fn();
+  const refetch = jest.fn();
+  auth.mockReturnValue({ user, workspaceStatus: "ready", retryWorkspace, handleLogout });
+  spaces.mockReturnValue({ data: [{ space: { id: "other" } }], isFetching: false, refetch });
+  act(() => { tree = renderer.create(renderLayout()); });
+  expect(shell()).toHaveLength(0);
+  expect(message().props.children).toBe("No pudimos abrir tu espacio.");
+  expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
+  act(() => retry()?.props.onPress());
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(retryWorkspace).not.toHaveBeenCalled();
+
+  spaces.mockReturnValue({ isFetching: true });
+  refresh();
+  expect(message().props.children).toBe("Cargando tu espacio…");
+});
+
+it("mantiene el centro normal y ajusta el logo al viewport corto sin desplazar el footer", () => {
+  auth.mockReturnValue({ user, workspaceStatus: "error", handleLogout, retryWorkspace: jest.fn() });
+  act(() => { tree = renderer.create(renderLayout()); });
+  const gradient = tree.root.findByType(LinearGradient);
+  expect(gradient.props.colors).toBe(launchBrand.gradient);
+  expect(gradient.props.locations).toBe(launchBrand.locations);
+
+  const band = () => views().map((node) => StyleSheet.flatten(node.props.style))
+    .find((style) => style?.minHeight != null && style.justifyContent === "flex-end");
+  measure(600, 532);
+  expect(band()).toMatchObject({ minHeight: 372, paddingTop: 48, alignItems: "center" });
+  measure(250, 182);
+  expect(band()).toMatchObject({ minHeight: 182, paddingTop: 38 });
+  // Si físicamente no cabe, no se deforma; queda en el contenido desplazable.
+  measure(250, 160);
+  expect(band()).toMatchObject({ minHeight: 180, paddingTop: 36 });
+  const mark = views().find((node) => node.props.importantForAccessibility === "no-hide-descendants");
+  expect(mark?.props).toMatchObject({ accessibilityElementsHidden: true, accessible: false, pointerEvents: "none" });
+  expect(tree.root.findByType(Image).props.style).toMatchObject({ width: 144, height: 144 });
+
+  expect(viewport().props.contentInsetAdjustmentBehavior).toBe("never");
+  expect(viewport().findAll(isLogout)).toHaveLength(0);
+  expect(viewport().findByType(AppButton)).toBe(retry());
+  expect(message().props.allowFontScaling).not.toBe(false);
+  expect(message().props.numberOfLines).toBeUndefined();
+  expect(logout().props.accessibilityRole).toBe("button");
+  expect(StyleSheet.flatten(logout().props.style({ pressed: false }))).toMatchObject({ minHeight: 48, minWidth: 48 });
+});
+
+it("anuncia en iOS solo el mensaje visible tras la intro, no por renders ni cambios de layout", () => {
+  jest.replaceProperty(Platform, "OS", "ios");
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+  auth.mockReturnValue({ user, workspaceStatus: "loading", handleLogout });
+  act(() => { tree = renderer.create(renderLayout(true)); });
+  expect(scene().props.accessibilityElementsHidden).toBe(true);
+  auth.mockReturnValue({ user, workspaceStatus: "ready", handleLogout });
+  spaces.mockReturnValue({ isFetching: true });
+  refresh(true);
+  expect(announce).not.toHaveBeenCalled();
+
+  refresh();
+  expect(scene().props.accessibilityElementsHidden).toBe(false);
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(announce).toHaveBeenLastCalledWith("Cargando tu espacio…");
+  measure(250, 182);
+  refresh();
+  expect(announce).toHaveBeenCalledTimes(1);
+
+  spaces.mockReturnValue({ data: [], isFetching: false, refetch: jest.fn() });
+  refresh();
+  expect(announce).toHaveBeenCalledTimes(2);
+  expect(announce).toHaveBeenLastCalledWith("No pudimos abrir tu espacio.");
+});

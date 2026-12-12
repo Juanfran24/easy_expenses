@@ -261,6 +261,15 @@ describe("computeRecurrenceOccurrenceDates", () => {
 });
 
 describe("buildRecurrenceOccurrenceId", () => {
+  it("mantiene el día civil si el horario de verano elimina la hora del ciclo", () => {
+    const timezone = "America/Santiago";
+    const dates = computeRecurrenceOccurrenceDates({
+      frequency: "weekly", interval: 1, count: 2, startsAt: new Date("2026-08-30T04:30:00.000Z"),
+    }, { timezone, horizonEnd: new Date("2026-09-08T00:00:00.000Z") });
+    expect(dates.map((date) => date.toISOString())).toEqual([
+      "2026-08-30T04:30:00.000Z", "2026-09-06T04:30:00.000Z",
+    ]);
+  });
   it("es determinista para la misma regla y fecha (misma clave de calendario en la zona del espacio)", () => {
     const date = new Date("2026-03-15T14:00:00.000Z");
     const first = buildRecurrenceOccurrenceId("bill-1", date, NEW_YORK);

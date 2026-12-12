@@ -1,4 +1,4 @@
-import { formatMoney, parseMoneyInput } from "./format";
+import { formatMoney, formatMoneyInput, parseMoneyInput } from "./format";
 
 describe("formatMoney — Intl, nunca concatenación (plan §9.1, ADR-0003)", () => {
   it("formatea COP sin decimales (exponente 0)", () => {
@@ -66,5 +66,43 @@ describe("parseMoneyInput — inverso de formatMoney, nunca persiste el string f
       const formatted = formatMoney(amountMinor, currency);
       expect(parseMoneyInput(formatted, currency)).toBe(amountMinor);
     }
+  });
+});
+
+describe("formatMoneyInput — borrador en vivo, sin completar decimales", () => {
+  it("COP: agrega el símbolo y agrupa los miles mientras se escribe", () => {
+    expect(formatMoneyInput("35000", "COP")).toContain("$");
+    expect(formatMoneyInput("35000", "COP")).toContain("35.000");
+  });
+
+  it("acepta un valor ya formateado y lo vuelve a agrupar", () => {
+    expect(formatMoneyInput("$ 1.234.567", "COP")).toContain("1.234.567");
+  });
+
+  it("vacío o sin dígitos devuelve vacío, no un cero inventado", () => {
+    expect(formatMoneyInput("", "COP")).toBe("");
+    expect(formatMoneyInput("abc", "COP")).toBe("");
+  });
+
+  it("COP: descarta la parte decimal porque el exponente es 0", () => {
+    expect(formatMoneyInput("12,5", "COP")).not.toContain(",");
+  });
+
+  it("USD: conserva el decimal incompleto en vez de completarlo con ceros", () => {
+    expect(formatMoneyInput("1,5", "USD")).toMatch(/1,5$/);
+    expect(formatMoneyInput("1,", "USD")).toMatch(/1,$/);
+  });
+
+  it("USD: trunca los decimales que exceden el exponente", () => {
+    expect(formatMoneyInput("1234,567", "USD")).toContain("1.234,56");
+  });
+
+  it("quita ceros a la izquierda", () => {
+    expect(formatMoneyInput("007", "COP")).not.toContain("007");
+  });
+
+  it("sigue siendo parseable por parseMoneyInput", () => {
+    expect(parseMoneyInput(formatMoneyInput("35000", "COP"), "COP")).toBe(35000);
+    expect(parseMoneyInput(formatMoneyInput("1234,56", "USD"), "USD")).toBe(123456);
   });
 });

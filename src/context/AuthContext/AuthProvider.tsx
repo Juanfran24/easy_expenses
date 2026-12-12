@@ -1,15 +1,18 @@
-import React, { useState, useEffect } from "react";
-import { AuthContext } from "./AuthContext";
+import React, { useState, useEffect, useRef } from "react";
+import { AuthContext, type WorkspaceStatus } from "./AuthContext";
 import { auth } from "../../database";
 import { useStore } from "../../store";
 import { queryClient } from "../../data/react-query/queryClient";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
-import { ensureCutoverFlag } from "../../data/firebase/repositories/cutoverFlagsRepository";
-import { queryKeys } from "../../data/firebase/queries/queryKeys";
+import { getCutoverFlagFromServer } from "../../data/firebase/repositories/cutoverFlagsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
+import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
+import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
+import { beginPrivacyConsent, bindPrivacyConsent, clearPendingConsent, clearUnboundConsent, readPendingConsent, type PendingConsent } from "../../features/privacy-consent/pending";
+import { recordPrivacyConsent } from "../../features/privacy-consent/repository";
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
@@ -25,6 +28,8 @@ import {
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Ha ocurrido un error inesperado";
+const consentError = "No pudimos completar la autorización. Revisa tu conexión e inténtalo de nuevo.";
+const currentAuthUid = () => auth.currentUser?.uid;
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Arranca en `true`: antes de que este efecto corra, todavía no se sabe
@@ -35,9 +40,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const loadTransactions = useStore((state) => state.loadTransactions);
-  const loadPayments = useStore((state) => state.loadPayments);
+  const [workspace, setWorkspace] = useState<{ uid: string; status: WorkspaceStatus }>();
+  const [workspaceAttempt, setWorkspaceAttempt] = useState(0);
+  const [consentRecovery, setConsentRecovery] = useState<PendingConsent & { user: User; error?: string }>();
+  const [consentBusy, setConsentBusy] = useState(false);
+  const consentInFlight = useRef(false);
+  const reconcileAuth = useRef<(user: User | null) => Promise<void>>(async () => {});
   const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
+  const uid = user?.uid;
+  const reminderSessionUid = uid ?? consentRecovery?.user.uid;
+  const displayName = user?.displayName ?? user?.email ?? "Usuario";
   const {
     handleGoogleAuth,
     request: googleAuthRequest,
@@ -50,113 +62,161 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // anterior. También devuelve `unsubscribe` para limpiar al desmontar.
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
-    try {
-      unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-        if (firebaseUser) {
-          if (firebaseUser.emailVerified) {
-            setUser(firebaseUser);
-          } else {
-            await signOut(auth);
-            setUnverifiedEmail(firebaseUser.email || null);
-            setUser(null);
-          }
-        } else {
+    let revision = 0;
+    const observe = async (firebaseUser: User | null) => {
+      const current = ++revision;
+      if (consentInFlight.current) return;
+      setConsentRecovery(undefined);
+      if (firebaseUser) {
+        const pending = await readPendingConsent(firebaseUser.uid, current === 1 || !firebaseUser.emailVerified)
+          .catch(() => ({ version: null }));
+        if (current !== revision || consentInFlight.current) return;
+        if (pending) {
           setUser(null);
+          setConsentRecovery({ ...pending, user: firebaseUser });
+          setIsLoading(false);
+          return;
         }
-        setIsLoading(false);
-      });
+        if (firebaseUser.emailVerified) {
+          setUser(firebaseUser);
+        } else {
+          setUnverifiedEmail(firebaseUser.email || null);
+          setUser(null);
+          await signOut(auth);
+          if (current !== revision) return;
+        }
+      } else {
+        setUser(null);
+      }
+      setIsLoading(false);
+    };
+    reconcileAuth.current = observe;
+    try {
+      unsubscribe = onAuthStateChanged(auth, observe);
     } catch {
       setError("Error checking login state");
       setIsLoading(false);
     }
-    return () => unsubscribe?.();
+    return () => {
+      revision += 1;
+      reconcileAuth.current = async () => {};
+      unsubscribe?.();
+    };
   }, []);
 
-  // Bootstrap de datos separado del evento de sesión: reacciona a que
-  // cambie `user` en vez de vivir dentro del callback de
-  // onAuthStateChanged, para que el listener de arriba solo se preocupe de
-  // la identidad de sesión. Las cargas son independientes entre sí (S-02.2):
-  // antes se esperaban una tras otra (await secuencial), así que un fallo o
-  // demora en una retrasaba a las demás sin motivo. Cada `loadX` ya atrapa
-  // sus propios errores (ver store), así que Promise.all no necesita manejo
-  // adicional de rechazo.
-  // Categorías ya no se precargan aquí (S-04.2): `useCategories` (React
-  // Query) se autogestiona por pantalla, con su propio loading/error/
-  // reintento. Al cerrar sesión, `queryClient.clear()` evita que la cache de
-  // un usuario se filtre a la sesión del siguiente.
-  // S-04.3 (ADR-0005): "todo usuario recibe un espacio personal al
-  // registrarse" se resuelve aquí, no en `handleRegister` — un registro por
-  // email/password hace signOut() inmediatamente (pendiente de verificar
-  // correo) y nunca pasa por `user`, así que crear el espacio en ese punto
-  // no cubriría ni Google (login directo) ni una cuenta ya existente sin
-  // espacio. `ensurePersonalSpace` es idempotente: crea el espacio solo si
-  // el usuario todavía no tiene uno. Un fallo aquí no bloquea transacciones
-  // ni pagos (Promise.all no espera a que se resuelva antes de continuar) y
-  // se registra en consola en vez de silenciarse.
-  // S-04.4 (ADR-0004): "cada espacio recibe automáticamente una cuenta 'Sin
-  // asignar' al crearse" se encadena aquí, después de resolver el espacio
-  // (no dentro del mismo batch de `ensurePersonalSpace`): así también
-  // repara un espacio ya existente que no la tuviera, sin acoplar el
-  // repositorio de espacios al de cuentas.
-  // S-07.1 (plan §8.4): "materializa... al abrir la app" se encadena en el
-  // mismo punto de arranque de espacio, después de fijar `activeSpaceId`
-  // (no antes: no bloquea la activación del espacio ni la primera pintura
-  // de las pantallas que dependen de él). `materializeSpaceRecurrences`
-  // nunca lanza por diseño (reporta a consola internamente), pero se le
-  // agrega `.catch` igual, mismo criterio defensivo que `ensurePersonalSpace`
-  // arriba.
-  // S-INS.3 (ADR-0012): `ensureCutoverFlag` corre en paralelo a la cadena de
-  // espacio, no encadenado a ella — son bootstraps independientes, mismo
-  // criterio que separa `loadTransactions`/`loadPayments` de la cadena de
-  // espacio. Tras crearlo, invalida `queryKeys.cutoverFlag` para que
-  // `useDataVersion` (y por lo tanto HomeGate/TransactionsGate/PaymentsGate/
-  // ReportsGate) recojan v2 en la misma sesión, sin reiniciar la app — sin
-  // esto, la primera lectura de esa query pudo haber corrido antes de que el
-  // flag existiera y se habría quedado cacheada en "v1" hasta el próximo
-  // remount.
+  // Limpiar estado entre identidades, también al restaurar una sesión distinta.
   useEffect(() => {
-    if (user) {
-      Promise.all([
-        loadTransactions(),
-        loadPayments(),
-        ensurePersonalSpace(user.uid, user.displayName ?? user.email ?? "Usuario")
-          .then(async (spaceId) => {
-            await ensureUnassignedAccount(spaceId, user.uid);
-            setActiveSpaceId(spaceId);
-            materializeSpaceRecurrences(spaceId).catch((error) => {
-              console.error("No se pudieron materializar las recurrencias del espacio:", error);
-            });
-            reconcileSpaceBillNotifications(spaceId).catch((error) => {
-              console.error(
-                "No se pudieron reconciliar las notificaciones de obligaciones:",
-                error
-              );
-            });
-          })
-          .catch((error) => {
-            console.error("No se pudo preparar el espacio personal:", error);
-          }),
-        ensureCutoverFlag(user.uid)
-          .then(() => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.cutoverFlag(user.uid) });
-          })
-          .catch((error) => {
-            console.error("No se pudo activar el flag de cutover:", error);
-          }),
-      ]);
-    } else {
-      useStore.getState().reset();
-      queryClient.clear();
+    useStore.getState().reset();
+    queryClient.clear();
+  }, [uid]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    void clearHouseholdBillReminders({ exceptUid: reminderSessionUid }).catch((error) => {
+      console.error("No se pudieron limpiar los recordatorios de Hogar:", error);
+    });
+  }, [isLoading, reminderSessionUid]);
+
+  // Preparar el espacio tras iniciar sesión con una identidad verificada,
+  // no durante el registro por correo. El flag nunca se crea ni se modifica:
+  // solo se respeta el rollback explícito; no tener flag no impide usar v2.
+  useEffect(() => {
+    if (!uid) {
+      setWorkspace(undefined);
+      return;
     }
-  }, [user, loadTransactions, loadPayments, setActiveSpaceId]);
+
+    let current = true;
+    const prepare = async () => {
+      try {
+        const flag = await getCutoverFlagFromServer(uid);
+        if (!current) return;
+        if (flag?.schemaVersion === 1) {
+          setWorkspace({ uid, status: "legacy" });
+          return;
+        }
+
+        const spaceId = await ensurePersonalSpace(uid, displayName);
+        if (!current) return;
+        await ensureUnassignedAccount(spaceId, uid);
+        if (!current) return;
+
+        setActiveSpaceId(spaceId);
+        setWorkspace({ uid, status: "ready" });
+        void materializeSpaceRecurrences(spaceId).catch((error) => {
+          console.error("No se pudieron materializar las recurrencias del espacio:", error);
+        });
+        void reconcileSpaceBillNotifications(spaceId).catch((error) => {
+          console.error("No se pudieron reconciliar las notificaciones de obligaciones:", error);
+        });
+      } catch (error) {
+        if (!current) return;
+        console.error("No se pudo preparar el espacio personal:", error);
+        setWorkspace({ uid, status: "error" });
+      }
+    };
+    setWorkspace({ uid, status: "loading" });
+    void prepare();
+    return () => { current = false; };
+  }, [uid, displayName, workspaceAttempt, setActiveSpaceId]);
+
+  const completeConsent = async (candidate: User, version: string, displayName?: string) => {
+    if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
+    await bindPrivacyConsent(candidate.uid, version, displayName);
+    if (displayName !== undefined) await updateProfile(candidate, { displayName });
+    if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
+    await recordPrivacyConsent(version, candidate.uid);
+    if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
+    if (!candidate.emailVerified) {
+      await sendEmailVerification(candidate);
+      if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
+      await signOut(auth);
+      setUnverifiedEmail(candidate.email ?? null);
+    }
+    await clearPendingConsent(candidate.uid);
+    if (currentAuthUid() === candidate.uid) setUser(candidate);
+    setConsentRecovery(undefined);
+  };
+
+  const releaseConsent = async (expectedUid: string | undefined) => {
+    consentInFlight.current = false;
+    // Auth fires before the command finishes. Reconcile any replacement session
+    // after releasing the command instead of applying the previous outcome to it.
+    if (currentAuthUid() !== expectedUid) {
+      await reconcileAuth.current(auth.currentUser);
+    }
+  };
+
+  const retryConsent = async () => {
+    if (!consentRecovery || consentInFlight.current) return;
+    consentInFlight.current = true;
+    setConsentBusy(true);
+    try {
+      if (consentRecovery.version !== privacyNoticeVersion) await ensurePrivacyPolicyAvailable();
+      await completeConsent(consentRecovery.user, privacyNoticeVersion, consentRecovery.displayName);
+    } catch (error) {
+      if (currentAuthUid() === consentRecovery.user.uid) {
+        const message = getErrorMessage(error) === privacyPolicyUnavailable ? privacyPolicyUnavailable : consentError;
+        setConsentRecovery({ ...consentRecovery, error: message });
+      }
+    } finally {
+      await releaseConsent(consentRecovery.user.uid);
+      setConsentBusy(false);
+    }
+  };
 
   const handleRegister = async (
     email: string,
     password: string,
-    displayName: string
+    displayName: string,
+    noticeVersion: string
   ) => {
+    if (noticeVersion !== privacyNoticeVersion || consentInFlight.current || currentAuthUid()) throw new Error(consentError);
+    consentInFlight.current = true;
+    let candidate: User | undefined;
     try {
       setError(null);
+      await ensurePrivacyPolicyAvailable();
 
       const signInMethods = await fetchSignInMethodsForEmail(auth, email);
 
@@ -167,21 +227,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         );
       }
 
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
-      const newUser = userCredential.user;
-
-      if (newUser) {
-        await updateProfile(newUser, { displayName });
-        await sendEmailVerification(newUser);
-
-        await signOut(auth);
-        setUnverifiedEmail(email);
-      }
+      await beginPrivacyConsent(noticeVersion);
+      candidate = (await createUserWithEmailAndPassword(auth, email, password)).user;
+      await completeConsent(candidate, noticeVersion, displayName);
     } catch (error) {
+      if (candidate && currentAuthUid() === candidate.uid) {
+        setConsentRecovery({ user: candidate, version: noticeVersion, displayName, error: consentError });
+        throw new Error(consentError);
+      }
+      if (!currentAuthUid()) await clearUnboundConsent().catch(() => undefined);
       const code = error instanceof FirebaseError ? error.code : undefined;
       if (code === "auth/email-already-in-use") {
         setError("Este correo ya está registrado");
@@ -195,10 +249,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setError(getErrorMessage(error));
       }
       throw error;
+    } finally {
+      await releaseConsent(candidate?.uid);
     }
   };
 
   const handleLogin = async (email: string, password: string) => {
+    if (consentInFlight.current) return;
+    consentInFlight.current = true;
+    let candidate: User | undefined;
     try {
       setError(null);
       setUnverifiedEmail(null);
@@ -209,6 +268,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         password
       );
       const user = userCredential.user;
+      candidate = user;
+      const pending = await readPendingConsent(user.uid, !user.emailVerified).catch(() => ({ version: null }));
+      if (currentAuthUid() !== user.uid) throw new Error("Cambió la cuenta durante el inicio de sesión.");
+      if (pending) {
+        setUser(null);
+        setConsentRecovery({ ...pending, user });
+        return;
+      }
 
       if (!user.emailVerified) {
         await signOut(auth);
@@ -239,32 +306,33 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setError(getErrorMessage(error));
       }
       throw error;
+    } finally {
+      await releaseConsent(candidate?.uid);
     }
   };
 
   const handleLogout = async () => {
+    if (consentInFlight.current) return;
     try {
       await signOut(auth);
       setUser(null);
+      setConsentRecovery(undefined);
       setUnverifiedEmail(null);
     } catch (error) {
       setError(getErrorMessage(error));
     }
   };
 
-  // `useGoogleAuth` resuelve la sesión (signInWithCredential) en un efecto
-  // propio, de forma asíncrona respecto al tap del botón — su resultado
-  // llega aquí vía `onAuthStateChanged` (arriba), no vía este handler. Solo
-  // un fallo se reporta a través de su `error`, que se traslada al estado
-  // compartido para que Login/Register lo muestren igual que cualquier otro
-  // error de auth.
   useEffect(() => {
     if (googleAuthError) {
       setError(googleAuthError);
     }
   }, [googleAuthError]);
 
-  const handleGoogleLogin = async (forceAccountPicker?: boolean) => {
+  const handleGoogleLogin = async (forceAccountPicker: boolean, noticeVersion: string) => {
+    if (noticeVersion !== privacyNoticeVersion || consentInFlight.current || currentAuthUid()) return;
+    consentInFlight.current = true;
+    let candidate: User | undefined;
     try {
       setError(null);
       if (!googleAuthRequest) {
@@ -273,9 +341,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         );
         return;
       }
-      await handleGoogleAuth(forceAccountPicker);
+      await ensurePrivacyPolicyAvailable();
+      await beginPrivacyConsent(noticeVersion);
+      candidate = (await handleGoogleAuth(forceAccountPicker))?.user;
+      if (candidate) await completeConsent(candidate, noticeVersion);
+      else await clearUnboundConsent();
     } catch (error) {
+      if (candidate && currentAuthUid() === candidate.uid) {
+        setConsentRecovery({ user: candidate, version: noticeVersion, error: consentError });
+        return;
+      }
+      if (!currentAuthUid()) await clearUnboundConsent().catch(() => undefined);
       setError(getErrorMessage(error));
+    } finally {
+      await releaseConsent(candidate?.uid);
     }
   };
 
@@ -302,6 +381,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     <AuthContext.Provider
       value={{
         isLoading,
+        workspaceStatus: workspace?.uid === uid ? workspace?.status ?? "loading" : "loading",
+        retryWorkspace: () => {
+          setWorkspace(undefined);
+          setWorkspaceAttempt((attempt) => attempt + 1);
+        },
         user,
         error,
         unverifiedEmail,
@@ -310,6 +394,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         handleLogout,
         handleGoogleLogin,
         handleResetPassword,
+        privacyConsent: consentRecovery ? {
+          needsAuthorization: consentRecovery.version !== privacyNoticeVersion,
+          busy: consentBusy,
+          error: consentRecovery.error,
+          retry: retryConsent,
+        } : undefined,
       }}
     >
       {children}

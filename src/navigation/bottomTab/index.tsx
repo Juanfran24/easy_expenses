@@ -1,16 +1,16 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
-import HomeGate from "@/src/screens/Home/HomeGate";
-import PaymentsGate from "@/src/screens/Payments/PaymentsGate";
-import ReportsGate from "@/src/screens/Reports/ReportsGate";
-import TransactionsGate from "@/src/screens/Transactions/TransactionsGate";
-import colors from "@/src/constants/colors";
+import HomeV2 from "@/src/screens/Home/HomeV2";
+import PlanWorkspace from "@/src/screens/Payments/PaymentsGate";
+import ReportsV2 from "@/src/screens/Reports/ReportsV2";
+import TransactionsListV2 from "@/src/screens/Transactions/TransactionsListV2";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 export type BottomTabParamList = {
   Inicio: undefined;
   Movimientos: undefined;
-  Plan: { section: "budgets"; budgetPreview?: { spaceId: string; periodKey: string } } | undefined;
+  Plan: { section?: "bills" | "budgets" | "goals"; budgetPreview?: { spaceId: string; periodKey: string } } | undefined;
   Reportes: undefined;
 };
 
@@ -23,7 +23,7 @@ const BottomTabStack = () => {
         headerShown: false,
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: colors.backgrounds.medium,
+          backgroundColor: darkTheme.colors.surfaceCard,
           borderTopWidth: 0,
           borderTopLeftRadius: 10,
           borderTopRightRadius: 10,
@@ -40,14 +40,14 @@ const BottomTabStack = () => {
           fontSize: 12,
           fontWeight: "400",
         },
-        tabBarActiveTintColor: colors.primary.main,
-        tabBarInactiveTintColor: colors.borders.medium,
+        tabBarActiveTintColor: darkTheme.colors.brandPrimary,
+        tabBarInactiveTintColor: darkTheme.colors.textSecondary,
       }}
       backBehavior="firstRoute"
     >
       <Tab.Screen
         name="Inicio"
-        component={HomeGate}
+        component={HomeV2}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="home-filled" color={color} size={24} />
@@ -56,7 +56,7 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Movimientos"
-        component={TransactionsGate}
+        component={TransactionsListV2}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="sync-alt" color={color} size={24} />
@@ -65,16 +65,8 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Plan"
-        component={PaymentsGate}
+        component={PlanWorkspace}
         options={{
-          // U-05.1 (anexo §4.1): tab renombrado de "Pagos"/"Obligaciones" a
-          // "Plan", ruta técnica `planning`. Hoy solo contiene Obligaciones
-          // (PaymentsGate); los segmentos Presupuestos/Metas del anexo §4.1
-          // se añaden cuando PR-08/PR-10 existan (U-06.1 los dejó pendientes
-          // de esta reestructura, ver su ficha). La route key interna ya
-          // puede renombrarse de "Pagos" a "Plan" sin riesgo: no hay tests
-          // que la referencien por string y las dos autonavegaciones a
-          // "Pagos" (v1 Payments/index.tsx) se actualizan junto con esto.
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="payments" color={color} size={24} />
           ),
@@ -82,7 +74,7 @@ const BottomTabStack = () => {
       />
       <Tab.Screen
         name="Reportes"
-        component={ReportsGate}
+        component={ReportsV2}
         options={{
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="bar-chart" color={color} size={24} />

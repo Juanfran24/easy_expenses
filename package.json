@@ -53,6 +53,7 @@
     "expo-system-ui": "~57.0.2",
     "firebase": "^11.6.0",
     "formik": "^2.4.6",
+    "lottie-react-native": "7.3.8",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.2",

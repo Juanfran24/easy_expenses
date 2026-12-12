@@ -1,20 +1,21 @@
 import { resolveFieldTone } from "./fieldTone";
-import { color } from "./colors";
+import { color, getContrastRatio } from "./colors";
 
 describe("resolveFieldTone", () => {
-  it("default: sin error/focus/disabled usa border y textSecondary para el label", () => {
+  it("default: el borde del campo sigue visible sobre superficies elevadas", () => {
     expect(resolveFieldTone({})).toEqual({
-      border: color.border,
+      border: color.brand,
       label: color.textSecondary,
       text: color.textPrimary,
       helper: color.textMuted,
       icon: color.textSecondary,
     });
+    expect(getContrastRatio(resolveFieldTone({}).border, color.surfaceElevated)).toBeGreaterThanOrEqual(3);
   });
 
-  it("focused sin error usa el color de marca", () => {
+  it("focused sin error resalta el borde con el tono más claro", () => {
     expect(resolveFieldTone({ focused: true })).toMatchObject({
-      border: color.brand,
+      border: color.textPrimary,
       text: color.textPrimary,
     });
   });
@@ -37,9 +38,9 @@ describe("resolveFieldTone", () => {
     });
   });
 
-  it("el texto nunca cae a textMuted salvo disabled (arregla la deuda de AppTextInput)", () => {
-    expect(resolveFieldTone({}).text).not.toBe(color.textMuted);
-    expect(resolveFieldTone({ error: true }).text).not.toBe(color.textMuted);
-    expect(resolveFieldTone({ focused: true }).text).not.toBe(color.textMuted);
+  it("el texto escrito conserva contraste AA incluso con error o foco", () => {
+    for (const state of [{}, { error: true }, { focused: true }]) {
+      expect(getContrastRatio(resolveFieldTone(state).text, color.surfaceElevated)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

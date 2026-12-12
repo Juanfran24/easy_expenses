@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 if (
   Platform.OS === "android" &&
@@ -125,7 +125,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
                   name={isSelected ? "check-box" : "check-box-outline-blank"}
                   size={20}
                   color={
-                    isSelected ? colors.primary.main : colors.textsAndIcons.dark
+                    isSelected ? color.brand : color.textMuted
                   }
                   style={{ marginRight: 8 }}
                 />
@@ -140,14 +140,14 @@ const MultiSelectWithChips: React.FC<Props> = ({
 
   return (
     <View>
-      <Typography.H6.Regular styles={error && { color: colors.error.main }}>
+      <Typography.H6.Regular styles={error && { color: color.negative }}>
         {label}
       </Typography.H6.Regular>
 
       <TouchableOpacity
         style={{
           ...styles.selectBox,
-          borderColor: error ? colors.error.main : colors.borders.medium,
+          borderColor: error ? color.negative : color.brand,
         }}
         onPress={toggleDropdown}
         onBlur={onBlur}
@@ -164,7 +164,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
                     <MaterialIcons
                       name="cancel"
                       size={14}
-                      color={colors.textsAndIcons.dark}
+                      color={color.textMuted}
                     />
                   </TouchableOpacity>
                 </View>
@@ -173,7 +173,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
           ) : (
             <Typography.P1.Regular
               styles={{
-                color: error ? colors.error.main : colors.textsAndIcons.dark,
+                color: error ? color.negative : color.textMuted,
               }}
             >
               Seleccionar
@@ -183,13 +183,13 @@ const MultiSelectWithChips: React.FC<Props> = ({
         <MaterialIcons
           name={dropdownVisible ? "arrow-drop-up" : "arrow-drop-down"}
           size={24}
-          color={error ? colors.error.main : colors.textsAndIcons.dark}
+          color={error ? color.negative : color.textMuted}
         />
       </TouchableOpacity>
       {helperText && (
         <Typography.P3.Regular
           styles={{
-            color: error ? colors.error.main : colors.textsAndIcons.dark,
+            color: error ? color.negative : color.textMuted,
             marginTop: 4,
           }}
         >
@@ -232,17 +232,17 @@ const styles = StyleSheet.create({
     marginRight: 4,
     marginBottom: 4,
     borderWidth: 1,
-    borderColor: colors.borders.main,
+    borderColor: color.border,
   },
   chipText: {
-    color: colors.textsAndIcons.light,
+    color: color.textPrimary,
     marginRight: 4,
   },
   dropdown: {
     marginTop: 4,
-    backgroundColor: colors.backgrounds.medium,
+    backgroundColor: color.surface,
     borderRadius: 8,
-    shadowColor: "#000",
+    shadowColor: color.canvas,
     shadowOffset: {
       width: 0,
       height: 2,

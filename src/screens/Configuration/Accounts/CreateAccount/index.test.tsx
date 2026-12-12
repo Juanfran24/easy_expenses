@@ -47,6 +47,7 @@ type RouteAccountParam = {
 let mockRouteParams: { account?: RouteAccountParam } = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
+  usePreventRemove: jest.fn(),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 

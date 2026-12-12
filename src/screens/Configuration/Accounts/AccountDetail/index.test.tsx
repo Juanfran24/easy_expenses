@@ -12,11 +12,13 @@ import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
+import { DetailAction, DetailScene } from "@/src/components/DetailScene";
 import { FilterChip } from "@/src/components/FilterChip";
 import { Account } from "@/src/models/Account";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { listAccounts, updateAccount } from "@/src/data/firebase/repositories/accountsRepository";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
+import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import AccountDetail from "./index";
 
 jest.setTimeout(15000);
@@ -42,6 +44,10 @@ jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   listTransactions: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
+  listUserSpaceRefs: jest.fn(),
+  getSpace: jest.fn(),
 }));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
@@ -129,6 +135,8 @@ beforeEach(() => {
   queryClient = createTestQueryClient();
   mockedListAccounts.mockReset().mockResolvedValue([makeAccount()]);
   mockedListTransactions.mockReset().mockResolvedValue([]);
+  (listUserSpaceRefs as jest.Mock).mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
+  (getSpace as jest.Mock).mockReset().mockResolvedValue({ id: "space-1", type: "household", timezone: "America/Bogota" });
   mockedUpdateAccount.mockReset();
   mockNavigation.navigate.mockReset();
 });
@@ -146,6 +154,20 @@ const renderScreen = async () => {
 };
 
 describe("AccountDetail", () => {
+  it("muestra el detalle v2 de la misma cuenta al lector sin acciones de escritura", async () => {
+    (listUserSpaceRefs as jest.Mock).mockResolvedValue([{ spaceId: "space-1", role: "viewer" }]);
+    mockedListTransactions.mockResolvedValue([makeTransaction({ payee: "Mercado QA" })]);
+    const tree = await renderScreen();
+    const scene = tree.root.findByType(DetailScene);
+    expect(scene.props.title).toBe("Nequi");
+    expect(scene.props.onMore).toBeUndefined();
+    const texts = tree.root.findAllByType(Text).map(({ props }) => props.children);
+    expect(texts).toContain("Mercado QA");
+    expect(texts.some((text) => typeof text === "string" && text.includes("80.000"))).toBe(true);
+    expect(tree.root.findAllByType(DetailAction)).toHaveLength(0);
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
   it("muestra el saldo calculado a partir del saldo inicial y las transacciones posted", async () => {
     mockedListTransactions.mockResolvedValue([
       makeTransaction({ id: "tx-1", type: "expense", amountMinor: 20000 }),
@@ -163,7 +185,7 @@ describe("AccountDetail", () => {
   it("'Registrar movimiento' navega a CreateTransactionV2", async () => {
     const tree = await renderScreen();
 
-    const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Registrar movimiento")!;
+    const button = tree.root.findAllByType(DetailAction).find((b) => b.props.label === "Registrar movimiento")!;
     await act(async () => {
       button.props.onPress();
     });
@@ -175,7 +197,7 @@ describe("AccountDetail", () => {
   it("'Transferir' navega a AccountTransfer con el id de la cuenta como origen", async () => {
     const tree = await renderScreen();
 
-    const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Transferir")!;
+    const button = tree.root.findAllByType(DetailAction).find((b) => b.props.label === "Transferir")!;
     await act(async () => {
       button.props.onPress();
     });
@@ -221,9 +243,9 @@ describe("AccountDetail", () => {
   it("el menú secundario permite editar (navega a CreateAccount con los datos)", async () => {
     const tree = await renderScreen();
 
-    const menuButton = tree.root.findByProps({ accessibilityLabel: "Más opciones de la cuenta" });
+    const menuButton = tree.root.findByType(DetailScene);
     await act(async () => {
-      menuButton.props.onPress();
+      menuButton.props.onMore();
     });
 
     const editButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Editar cuenta")!;
@@ -243,9 +265,9 @@ describe("AccountDetail", () => {
 
     const tree = await renderScreen();
 
-    const menuButton = tree.root.findByProps({ accessibilityLabel: "Más opciones de la cuenta" });
+    const menuButton = tree.root.findByType(DetailScene);
     await act(async () => {
-      menuButton.props.onPress();
+      menuButton.props.onMore();
     });
 
     const archiveButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Archivar cuenta")!;

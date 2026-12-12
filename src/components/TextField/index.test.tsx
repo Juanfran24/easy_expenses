@@ -50,14 +50,15 @@ describe("TextField", () => {
     act(() => tree.unmount());
   });
 
-  it("focused cambia el borde a color.brand", () => {
+  it("focused distingue el borde del campo en reposo", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<TextField label="Nombre" value="" onChangeText={jest.fn()} />);
     });
-    act(() => findInput(tree).props.onFocus());
     const box = tree.root.findAllByType(View)[1];
     expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderColor: color.brand });
+    act(() => findInput(tree).props.onFocus());
+    expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderColor: color.textPrimary });
     act(() => tree.unmount());
   });
 

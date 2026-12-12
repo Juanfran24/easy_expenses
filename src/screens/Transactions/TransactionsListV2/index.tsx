@@ -1,18 +1,25 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import {
   FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   SectionList,
   SectionListRenderItemInfo,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { TextField } from "@/src/components/TextField";
+import { Feather, MaterialIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { FirebaseError } from "firebase/app";
+import { ZodError } from "zod";
 import { FilterChip } from "@/src/components/FilterChip";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { EmptyState } from "@/src/components/EmptyState";
@@ -21,17 +28,16 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
-import ScreenScaffold from "@/src/components/ScreenScaffold";
-import AppTopBar from "@/src/components/AppTopBar";
 import SpeedFabView from "@/src/components/FABButtom";
-import { color } from "@/src/shared/theme/colors";
+import { useTheme } from "@/src/shared/theme/ThemeProvider";
+import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
-import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
+import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { useTransactionsList } from "@/src/features/transactions/hooks/useTransactionsList";
 import {
   TRANSACTION_PERIOD_OPTIONS,
@@ -53,25 +59,54 @@ import {
   serializeFinanceTransaction,
 } from "@/src/models/FinanceTransaction";
 import { classifyLoadError, Navigation } from "@/src/utils";
-import { RootStackParamList } from "@/src/navigation";
+import type { RootStackParamList } from "@/src/navigation";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 
-type TransactionsListV2RouteProp = RouteProp<RootStackParamList, "TransactionsListV2">;
+type TransactionsListV2RouteProp =
+  | RouteProp<RootStackParamList, "TransactionsListV2">
+  | RouteProp<BottomTabParamList, "Movimientos">;
+type ListPeriod = TransactionPeriodPreset | "budgetMonth";
+
+const LOAD_CODES = new Set(["failed-precondition", "unavailable", "permission-denied"]);
+type LoadOperation = "transactions-page" | "accounts" | "categories";
+
+function useDevDrillDownError(
+  operation: LoadOperation,
+  error: unknown,
+  updatedAt: number,
+  count: number,
+  page: "initial" | "next",
+  hasCategory: boolean,
+  order: "asc" | "desc",
+) {
+  const lastLogged = useRef<{ error: unknown; updatedAt: number; count: number }>(undefined);
+  useEffect(() => {
+    if (!__DEV__ || !error) return;
+    const previous = lastLogged.current;
+    if (previous?.error === error && previous.updatedAt === updatedAt && previous.count === count) return;
+    lastLogged.current = { error, updatedAt, count };
+    const code = error instanceof FirebaseError && LOAD_CODES.has(error.code) ? error.code : "unknown";
+    // Estos códigos vienen de la lectura; un error de esquema proviene del conversor.
+    const phase = code !== "unknown" ? "getDocs" : error instanceof ZodError ? "conversion" : "unknown";
+    console.warn(`[Movimientos v2] Error de carga ${JSON.stringify({
+      operation, code, phase, page, transactionsQuery: { hasCategory, order },
+    })}`);
+  }, [operation, error, updatedAt, count, page, hasCategory, order]);
+}
 
 const PAGE_SIZE = 20;
 const ALL_VALUE = "";
-const SEARCH_THRESHOLD = 12; // anexo §6.4/§8.4: buscar dentro del sheet solo con más de doce opciones.
+const SEARCH_THRESHOLD = 12;
 
-// FAB (SpeedFabView): bottom 95 + alto 56 + margen de aire — evita que la
-// última fila quede debajo del botón flotante (anexo §8.4, criterio de
-// cierre "el FAB no tapa la última fila ni la navegación").
 const FAB_CLEARANCE = 95 + 56 + spacing[16];
 
-const TYPE_SEGMENT_OPTIONS: { label: string; value: TransactionTypeFilter }[] = [
-  { label: "Todos", value: "all" },
-  { label: "Ingresos", value: "income" },
-  { label: "Gastos", value: "expense" },
-  { label: "Transferencias", value: "transfer" },
-];
+const TYPE_SEGMENT_OPTIONS: { label: string; value: TransactionTypeFilter }[] =
+  [
+    { label: "Todos", value: "all" },
+    { label: "Ingresos", value: "income" },
+    { label: "Gastos", value: "expense" },
+    { label: "Transferencias", value: "transfer" },
+  ];
 
 const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
   pending: "Pendiente",
@@ -79,18 +114,22 @@ const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
   void: "Anulada",
 };
 
-const STATUS_FILTER_OPTIONS: { label: string; value: TransactionStatusFilter }[] = [
+const STATUS_FILTER_OPTIONS: {
+  label: string;
+  value: TransactionStatusFilter;
+}[] = [
   { label: "Todas", value: "all" },
   { label: TRANSACTION_STATUS_LABELS.posted, value: "posted" },
   { label: TRANSACTION_STATUS_LABELS.void, value: "void" },
   { label: TRANSACTION_STATUS_LABELS.pending, value: "pending" },
 ];
 
-const COST_NATURE_FILTER_OPTIONS: { label: string; value: CostNatureFilter }[] = [
-  { label: "Todas", value: "all" },
-  { label: "Fijo", value: "fixed" },
-  { label: "Variable", value: "variable" },
-];
+const COST_NATURE_FILTER_OPTIONS: { label: string; value: CostNatureFilter }[] =
+  [
+    { label: "Todas", value: "all" },
+    { label: "Fijo", value: "fixed" },
+    { label: "Variable", value: "variable" },
+  ];
 
 const normalize = (text: string) =>
   text
@@ -98,9 +137,6 @@ const normalize = (text: string) =>
     .replace(new RegExp("[\\u0300-\\u036f]", "g"), "")
     .toLowerCase();
 
-// Plan §15: "virtualizar listas y memorizar filas" — vive fuera de la
-// pantalla para que su identidad no cambie entre renders (una definición
-// inline se recrearía cada vez y anularía `React.memo`).
 const TransactionRow = React.memo(
   ({
     transaction,
@@ -119,31 +155,30 @@ const TransactionRow = React.memo(
     timezone: string;
     onPress: (transaction: FinanceTransaction) => void;
   }) => {
+    const theme = useTheme();
     const isTransfer = transaction.type === "transfer";
     const isIncome = transaction.type === "income";
     const isVoid = transaction.status === "void";
 
     const title = isTransfer
       ? "Transferencia"
-      : transaction.payee?.trim() || categoryName || (isIncome ? "Ingreso" : "Gasto");
+      : transaction.payee?.trim() ||
+        categoryName ||
+        (isIncome ? "Ingreso" : "Gasto");
 
-    // Anexo §8.4: "Origen → Destino" para transferencias, cuenta/categoría
-    // para el resto.
     const subtitle = isTransfer
       ? `${sourceAccountName ?? "Cuenta"} → ${destinationAccountName ?? "Cuenta"}`
       : [accountName, categoryName].filter(Boolean).join(" · ") || "Sin cuenta";
 
     const amountTone = isVoid
-      ? color.textMuted
+      ? theme.colors.textMuted
       : isTransfer
-      ? color.textPrimary
-      : isIncome
-      ? color.positive
-      : color.negative;
+        ? theme.colors.textPrimary
+        : isIncome
+          ? theme.colors.income
+          : theme.colors.expense;
     const amountPrefix = isTransfer ? "" : isIncome ? "+" : "-";
     const formattedAmount = `${amountPrefix}${formatMoney(transaction.amountMinor, transaction.currency)}`;
-    // La fecha ya la da el encabezado de sección (agrupación por día, anexo
-    // §8.4): la fila muestra la hora, que sí varía dentro de un mismo grupo.
     const timeLabel = new Intl.DateTimeFormat("es-CO", {
       hour: "numeric",
       minute: "2-digit",
@@ -155,31 +190,72 @@ const TransactionRow = React.memo(
         onPress={() => onPress(transaction)}
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${subtitle}, ${timeLabel}, ${formattedAmount}${
-          isVoid ? ", anulada" : ""
+          isVoid ? ", anulada" : transaction.status === "pending" ? ", pendiente" : ""
         }`}
-        style={({ pressed }) => [styles.row, pressed && styles.pressedOpacity]}
+        style={({ pressed }) => [
+          styles.row,
+          { borderBottomColor: theme.colors.borderSubtle },
+          pressed && { opacity: 0.7 },
+        ]}
       >
-        <View style={styles.rowIcon}>
-          <MaterialIcons
-            name={isTransfer ? "swap-horiz" : isIncome ? "arrow-upward" : "arrow-downward"}
+        <View
+          style={[
+            styles.rowIcon,
+            { backgroundColor: isIncome && !isVoid ? theme.colors.brandSubtle : theme.colors.surfaceCard },
+          ]}
+        >
+          <Feather
+            name={
+              isTransfer
+                 ? "repeat"
+                : isIncome
+                   ? "arrow-down-left"
+                   : "arrow-up-right"
+            }
             size={22}
-            color={amountTone}
+            color={isIncome && !isVoid ? theme.colors.brandText : theme.colors.textSecondary}
+            importantForAccessibility="no"
           />
         </View>
-        {/* anexo §8.4: "sin truncar por cantidad de caracteres" — sin
-            numberOfLines/ellipsizeMode en título ni subtítulo, a propósito. */}
         <View style={styles.rowBody}>
-          <Typography.BodyLarge styles={{ color: color.textPrimary }}>{title}</Typography.BodyLarge>
-          <Typography.Caption styles={{ color: color.textMuted }}>{subtitle}</Typography.Caption>
+          <View style={styles.rowTitle}>
+            <Typography.BodyMedium
+              styles={{
+                color: theme.colors.textPrimary,
+                flexGrow: 1,
+                flexBasis: 100,
+              }}
+            >
+              {title}
+            </Typography.BodyMedium>
+            <Typography.BodyMedium
+              styles={{
+                color: amountTone,
+                fontFamily: "Sora_SemiBold",
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {formattedAmount}
+            </Typography.BodyMedium>
+          </View>
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+            {subtitle}
+          </Typography.Caption>
           <View style={styles.rowMeta}>
-            <Typography.Caption styles={{ color: color.textMuted }}>{timeLabel}</Typography.Caption>
-            {isVoid ? <StatusBadge label="Anulada" tone="negative" icon="block" /> : null}
+            <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+              {timeLabel}
+            </Typography.Caption>
+            {isVoid ? (
+              <StatusBadge label="Anulada" tone="negative" icon="block" />
+            ) : null}
+            {transaction.status === "pending" ? (
+              <StatusBadge label="Pendiente" tone="warning" icon="schedule" />
+            ) : null}
           </View>
         </View>
-        <Typography.BodyLarge styles={{ color: amountTone }}>{formattedAmount}</Typography.BodyLarge>
       </Pressable>
     );
-  }
+  },
 );
 TransactionRow.displayName = "TransactionRow";
 
@@ -188,13 +264,6 @@ interface FilterSheetOption<T extends string> {
   value: T;
 }
 
-// Anexo §8.4 ("el filtro de categorías del Figma puede conservar el patrón
-// de bottom sheet"): chip disparador + bottom sheet, aplicación inmediata al
-// tocar una opción (un único modelo, nunca mezclado con "confirmar"),
-// búsqueda solo por encima de doce opciones, sin popover flotante. Se
-// reutiliza igual para periodo/cuenta/categoría/estado en vez de crear
-// cuatro variantes — la única diferencia entre ellos es la lista de
-// opciones.
 const FilterSheetChip = <T extends string>({
   label,
   options,
@@ -202,6 +271,7 @@ const FilterSheetChip = <T extends string>({
   allValue,
   onChange,
   testID,
+  compact = false,
 }: {
   label: string;
   options: FilterSheetOption<T>[];
@@ -209,13 +279,17 @@ const FilterSheetChip = <T extends string>({
   allValue: T;
   onChange: (value: T) => void;
   testID?: string;
+  compact?: boolean;
 }) => {
+  const theme = useTheme();
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
 
   const selectedOption = options.find((option) => option.value === value);
   const chipLabel =
-    value === allValue || !selectedOption ? label : `${label}: ${selectedOption.label}`;
+    value === allValue || !selectedOption
+      ? label
+      : `${label}: ${selectedOption.label}`;
   const searchable = options.length > SEARCH_THRESHOLD;
   const filteredOptions = useMemo(() => {
     if (!searchable || query.trim() === "") return options;
@@ -230,33 +304,53 @@ const FilterSheetChip = <T extends string>({
 
   return (
     <>
-      <FilterChip
+      {compact ? <Pressable onPress={() => setVisible(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${selectedOption?.label ?? label}`} accessibilityState={{ expanded: visible }} testID={testID} style={({ pressed }) => [styles.periodTrigger, pressed && { opacity: 0.65 }]}>
+        <Feather name="calendar" size={16} color={theme.colors.textSecondary} importantForAccessibility="no" />
+        <Typography.LabelMedium styles={{ color: theme.colors.textSecondary, flexShrink: 1 }}>{selectedOption?.label ?? label}</Typography.LabelMedium>
+        <Feather name="chevron-down" size={15} color={theme.colors.textMuted} importantForAccessibility="no" />
+      </Pressable> : <FilterChip
+        appearance="subtle"
         label={chipLabel}
         selected={value !== allValue}
         onPress={() => setVisible(true)}
         onClear={value !== allValue ? () => onChange(allValue) : undefined}
         testID={testID}
-      />
+      />}
       <BottomSheet
         visible={visible}
         onClose={close}
         title={label}
+        keyboardAware={searchable}
         testID={testID ? `${testID}-sheet` : undefined}
       >
         {searchable ? (
-          <View style={styles.sheetSearchRow}>
-            <MaterialIcons name="search" size={20} color={color.textMuted} />
+          <View
+            style={[
+              styles.sheetSearchRow,
+              { borderColor: theme.colors.borderSubtle },
+            ]}
+          >
+            <MaterialIcons
+              name="search"
+              size={20}
+              color={theme.colors.textMuted}
+            />
             <TextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Buscar..."
-              placeholderTextColor={color.textMuted}
-              style={styles.sheetSearchInput}
+              placeholderTextColor={theme.colors.textMuted}
+              style={[
+                styles.sheetSearchInput,
+                { color: theme.colors.textPrimary },
+              ]}
               accessibilityLabel={`Buscar ${label.toLowerCase()}`}
             />
           </View>
         ) : null}
         <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           data={filteredOptions}
           keyExtractor={(option) => option.value}
           keyboardShouldPersistTaps="handled"
@@ -271,22 +365,36 @@ const FilterSheetChip = <T extends string>({
                 accessibilityRole="menuitem"
                 accessibilityLabel={item.label}
                 accessibilityState={{ selected: isSelected }}
-                style={({ pressed }) => [styles.sheetOption, pressed && styles.pressedOpacity]}
+                style={({ pressed }) => [
+                  styles.sheetOption,
+                  pressed && { opacity: 0.7 },
+                ]}
               >
                 <Typography.BodyLarge
-                  styles={{ flex: 1, color: isSelected ? color.brand : color.textPrimary }}
+                  styles={{
+                    flex: 1,
+                    color: isSelected
+                      ? theme.colors.brandPrimary
+                      : theme.colors.textPrimary,
+                  }}
                 >
                   {item.label}
                 </Typography.BodyLarge>
                 {isSelected ? (
-                  <MaterialIcons name="check" size={20} color={color.brand} />
+                  <MaterialIcons
+                    name="check"
+                    size={20}
+                    color={theme.colors.brandPrimary}
+                  />
                 ) : null}
               </Pressable>
             );
           }}
           ListEmptyComponent={
             searchable && query.trim() !== "" ? (
-              <Typography.BodyMedium styles={{ color: color.textMuted, padding: spacing[20] }}>
+              <Typography.BodyMedium
+                styles={{ color: theme.colors.textMuted, padding: spacing[20] }}
+              >
                 {`No se encontraron resultados para "${query}".`}
               </Typography.BodyMedium>
             ) : null
@@ -297,42 +405,50 @@ const FilterSheetChip = <T extends string>({
   );
 };
 
-// S-05.6: lista v2 sobre `spaces/{spaceId}/transactions`. U-05.2: reescrita
-// sobre tokens/primitivas (anexo §8.4) — segmentos de tipo, chips de
-// filtro con bottom sheet, orden explícito y agrupación por fecha. Sigue
-// registrada en el navigator pero fuera del flujo principal hasta el
-// cutover completo (mismo criterio ADR-0010 que el resto de PR-05).
 const TransactionsListV2 = () => {
+  const theme = useTheme();
   const navigation = Navigation();
   const route = useRoute<TransactionsListV2RouteProp>();
   const { activeSpace, activeSpaceId } = useActiveSpace();
-  const timezone = activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const originSpaceId = useRef(activeSpaceId);
+  const routeMonth = activeSpaceId === originSpaceId.current
+    ? route.params?.reportMonth ?? route.params?.budgetMonth
+    : undefined;
+  const periodOptions: FilterSheetOption<ListPeriod>[] = routeMonth
+    ? [{ label: `${route.params?.reportMonth ? "Reporte" : "Presupuesto"}: ${routeMonth.periodKey}`, value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
+    : TRANSACTION_PERIOD_OPTIONS;
+  const timezone =
+    activeSpace?.space.timezone ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
-  const [period, setPeriod] = useState<TransactionPeriodPreset>(route.params?.period ?? "all");
-  const [reportMonth, setReportMonth] = useState(route.params?.reportMonth);
+  const [period, setPeriod] = useState<ListPeriod>(
+    routeMonth ? "budgetMonth" : route.params?.period ?? "all",
+  );
   const [accountId, setAccountId] = useState(ALL_VALUE);
-  const [categoryId, setCategoryId] = useState(route.params?.categoryId ?? ALL_VALUE);
-  const [type, setType] = useState<TransactionTypeFilter>(route.params?.type ?? "all");
-  const [status, setStatus] = useState<TransactionStatusFilter>(route.params?.status ?? "all");
+  const [categoryId, setCategoryId] = useState(
+    route.params?.categoryId ?? ALL_VALUE,
+  );
+  const [type, setType] = useState<TransactionTypeFilter>(
+    route.params?.type ?? "all",
+  );
+  const [status, setStatus] = useState<TransactionStatusFilter>(
+    route.params?.status ?? "all",
+  );
   const [costNature, setCostNature] = useState<CostNatureFilter>(
-    route.params?.costNature ?? "all"
+    route.params?.costNature ?? "all",
   );
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [refreshing, setRefreshing] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const isFirstSpaceEffect = useRef(true);
 
-  // Anexo §8.4 ("el filtro persiste solo dentro del espacio... correspondiente"):
-  // sin esto, un accountId/categoryId elegido en un espacio seguiría activo
-  // (y silenciosamente sin resultados) tras cambiar de espacio con
-  // `SpaceSwitcher` sin desmontar esta pantalla.
   useEffect(() => {
     if (isFirstSpaceEffect.current) {
       isFirstSpaceEffect.current = false;
-      return; // Primer montaje: los useState ya sembraron params o defaults; no los pisamos.
+      return;
     }
     setSearchText("");
-    setReportMonth(undefined);
     setPeriod("all");
     setAccountId(ALL_VALUE);
     setCategoryId(ALL_VALUE);
@@ -345,54 +461,84 @@ const TransactionsListV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const transactionsQuery = useTransactionsList(
-    { accountId: accountId || undefined, categoryId: categoryId || undefined, period, order, ...(reportMonth ? { budgetMonth: reportMonth } : {}) },
-    PAGE_SIZE
+    {
+      accountId: accountId || undefined,
+      categoryId: categoryId || undefined,
+      period: period === "budgetMonth" ? "all" : period,
+      ...(period === "budgetMonth" && routeMonth ? { budgetMonth: routeMonth } : {}),
+      order,
+    },
+    PAGE_SIZE,
+  );
+  const isDrillDown = route.name === "TransactionsListV2";
+  useDevDrillDownError(
+    "transactions-page",
+    isDrillDown && (transactionsQuery.isLoadingError || transactionsQuery.isFetchNextPageError)
+      ? transactionsQuery.error : null,
+    transactionsQuery.errorUpdatedAt, transactionsQuery.errorUpdateCount,
+    transactionsQuery.isFetchNextPageError ? "next" : "initial", !!categoryId, order,
+  );
+  useDevDrillDownError(
+    "accounts", isDrillDown && accountsQuery.isLoadingError ? accountsQuery.error : null,
+    accountsQuery.errorUpdatedAt, accountsQuery.errorUpdateCount, "initial", !!categoryId, order,
+  );
+  useDevDrillDownError(
+    "categories", isDrillDown && categoriesQuery.isLoadingError ? categoriesQuery.error : null,
+    categoriesQuery.errorUpdatedAt, categoriesQuery.errorUpdateCount, "initial", !!categoryId, order,
   );
 
-  const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
-  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
+  const accounts = useMemo(
+    () => accountsQuery.data ?? [],
+    [accountsQuery.data],
+  );
+  const categories = useMemo(
+    () => categoriesQuery.data ?? [],
+    [categoriesQuery.data],
+  );
 
   const accountNameById = useMemo(
-    () => Object.fromEntries(accounts.map((account) => [account.id, account.name])),
-    [accounts]
+    () =>
+      Object.fromEntries(accounts.map((account) => [account.id, account.name])),
+    [accounts],
   );
   const categoryNameById = useMemo(
-    () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
-    [categories]
+    () =>
+      Object.fromEntries(
+        categories.map((category) => [category.id, category.name]),
+      ),
+    [categories],
   );
 
   const accountFilterOptions = useMemo(
     () => [
       { label: "Todas las cuentas", value: ALL_VALUE },
       ...accounts.map((account) => ({
-        label: account.archivedAt ? `${account.name} (archivada)` : account.name,
+        label: account.archivedAt
+          ? `${account.name} (archivada)`
+          : account.name,
         value: account.id,
       })),
     ],
-    [accounts]
+    [accounts],
   );
   const categoryFilterOptions = useMemo(
     () => [
       { label: "Todas las categorías", value: ALL_VALUE },
       ...categories.map((category) => ({
-        label: category.archivedAt ? `${category.name} (archivada)` : category.name,
+        label: category.archivedAt
+          ? `${category.name} (archivada)`
+          : category.name,
         value: category.id,
       })),
     ],
-    [categories]
+    [categories],
   );
 
   const allLoadedTransactions = useMemo(
     () => transactionsQuery.data?.pages.flatMap((page) => page.items) ?? [],
-    [transactionsQuery.data]
+    [transactionsQuery.data],
   );
-  // Único recorrido (plan §15): tipo, estado y búsqueda se resuelven client
-  // side sobre lo ya descargado (mismo criterio que S-05.6 fijó para la
-  // búsqueda) — cuenta/categoría/periodo siguen siendo server-side reales.
-  // Combinar tipo/estado con un filtro server-side puede devolver una
-  // página llena con pocas filas visibles; documentado como límite
-  // conocido, no resuelto aquí (mismo tipo de recorte que S-05.6 ya dejó
-  // escrito para "filtrar por cuenta no trae transferencias").
+
   const visibleTransactions = useMemo(
     () =>
       filterTransactionsList(allLoadedTransactions, {
@@ -411,56 +557,78 @@ const TransactionsListV2 = () => {
       costNature,
       accountNameById,
       categoryNameById,
-    ]
+    ],
   );
   const sections = useMemo(
     () => groupTransactionsByDate(visibleTransactions, timezone),
-    [visibleTransactions, timezone]
+    [visibleTransactions, timezone],
   );
 
-  // Anexo §8.4: "abrir el menú de una fila no activa el detalle de la fila"
-  // implica que tocar la fila SÍ abre el detalle — no hay menú por fila en
-  // esta pantalla, así que no hay conflicto que resolver.
   const handleOpenDetail = useCallback(
     (transaction: FinanceTransaction) => {
       navigation.navigate("TransactionDetailV2", {
         transaction: serializeFinanceTransaction(transaction),
       });
     },
-    [navigation]
+    [navigation],
   );
 
   const renderItem = useCallback(
-    ({ item }: SectionListRenderItemInfo<FinanceTransaction, TransactionListSection>) => (
+    ({
+      item,
+    }: SectionListRenderItemInfo<
+      FinanceTransaction,
+      TransactionListSection
+    >) => (
       <TransactionRow
         transaction={item}
-        accountName={item.accountId ? accountNameById[item.accountId] : undefined}
-        categoryName={item.categoryId ? categoryNameById[item.categoryId] : undefined}
+        accountName={
+          item.accountId ? accountNameById[item.accountId] : undefined
+        }
+        categoryName={
+          item.categoryId ? categoryNameById[item.categoryId] : undefined
+        }
         sourceAccountName={
-          item.sourceAccountId ? accountNameById[item.sourceAccountId] : undefined
+          item.sourceAccountId
+            ? accountNameById[item.sourceAccountId]
+            : undefined
         }
         destinationAccountName={
-          item.destinationAccountId ? accountNameById[item.destinationAccountId] : undefined
+          item.destinationAccountId
+            ? accountNameById[item.destinationAccountId]
+            : undefined
         }
         timezone={timezone}
         onPress={handleOpenDetail}
       />
     ),
-    [accountNameById, categoryNameById, timezone, handleOpenDetail]
+    [accountNameById, categoryNameById, timezone, handleOpenDetail],
   );
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: TransactionListSection }) => (
-      <Typography.LabelMedium styles={styles.sectionHeader}>{section.label}</Typography.LabelMedium>
+      <Typography.LabelMedium
+        styles={[
+          styles.sectionHeader,
+          {
+            color: theme.colors.textMuted,
+            backgroundColor: theme.colors.surfaceBase,
+          },
+        ]}
+      >
+        {section.label}
+      </Typography.LabelMedium>
     ),
-    []
+    [theme],
   );
 
-  const handleEndReached = useCallback(() => {
-    if (transactionsQuery.hasNextPage && !transactionsQuery.isFetchingNextPage) {
-      transactionsQuery.fetchNextPage();
+  const loadNextPage = useCallback(() => {
+    if (transactionsQuery.hasNextPage && !transactionsQuery.isFetching) {
+      return transactionsQuery.fetchNextPage({ cancelRefetch: false });
     }
   }, [transactionsQuery]);
+  const nextPageFailed = transactionsQuery.isFetchNextPageError;
+  const hasUnseenPages = transactionsQuery.hasNextPage || nextPageFailed;
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -468,16 +636,24 @@ const TransactionsListV2 = () => {
     setRefreshing(false);
   }, [transactionsQuery]);
 
-  const loadError = accountsQuery.error ?? categoriesQuery.error ?? transactionsQuery.error;
+  // Si nunca llegó una página, el error de la consulta principal tiene
+  // prioridad: un fallo de conexión no equivale a cero movimientos.
+  const missingTransactions = !!transactionsQuery.error && !transactionsQuery.data;
+  const loadError = missingTransactions
+    ? transactionsQuery.error
+    : accountsQuery.error ?? categoriesQuery.error ??
+      (nextPageFailed ? null : transactionsQuery.error);
   const hasNoData = allLoadedTransactions.length === 0;
   const isInitialLoading =
-    (accountsQuery.isLoading || categoriesQuery.isLoading || transactionsQuery.isLoading) &&
+    (accountsQuery.isLoading ||
+      categoriesQuery.isLoading ||
+      transactionsQuery.isLoading) &&
     hasNoData &&
     !loadError;
   const { offline, message } = loadError
     ? classifyLoadError(loadError)
     : { offline: false, message: "" };
-  const hasBlockingError = !!loadError && !offline && hasNoData;
+  const hasBlockingError = missingTransactions || (!!loadError && !offline && hasNoData);
 
   const hasActiveFilter =
     !!searchText.trim() ||
@@ -487,9 +663,7 @@ const TransactionsListV2 = () => {
     type !== "all" ||
     status !== "all" ||
     costNature !== "all";
-  // Anexo §8.4: "mostrar contador de filtros activos" + acción "Limpiar".
-  // No incluye la búsqueda de texto: tiene su propio campo y se limpia por
-  // su cuenta, igual que el resto de la app separa buscar de filtrar.
+
   const activeFilterCount = [
     period !== "all",
     !!accountId,
@@ -508,89 +682,232 @@ const TransactionsListV2 = () => {
     setCostNature("all");
   };
 
-  const toggleOrder = () => setOrder((current) => (current === "desc" ? "asc" : "desc"));
+  const toggleOrder = () =>
+    setOrder((current) => (current === "desc" ? "asc" : "desc"));
+
+  const searchField = (
+      <View
+        style={[
+          styles.search,
+          {
+            backgroundColor: immersiveChrome.surface,
+            borderColor: immersiveChrome.border,
+          },
+        ]}
+      >
+        <MaterialIcons
+          name="search"
+          size={22}
+          color={theme.colors.textMuted}
+          importantForAccessibility="no"
+        />
+        <TextInput
+          accessibilityLabel="Buscar"
+          placeholder="Buscar movimientos"
+          placeholderTextColor={theme.colors.textSecondary}
+          value={searchText}
+          onChangeText={setSearchText}
+          style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+          returnKeyType="search"
+        />
+        {searchText ? (
+          <Pressable
+            onPress={() => setSearchText("")}
+            accessibilityRole="button"
+            accessibilityLabel="Limpiar búsqueda"
+            style={styles.searchClear}
+          >
+            <MaterialIcons
+              name="close"
+              size={20}
+              color={theme.colors.textSecondary}
+            />
+          </Pressable>
+        ) : null}
+      </View>
+  );
 
   const listHeader = (
     <View style={styles.filters}>
-      <TextField
-        label="Buscar"
-        placeholder="Comercio, nota, cuenta o categoría"
-        value={searchText}
-        onChangeText={setSearchText}
-      />
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      <View
+        style={[
+          styles.typeSegments,
+          { borderBottomColor: theme.colors.borderSubtle },
+        ]}
+      >
         {TYPE_SEGMENT_OPTIONS.map((option) => (
-          <FilterChip
+          <Pressable
             key={option.value}
-            label={option.label}
-            selected={type === option.value}
             onPress={() => setType(option.value)}
             testID={`filter-chip-type-${option.value}`}
-          />
+            accessibilityRole="button"
+            accessibilityLabel={option.label}
+            accessibilityState={{ selected: type === option.value }}
+            style={({ pressed }) => [
+              styles.typeSegment,
+              {
+                borderBottomColor:
+                  type === option.value
+                    ? theme.colors.brandPrimary
+                    : "transparent",
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Typography.LabelMedium
+              styles={{
+                color:
+                  type === option.value
+                    ? theme.colors.brandText
+                    : theme.colors.textSecondary,
+                fontSize: 12,
+              }}
+            >
+              {option.label}
+            </Typography.LabelMedium>
+          </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      <View style={styles.filterToolbar}>
         <FilterSheetChip
+          compact
           label="Periodo"
-          options={TRANSACTION_PERIOD_OPTIONS}
+          options={periodOptions}
           value={period}
           allValue="all"
-          onChange={(next) => { setReportMonth(undefined); setPeriod(next); }}
+          onChange={setPeriod}
           testID="filter-chip-period"
         />
-        <FilterSheetChip
-          label="Cuenta"
-          options={accountFilterOptions}
-          value={accountId}
-          allValue={ALL_VALUE}
-          onChange={setAccountId}
-          testID="filter-chip-account"
-        />
-        <FilterSheetChip
-          label="Categoría"
-          options={categoryFilterOptions}
-          value={categoryId}
-          allValue={ALL_VALUE}
-          onChange={setCategoryId}
-          testID="filter-chip-category"
-        />
-        <FilterSheetChip
-          label="Estado"
-          options={STATUS_FILTER_OPTIONS}
-          value={status}
-          allValue="all"
-          onChange={setStatus}
-          testID="filter-chip-status"
-        />
-        <FilterSheetChip
-          label="Naturaleza"
-          options={COST_NATURE_FILTER_OPTIONS}
-          value={costNature}
-          allValue="all"
-          onChange={setCostNature}
-          testID="filter-chip-costnature"
-        />
-        <FilterChip
-          label={order === "desc" ? "Más recientes" : "Más antiguas"}
-          selected={false}
+        <Pressable
+          onPress={() => setFiltersExpanded((value) => !value)}
+          accessibilityRole="button"
+          accessibilityLabel={`Filtros, ${activeFilterCount} activos`}
+          accessibilityState={{ expanded: filtersExpanded }}
+          style={({ pressed }) => [
+            styles.filterToggle,
+            {
+              borderColor: theme.colors.borderSubtle,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather name="sliders" size={16} color={theme.colors.brandText} importantForAccessibility="no" />
+          <Typography.LabelMedium
+            styles={{ color: theme.colors.textSecondary }}
+          >
+            Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </Typography.LabelMedium>
+          <Feather
+            name={filtersExpanded ? "chevron-up" : "chevron-down"}
+            size={15}
+            color={theme.colors.textMuted}
+            importantForAccessibility="no"
+          />
+        </Pressable>
+      </View>
+      {filtersExpanded ? (
+        <View
+          style={[
+            styles.advancedFilters,
+            {
+              backgroundColor: theme.colors.surfaceCard,
+              borderColor: theme.colors.borderSubtle,
+            },
+          ]}
+        >
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+            Se aplican al elegir una opción
+          </Typography.Caption>
+          <View style={styles.chipRow}>
+            <FilterSheetChip
+              label="Cuenta"
+              options={accountFilterOptions}
+              value={accountId}
+              allValue={ALL_VALUE}
+              onChange={setAccountId}
+              testID="filter-chip-account"
+            />
+            <FilterSheetChip
+              label="Categoría"
+              options={categoryFilterOptions}
+              value={categoryId}
+              allValue={ALL_VALUE}
+              onChange={setCategoryId}
+              testID="filter-chip-category"
+            />
+            <FilterSheetChip
+              label="Estado"
+              options={STATUS_FILTER_OPTIONS}
+              value={status}
+              allValue="all"
+              onChange={setStatus}
+              testID="filter-chip-status"
+            />
+            <FilterSheetChip
+              label="Naturaleza"
+              options={COST_NATURE_FILTER_OPTIONS}
+              value={costNature}
+              allValue="all"
+              onChange={setCostNature}
+              testID="filter-chip-costnature"
+            />
+          </View>
+        </View>
+      ) : null}
+      {!filtersExpanded &&
+      (accountId || categoryId || status !== "all" || costNature !== "all") ? (
+        <Typography.Caption styles={{ color: theme.colors.textSecondary }}>
+          {[
+            accountId
+              ? `Cuenta: ${accountNameById[accountId] ?? "Seleccionada"}`
+              : null,
+            categoryId
+              ? `Categoría: ${categoryNameById[categoryId] ?? "Seleccionada"}`
+              : null,
+            status !== "all"
+              ? `Estado: ${TRANSACTION_STATUS_LABELS[status]}`
+              : null,
+            costNature !== "all"
+              ? `Naturaleza: ${costNature === "fixed" ? "Fijo" : "Variable"}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Typography.Caption>
+      ) : null}
+      {filtersExpanded || activeFilterCount > 0 ? <View style={styles.filterToolbar}>
+        <Pressable
           onPress={toggleOrder}
           testID="filter-chip-order"
-        />
-        {activeFilterCount > 0 ? (
+          accessibilityRole="button"
+          accessibilityLabel={
+            order === "desc"
+              ? "Más recientes, cambiar orden"
+              : "Más antiguas, cambiar orden"
+          }
+          style={styles.sortButton}
+        >
+          <MaterialIcons name="sort" size={18} color={theme.colors.textMuted} />
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>
+            {order === "desc" ? "Más recientes" : "Más antiguas"}
+          </Typography.Caption>
+        </Pressable>
+        {activeFilterCount > 0 && (sections.length > 0 || !hasUnseenPages) ? (
           <Pressable
             onPress={clearFilters}
             accessibilityRole="button"
             accessibilityLabel={`Limpiar ${activeFilterCount} filtros activos`}
             style={styles.clearButton}
           >
-            <Typography.LabelMedium styles={{ color: color.brand }}>
+            <Typography.LabelMedium
+              styles={{ color: theme.colors.brandPrimary }}
+            >
               Limpiar ({activeFilterCount})
             </Typography.LabelMedium>
           </Pressable>
         ) : null}
-      </ScrollView>
+      </View> : null}
 
       {offline && <OfflineBanner />}
     </View>
@@ -598,11 +915,44 @@ const TransactionsListV2 = () => {
 
   return (
     <>
-      <ScreenScaffold>
-        <AppTopBar title="Movimientos" activeSpaceSlot={<SpaceSwitcher />} />
+      <SpaceScreen
+        keyboardAware
+        style={{ backgroundColor: theme.colors.surfaceBase }}
+        background={<LinearGradient colors={immersiveGradient} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} />}
+      >
+        <View style={styles.hero}>
+        <View style={styles.heroTitleRow}>
+          {isDrillDown ? (
+            <Pressable
+              onPress={() => navigation.goBack()}
+              accessibilityRole="button"
+              accessibilityLabel="Atrás"
+              style={styles.backButton}
+            >
+              <Feather name="arrow-left" size={22} color={theme.colors.textPrimary} />
+            </Pressable>
+          ) : null}
+          <Typography.TitleLarge
+            accessibilityRole="header"
+            styles={{
+              color: theme.colors.textPrimary,
+              fontSize: 32,
+              lineHeight: 42,
+              letterSpacing: -1,
+              paddingTop: spacing[8],
+              paddingBottom: spacing[16],
+              flexShrink: 1,
+            }}
+          >
+            Movimientos
+          </Typography.TitleLarge>
+        </View>
+        {searchField}
+        </View>
+        <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (
           <ErrorState
-            message={message}
+            message={offline ? "No pudimos conectar para cargar los movimientos." : message}
             onRetry={() => {
               accountsQuery.refetch();
               categoriesQuery.refetch();
@@ -625,39 +975,64 @@ const TransactionsListV2 = () => {
         ) : (
           <SectionList
             sections={sections}
+            stickySectionHeadersEnabled={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
             renderSectionHeader={renderSectionHeader}
             ListHeaderComponent={listHeader}
-            ListEmptyComponent={
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            ListEmptyComponent={hasUnseenPages ? (
+              nextPageFailed ? null : (
+                <View style={styles.emptyWrap}>
+                  <Typography.BodyMedium styles={{ color: theme.colors.textSecondary }}>
+                    Quedan movimientos por revisar.
+                  </Typography.BodyMedium>
+                </View>
+              )
+            ) : (
               <View style={styles.emptyWrap}>
                 <EmptyState
-                  icon="announcement"
-                  title={hasActiveFilter ? "Sin resultados" : "Aún no tienes movimientos."}
+                  icon={hasActiveFilter ? "search" : "receipt-long"}
+                  title={
+                    hasActiveFilter
+                      ? "Sin resultados"
+                      : "Aún no tienes movimientos."
+                  }
                   description={
                     hasActiveFilter
                       ? "Ningún movimiento coincide con la búsqueda o los filtros."
                       : "Registra un ingreso, gasto o transferencia."
                   }
+                  actionLabel={hasActiveFilter ? "Limpiar búsqueda y filtros" : undefined}
+                  onAction={hasActiveFilter ? () => { setSearchText(""); clearFilters(); } : undefined}
                 />
               </View>
-            }
+            )}
             ListFooterComponent={
               transactionsQuery.isFetchingNextPage ? (
                 <View style={{ paddingVertical: spacing[16] }}>
                   <Skeleton width="100%" height={14} />
                 </View>
+              ) : nextPageFailed ? (
+                <ErrorState message="No pudimos cargar más movimientos." onRetry={loadNextPage} />
+              ) : transactionsQuery.hasNextPage ? (
+                <Pressable onPress={loadNextPage} accessibilityRole="button" accessibilityLabel="Cargar más movimientos" style={styles.loadMore}>
+                  <Typography.LabelMedium styles={{ color: theme.colors.brandText }}>Cargar más movimientos</Typography.LabelMedium>
+                </Pressable>
               ) : null
             }
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={handleRefresh}
-                colors={[color.brand]}
-                progressBackgroundColor={color.surface}
+                colors={[theme.colors.brandPrimary]}
+                progressBackgroundColor={theme.colors.surfaceCard}
               />
             }
-            onEndReached={handleEndReached}
+            onEndReached={sections.length > 0 && !nextPageFailed ? loadNextPage : undefined}
             onEndReachedThreshold={0.4}
             initialNumToRender={15}
             maxToRenderPerBatch={15}
@@ -666,8 +1041,9 @@ const TransactionsListV2 = () => {
             contentContainerStyle={styles.content}
           />
         )}
-      </ScreenScaffold>
-      <SpeedFabView />
+        </View>
+      </SpaceScreen>
+      {activeSpace?.role !== "viewer" ? <SpeedFabView extended /> : null}
     </>
   );
 };
@@ -675,28 +1051,102 @@ const TransactionsListV2 = () => {
 export default TransactionsListV2;
 
 const styles = StyleSheet.create({
+  hero: { paddingBottom: 20, gap: 8 },
+  heroTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
+  backButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
+  periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
+  loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },
   content: {
     paddingBottom: FAB_CLEARANCE,
   },
   filters: {
-    gap: spacing[16],
-    paddingBottom: spacing[16],
+    gap: spacing[12],
+    paddingBottom: spacing[4],
+  },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingLeft: 12,
+    paddingRight: 4,
+    minHeight: 48,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 48,
+    fontFamily: "Sora_Regular",
+    fontSize: 14,
+    paddingVertical: 8,
+  },
+  searchClear: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  typeSegments: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    padding: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  typeSegment: {
+    flexGrow: 1,
+    minHeight: 48,
+    paddingHorizontal: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    borderBottomWidth: 2,
+  },
+  filterToolbar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  filterToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 48,
+    borderWidth: 0,
+    paddingHorizontal: 4,
+  },
+  advancedFilters: { padding: 12, gap: 8, borderRadius: 16, borderWidth: 1 },
+  sortButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 48,
+  },
+  rowTitle: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    gap: 4,
+    justifyContent: "space-between",
   },
   chipRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing[8],
     alignItems: "center",
   },
   clearButton: {
     paddingHorizontal: spacing[8],
-    minHeight: 36,
+    minHeight: 48,
     justifyContent: "center",
   },
   sectionHeader: {
-    color: color.textMuted,
-    backgroundColor: color.canvas,
     paddingTop: spacing[16],
     paddingBottom: spacing[8],
+    fontSize: 12,
+    letterSpacing: 0.3,
   },
   emptyWrap: {
     marginTop: spacing[40],
@@ -714,18 +1164,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[12],
-    paddingVertical: spacing[12],
-  },
-  pressedOpacity: {
-    opacity: 0.7,
+    paddingVertical: spacing[16],
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowIcon: {
     width: 40,
     height: 40,
-    borderRadius: radius.full,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: color.surface,
   },
   rowBody: {
     flex: 1,
@@ -733,6 +1180,7 @@ const styles = StyleSheet.create({
   },
   rowMeta: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: spacing[8],
   },
@@ -747,12 +1195,9 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: color.border,
   },
   sheetSearchInput: {
     flex: 1,
-    color: color.textPrimary,
-    fontFamily: "Sora_Regular",
     fontSize: 15,
   },
   sheetOption: {

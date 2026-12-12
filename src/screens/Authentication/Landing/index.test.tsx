@@ -3,12 +3,15 @@
 // propuesto en el anexo, y renombra los CTAs.
 
 import React from "react";
-import { Text } from "react-native";
+import { Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
 import Landing from "./index";
+import { withAuthSafeArea } from "../authTestScreen";
+import { AccountDeletionEntry } from "@/src/features/account-deletion/entry";
 
 const mockNavigate = jest.fn();
+const PressableType = (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ?? Pressable;
 jest.mock("@/src/navigation/auth/useAuthNavigation", () => ({
   useAuthNavigation: () => ({ navigate: mockNavigate }),
 }));
@@ -29,7 +32,7 @@ describe("Landing", () => {
   it("no promete alcanzar objetivos financieros ni aumentar riqueza", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Landing />);
+      tree = renderer.create(withAuthSafeArea(<Landing />));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -42,23 +45,29 @@ describe("Landing", () => {
     act(() => tree.unmount());
   });
 
-  it("usa el copy del anexo §8.1 y los CTA 'Crear cuenta' / 'Iniciar sesión'", () => {
+  it("muestra la bienvenida v2 y conserva las dos entradas de autenticación", () => {
     let tree!: ReturnType<typeof renderer.create>;
+    const openDeletion = jest.fn();
     act(() => {
-      tree = renderer.create(<Landing />);
+      tree = renderer.create(withAuthSafeArea(
+        <AccountDeletionEntry.Provider value={openDeletion}><Landing /></AccountDeletionEntry.Provider>,
+      ));
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Organiza tu dinero con claridad");
-    expect(texts).toContain(
-      "Registra movimientos, anticipa pagos y controla tus presupuestos desde un solo lugar."
-    );
+    expect(texts).toContain("Tu dinero.");
+    expect(texts).toContain("Tus decisiones.");
 
     const buttons = tree.root.findAllByType(AppButton);
     expect(buttons.map((b) => b.props.title)).toEqual([
       "Crear cuenta",
       "Iniciar sesión",
     ]);
+    const card = tree.root.findAllByType(PressableType).find(
+      (node) => node.props.accessibilityLabel === "Consultar estado de eliminación",
+    )!;
+    expect(card.props.accessibilityRole).toBe("button");
+    expect(card.findAllByType(Text).map((node) => node.props.children)).toContain("Con tu comprobante, sin iniciar sesión.");
 
     act(() => {
       buttons[0].props.onPress();
@@ -69,6 +78,9 @@ describe("Landing", () => {
       buttons[1].props.onPress();
     });
     expect(mockNavigate).toHaveBeenCalledWith("Login");
+
+    act(() => card.props.onPress());
+    expect(openDeletion).toHaveBeenCalledWith("status");
 
     act(() => tree.unmount());
   });

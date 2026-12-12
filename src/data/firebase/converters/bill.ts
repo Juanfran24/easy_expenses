@@ -17,6 +17,7 @@ const billSchema = z.object({
   reminderOffsetsDays: z.array(z.number().int().min(0)),
   timezone: z.string().min(1),
   active: z.boolean(),
+  householdRevision: z.number().int().positive().optional(),
   note: z.string().min(1).optional(),
   legacyId: z.string().min(1).optional(),
   createdBy: z.string().min(1),
