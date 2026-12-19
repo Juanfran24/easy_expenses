@@ -204,6 +204,14 @@ El panel sin título no se encontró en los recorridos de esta APK: el caso est�
 - Firestore: el trabajador guarda el último Hogar saneado y puede repetir el Hogar en curso con el mismo alias. El fixture usa 12 Hogares y 101 movimientos en el primero, incluidos registros de una membresía anterior sin índice. **215 pruebas de reglas** verificaron la congelación y la prohibición de atribuir nuevas membresías iniciales a una cuenta ajena.
 - Web: Google verifica la identidad vinculada y la confirma sin crear un UID ni sesión Firebase. La prueba local usa Auth y Firestore reales del emulador y respuestas de verificación Google simuladas. En Chrome, con correo y contraseña ficticios y Firebase local, se completó la eliminación y se consultó el comprobante tras recargar sin sesión. Pasaron **5 pruebas de la web**, incluida la pérdida de respuesta y de la primera consulta del comprobante. La ejecución de referencia de cierre técnico quedó en **1.446 pruebas Jest en 185 suites**, **24 pruebas de Functions**, TypeScript y ESLint sin errores.
 - La [preparación de privacidad y tiendas](2026-12-05-privacidad-y-tiendas.md) registra la URL pública, Data Safety, declaración financiera, restauración y caducidades. Pendientes: certificar Google real en un origen HTTPS y Firebase de pruebas autorizados; resolver la retención del comprobante y los respaldos, el procedimiento de soporte, los límites de uso del enlace público y la documentación pública.
+- **19 de diciembre (Claude Code):**
+  - Retención acordada e implementada: comprobante 90 días, registro de borrado 37 días para cubrir copias de 30, y un comprobante vencido se trata como inexistente.
+  - Límites en los callables públicos: `maxInstances` por parámetro, concurrencia 20 y App Check opcional solo en el endpoint web de Google, con reCAPTCHA v3 en la página si hay clave.
+  - Firebase Hosting configurado para `web/account-deletion/` con cabeceras de seguridad.
+  - Verificado en local: **25/25 Functions** en emuladores, **6/6 web** (`npm run test:web`) y **1.446/1.446 Jest**.
+  - Una corrida de Jest simultánea con el emulador dio 7 fallos intermitentes, entre ellos `ReportsV2`; dos corridas sin carga pasaron completas.
+  - Sin desplegar. Staging no tiene habilitada la API de Functions (plan Spark). El procedimiento, el costo y la matriz están en [certificación OAuth en staging](2026-12-19-certificacion-oauth-staging.md).
+  - Siguen abiertos: OAuth real, el domicilio y la vigencia de la política, y el procedimiento de verificación de soporte.
 
 ## Auditoría previa a tiendas · 12 de diciembre
 
