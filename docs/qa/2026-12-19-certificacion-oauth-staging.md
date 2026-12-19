@@ -2,7 +2,7 @@
 
 Objetivo: probar la eliminación web con Google en un origen HTTPS y un Firebase de pruebas, sin producción. Proyecto: `easy-expenses-staging` (alias `staging` en `.firebaserc`). Origen: `https://easy-expenses-staging.web.app`.
 
-Estado al 19 de diciembre de 2026: código, Hosting y límites listos en la rama. **No se ha desplegado nada.** La API de Cloud Functions no está habilitada en staging, por lo que el proyecto está en el plan Spark.
+Estado al 19 de diciembre de 2026: **desplegado y certificado en staging** (Blaze con la prueba gratuita). Los resultados están en [road-to-prod-android](2026-12-12-road-to-prod-android.md), sección 10. En los dominios autorizados, `localhost` permite la página auxiliar de alta con Google para QA. El primer despliegue de las funciones con disparador de Firestore puede fallar mientras se propaga el agente de Eventarc; basta reintentar.
 
 ## Costo
 

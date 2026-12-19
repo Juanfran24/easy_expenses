@@ -212,6 +212,21 @@ El panel sin título no se encontró en los recorridos de esta APK: el caso est�
   - Una corrida de Jest simultánea con el emulador dio 7 fallos intermitentes, entre ellos `ReportsV2`; dos corridas sin carga pasaron completas.
   - Sin desplegar. Staging no tiene habilitada la API de Functions (plan Spark). El procedimiento, el costo y la matriz están en [certificación OAuth en staging](2026-12-19-certificacion-oauth-staging.md).
   - Siguen abiertos: OAuth real, el domicilio y la vigencia de la política, y el procedimiento de verificación de soporte.
+- **19 de diciembre · Google OAuth real certificado en staging** (`https://easy-expenses-staging.web.app`, Chrome en Windows, cliente OAuth web de staging, facturación con la prueba gratuita de Google Cloud). Se desplegaron el secreto, las reglas, las 7 Functions y Hosting. Las dos funciones con disparador de Firestore necesitaron un reintento por la propagación inicial del agente de Eventarc. Las políticas TTL de los tres grupos quedaron en estado `ACTIVE`.
+  - Línea base: 0 usuarios en Auth. La cuenta A se registró con Google mediante una página auxiliar local que reproduce el alta de la app; se le sembró un Personal ficticio con una cuenta y un movimiento.
+
+  | Caso | Resultado |
+  | --- | --- |
+  | Cuenta Google nunca registrada (B) | Mensaje no revelador. Auth siguió con 1 usuario; B no quedó registrada. |
+  | Cuenta vinculada (A) | El resumen mostró 1 Personal y 0 registros de la versión anterior. |
+  | Cancelar en la vista previa | Sin trabajo ni comprobante; solo quedó la vista previa temporal. |
+  | Confirmar con otra cuenta (B) | Rechazo con «Usa la misma cuenta de Google…». Sin trabajo, Auth sin cambios. |
+  | Confirmar con A | Trabajo y comprobante `completed` y vista previa marcada como usada. Se borraron el espacio, el movimiento y `spaceRefs`, y Auth quedó en 0. Caducidades: 37,00 días para el trabajo y 90,00 para el comprobante, que no guarda UID. |
+  | Recargar y consultar sin sesión | El comprobante guardado devolvió «Eliminamos la cuenta…». |
+  | Correo y contraseña (cuenta sintética `@example.test`) | Reautenticación por contraseña y estado de `pending` a `completed`; Auth en 0. |
+
+  - No probado en real: el vencimiento del desafío a los 5 minutos (cubierto en emuladores), App Check (desactivado), otros navegadores y la app Android contra staging.
+  - Pendientes de la sesión 10: el domicilio y la vigencia de la política pública, y el procedimiento de verificación de soporte.
 
 ## Auditoría previa a tiendas · 12 de diciembre
 
@@ -246,7 +261,7 @@ Repetir el guard sobre el proyecto nativo de la candidata y contrastarlo con el 
 - [x] **07 · Seguridad y datos:** QA local y auditoría legada de producción completadas. Decisión sobre historial de prueba y pendientes de publicación documentados.
 - [x] **08 · Resiliencia:** arranque, historial grande, desconexión, recuperación de sesión, latencia y pantalla pequeña probados en el AVD. Hallazgos de arranque y presentación documentados para RC1.
 - [ ] **09 · RC1:** ajustes de la sesión 08 verificados; instalación limpia en API 24, API 35 y S23, y actualización QA en API 35. Escucha de TalkBack registrada en la APK de QA; sin escucha directa del panel sin título. Pendiente arranque del artefacto de distribución.
-- [ ] **10 · Privacidad y tienda:** recorrido Android desde recuperación, reanudación de Hogares y web por contraseña verificados en QA; lógica de Google verificada con credenciales simuladas. Pendientes OAuth real y cierre operativo y documental. Ver [privacidad y tiendas](2026-12-05-privacidad-y-tiendas.md).
+- [ ] **10 · Privacidad y tienda:** recorrido Android desde recuperación, reanudación de Hogares y web por contraseña verificados en QA; Google OAuth real certificado en staging el 19 de diciembre; retención, límites y TTL activos. Pendientes: domicilio y vigencia de la política pública y verificación de soporte. Ver [privacidad y tiendas](2026-12-05-privacidad-y-tiendas.md).
 - [ ] **11 · AAB y ficha:** generar artefacto firmado, inspeccionar permisos efectivos y verificar firma, versión, API objetivo y ficha de tienda.
 - [ ] **12 · Beta:** distribuir con autorización, certificar inicio de sesión con firma de Play y atender el informe previo al lanzamiento. Completar prueba cerrada si aplica.
 - [ ] **13 · Publicación:** con autorización explícita y respaldo, validar compatibilidad y desplegar reglas → Functions → cliente. Confirmar disponibilidad pública tras revisión de Play.
