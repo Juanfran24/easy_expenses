@@ -729,6 +729,8 @@ it("tras autenticar un correo sin verificar, recupera un intento sin UID solo co
   const press = (label: string) => tree.root.findAllByType(Text).find((node) => node.props.children === label)!.props.onPress();
   await act(async () => { await press("entrar"); });
   expect(mockRecordConsent).not.toHaveBeenCalled();
+  expect(AsyncStorage.setItem).toHaveBeenCalledWith(`easy-expenses:privacy-consent:${candidate.uid}`, JSON.stringify({ version: null }));
+  expect(AsyncStorage.removeItem).toHaveBeenCalledWith("easy-expenses:privacy-consent:unbound");
   await act(async () => { await press("autorizar"); });
   expect(mockRecordConsent).toHaveBeenCalledWith("v1", candidate.uid);
   expect(sendEmailVerification).toHaveBeenCalledWith(candidate);

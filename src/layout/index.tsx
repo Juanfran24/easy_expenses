@@ -14,6 +14,7 @@ import AuthStack from "../navigation/auth";
 import { useStore } from "../store";
 import { WorkspaceHalo } from "./WorkspaceHalo";
 import { AccountDeletionEntry, useOpenAccountDeletion } from "../features/account-deletion/entry";
+import { auth } from "../database";
 import { PrivacyNotice } from "../features/privacy-consent/PrivacyNotice";
 import { privacyPolicyUrl } from "../features/privacy-consent/notice";
 
@@ -146,6 +147,7 @@ function PreparedWorkspace({ user, introVisible }: { user: User; introVisible: b
 
 const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
   const { user, unverifiedEmail, isLoading, workspaceStatus, retryWorkspace, privacyConsent, handleLogout } = useAuth();
+  const openAccountDeletion = useOpenAccountDeletion();
   const insets = useSafeAreaInsets();
   const [policyLinkError, setPolicyLinkError] = useState(false);
 
@@ -163,6 +165,7 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
           loading={busy} disabled={needsAuthorization && (!privacyPolicyUrl() || policyLinkError)}
           onPress={() => void retry()} />
         <AppButton title="Cerrar sesión" variant="text" disabled={busy} onPress={() => void handleLogout()} />
+        <AppButton title="Eliminar cuenta" variant="text" disabled={busy} onPress={() => openAccountDeletion()} />
       </ScrollView>
     );
   }
@@ -183,9 +186,15 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
 };
 
 export default function RootLayout({ introVisible = false }: { introVisible?: boolean }) {
-  const { user } = useAuth();
-  const [deletion, setDeletion] = useState<{ mode: "request" | "status"; user: User | null }>();
+  const { user, privacyConsent } = useAuth();
+  const [deletion, setDeletion] = useState<{ mode: "request" | "status"; user: User | null; accepted?: boolean }>();
+  const currentUid = auth.currentUser?.uid;
+  const invalidRequest = deletion?.mode === "request" && deletion.user?.uid !== currentUid
+    && (!deletion.accepted || !!currentUid);
   const close = () => setDeletion(undefined);
+  useEffect(() => {
+    if (invalidRequest) setDeletion(undefined);
+  }, [invalidRequest]);
   useEffect(() => {
     const resume = () => {
       void import("../features/account-deletion/device")
@@ -196,13 +205,22 @@ export default function RootLayout({ introVisible = false }: { introVisible?: bo
     return () => subscription.remove();
   }, []);
   return <AccountDeletionEntry.Provider value={(mode = "request") => {
-    if (mode === "status" || user) setDeletion({ mode, user });
+    if (mode === "status") {
+      setDeletion({ mode, user: null });
+      return;
+    }
+    const candidate = privacyConsent?.user ?? user;
+    if (!privacyConsent?.busy && candidate && auth.currentUser?.uid === candidate.uid) {
+      setDeletion({ mode, user: candidate });
+    }
   }}>
     <WorkspaceLayout introVisible={introVisible} />
-    {deletion ? <Modal presentationStyle="fullScreen" statusBarTranslucent onRequestClose={close}>
+    {deletion && !invalidRequest ? <Modal presentationStyle="fullScreen" statusBarTranslucent onRequestClose={close}>
       <SafeAreaView style={styles.scene} edges={["bottom", "left", "right"]}>
         <Suspense fallback={<AppButton variant="text" title="Volver" onPress={close} />}>
-          <AccountDeletionScreen mode={deletion.mode} user={deletion.user} onClose={close} />
+          <AccountDeletionScreen mode={deletion.mode} user={deletion.user} onClose={close}
+            onAccepted={() => setDeletion((current) =>
+              current === deletion ? { ...current, accepted: true } : current)} />
         </Suspense>
       </SafeAreaView>
     </Modal> : null}

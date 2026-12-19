@@ -7,7 +7,7 @@ interface AuthContextType {
   isLoading: boolean;
   workspaceStatus: WorkspaceStatus;
   retryWorkspace: () => void;
-  privacyConsent?: { needsAuthorization: boolean; busy: boolean; error?: string; retry: () => Promise<void> };
+  privacyConsent?: { user: User; needsAuthorization: boolean; busy: boolean; error?: string; retry: () => Promise<void> };
   user: User | null;
   error: string | null;
   unverifiedEmail: string | null;

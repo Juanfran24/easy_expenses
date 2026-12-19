@@ -3,6 +3,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions }
 import { z } from "zod";
 import { FIREBASE_EMULATOR_HOST, USE_FIREBASE_EMULATOR } from "@/src/config/config";
 import { getHouseholdFunctions } from "@/src/data/firebase/householdFunctions";
+import { auth } from "@/src/database";
 
 export const deletionToken = z.string().regex(/^[a-f0-9]{64}$/);
 const household = z.object({ spaceId: z.string(), name: z.string() });
@@ -30,8 +31,11 @@ async function call(input: DeletionCommand) {
   return (await httpsCallable<DeletionCommand, unknown>(getHouseholdFunctions(), "manageAccountDeletion")(input)).data;
 }
 
-export async function loadDeletionPreview() {
-  return deletionPreview.parse(await call({ action: "preview" }));
+export async function loadDeletionPreview(expectedUid: string) {
+  if (auth.currentUser?.uid !== expectedUid) throw new Error("La sesión cambió.");
+  const data = await call({ action: "preview" });
+  if (auth.currentUser?.uid !== expectedUid) throw new Error("La sesión cambió.");
+  return deletionPreview.parse(data);
 }
 
 export async function requestAccountDeletion(confirmation: string, receipt: string) {

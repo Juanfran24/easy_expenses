@@ -34,8 +34,8 @@ section { padding: clamp(16px, 4vw, 24px); margin: 16px 0; border-radius: 20px; 
 .destructive-text, .message { color: var(--danger); }
 label { display: block; }
 form { display: grid; gap: 12px; margin: 12px 0; }
-input, button { font: inherit; }
-input:not([type="checkbox"]) {
+input, button, select { font: inherit; }
+input:not([type="checkbox"]), select {
   display: block;
   color: var(--text);
   background: var(--canvas);

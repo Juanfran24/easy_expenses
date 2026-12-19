@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const unboundKey = "easy-expenses:privacy-consent:unbound";
 const pendingKey = (uid: string) => `easy-expenses:privacy-consent:${uid}`;
-const boundConsent = z.object({ version: z.string(), displayName: z.string().optional() });
+const boundConsent = z.object({ version: z.string().nullable(), displayName: z.string().optional() });
 export type PendingConsent = { version: string | null; displayName?: string };
 
 export const beginPrivacyConsent = (version: string) => AsyncStorage.setItem(unboundKey, version);
@@ -14,10 +14,15 @@ export async function bindPrivacyConsent(uid: string, version: string, displayNa
   await clearUnboundConsent();
 }
 
-export async function readPendingConsent(uid: string, checkUnbound: boolean): Promise<PendingConsent | null> {
+export async function readPendingConsent(uid: string, checkUnbound: boolean, isCurrent: () => boolean): Promise<PendingConsent | null> {
   const bound = await AsyncStorage.getItem(pendingKey(uid));
   if (bound !== null) return boundConsent.parse(JSON.parse(bound));
-  if (checkUnbound && await AsyncStorage.getItem(unboundKey) !== null) return { version: null };
+  if (checkUnbound && await AsyncStorage.getItem(unboundKey) !== null && isCurrent()) {
+    // Recover the interrupted attempt, but ask this UID for a fresh authorization.
+    await AsyncStorage.setItem(pendingKey(uid), JSON.stringify({ version: null }));
+    if (isCurrent()) await clearUnboundConsent();
+    return { version: null };
+  }
   return null;
 }
 

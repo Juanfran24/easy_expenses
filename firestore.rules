@@ -306,7 +306,7 @@ service cloud.firestore {
           && data.role in ['owner', 'editor', 'viewer']
           && data.displayNameSnapshot is string && data.displayNameSnapshot.size() > 0
           && data.joinedAt is timestamp
-          && (!('invitedBy' in keys) || (data.invitedBy is string && data.invitedBy.size() > 0));
+          && (!('invitedBy' in keys) || data.invitedBy == request.auth.uid);
       }
 
       match /members/{uid} {

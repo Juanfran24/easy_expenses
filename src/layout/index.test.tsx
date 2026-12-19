@@ -5,8 +5,10 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import LottieView from "lottie-react-native";
 import { useAuth } from "../context/AuthContext/useAuth";
+import { auth as firebaseAuth } from "../database";
 import { useUserSpaces } from "../features/spaces";
 import { AppButton } from "../components/AppButton";
+import { AccountDeletionScreen } from "../features/account-deletion/AccountDeletionScreen";
 import { launchBrand } from "../components/LaunchSplash/brand";
 import RootStack from "../navigation";
 import AuthStack from "../navigation/auth";
@@ -14,6 +16,15 @@ import { WorkspaceHalo } from "./WorkspaceHalo";
 import RootLayout from "./index";
 
 jest.mock("../context/AuthContext/useAuth", () => ({ useAuth: jest.fn() }));
+jest.mock("../database", () => ({ auth: { currentUser: null } }));
+jest.mock("../features/account-deletion/device", () => ({ resumeAcceptedDeletions: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("../features/account-deletion/AccountDeletionScreen", () => ({
+  AccountDeletionScreen: jest.fn(() => null),
+}));
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  lazy: () => jest.requireMock("../features/account-deletion/AccountDeletionScreen").AccountDeletionScreen,
+}));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
 jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({
   useActiveHouseholdAccess: () => ({ blocked: false, navigationRevision: 0 }),
@@ -27,6 +38,7 @@ jest.mock("../store", () => ({
 }));
 
 const auth = useAuth as jest.Mock;
+const firebaseSession = firebaseAuth as { currentUser: { uid: string } | null };
 const spaces = useUserSpaces as jest.Mock;
 const user = { uid: "verified" };
 const handleLogout = jest.fn();
@@ -54,12 +66,65 @@ const measure = (sceneHeight: number, viewportHeight: number) => act(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  firebaseSession.currentUser = null;
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockReturnValue(new Promise<boolean>(() => {}));
 });
 
 afterEach(() => {
   if (tree) act(() => tree.unmount());
   jest.restoreAllMocks();
+});
+
+it("permite solicitar el borrado de la cuenta pendiente sin abrir su espacio", async () => {
+  const pending = { uid: "pending-consent" };
+  firebaseSession.currentUser = pending;
+  const privacyConsent = { user: pending, needsAuthorization: false, busy: false, retry: jest.fn() };
+  auth.mockReturnValue({ user: null, privacyConsent, handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  const deletionButton = () => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Eliminar cuenta");
+  expect(deletionButton()).toBeDefined();
+  await act(async () => deletionButton()?.props.onPress());
+  const dialog = tree.root.findByType(AccountDeletionScreen);
+  expect(dialog.props).toMatchObject({ mode: "request", user: pending });
+  expect(shell()).toHaveLength(0);
+  expect(privacyConsent.retry).not.toHaveBeenCalled();
+  act(() => dialog.props.onClose());
+  expect(tree.root.findAllByType(AccountDeletionScreen)).toHaveLength(0);
+  expect(deletionButton()).toBeDefined();
+
+  auth.mockReturnValue({ user: null, privacyConsent: { ...privacyConsent, busy: true }, handleLogout });
+  refresh();
+  expect(deletionButton()?.props.disabled).toBe(true);
+});
+
+it("descarta un diálogo de recuperación si la sesión cambia de identidad", async () => {
+  const pending = { uid: "pending-consent" };
+  firebaseSession.currentUser = pending;
+  auth.mockReturnValue({ user: null, privacyConsent: { user: pending, busy: false }, handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  const deletionButton = tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Eliminar cuenta");
+  await act(async () => deletionButton?.props.onPress());
+  expect(tree.root.findByType(AccountDeletionScreen).props.user).toBe(pending);
+
+  firebaseSession.currentUser = user;
+  auth.mockReturnValue({ user, workspaceStatus: "loading", handleLogout });
+  refresh();
+  expect(tree.root.findAllByType(AccountDeletionScreen)).toHaveLength(0);
+});
+
+it("conserva visible el comprobante al cerrarse la sesión después de aceptar", async () => {
+  const pending = { uid: "pending-consent" };
+  firebaseSession.currentUser = pending;
+  auth.mockReturnValue({ user: null, privacyConsent: { user: pending, busy: false }, handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  const button = tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Eliminar cuenta");
+  await act(async () => button?.props.onPress());
+  const dialog = tree.root.findByType(AccountDeletionScreen);
+  act(() => dialog.props.onAccepted());
+  firebaseSession.currentUser = null;
+  auth.mockReturnValue({ user: null });
+  refresh();
+  expect(tree.root.findByType(AccountDeletionScreen).props.user).toBe(pending);
 });
 
 it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar al halo", async () => {
@@ -162,7 +227,9 @@ it("mantiene el centro normal y ajusta el logo al viewport corto sin desplazar e
 
   expect(viewport().props.contentInsetAdjustmentBehavior).toBe("never");
   expect(viewport().findAll(isLogout)).toHaveLength(0);
-  expect(viewport().findByType(AppButton)).toBe(retry());
+  expect(viewport().findAllByType(AppButton)).toHaveLength(0);
+  expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title))
+    .toEqual(["Reintentar", "Eliminar cuenta"]);
   expect(message().props.allowFontScaling).not.toBe(false);
   expect(message().props.numberOfLines).toBeUndefined();
   expect(logout().props.accessibilityRole).toBe("button");

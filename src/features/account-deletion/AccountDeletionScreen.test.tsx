@@ -18,6 +18,7 @@ jest.mock("./device", () => ({
   cleanUpDeletedAccount: jest.fn(),
 }));
 jest.mock("./reauthenticate", () => ({ reauthenticateForDeletion: jest.fn() }));
+jest.mock("@/src/database", () => ({ auth: { currentUser: null } }));
 jest.mock("@/src/data/firebase/householdFunctions", () => ({}));
 jest.mock("./repository", () => ({
   ...jest.requireActual("./repository"),

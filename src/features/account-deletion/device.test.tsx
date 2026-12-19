@@ -34,6 +34,11 @@ jest.mock("./repository", () => ({
 it("reanuda la limpieza sin cerrar otra sesión ni cancelar avisos ajenos o sin evidencia", async () => {
   const uid = "synthetic-account-to-delete";
   const receipt = "5".repeat(64);
+  const consent = JSON.stringify({ version: "v1" });
+  await AsyncStorage.multiSet([
+    [`easy-expenses:privacy-consent:${uid}`, consent],
+    ["easy-expenses:privacy-consent:another-account", consent],
+  ]);
   await savePendingReceipt(uid, { receipt, personalIds: ["own-space"], notificationIds: ["own-historical"] });
   jest.mocked(getDeletionStatus).mockResolvedValue("completed");
   jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockImplementation(async () => [
@@ -55,4 +60,6 @@ it("reanuda la limpieza sin cerrar otra sesión ni cancelar avisos ajenos o sin 
   const cancelled = jest.mocked(Notifications.cancelScheduledNotificationAsync).mock.calls.map(([id]) => id);
   expect(new Set(cancelled)).toEqual(new Set(["own-historical", "own-new", "own-household"]));
   expect(await AsyncStorage.getItem("@easy-expenses/deletion-receipt")).toBe(receipt);
+  expect(await AsyncStorage.getItem(`easy-expenses:privacy-consent:${uid}`)).toBeNull();
+  expect(await AsyncStorage.getItem("easy-expenses:privacy-consent:another-account")).toBe(consent);
 });

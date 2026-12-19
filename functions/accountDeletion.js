@@ -17,7 +17,7 @@ function receiptRef(db, receipt) {
   return db.collection("accountDeletionReceipts").doc(hash);
 }
 
-async function acceptDeletion(db, uid, data, authTime) {
+async function acceptDeletion(db, uid, data, authTime, proof) {
   const age = Math.floor(Date.now() / 1000) - authTime;
   if (!Number.isSafeInteger(authTime) || age < 0 || age > recentAuthSeconds) {
     throw new HttpsError("unauthenticated", "Vuelve a autenticarte para confirmar la eliminación.");
@@ -27,18 +27,22 @@ async function acceptDeletion(db, uid, data, authTime) {
   const receipt = receiptRef(db, data.receipt);
   const jobRef = db.collection("accountDeletions").doc(uid);
   return db.runTransaction(async (tx) => {
+    await proof?.validate(tx);
     const job = await tx.get(jobRef);
     if (job.exists) {
       if (job.get("receiptHash") !== receipt.id) {
         throw new HttpsError("already-exists", "Ya hay una solicitud de eliminación para esta cuenta.");
       }
-      return { status: (await tx.get(receipt)).get("status") };
+      const status = (await tx.get(receipt)).get("status");
+      proof?.consume(tx);
+      return { status };
     }
 
     const { personalIds, preview } = await readDeletionInventory(tx, db, uid);
     if (data.confirmation !== preview.confirmation) {
       throw new HttpsError("failed-precondition", "Tus datos cambiaron. Revisa la vista previa y vuelve a confirmar.");
     }
+    proof?.consume(tx);
 
     const closingIds = [];
     const now = FieldValue.serverTimestamp();
@@ -85,4 +89,4 @@ async function manageAccountDeletion(db, { auth, data }) {
   throw new HttpsError("invalid-argument", "La acción de eliminación no es válida.");
 }
 
-module.exports = { manageAccountDeletion };
+module.exports = { acceptDeletion, isToken, manageAccountDeletion };

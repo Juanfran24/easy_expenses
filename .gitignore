@@ -56,3 +56,5 @@ android
 .agents/
 .claude/skills/
 .claude/settings.local.json
+# Valores de parámetros que guarda el emulador de Functions
+.env*.local

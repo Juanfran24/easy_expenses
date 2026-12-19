@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import { z } from "zod";
 import { auth } from "@/src/database";
 import { clearPendingHouseholdBillCreations } from "@/src/features/bills/pendingHouseholdBillCreation";
+import { clearPendingConsent } from "@/src/features/privacy-consent/pending";
 import { deletionToken, getDeletionStatus } from "./repository";
 
 const latestReceipt = "@easy-expenses/deletion-receipt";
@@ -38,7 +39,7 @@ async function cleanUpDevice(uid: string) {
   const user = auth.currentUser;
   if (user?.uid === uid) await signOut(auth);
 
-  const tasks: Promise<unknown>[] = [clearPendingHouseholdBillCreations(uid)];
+  const tasks: Promise<unknown>[] = [clearPendingHouseholdBillCreations(uid), clearPendingConsent(uid)];
   if (Platform.OS !== "web") {
     const spaces = new Set(pending.personalIds);
     const identifiers = new Set(pending.notificationIds);

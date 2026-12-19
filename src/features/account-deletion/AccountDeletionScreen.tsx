@@ -110,10 +110,11 @@ function ReceiptStatus({ initialReceipt = "", initialStatus, onClose }: {
   </>;
 }
 
-export function AccountDeletionScreen({ user, mode, onClose }: {
+export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
   user: User | null;
   mode: "request" | "status";
   onClose: () => void;
+  onAccepted?: () => void;
 }) {
   const uid = user?.uid;
   const [confirmed, setConfirmed] = useState(false);
@@ -145,7 +146,8 @@ export function AccountDeletionScreen({ user, mode, onClose }: {
           if (errorCode(error) !== "functions/not-found") throw error;
         }
       }
-      const data = await loadDeletionPreview();
+      if (!uid) throw new Error("La sesión cambió.");
+      const data = await loadDeletionPreview(uid);
       return { data: { ...data, receipt: saved ?? data.receipt } };
     },
   });
@@ -173,8 +175,9 @@ export function AccountDeletionScreen({ user, mode, onClose }: {
   useEffect(() => {
     if (!accepted || !uid || receiptResult) return;
     setReceiptResult(accepted);
+    onAccepted?.();
     removeLocalData(uid);
-  }, [accepted, uid, receiptResult, removeLocalData]);
+  }, [accepted, uid, receiptResult, removeLocalData, onAccepted]);
 
   const data = preview.data?.data;
   const submit = async (credential: DeletionCredential) => {

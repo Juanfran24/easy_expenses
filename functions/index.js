@@ -3,7 +3,9 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onCall } = require("firebase-functions/v2/https");
+const { defineSecret, defineString } = require("firebase-functions/params");
 const { manageAccountDeletion } = require("./accountDeletion");
+const { manageGoogleAccountDeletion } = require("./accountDeletionGoogle");
 const { recordPrivacyConsent } = require("./privacyConsent");
 const { processAccountDeletion } = require("./accountDeletionWorker");
 const { isDocumentId } = require("./householdAccess");
@@ -11,6 +13,9 @@ const { manageHousehold } = require("./householdMembership");
 const { manageHouseholdBill } = require("./householdBills");
 
 initializeApp();
+
+const deletionGoogleClientId = defineString("DELETION_GOOGLE_CLIENT_ID", { default: "" });
+const deletionGoogleNonceSecret = defineSecret("DELETION_GOOGLE_NONCE_SECRET");
 
 exports.manageHouseholdMembership = onCall((request) =>
   manageHousehold(getFirestore(), request.auth?.uid, request.data, {
@@ -23,6 +28,12 @@ exports.manageHouseholdBill = onCall((request) =>
 );
 
 exports.manageAccountDeletion = onCall((request) => manageAccountDeletion(getFirestore(), request));
+exports.manageGoogleAccountDeletion = onCall({ secrets: [deletionGoogleNonceSecret] }, ({ data }) =>
+  manageGoogleAccountDeletion(getFirestore(), getAuth(), data, {
+    audience: deletionGoogleClientId.value(),
+    secret: deletionGoogleNonceSecret.value(),
+  })
+);
 exports.recordPrivacyConsent = onCall((request) => recordPrivacyConsent(getFirestore(), request));
 
 exports.processAccountDeletion = onDocumentCreated({

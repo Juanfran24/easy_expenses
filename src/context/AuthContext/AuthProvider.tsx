@@ -68,7 +68,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (consentInFlight.current) return;
       setConsentRecovery(undefined);
       if (firebaseUser) {
-        const pending = await readPendingConsent(firebaseUser.uid, current === 1 || !firebaseUser.emailVerified)
+        const pending = await readPendingConsent(firebaseUser.uid, current === 1 || !firebaseUser.emailVerified,
+          () => current === revision && !consentInFlight.current && currentAuthUid() === firebaseUser.uid)
           .catch(() => ({ version: null }));
         if (current !== revision || consentInFlight.current) return;
         if (pending) {
@@ -269,7 +270,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       );
       const user = userCredential.user;
       candidate = user;
-      const pending = await readPendingConsent(user.uid, !user.emailVerified).catch(() => ({ version: null }));
+      const pending = await readPendingConsent(user.uid, !user.emailVerified, () => currentAuthUid() === user.uid)
+        .catch(() => ({ version: null }));
       if (currentAuthUid() !== user.uid) throw new Error("Cambió la cuenta durante el inicio de sesión.");
       if (pending) {
         setUser(null);
@@ -395,6 +397,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         handleGoogleLogin,
         handleResetPassword,
         privacyConsent: consentRecovery ? {
+          user: consentRecovery.user,
           needsAuthorization: consentRecovery.version !== privacyNoticeVersion,
           busy: consentBusy,
           error: consentRecovery.error,

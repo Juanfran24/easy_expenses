@@ -1,8 +1,9 @@
 const { createHmac, randomUUID } = require("node:crypto");
-const { FieldValue, Timestamp } = require("firebase-admin/firestore");
+const { FieldPath, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { legacyCollections } = require("./accountDeletionPreview");
 
 const batchSize = 100;
+const householdPageSize = 10;
 const leaseMs = 10 * 60_000; // Must outlast one worker invocation.
 const oldSessionMs = 24 * 60 * 60_000;
 const deletedAuthor = "deleted-account";
@@ -50,27 +51,43 @@ async function deleteConfirmedSpace(db, jobRef, uid, spaceId, listField, type) {
   });
 }
 
-async function removeSharedIdentity(db, uid, aliasSalt) {
+async function removeHouseholdIdentity(db, space, uid, aliasSalt) {
+  for (const name of authorCollections) {
+    await changeMatchingDocs(db, space.collection(name).where("createdBy", "==", uid),
+      (tx, doc) => tx.update(doc.ref, { createdBy: deletedAuthor }));
+  }
+  await changeMatchingDocs(db, space.collection("transactions").where("updatedBy", "==", uid),
+    (tx, doc) => tx.update(doc.ref, { updatedBy: deletedAuthor }));
+  // Keep the accounting relationship without linking the payer across Hogares.
+  const payerAlias = `deleted-member-${createHmac("sha256", aliasSalt).update(space.id).digest("hex")}`;
+  await changeMatchingDocs(db, space.collection("transactions").where("paidByMemberId", "==", uid),
+    (tx, doc) => tx.update(doc.ref, { paidByMemberId: payerAlias }));
+  await changeMatchingDocs(db, space.collection("members").where("invitedBy", "==", uid),
+    (tx, doc) => tx.update(doc.ref, { invitedBy: FieldValue.delete() }));
+  for (const field of ["actorUid", "memberUid"]) {
+    await changeMatchingDocs(db, space.collection("membershipAudit").where(field, "==", uid),
+      (tx, doc) => tx.update(doc.ref, { [field]: FieldValue.delete() }));
+  }
+}
+
+async function removeSharedIdentity(db, jobRef, uid, job, runId) {
   // Include past memberships: an actor can leave before requesting deletion.
-  const spaces = await db.collection("spaces").where("type", "==", "household").select().get();
-  for (const space of spaces.docs) {
-    for (const name of authorCollections) {
-      await changeMatchingDocs(db, space.ref.collection(name).where("createdBy", "==", uid),
-        (tx, doc) => tx.update(doc.ref, { createdBy: deletedAuthor }));
+  const households = db.collection("spaces").where("type", "==", "household")
+    .orderBy(FieldPath.documentId()).select().limit(householdPageSize);
+  let cursor = job.lastScrubbedHouseholdId;
+  for (;;) {
+    const page = await (cursor ? households.startAfter(cursor) : households).get();
+    for (const space of page.docs) {
+      await removeHouseholdIdentity(db, space.ref, uid, job.aliasSalt);
+      await db.runTransaction(async (tx) => {
+        if ((await tx.get(jobRef)).get("runId") !== runId) {
+          throw new Error("La solicitud cambió de trabajador.");
+        }
+        tx.update(jobRef, { lastScrubbedHouseholdId: space.id });
+      });
+      cursor = space.id;
     }
-    await changeMatchingDocs(db, space.ref.collection("transactions").where("updatedBy", "==", uid),
-      (tx, doc) => tx.update(doc.ref, { updatedBy: deletedAuthor }));
-    // Keep the accounting relationship between payments in the same Hogar
-    // without retaining the user's identifier or linking across Hogares.
-    const payerAlias = `deleted-member-${createHmac("sha256", aliasSalt).update(space.id).digest("hex")}`;
-    await changeMatchingDocs(db, space.ref.collection("transactions").where("paidByMemberId", "==", uid),
-      (tx, doc) => tx.update(doc.ref, { paidByMemberId: payerAlias }));
-    await changeMatchingDocs(db, space.ref.collection("members").where("invitedBy", "==", uid),
-      (tx, doc) => tx.update(doc.ref, { invitedBy: FieldValue.delete() }));
-    for (const field of ["actorUid", "memberUid"]) {
-      await changeMatchingDocs(db, space.ref.collection("membershipAudit").where(field, "==", uid),
-        (tx, doc) => tx.update(doc.ref, { [field]: FieldValue.delete() }));
-    }
+    if (page.size < householdPageSize) break;
   }
   for (const field of ["issuedBy", "revokedBy", "usedBy"]) {
     await changeMatchingDocs(db, db.collection("spaceInvites").where(field, "==", uid), (tx, doc) => {
@@ -112,7 +129,7 @@ async function processAccountDeletion(db, auth, uid, { resumeReview = false } = 
       for (const name of legacyCollections) {
         await changeMatchingDocs(db, db.collection(name).where("userId", "==", uid), (tx, doc) => tx.delete(doc.ref));
       }
-      await removeSharedIdentity(db, uid, job.aliasSalt);
+      await removeSharedIdentity(db, jobRef, uid, job, runId);
       await db.recursiveDelete(db.collection("users").doc(uid));
       await db.collection("cutoverFlags").doc(uid).delete();
       await jobRef.update({ stage: "auth" });

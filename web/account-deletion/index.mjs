@@ -1,8 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.7.3/firebase-app.js";
 import {
-  connectAuthEmulator, EmailAuthProvider, GoogleAuthProvider, initializeAuth, inMemoryPersistence,
-  browserPopupRedirectResolver, reauthenticateWithCredential, reauthenticateWithPopup,
-  signInWithEmailAndPassword, signInWithPopup, signOut,
+  connectAuthEmulator, EmailAuthProvider, initializeAuth, inMemoryPersistence,
+  reauthenticateWithCredential, signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/11.7.3/firebase-auth.js";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.7.3/firebase-functions.js";
 
@@ -13,6 +12,7 @@ const passwordReauth = get("password-reauth");
 const statusForm = get("status-form");
 const token = /^[a-f0-9]{64}$/;
 const latestKey = "easy-expenses.deletion-receipt";
+const receiptsKey = "easy-expenses.deletion-receipts";
 const pendingKey = (uid) => `easy-expenses.deletion-pending.${uid}`;
 const copy = {
   pending: "Solicitud recibida. La eliminación está en curso.",
@@ -24,6 +24,10 @@ let call;
 let statusCall;
 let preview;
 let busy = false;
+let googleClientId;
+let googleCall;
+let googleScript;
+let googleRevision = 0;
 
 function show(id, visible) {
   get(id).hidden = !visible;
@@ -33,6 +37,37 @@ function showStatus(receipt, status) {
   statusForm.elements.receipt.value = receipt;
   get("status").textContent = copy[status] ?? "Estado no disponible.";
   show("save-receipt", true);
+}
+
+function storedReceipts() {
+  let previous;
+  try { previous = JSON.parse(localStorage.getItem(receiptsKey)); } catch { previous = []; }
+  const saved = Array.isArray(previous) ? previous.filter((value) => typeof value === "string" && token.test(value)) : [];
+  const latest = localStorage.getItem(latestKey);
+  return [...new Set([...(latest && token.test(latest) ? [latest] : []), ...saved])];
+}
+
+function renderSavedReceipts() {
+  const receipts = storedReceipts();
+  const selector = get("saved-receipts");
+  selector.replaceChildren();
+  const prompt = document.createElement("option");
+  prompt.value = "";
+  prompt.textContent = "Selecciona un comprobante";
+  selector.append(prompt);
+  for (const receipt of receipts) {
+    const option = document.createElement("option");
+    option.value = receipt;
+    option.textContent = `Comprobante que termina en ${receipt.slice(-8)}`;
+    selector.append(option);
+  }
+  show("saved-receipts-label", receipts.length > 1);
+}
+
+function rememberReceipt(receipt) {
+  localStorage.setItem(receiptsKey, JSON.stringify([...new Set([...storedReceipts(), receipt])]));
+  if (!localStorage.getItem(latestKey)) localStorage.setItem(latestKey, receipt);
+  renderSavedReceipts();
 }
 
 function effect(name, description, destructive = false) {
@@ -70,9 +105,10 @@ async function action(work, fallback) {
 
 async function finish(uid, receipt, status) {
   localStorage.setItem(latestKey, receipt);
-  sessionStorage.removeItem(pendingKey(uid));
+  renderSavedReceipts();
+  if (uid) sessionStorage.removeItem(pendingKey(uid));
   showStatus(receipt, status);
-  await signOut(auth);
+  if (auth.currentUser) await signOut(auth);
   signedOut();
   statusForm.elements.receipt.focus();
 }
@@ -86,6 +122,61 @@ function signedOut() {
   show("reauth", false);
   show("session-actions", false);
   get("deletion-effects").replaceChildren();
+  prepareGoogleLogin();
+}
+
+function loadGoogle() {
+  if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+  googleScript ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      const api = window.google?.accounts?.id;
+      if (api) resolve(api);
+      else reject(new Error("No se cargó la verificación con Google."));
+    };
+    script.onerror = () => reject(new Error("No se pudo cargar Google."));
+    document.head.append(script);
+  });
+  return googleScript;
+}
+
+function googleButton(id, command, send, fallback) {
+  const revision = ++googleRevision;
+  const slot = get(id);
+  slot.replaceChildren();
+  show(id, false);
+  if (!googleClientId) return;
+  const isCurrent = () => revision === googleRevision && !slot.parentElement.hidden;
+  void Promise.all([loadGoogle(), googleCall(command)]).then(([google, { nonce }]) => {
+    if (!isCurrent()) return;
+    google.initialize({
+      client_id: googleClientId,
+      nonce,
+      auto_select: false,
+      callback: ({ credential }) => {
+        if (!isCurrent() || busy || !credential) return;
+        void action(() => send(nonce, credential), fallback).then(() => {
+          if (isCurrent()) googleButton(id, command, send, fallback);
+        });
+      },
+    });
+    show(id, true);
+    google.renderButton(slot, { type: "standard", text: id === "google-login" ? "continue_with" : "signin_with" });
+  }).catch(() => {
+    if (!isCurrent()) return;
+    get("message").textContent = id === "google-login"
+      ? "Google no está disponible. Puedes usar tu contraseña o contactar a soporte."
+      : "No pudimos preparar la verificación con Google. Vuelve al resumen e inténtalo de nuevo.";
+  });
+}
+
+function prepareGoogleLogin() {
+  googleButton("google-login", { action: "beginPreview" }, async (nonce, credential) => {
+    const data = await googleCall({ action: "preview", nonce, credential });
+    renderPreview(data);
+  }, "No pudimos verificar una cuenta de Easy Expenses con Google. Elige la cuenta que usaste en la app.");
 }
 
 async function loadPreview() {
@@ -109,7 +200,15 @@ async function loadPreview() {
 
   const data = await call({ action: "preview" });
   if (auth.currentUser?.uid !== user.uid) return;
-  preview = { ...data, uid: user.uid, receipt: pending ?? data.receipt };
+  renderPreview({ ...data, uid: user.uid, receipt: pending ?? data.receipt });
+}
+
+function renderPreview(data) {
+  ++googleRevision;
+  preview = data;
+  show("login", false);
+  show("reauth", false);
+  show("session-actions", true);
   const items = [effect("Se eliminarán",
     `Tu cuenta, tus espacios Personales (${data.personalCount}) y tus registros de la versión anterior (${data.legacyCount}).`)];
   for (const household of data.households) {
@@ -137,23 +236,28 @@ async function submit(verify) {
   await verify(user);
   if (auth.currentUser?.uid !== user.uid) throw new Error("La sesión cambió.");
   await user.getIdToken(true);
+  await sendRequest(selection, (data) => call(data));
+}
+
+async function sendRequest(selection, send) {
   const { confirmation, receipt } = selection;
-  localStorage.setItem(latestKey, receipt);
-  sessionStorage.setItem(pendingKey(user.uid), receipt);
+  rememberReceipt(receipt);
+  if (selection.uid) sessionStorage.setItem(pendingKey(selection.uid), receipt);
   let status;
   try {
-    ({ status } = await call({ action: "request", confirmation, receipt }));
+    ({ status } = await send({ action: "request", confirmation, receipt }));
   } catch (error) {
     try {
       ({ status } = await statusCall({ action: "status", receipt }));
     } catch {
       if (error.code !== "functions/failed-precondition") throw error;
-      await loadPreview();
+      if (selection.googlePreviewId) signedOut();
+      else await loadPreview();
       get("message").textContent = "Revisa la vista previa actualizada antes de confirmar de nuevo.";
       return;
     }
   }
-  await finish(user.uid, receipt, status);
+  await finish(selection.uid, receipt, status);
 }
 
 async function initialize() {
@@ -175,7 +279,7 @@ async function initialize() {
 
   const firebase = initializeApp(config.firebase);
   const trackingApp = initializeApp(config.firebase, "public-deletion-status");
-  auth = initializeAuth(firebase, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
+  auth = initializeAuth(firebase, { persistence: inMemoryPersistence });
   const functions = getFunctions(firebase);
   const trackingFunctions = getFunctions(trackingApp);
   if (config.emulators) {
@@ -185,13 +289,17 @@ async function initialize() {
   }
   const api = httpsCallable(functions, "manageAccountDeletion");
   const trackingApi = httpsCallable(trackingFunctions, "manageAccountDeletion");
+  const googleApi = httpsCallable(trackingFunctions, "manageGoogleAccountDeletion");
   call = async (data) => (await api(data)).data;
   statusCall = async (data) => (await trackingApi(data)).data;
+  googleCall = async (data) => (await googleApi(data)).data;
+  googleClientId = config.googleClientId?.trim();
   get("privacy").href = policy.href;
   get("support").href = `mailto:${config.supportEmail}`;
   show("privacy", true);
   show("support", true);
   statusForm.elements.receipt.value = localStorage.getItem(latestKey) ?? "";
+  renderSavedReceipts();
   statusForm.querySelector("button").disabled = false;
   show("login", true);
 
@@ -204,19 +312,24 @@ async function initialize() {
       await loadPreview();
     }, "No pudimos iniciar la solicitud. Comprueba tus credenciales o vuelve a consultar tus datos.");
   });
-  get("google-login").addEventListener("click", () => void action(async () => {
-    await signInWithPopup(auth, new GoogleAuthProvider());
-    await loadPreview();
-  }, "No pudimos iniciar la solicitud con Google. Inténtalo de nuevo."));
   confirmEffects.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!preview || !confirmEffects.checkValidity()) return;
+    const selection = preview;
     const providers = auth.currentUser?.providerData.map(({ providerId }) => providerId) ?? [];
-    show("password-reauth", providers.includes("password"));
-    show("google-reauth", providers.includes("google.com"));
-    get("proposed-receipt").value = preview.receipt;
+    show("password-reauth", !selection.googlePreviewId && providers.includes("password"));
+    show("google-reauth", false);
+    get("proposed-receipt").value = selection.receipt;
     show("preview", false);
     show("reauth", true);
     get("reauth-title").focus();
+    if (selection.googlePreviewId) {
+      const { googlePreviewId } = selection;
+      googleButton("google-reauth", { action: "beginConfirmation", googlePreviewId }, async (nonce, credential) => {
+        if (preview !== selection || !confirmEffects.checkValidity()) return;
+        await sendRequest(selection, (data) => googleCall({ ...data, googlePreviewId, nonce, credential }));
+      }, "Usa la misma cuenta de Google con la que consultaste tus datos y vuelve a intentarlo.");
+    }
   });
   passwordReauth.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -225,11 +338,8 @@ async function initialize() {
     void action(() => submit((user) => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password))),
       "No pudimos verificar tu identidad o confirmar la solicitud. Inténtalo de nuevo.");
   });
-  get("google-reauth").addEventListener("click", () => void action(
-    () => submit((user) => reauthenticateWithPopup(user, new GoogleAuthProvider())),
-    "Usa la misma cuenta de Google y vuelve a intentarlo.",
-  ));
   get("review-again").addEventListener("click", () => {
+    ++googleRevision;
     confirmEffects.reset();
     passwordReauth.reset();
     show("reauth", false);
@@ -238,9 +348,12 @@ async function initialize() {
   });
   get("refresh-preview").addEventListener("click", () => void action(loadPreview, "No pudimos preparar la vista previa."));
   get("sign-out").addEventListener("click", () => void action(async () => {
-    await signOut(auth);
+    if (auth.currentUser) await signOut(auth);
     signedOut();
   }, "No pudimos cerrar tu sesión."));
+  get("saved-receipts").addEventListener("change", (event) => {
+    if (event.target.value) statusForm.elements.receipt.value = event.target.value;
+  });
   statusForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const receipt = statusForm.elements.receipt.value.trim();
@@ -259,6 +372,7 @@ async function initialize() {
       }
     }, "No pudimos consultar el estado. Inténtalo de nuevo.");
   });
+  prepareGoogleLogin();
 }
 
 void initialize().catch(() => {

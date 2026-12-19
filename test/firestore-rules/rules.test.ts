@@ -550,6 +550,15 @@ describe("spaces", () => {
 });
 
 describe("spaces/{spaceId}/members", () => {
+  test("un propietario nuevo no puede atribuir su membresía a una cuenta en borrado", async () => {
+    await seedAsOwner("accountDeletions", BOB, { stage: "pending", lastScrubbedHouseholdId: "space-z" });
+    const db = aliceDb();
+    const batch = writeBatch(db);
+    batch.set(doc(db, "spaces", "space-before-cursor"), spaceDoc({ type: "household" }));
+    batch.set(doc(db, "spaces", "space-before-cursor", "members", ALICE), memberDoc({ invitedBy: BOB }));
+    await assertFails(batch.commit());
+  });
+
   test("un no miembro no puede leer la lista de miembros", async () => {
     await seedSpaceWithOwner("space-1");
     await assertFails(getDoc(doc(bobDb(), "spaces", "space-1", "members", ALICE)));

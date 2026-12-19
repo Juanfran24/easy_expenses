@@ -254,6 +254,70 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     assert.deepEqual((await audit.get()).data(), { actorUid: other, action: "removeMember" });
     assert.equal((await db.doc(`spaces/${shared}`).get()).get("ownerId"), other);
   });
+
+  test("reanuda después del último Hogar saneado y procesa más de una página", async () => {
+    const { manageAccountDeletion } = require("./accountDeletion");
+    const { processAccountDeletion } = require("./accountDeletionWorker");
+    const uid = randomUUID();
+    const job = db.doc(`accountDeletions/${uid}`);
+    const ids = Array.from({ length: 12 }, (_, i) => `!${uid}-${String(i).padStart(2, "0")}`);
+    const first = db.doc(`spaces/${ids[0]}`);
+    const second = db.doc(`spaces/${ids[1]}/transactions/expense`);
+    const last = db.doc(`spaces/${ids.at(-1)}`);
+    const data = { amountMinor: 549, createdBy: uid, updatedBy: uid, paidByMemberId: uid };
+    const batch = db.batch();
+    for (const id of ids) {
+      batch.set(db.doc(`spaces/${id}`), { type: "household", name: id, ownerId: "unrelated-owner" });
+      batch.set(db.doc(`spaces/${id}/transactions/expense`), data);
+    }
+    for (let i = 0; i < 100; i++) batch.set(first.collection("transactions").doc(`extra-${i}`), data);
+    await batch.commit();
+    const { confirmation } = await manageAccountDeletion(db, { auth: { uid }, data: { action: "preview" } });
+    const request = deletionRequest(uid, confirmation);
+    await manageAccountDeletion(db, request);
+    const status = () => manageAccountDeletion(db, { data: { action: "status", receipt: request.data.receipt } });
+    const auth = { deleteUser: async () => {} };
+    let stopped = false;
+    let afterCheckpoint = 0;
+    const interrupted = new Proxy(db, {
+      get(target, method) {
+        if (method === "runTransaction") {
+          return async (...args) => {
+            if (!stopped && (await job.get()).get("lastScrubbedHouseholdId") === ids[0] && ++afterCheckpoint === 4) {
+              stopped = true;
+              throw new Error("interrupción después del primer Hogar");
+            }
+            return target.runTransaction(...args);
+          };
+        }
+        const value = Reflect.get(target, method, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    await assert.rejects(processAccountDeletion(interrupted, auth, uid), /interrupción después del primer Hogar/);
+    assert.equal((await job.get()).get("lastScrubbedHouseholdId"), ids[0]);
+    assert.deepEqual(await status(), { status: "pending" });
+    const firstRows = await first.collection("transactions").get();
+    const firstAlias = firstRows.docs[0].get("paidByMemberId");
+    assert.match(firstAlias, /^deleted-member-[a-f0-9]{64}$/);
+    assert.equal(firstRows.size, 101);
+    assert.ok(firstRows.docs.every((row) => row.get("paidByMemberId") === firstAlias && row.get("amountMinor") === 549));
+    assert.equal((await second.get()).get("createdBy"), "deleted-account");
+    assert.equal((await second.get()).get("updatedBy"), uid);
+    assert.equal((await last.collection("transactions").doc("expense").get()).get("createdBy"), uid);
+
+    await processAccountDeletion(db, auth, uid);
+    assert.deepEqual(await status(), { status: "completed" });
+    const lastRow = (await last.collection("transactions").doc("expense").get()).data();
+    assert.equal(lastRow.amountMinor, 549);
+    assert.equal(lastRow.createdBy, "deleted-account");
+    assert.equal(lastRow.updatedBy, "deleted-account");
+    assert.match(lastRow.paidByMemberId, /^deleted-member-[a-f0-9]{64}$/);
+    assert.notEqual(lastRow.paidByMemberId, firstAlias);
+    assert.equal((await second.get()).get("updatedBy"), "deleted-account");
+    assert.equal((await first.collection("transactions").doc("expense").get()).get("paidByMemberId"), firstAlias);
+  });
 }
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "";
