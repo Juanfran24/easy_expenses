@@ -886,6 +886,9 @@ Criterios de aceptación:
 
 - Viewer no puede escribir ni elevase de rol.
 - Editor no puede gestionar propietarios.
+- Para salir de un Hogar con otros miembros, el único propietario debe transferir primero la propiedad al miembro activo con más antigüedad en ese Hogar, según `joinedAt`. La salida queda bloqueada hasta que se complete la transferencia.
+- La transferencia requiere la confirmación explícita del propietario actual y se completa sin aceptación del sucesor. Al confirmar, el servidor vuelve a comprobar la propiedad del solicitante y que el miembro mostrado siga siendo el sucesor elegible. Si cambió el sucesor, se muestra el nuevo candidato y se pide otra confirmación.
+- La transferencia actualiza `ownerId`, los roles afectados en `members` y sus `spaceRefs` en una sola transacción. Si falla, el propietario actual conserva su rol y la salida sigue bloqueada.
 - Salir de un espacio no borra su historia.
 - No se filtran datos del espacio personal al familiar.
 

@@ -7,8 +7,12 @@ import React from "react";
 import { Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
+import { TextField } from "@/src/components/TextField";
+import { AuthLink } from "../AuthShell";
 import ResetPassword from "./index";
+import { withAuthSafeArea } from "../authTestScreen";
+
+jest.mock("@react-navigation/native", () => ({ useRoute: () => ({ params: undefined }), usePreventRemove: jest.fn() }));
 
 const mockNavigate = jest.fn();
 jest.mock("@/src/navigation/auth/useAuthNavigation", () => ({
@@ -43,12 +47,12 @@ describe("ResetPassword", () => {
   it("ofrece 'Volver a iniciar sesión' para quien llegó aquí sin querer completar el flujo", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<ResetPassword />);
+      tree = renderer.create(withAuthSafeArea(<ResetPassword />));
     });
 
     const backButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Volver a iniciar sesión")!;
+      .findAllByType(AuthLink)
+      .find((b) => b.props.label === "Volver a iniciar sesión")!;
     expect(backButton).toBeTruthy();
 
     act(() => {
@@ -66,17 +70,17 @@ describe("ResetPassword", () => {
 
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<ResetPassword />);
+      tree = renderer.create(withAuthSafeArea(<ResetPassword />));
     });
 
-    const emailInput = tree.root.findByType(AppTextInput);
+    const emailInput = tree.root.findByType(TextField);
     act(() => {
       emailInput.props.onChangeText("nadie@a.com");
     });
 
     const submit = tree.root
       .findAllByType(AppButton)
-      .find((b) => b.props.title === "Enviar a correo")!;
+      .find((b) => b.props.title === "Enviar enlace de recuperación")!;
 
     await act(async () => {
       submit.props.onPress();

@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { ensureCutoverFlag, getCutoverFlag } from "./cutoverFlagsRepository";
+import { doc, getDoc, getDocFromServer, setDoc } from "firebase/firestore";
+import { ensureCutoverFlag, getCutoverFlag, getCutoverFlagFromServer } from "./cutoverFlagsRepository";
 
 jest.mock("../../../database", () => ({ database: {} }));
 
@@ -7,15 +7,18 @@ jest.mock("firebase/firestore", () => ({
   ...jest.requireActual("firebase/firestore"),
   doc: jest.fn(() => ({ __type: "doc" })),
   getDoc: jest.fn(),
+  getDocFromServer: jest.fn(),
   setDoc: jest.fn(),
 }));
 
 const mockedGetDoc = getDoc as jest.Mock;
+const mockedGetDocFromServer = getDocFromServer as jest.Mock;
 const mockedSetDoc = setDoc as jest.Mock;
 
 beforeEach(() => {
   (doc as jest.Mock).mockClear();
   mockedGetDoc.mockReset();
+  mockedGetDocFromServer.mockReset();
   mockedSetDoc.mockReset().mockResolvedValue(undefined);
 });
 
@@ -38,6 +41,32 @@ describe("getCutoverFlag", () => {
     const flag = await getCutoverFlag("u1");
 
     expect(flag).toEqual({ uid: "u1", schemaVersion: 2, activatedAt: undefined });
+  });
+});
+
+describe("getCutoverFlagFromServer", () => {
+  it("no usa un v2 cacheado si el servidor falla o devuelve un rollback", async () => {
+    mockedGetDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({ uid: "u1", schemaVersion: 2 }),
+    });
+    const offline = new Error("unavailable");
+    mockedGetDocFromServer.mockRejectedValueOnce(offline).mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({ uid: "u1", schemaVersion: 1 }),
+    });
+
+    await expect(getCutoverFlagFromServer("u1")).rejects.toBe(offline);
+    await expect(getCutoverFlagFromServer("u1")).resolves.toMatchObject({ schemaVersion: 1 });
+    expect(doc).toHaveBeenCalledWith({}, "cutoverFlags", "u1");
+    expect(mockedGetDocFromServer).toHaveBeenCalledTimes(2);
+    expect(mockedGetDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
+  });
+
+  it("devuelve null solo tras confirmar que el documento no existe en el servidor", async () => {
+    mockedGetDocFromServer.mockResolvedValue({ exists: () => false });
+    await expect(getCutoverFlagFromServer("u1")).resolves.toBeNull();
   });
 });
 

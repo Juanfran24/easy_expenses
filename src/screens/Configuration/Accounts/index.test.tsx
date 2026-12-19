@@ -137,6 +137,14 @@ const renderScreen = async () => {
 };
 
 describe("Accounts", () => {
+  it("deja consultar las cuentas a un lector sin ofrecer el alta", async () => {
+    mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: "space-1", role: "viewer" }]);
+    mockedGetSpace.mockResolvedValue({ ...personalSpace, name: "Hogar QA", type: "household" });
+    const tree = await renderScreen();
+    expect(tree.root.findAllByType(Text).some(({ props }) => props.children === "Nequi")).toBe(true);
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Agregar cuenta" })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
   it("agrupa las cuentas activas por tipo y muestra el total del espacio", async () => {
     const tree = await renderScreen();
 
@@ -191,12 +199,20 @@ describe("Accounts", () => {
   it("'Agregar cuenta' navega a CreateAccount sin parámetros", async () => {
     const tree = await renderScreen();
 
-    const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Agregar cuenta")!;
+    const button = tree.root.findAllByType(PressableType).find(({ props }) => props.accessibilityLabel === "Agregar cuenta");
+    expect(button).toBeDefined();
     await act(async () => {
-      button.props.onPress();
+      button!.props.onPress();
     });
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateAccount", {});
+    act(() => tree.unmount());
+  });
+
+  it("oculta el filtro de archivadas cuando no hay cuentas archivadas", async () => {
+    mockedListAccounts.mockResolvedValue(accounts.slice(0, 2));
+    const tree = await renderScreen();
+    expect(tree.root.findAllByProps({ testID: "filter-chip-archived" })).toHaveLength(0);
     act(() => tree.unmount());
   });
 

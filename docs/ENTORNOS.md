@@ -215,7 +215,15 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:transactions -- --apply
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run migration:export-backup -- --uid=abc123
 ```
 
-**`npm run migration:set-cutover-flag -- --uid=<uid> --version=<1|2>`** (S-05.8a, plan §12.3 pasos 6/8). Único camino de escritura de `cutoverFlags/{uid}` — `firestore.rules` niega cualquier escritura de cliente a esa colección, incluso al propio dueño. `--version=2` activa v2 para ese uid (la app, vía `useDataVersion`, empieza a mostrarle `TransactionsListV2`/`CreateTransactionV2` en vez de las pantallas v1); `--version=1` revierte (rollback). Mismas variables de entorno que los demás scripts (emulador vs `GOOGLE_APPLICATION_CREDENTIALS`+`MIGRATION_PROJECT_ID`). **No usar contra un proyecto real sin haber corrido antes `migration:export-backup` y comparado agregados** — activar el flag cambia lo que un usuario real ve y escribe.
+En PowerShell, invocar el script directamente si npm absorbe `--uid`; sin ese argumento el script genera un respaldo global. El filtro acota el JSON, no la lectura de las colecciones. Verificar el `uid` del encabezado y el `userId` de los documentos antes de aceptar el respaldo.
+
+```powershell
+$env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
+$env:GCLOUD_PROJECT = "demo-easy-expenses-rc0"
+node node_modules/tsx/dist/cli.mjs scripts/migration/exportBackup.ts '--uid=abc123'
+```
+
+**`npm run migration:set-cutover-flag -- --uid=<uid> --version=<1|2>`** (S-05.8a, plan §12.3 pasos 6/8). En la candidata v2, el arranque consulta `cutoverFlags/{uid}` en el servidor. Un marcador `schemaVersion: 1` detiene la preparación del espacio y muestra el aviso de versión anterior; no abre las pantallas v1 ni restaura su historial. Sin marcador o con versión 2, se prepara Personal sin migrar el legado. Cambiar un marcador existente es una operación de Admin SDK. **Para un proyecto real se requiere autorización, respaldo y conciliación previa.**
 
 **`npm run seed:v2-demo`** (S-09.4, [scripts/seedV2Demo.ts](../scripts/seedV2Demo.ts)) — a diferencia de los scripts de arriba (migran datos legado reales), este **crea un usuario y un espacio v2 completos desde cero**, solo para desarrollo local contra el emulador: cuentas, categorías, movimientos del mes actual y anterior, una obligación (vencida + próxima) y un presupuesto excedido, más `cutoverFlags/{uid}: schemaVersion 2` en el mismo paso. Pensado para dejar de reconstruir manualmente el mismo fixture cada vez que una sesión de UI necesita evidencia visual real de una pantalla v2 (`HomeGate`/`TransactionsGate`/`PaymentsGate` solo muestran v2 con este flag activo). Idempotente por espacio (si ya tiene categorías, no vuelve a sembrar transacciones — solo reconfirma el `cutoverFlag`); fija su propio `GCLOUD_PROJECT=easy-expenses-api` si no viene ya definido (ver el aviso de arriba sobre `singleProjectMode`), así que basta con:
 ```

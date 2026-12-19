@@ -1,204 +1,127 @@
-import { FlexBetween } from "@/src/components/FlexBox/FlexBetween";
-import { FlexBox } from "@/src/components/FlexBox";
-import Typography from "@/src/components/Typography";
-import TransactionTabs from "@/src/components/TransactionTabs";
-import colors from "@/src/constants/colors";
-import { Category } from "@/src/models/Category";
-import { useCategories, useUpdateCategory } from "@/src/features/categories";
-import {
-  Navigation,
-  isCategoryArchived,
-  isCategoryInUse,
-  isDefaultCategory,
-} from "@/src/utils";
+import React, { useRef, useState } from "react";
+import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { useStore } from "@/src/store";
+import { AppButton } from "@/src/components/AppButton";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { EmptyState } from "@/src/components/EmptyState";
+import { ErrorState } from "@/src/components/ErrorState";
+import { FilterChip } from "@/src/components/FilterChip";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
+import Skeleton from "@/src/components/Skeleton";
+import Typography from "@/src/components/Typography";
+import { useSaveSpaceCategory } from "@/src/features/categories/hooks/useSaveSpaceCategory";
+import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { useActiveSpace } from "@/src/features/spaces";
+import type { SpaceCategory, SpaceCategoryType } from "@/src/models/SpaceCategory";
+import { color } from "@/src/shared/theme/colors";
+import { spacing } from "@/src/shared/theme/spacing";
+import { Navigation } from "@/src/utils";
 
-const CATEGORY_TABS = [
-  { id: "Ingreso", title: "Ingresos" },
-  { id: "Gasto", title: "Gastos" },
-];
-
-type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
-
-const CategoryManagement = () => {
+export default function CategoryManagement() {
   const navigation = Navigation();
-  const [selectedTabId, setSelectedTabId] = useState<"Ingreso" | "Gasto">(
-    "Ingreso"
+  const { activeSpace, isLoading, error, activeSpaceId } = useActiveSpace();
+  if (activeSpace) return <CategoryDirectory key={activeSpace.space.id} spaceId={activeSpace.space.id} canWrite={activeSpace.role !== "viewer"} />;
+  return (
+    <ScreenScaffold horizontalPadding={spacing[16]} header={<ScreenBackHeader title="Categorías" onBack={navigation.goBack} />}>
+      {isLoading && !error ? <Skeleton width="100%" height={96} /> : (
+        <EmptyState icon="category" title="No hay un espacio disponible." description={activeSpaceId ? "Vuelve a Inicio para revisar el espacio activo." : "Selecciona un espacio en Inicio."} />
+      )}
+    </ScreenScaffold>
   );
-  const { data: categories = [] } = useCategories();
-  const transactions = useStore((state) => state.transactions);
-  const payments = useStore((state) => state.payments);
-  const updateCategoryMutation = useUpdateCategory();
+}
 
-  const categoriesForTab = categories
-    .filter((category) => category.type === selectedTabId)
-    .sort((a, b) => a.name.localeCompare(b.name));
+function CategoryDirectory({ spaceId, canWrite }: { spaceId: string; canWrite: boolean }) {
+  const navigation = Navigation();
+  const query = useSpaceCategories();
+  const save = useSaveSpaceCategory();
+  const busy = useRef(false);
+  const [type, setType] = useState<SpaceCategoryType>("expense");
+  const [showArchived, setShowArchived] = useState(false);
+  const [target, setTarget] = useState<SpaceCategory>();
+  const [message, setMessage] = useState<string>();
+  const entries = (query.data ?? []).filter((item) => item.type === type && !!item.archivedAt === showArchived);
+  const create = () => navigation.navigate("CreateCategory", { spaceId, type });
 
-  const handleArchiveToggle = (category: Category) => {
-    const archiving = !isCategoryArchived(category);
-    Alert.alert(
-      archiving ? "Archivar categoría" : "Restaurar categoría",
-      archiving
-        ? `"${category.name}" dejará de estar disponible para nuevos movimientos. El historial que ya la usa no se modifica.`
-        : `"${category.name}" volverá a estar disponible para nuevos movimientos.`,
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: archiving ? "Archivar" : "Restaurar",
-          onPress: async () => {
-            try {
-              await updateCategoryMutation.mutateAsync({
-                categoryId: category.id!,
-                patch: { archivedAt: archiving ? new Date() : null },
-              });
-            } catch (error) {
-              console.error("Error al archivar la categoría:", error);
-              Alert.alert("Error", "No se pudo actualizar la categoría");
-            }
-          },
-        },
-      ]
-    );
-  };
+  async function archive() {
+    if (!target || !canWrite || busy.current) return;
+    busy.current = true;
+    setMessage(undefined);
+    try {
+      await save.mutateAsync({ spaceId, kind: "update", categoryId: target.id, change: { kind: "archive", archived: !target.archivedAt } });
+    } catch {
+      setMessage("No se pudo actualizar la categoría. Inténtalo de nuevo.");
+    } finally {
+      busy.current = false;
+      setTarget(undefined);
+    }
+  }
 
   return (
-    <ScrollView style={styles.container}>
-      <TransactionTabs
-        tabs={CATEGORY_TABS}
-        selectedTabId={selectedTabId}
-        onTabChange={(tabId) => setSelectedTabId(tabId as "Ingreso" | "Gasto")}
-      />
-      <FlexBox style={{ padding: 16, gap: 12 }}>
-        {categoriesForTab.map((category) => {
-          const archived = isCategoryArchived(category);
-          const isDefault = isDefaultCategory(category);
-          const inUse = isCategoryInUse(category.id ?? "", transactions, payments);
-
-          return (
-            <TouchableOpacity
-              key={category.id}
-              disabled={isDefault}
-              onPress={() =>
-                navigation.navigate("CreateCategory", {
-                  category: {
-                    id: category.id!,
-                    name: category.name,
-                    type: category.type,
-                    icon: category.icon,
-                    color: category.color,
-                  },
-                })
-              }
-              style={styles.row}
-            >
-              <FlexBetween>
-                <FlexBox style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
-                  <View
-                    style={[styles.iconCircle, { backgroundColor: category.color }]}
-                  >
-                    <MaterialIcons
-                      name={category.icon as MaterialIconName}
-                      size={20}
-                      color={colors.textsAndIcons.onColor}
-                    />
-                  </View>
-                  <FlexBox style={{ flex: 1, gap: 4 }}>
-                    <Typography.H6.Regular
-                      styles={archived ? { color: colors.textsAndIcons.dark } : undefined}
-                    >
-                      {category.name}
-                    </Typography.H6.Regular>
-                    <FlexBox style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                      {isDefault && <Badge label="Predeterminada" />}
-                      {archived && <Badge label="Archivada" color={colors.complements.yellow} />}
-                      {inUse && <Badge label="En uso" />}
-                    </FlexBox>
-                  </FlexBox>
-                </FlexBox>
-                {!isDefault && (
-                  <TouchableOpacity
-                    onPress={() => handleArchiveToggle(category)}
-                    style={styles.archiveButton}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      archived ? "Restaurar categoría" : "Archivar categoría"
-                    }
-                  >
-                    <MaterialIcons
-                      name={archived ? "unarchive" : "archive"}
-                      size={22}
-                      color={colors.textsAndIcons.dark}
-                    />
-                  </TouchableOpacity>
-                )}
-              </FlexBetween>
-            </TouchableOpacity>
-          );
-        })}
-      </FlexBox>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 32 }}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("CreateCategory", {})}
-          style={styles.newCategoryButton}
-        >
-          <MaterialIcons name="add" size={20} color={colors.primary.main} />
-          <Typography.H6.SemiBold styles={{ color: colors.primary.main }}>
-            Nueva categoría
-          </Typography.H6.SemiBold>
-        </TouchableOpacity>
+    <ScreenScaffold horizontalPadding={spacing[16]} header={<ScreenBackHeader title="Categorías" onBack={navigation.goBack} />} contentContainerStyle={styles.screen}
+      footer={canWrite && !showArchived && query.data ? <AppButton title="Crear categoría" onPress={create} /> : undefined}
+    >
+      <Typography.BodyMedium styles={styles.muted}>Organiza los ingresos y gastos de este espacio.</Typography.BodyMedium>
+      <View style={styles.filters}>
+        <FilterChip appearance="subtle" label="Gastos" selected={type === "expense"} onPress={() => setType("expense")} />
+        <FilterChip appearance="subtle" label="Ingresos" selected={type === "income"} onPress={() => setType("income")} />
+        <FilterChip appearance="subtle" label="Archivadas" selected={showArchived} onPress={() => setShowArchived((value) => !value)} />
       </View>
-    </ScrollView>
+      {message ? <Typography.Caption accessibilityLiveRegion="polite" styles={styles.error}>{message}</Typography.Caption> : null}
+      {query.isPending ? <Skeleton width="100%" height={96} /> : query.isError && !query.data ? (
+        <ErrorState message="No se pudieron cargar las categorías." onRetry={() => { void query.refetch(); }} />
+      ) : (
+        <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          data={entries}
+          keyExtractor={(item) => item.id}
+          refreshing={query.isRefetching}
+          onRefresh={() => { void query.refetch(); }}
+          ListEmptyComponent={<EmptyState icon="category" title={showArchived ? "No hay categorías archivadas." : type === "expense" ? "No hay categorías de gasto." : "No hay categorías de ingreso."} />}
+          renderItem={({ item }) => (
+            <View style={styles.row}>
+              <View style={styles.emblem}><MaterialIcons name={item.icon as React.ComponentProps<typeof MaterialIcons>["name"]} size={22} color={item.color} importantForAccessibility="no" /></View>
+              <Typography.BodyMedium styles={styles.name}>{item.name}</Typography.BodyMedium>
+              {canWrite ? (
+                <>
+                  <CategoryAction icon="edit" label={`Editar ${item.name}`} onPress={() => navigation.navigate("CreateCategory", { spaceId, type, categoryId: item.id })} />
+                  <CategoryAction icon={item.archivedAt ? "unarchive" : "archive"} label={`${item.archivedAt ? "Restaurar" : "Archivar"} ${item.name}`} onPress={() => setTarget(item)} />
+                </>
+              ) : null}
+            </View>
+          )}
+        />
+      )}
+      <ConfirmDialog
+        visible={!!target}
+        title={target?.archivedAt ? "Restaurar categoría" : "Archivar categoría"}
+        confirmLabel={target?.archivedAt ? "Restaurar" : "Archivar"}
+        message={target?.archivedAt ? `Podrás volver a elegir «${target.name}» en nuevos registros.` : `«${target?.name ?? ""}» dejará de aparecer en los selectores nuevos. Su historial se conserva.`}
+        loading={save.isPending}
+        onCancel={() => setTarget(undefined)}
+        onConfirm={archive}
+      />
+    </ScreenScaffold>
   );
-};
+}
 
-export default CategoryManagement;
-
-const Badge = ({ label, color }: { label: string; color?: string }) => (
-  <View style={[styles.badge, color ? { borderColor: color } : null]}>
-    <Typography.P4.Regular styles={{ color: color ?? colors.textsAndIcons.dark }}>
-      {label}
-    </Typography.P4.Regular>
-  </View>
-);
+function CategoryAction({ icon, label, onPress }: { icon: "edit" | "archive" | "unarchive"; label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+      <MaterialIcons name={icon} color={color.textSecondary} size={20} importantForAccessibility="no" />
+    </Pressable>
+  );
+}
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-  },
-  row: {
-    backgroundColor: colors.backgrounds.medium,
-    borderRadius: 10,
-    padding: 12,
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  archiveButton: {
-    padding: 8,
-  },
-  badge: {
-    borderWidth: 1,
-    borderColor: colors.borders.dark,
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  newCategoryButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.primary.main,
-    borderRadius: 8,
-    paddingVertical: 14,
-  },
+  screen: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 12, paddingTop: 8 },
+  muted: { color: color.textSecondary },
+  error: { color: color.negative },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 68, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
+  emblem: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.surface },
+  name: { flex: 1, marginHorizontal: 8 },
+  action: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.65 },
 });

@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
   gridLine: { position: "absolute", left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: colors.borderDefault },
   zeroLine: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: colors.textMuted },
   month: { minWidth: 48, flex: 1, borderRadius: 12, alignItems: "center" },
-  selected: { backgroundColor: "rgba(186,244,217,0.07)" },
+  selected: { backgroundColor: colors.surfaceElevated },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: { height: 10, width: 10, borderRadius: 3 },

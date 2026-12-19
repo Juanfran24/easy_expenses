@@ -1,0 +1,12 @@
+{
+  "firebase": {
+    "projectId": "demo-easy-expenses-privacy-http",
+    "apiKey": "fake-key",
+    "authDomain": "localhost"
+  },
+  "emulators": { "authPort": 9099, "functionsPort": 5001 },
+  "googleClientId": "",
+  "appCheckSiteKey": "",
+  "privacyPolicyUrl": "./privacidad.html",
+  "supportEmail": "privacy@example.test"
+}

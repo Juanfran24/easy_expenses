@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { useStore } from "../../../store";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
+import { useHouseholdBillCommand } from "./useHouseholdBillCommand";
 import {
   PayBillOccurrenceInput,
   payBillOccurrence,
@@ -13,15 +14,21 @@ import {
 // cualquier saldo derivado, mismo criterio que useCreateTransaction) — Home,
 // presupuesto y reportes todavía no tienen query propia que invalidar (PR-08/
 // PR-09/PR-10, no construidos).
-export const usePayBillOccurrence = () => {
+export const usePayBillOccurrence = (household = false) => {
   const { user } = useAuth();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
+  const householdCommand = useHouseholdBillCommand();
 
   return useMutation({
-    mutationFn: (input: PayBillOccurrenceInput) => {
+    mutationFn: (input: PayBillOccurrenceInput & {
+      expectedRevision?: number; expectedAmountMinor?: number; expectedDueAt?: string;
+    }) => {
       if (!user?.uid) throw new Error("Usuario no autenticado");
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
+      if (household) return householdCommand(activeSpaceId, {
+        ...input, action: "pay", paidAt: input.paidAt?.toISOString(),
+      });
       return payBillOccurrence(activeSpaceId, user.uid, input);
     },
     onSuccess: () => {

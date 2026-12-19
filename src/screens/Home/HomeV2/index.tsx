@@ -1,18 +1,19 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, RefreshControl, StyleSheet, View } from "react-native";
-import AppTopBar from "@/src/components/AppTopBar";
+import { Alert, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
+import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { AppButton } from "@/src/components/AppButton";
 import { AttentionCard } from "@/src/components/AttentionCard";
 import BillCard from "@/src/components/BillCard";
 import BudgetCard from "@/src/components/BudgetCard";
-import GoalCard from "@/src/components/GoalCard";
+import { GoalSnapshot } from "./GoalSnapshot";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import SpeedFabView from "@/src/components/FABButtom";
 import { FlexBox } from "@/src/components/FlexBox";
-import { MetricCard } from "@/src/components/MetricCard";
+import { FlowOverview } from "./FlowOverview";
 import OfflineBanner from "@/src/components/OfflineBanner";
-import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { StatusBadgeTone } from "@/src/components/StatusBadge";
@@ -32,22 +33,19 @@ import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
-import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useTransactions } from "@/src/features/transactions";
 import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
-import { FinanceTransaction } from "@/src/models/FinanceTransaction";
+import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
+import { BalanceScene, homeArt } from "./BalanceScene";
 import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
-import { color } from "@/src/shared/theme/colors";
-import { radius } from "@/src/shared/theme/radius";
+import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
 import { classifyLoadError, Navigation } from "@/src/utils";
 
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-// U-09.3 no existe todavía: prioridad de S-09.3 (buildInsights.ts) reflejada
-// aquí solo como presentación — el dominio no conoce tono ni CTA.
 const INSIGHT_TONE: Record<Insight["id"], StatusBadgeTone> = {
   obligationsDueSoon: "warning",
   budgetPace: "warning",
@@ -64,13 +62,17 @@ interface RecentTransactionRowProps {
   transaction: FinanceTransaction;
   accountName?: string;
   categoryName?: string;
+  dateLabel: string;
 }
 
 const RecentTransactionRow = ({
   transaction,
   accountName,
   categoryName,
+  dateLabel,
 }: RecentTransactionRowProps) => {
+  const theme = useTheme();
+  const navigation = Navigation();
   const isIncome = transaction.type === "income";
   const isExpense = transaction.type === "expense";
   const title =
@@ -79,36 +81,55 @@ const RecentTransactionRow = ({
     (isIncome ? "Ingreso" : isExpense ? "Gasto" : "Transferencia");
   const subtitle =
     transaction.type === "transfer"
-      ? "Transferencia entre cuentas"
-      : [accountName, categoryName].filter(Boolean).join(" · ");
+      ? accountName || "Transferencia entre cuentas"
+      : [accountName, categoryName === title ? undefined : categoryName].filter(Boolean).join(" · ");
   const amountPrefix = isIncome ? "+" : isExpense ? "-" : "";
-  const amountColor = isIncome
-    ? color.positive
-    : isExpense
-    ? color.negative
-    : color.textPrimary;
+  const amountColor = isIncome && theme.mode === "dark"
+    ? theme.colors.brandText
+    : theme.colors.textPrimary;
   const amountLabel = `${amountPrefix}${formatMoney(transaction.amountMinor, transaction.currency)}`;
 
   return (
-    <View
-      style={styles.transactionRow}
+    <Pressable
+      onPress={() => navigation.navigate("TransactionDetailV2", { transaction: serializeFinanceTransaction(transaction) })}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.transactionRow,
+        {
+          backgroundColor: "transparent",
+          borderColor: theme.colors.borderSubtle,
+          opacity: pressed ? 0.65 : 1,
+        },
+      ]}
       accessible
-      accessibilityLabel={[title, subtitle, amountLabel].filter(Boolean).join(", ")}
+      accessibilityLabel={[title, subtitle, dateLabel, amountLabel].filter(Boolean).join(", ")}
     >
-      <View style={styles.transactionDetails}>
-        <Typography.BodyMedium>{title}</Typography.BodyMedium>
-        {subtitle ? (
-          <Typography.Caption styles={{ color: color.textMuted }}>{subtitle}</Typography.Caption>
-        ) : null}
+      <View style={[styles.transactionIcon, { backgroundColor: theme.colors.surfaceSubtle }]} importantForAccessibility="no-hide-descendants">
+        <MaterialIcons name={isIncome ? "south-west" : isExpense ? "north-east" : "swap-horiz"} size={20} color={isIncome ? theme.colors.brandText : theme.colors.textSecondary} />
       </View>
-      <Typography.BodyMedium styles={{ color: amountColor }}>{amountLabel}</Typography.BodyMedium>
-    </View>
+      <View style={styles.transactionDetails}>
+        <View style={styles.transactionTitle}>
+          <Typography.BodyMedium styles={{ color: theme.colors.textPrimary, flexGrow: 1, flexBasis: 100 }}>
+            {title}
+          </Typography.BodyMedium>
+          <Typography.BodyMedium styles={{ color: amountColor, flexShrink: 1, fontFamily: "Sora_SemiBold", fontVariant: ["tabular-nums"] }}>
+            {amountLabel}
+          </Typography.BodyMedium>
+        </View>
+        <View style={styles.transactionTitle}>
+          {subtitle ? <Typography.Caption styles={{ color: theme.colors.textMuted, flexShrink: 1 }}>{subtitle}</Typography.Caption> : null}
+          <Typography.Caption styles={{ color: theme.colors.textMuted }}>{dateLabel}</Typography.Caption>
+        </View>
+      </View>
+    </Pressable>
   );
 };
 
 const HomeV2 = () => {
+  const theme = useTheme();
   const navigation = Navigation();
   const { activeSpace } = useActiveSpace();
+  const canManageBills = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
   const accountsQuery = useAccounts();
   const transactionsQuery = useTransactions();
   const budgetsQuery = useBudgets();
@@ -144,6 +165,7 @@ const HomeV2 = () => {
   );
 
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
+  const recentDateFormat = useMemo(() => new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", timeZone: timezone }), [timezone]);
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const now = new Date();
   const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
@@ -202,33 +224,9 @@ const HomeV2 = () => {
     ? classifyLoadError(loadError)
     : { offline: false, message: "" };
   const hasBlockingError = !!loadError && !offline && hasNoAccounts;
-  // Anexo §7.1 "Offline sin datos: estado completo; no prometer una cola de
-  // sincronización no implementada" — antes de esta sesión, offline+sin
-  // caché caía en el empty state de "Crea tu primera cuenta", que afirma
-  // algo que no se sabe (podría tener cuentas que no cargaron todavía).
   const offlineWithoutData = offline && hasNoAccounts;
   const hasObligations =
     dashboard.obligations.overdue.length + dashboard.obligations.upcoming.length > 0;
-  // U-09.2 "empty state progresivo": una cuenta recién creada sin ningún
-  // movimiento (en ningún periodo, no solo el actual) no debe mostrar un
-  // "Resumen del mes" con ceros fabricados. Si ya existen obligaciones o
-  // presupuestos configurados, sí hay contenido real que mostrar aunque
-  // todavía no haya transacciones.
-  const showProgressiveEmpty =
-    !hasNoAccounts &&
-    !hasBlockingError &&
-    !isInitialLoading &&
-    !offlineWithoutData &&
-    transactions.length === 0 &&
-    !hasObligations &&
-    dashboard.budgetsAtRisk.length === 0;
-  const showDashboard =
-    !hasNoAccounts &&
-    !hasBlockingError &&
-    !isInitialLoading &&
-    !offlineWithoutData &&
-    !showProgressiveEmpty;
-
   const refetchAll = useCallback(async () => {
     await Promise.all([
       accountsQuery.refetch(),
@@ -259,6 +257,7 @@ const HomeV2 = () => {
 
   const handleBillPress = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
+      if (!canManageBills) return;
       const bill = bills.find((candidate) => candidate.id === occurrence.billId);
       const rawOccurrence = occurrences.find(
         (candidate) => candidate.id === occurrence.id
@@ -270,11 +269,12 @@ const HomeV2 = () => {
         occurrence: serializeBillOccurrence(rawOccurrence),
       });
     },
-    [bills, navigation, occurrences]
+    [bills, canManageBills, navigation, occurrences]
   );
 
   const handleMarkPaid = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
+      if (!canManageBills) return;
       payMutation.mutate(
         { occurrenceId: occurrence.id },
         {
@@ -284,13 +284,13 @@ const HomeV2 = () => {
         }
       );
     },
-    [payMutation]
+    [canManageBills, payMutation]
   );
 
   const handleInsightPress = useCallback(
     (insight: Insight) => {
       if (insight.navigation.type === "obligations") {
-        navigation.navigate("Home", { screen: "Plan" });
+        navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } });
         return;
       }
 
@@ -308,7 +308,7 @@ const HomeV2 = () => {
   const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${formatMoney(
     dashboard.flow.netDeltaMinor,
     currency
-  )} frente al mes anterior`;
+  )} en el balance frente al mes anterior`;
 
   const renderBillCard = (occurrence: BillOccurrenceWithBill) => (
     <BillCard
@@ -321,8 +321,8 @@ const HomeV2 = () => {
           : undefined
       }
       categoryName={categoryNameById[occurrence.categoryId]}
-      onPress={() => handleBillPress(occurrence)}
-      onMarkPaid={() => handleMarkPaid(occurrence)}
+      onPress={canManageBills ? () => handleBillPress(occurrence) : undefined}
+      onMarkPaid={canManageBills ? () => handleMarkPaid(occurrence) : undefined}
       isMutating={
         payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id
       }
@@ -362,100 +362,46 @@ const HomeV2 = () => {
         onAction={() => navigation.navigate("CreateAccount", undefined)}
       />
     );
-  } else if (showProgressiveEmpty) {
-    body = (
-      <EmptyState
-        icon="receipt-long"
-        title="Ya tienes cuenta. ¡Registra tu primer movimiento!"
-        description="Anota un ingreso, gasto o transferencia para ver tu resumen aquí."
-        actionLabel="Registrar primer movimiento"
-        onAction={() => navigation.navigate("CreateTransactionV2", undefined)}
-      />
-    );
   } else {
     body = (
       <>
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Typography.TitleSmall styles={styles.sectionHeaderTitle}>
-              Saldo en cuentas
-            </Typography.TitleSmall>
-            <AppButton
-              variant="text"
-              title="Ver cuentas"
-              onPress={() => navigation.navigate("Accounts", undefined)}
-            />
-          </View>
-          <View
-            accessible
-            accessibilityLabel={`Saldo en cuentas, ${formatMoney(dashboard.spaceBalanceMinor, currency)}`}
-          >
-            <Typography.TitleLarge>
-              {formatMoney(dashboard.spaceBalanceMinor, currency)}
-            </Typography.TitleLarge>
-          </View>
-          <View style={styles.rows}>
-            {dashboard.accountBalances.map((accountBalance) => (
-              <View
-                key={accountBalance.accountId}
-                style={styles.dataRow}
-                accessible
-                accessibilityLabel={`${accountBalance.name}, ${formatMoney(
-                  accountBalance.balanceMinor,
-                  accountBalance.currency
-                )}`}
-              >
-                <Typography.BodyMedium>{accountBalance.name}</Typography.BodyMedium>
-                <Typography.BodyMedium>
-                  {formatMoney(accountBalance.balanceMinor, accountBalance.currency)}
-                </Typography.BodyMedium>
-              </View>
-            ))}
-          </View>
-        </View>
+        <Animated.View entering={FadeInDown.duration(450).reduceMotion(ReduceMotion.System)}>
+          <BalanceScene
+            balance={dashboard.spaceBalanceMinor}
+            currency={currency}
+            accountCount={dashboard.accountBalances.length}
+            readOnly={activeSpace?.role === "viewer"}
+            onAccounts={() => navigation.navigate("Accounts", undefined)}
+            onExpense={() => navigation.navigate("CreateTransactionV2", { type: "expense" })}
+            onIncome={() => navigation.navigate("CreateTransactionV2", { type: "income" })}
+            onTransfer={() => navigation.navigate("CreateTransactionV2", { type: "transfer" })}
+          />
+        </Animated.View>
 
-        <View style={styles.card}>
-          <Typography.TitleSmall>Resumen del mes</Typography.TitleSmall>
-          <View style={styles.metricsGrid}>
-            <MetricCard
-              style={styles.metricCard}
-              label="Ingresos"
-              value={formatMoney(dashboard.flow.current.incomeMinor, currency)}
-              valueColor={color.positive}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Gastos"
-              value={formatMoney(dashboard.flow.current.expenseMinor, currency)}
-              valueColor={color.negative}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Neto"
-              value={formatMoney(dashboard.flow.current.netMinor, currency)}
-              delta={{
-                label: netDeltaLabel,
-                tone: dashboard.flow.netDeltaMinor >= 0 ? "positive" : "negative",
-              }}
-            />
-            <MetricCard
-              style={styles.metricCard}
-              label="Tasa de ahorro"
-              value={
-                dashboard.flow.current.savingsRate !== null
-                  ? `${dashboard.flow.current.savingsRate}%`
-                  : "Sin ingresos"
-              }
-            />
-          </View>
-        </View>
+        <View style={[styles.lowerSurface, { backgroundColor: theme.colors.surfaceBase }]}>
+        <FlowOverview
+          income={dashboard.flow.current.incomeMinor}
+          expense={dashboard.flow.current.expenseMinor}
+          previousIncome={dashboard.flow.previous.incomeMinor}
+          previousExpense={dashboard.flow.previous.expenseMinor}
+          net={dashboard.flow.current.netMinor}
+          savingsRate={dashboard.flow.current.savingsRate}
+          deltaLabel={dashboard.flow.netDeltaMinor !== 0 ? netDeltaLabel : ""}
+          currency={currency}
+          onRegister={activeSpace?.role === "viewer" ? undefined : () => navigation.navigate("CreateTransactionV2", undefined)}
+          periodSelector={<SelectField compact label="Mes del resumen" value={periodKey} options={buildPeriodOptions(timezone, now)} onChange={setPeriodKey} testID="home-period-select" />}
+        />
 
         {hasObligations ? (
           <View style={styles.section}>
-            <Typography.TitleSmall>Obligaciones</Typography.TitleSmall>
+            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+              Obligaciones
+            </Typography.TitleSmall>
             {dashboard.obligations.overdue.length > 0 ? (
               <View style={styles.group}>
-                <Typography.BodyMedium>{`Vencidas (${dashboard.obligations.overdue.length})`}</Typography.BodyMedium>
+                <Typography.BodyMedium styles={{ color: theme.colors.danger }}>
+                  {`Vencidas (${dashboard.obligations.overdue.length})`}
+                </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.overdue.map(renderBillCard)}
                 </View>
@@ -463,7 +409,9 @@ const HomeV2 = () => {
             ) : null}
             {dashboard.obligations.upcoming.length > 0 ? (
               <View style={styles.group}>
-                <Typography.BodyMedium>{`Próximas (${dashboard.obligations.upcoming.length})`}</Typography.BodyMedium>
+                <Typography.BodyMedium styles={{ color: theme.colors.warning }}>
+                  {`Próximas (${dashboard.obligations.upcoming.length})`}
+                </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.upcoming.map(renderBillCard)}
                 </View>
@@ -474,7 +422,9 @@ const HomeV2 = () => {
 
         {dashboard.budgetsAtRisk.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleSmall>Presupuestos en riesgo</Typography.TitleSmall>
+            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+              Presupuestos en Riesgo
+            </Typography.TitleSmall>
             <View style={styles.rows}>
               {dashboard.budgetsAtRisk.map(({ budget, progress }) => (
                 <BudgetCard
@@ -502,56 +452,62 @@ const HomeV2 = () => {
           </View>
         ) : null}
 
+        {/* MOVIMIENTOS RECIENTES */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: "transparent",
+              borderColor: theme.colors.borderSubtle,
+            },
+          ]}
+        >
+          <View style={styles.sectionHeader}>
+            <Typography.TitleSmall accessibilityRole="header" styles={[styles.sectionHeaderTitle, { color: theme.colors.textPrimary }]}>
+              Últimos movimientos
+            </Typography.TitleSmall>
+            <AppButton
+              variant="text"
+              title="Ver todos"
+              onPress={() => navigation.navigate("Home", { screen: "Movimientos" })}
+            />
+          </View>
+          {dashboard.recentTransactions.length === 0 ? (
+            <Typography.BodyMedium styles={{ color: theme.colors.textMuted }}>
+              Aún no hay movimientos en el mes seleccionado.
+            </Typography.BodyMedium>
+          ) : (
+            <View>
+              {dashboard.recentTransactions.map((transaction) => (
+                <RecentTransactionRow
+                  key={transaction.id}
+                  transaction={transaction}
+                  accountName={transaction.type === "transfer" ? `${accountNameById[transaction.sourceAccountId ?? ""] ?? "Cuenta"} → ${accountNameById[transaction.destinationAccountId ?? ""] ?? "Cuenta"}` : accountNameById[transaction.accountId ?? ""]}
+                  categoryName={categoryNameById[transaction.categoryId ?? ""]}
+                  dateLabel={recentDateFormat.format(transaction.occurredAt)}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+
         {dashboard.priorityGoal ? (
           <View style={styles.section}>
-            <Typography.TitleSmall>Meta de ahorro</Typography.TitleSmall>
-            <GoalCard
+            <Typography.TitleSmall accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>Tu meta</Typography.TitleSmall>
+            <GoalSnapshot
               goal={dashboard.priorityGoal.goal}
               progress={dashboard.priorityGoal.progress}
-              onPress={() =>
-                navigation.navigate("GoalContributions", {
-                  goalId: dashboard.priorityGoal!.goal.id,
-                })
-              }
-              onEditPress={() =>
-                navigation.navigate("CreateGoal", {
-                  goal: serializeSavingsGoal(dashboard.priorityGoal!.goal),
-                })
-              }
+              onPress={() => navigation.navigate("GoalContributions", { goalId: dashboard.priorityGoal!.goal.id })}
+              onEdit={activeSpace?.role === "viewer" ? undefined : () => navigation.navigate("CreateGoal", { goal: serializeSavingsGoal(dashboard.priorityGoal!.goal) })}
             />
           </View>
         ) : null}
 
-        <View style={styles.card}>
-          <Typography.TitleSmall>Movimientos recientes</Typography.TitleSmall>
-          {dashboard.recentTransactions.length === 0 ? (
-            <Typography.BodyMedium styles={{ color: color.textMuted }}>
-              Aún no hay movimientos este mes.
-            </Typography.BodyMedium>
-          ) : (
-            <>
-              <View style={styles.rows}>
-                {dashboard.recentTransactions.map((transaction) => (
-                  <RecentTransactionRow
-                    key={transaction.id}
-                    transaction={transaction}
-                    accountName={accountNameById[transaction.accountId ?? ""]}
-                    categoryName={categoryNameById[transaction.categoryId ?? ""]}
-                  />
-                ))}
-              </View>
-              <AppButton
-                variant="text"
-                title="Ver más"
-                onPress={() => navigation.navigate("Home", { screen: "Movimientos" })}
-              />
-            </>
-          )}
-        </View>
-
         {insights.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleSmall>Insights</Typography.TitleSmall>
+            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+              Insights Financieros
+            </Typography.TitleSmall>
             <View style={styles.rows}>
               {insights.map((insight) => (
                 <AttentionCard
@@ -565,40 +521,33 @@ const HomeV2 = () => {
             </View>
           </View>
         ) : null}
+        </View>
       </>
     );
   }
 
   return (
     <>
-      <ScreenScaffold
+      <SpaceScreen
         scroll
+        showsVerticalScrollIndicator={false}
+        style={{ backgroundColor: theme.colors.surfaceBase }}
         contentContainerStyle={styles.content}
+        background={<LinearGradient colors={homeArt.background} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />}
         refreshControl={
           isInitialLoading ? undefined : (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              colors={[color.brand]}
-              progressBackgroundColor={color.surface}
+              colors={[theme.colors.brandPrimary]}
+              progressBackgroundColor={theme.colors.surfaceCard}
             />
           )
         }
       >
-        <AppTopBar title="Inicio" activeSpaceSlot={<SpaceSwitcher />} />
-        {showDashboard ? (
-          <SelectField
-            label="Periodo"
-            value={periodKey}
-            options={buildPeriodOptions(timezone, now)}
-            onChange={setPeriodKey}
-            testID="home-period-select"
-          />
-        ) : null}
         {offline && !offlineWithoutData ? <OfflineBanner /> : null}
         {body}
-      </ScreenScaffold>
-      <SpeedFabView />
+      </SpaceScreen>
     </>
   );
 };
@@ -610,62 +559,47 @@ const styles = StyleSheet.create({
     gap: spacing[16],
   },
   content: {
-    gap: spacing[24],
-    paddingBottom: spacing[48],
+    gap: 0,
+    flexGrow: 1,
+    paddingBottom: 0,
   },
+  lowerSurface: { marginHorizontal: -16, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 100, gap: 28, flexGrow: 1 },
   card: {
     gap: spacing[16],
-    padding: spacing[16],
-    backgroundColor: color.surface,
-    borderRadius: radius.surface,
-    borderCurve: "continuous",
+    paddingTop: spacing[16],
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   section: {
     gap: spacing[16],
   },
   sectionHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing[12],
   },
-  // S-09.4: sin esto, "Ver cuentas" se corta contra el borde de la pantalla
-  // con texto ampliado (font_scale ~1.3) — encontrado en vivo contra el
-  // emulador (anexo §9.3: "escalado de texto sin cortar... cards"). El
-  // título es el texto que puede darse el lujo de envolver a una segunda
-  // línea; el botón de acción no.
   sectionHeaderTitle: {
     flexShrink: 1,
   },
   rows: {
     gap: spacing[12],
   },
-  dataRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing[16],
-  },
   group: {
     gap: spacing[12],
-  },
-  metricsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing[12],
-  },
-  metricCard: {
-    minWidth: "45%",
-    flexGrow: 1,
   },
   transactionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing[16],
+    paddingVertical: spacing[12],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing[12],
   },
+  transactionIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   transactionDetails: {
     flex: 1,
     gap: spacing[4],
   },
+  transactionTitle: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 4 },
 });

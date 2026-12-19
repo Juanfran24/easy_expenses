@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, getDocsFromServer, orderBy, query } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, getDocsFromServer, orderBy, query, setDoc, updateDoc } from "firebase/firestore";
 import { database } from "../../../database";
 import { SpaceCategory } from "../../../models/SpaceCategory";
 import { spaceCategoryFromFirestore } from "../converters/spaceCategory";
@@ -28,3 +28,26 @@ export const listSpaceCategories = async (spaceId: string, source?: "server"): P
   const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
   return snapshot.docs.map(spaceCategoryFromFirestore);
 };
+
+type CategoryDetails = Pick<SpaceCategory, "name" | "icon" | "color">;
+export type NewSpaceCategory = CategoryDetails & Pick<SpaceCategory, "type">;
+export type SpaceCategoryChange =
+  | { kind: "edit"; details: CategoryDetails }
+  | { kind: "archive"; archived: boolean };
+
+export async function createSpaceCategory(spaceId: string, uid: string, input: NewSpaceCategory): Promise<SpaceCategory> {
+  const ref = doc(collection(database, "spaces", spaceId, "categories"));
+  const now = new Date();
+  const data = { ...input, name: input.name.trim(), archivedAt: null, createdBy: uid, createdAt: now, updatedAt: now, schemaVersion: 2 as const };
+  await setDoc(ref, data);
+  return { id: ref.id, ...data };
+}
+
+export async function updateSpaceCategory(spaceId: string, categoryId: string, change: SpaceCategoryChange) {
+  const updatedAt = new Date();
+  const patch = change.kind === "edit"
+    ? { ...change.details, name: change.details.name.trim(), updatedAt }
+    : { archivedAt: change.archived ? updatedAt : null, updatedAt };
+  await updateDoc(doc(database, "spaces", spaceId, "categories", categoryId), patch);
+  return patch;
+}

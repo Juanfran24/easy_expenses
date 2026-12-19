@@ -4,6 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import StatusBadge from "../StatusBadge";
 import { color, getContrastRatio } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { AccountType } from "@/src/models/Account";
@@ -57,7 +58,7 @@ export const AccountCard = ({
   onPress,
   testID,
 }: AccountCardProps) => {
-  const iconBackground = accountColor ?? color.surface;
+  const iconBackground = accountColor ?? darkTheme.colors.brandSubtle;
   const iconTint = resolveIconTint(iconBackground);
 
   return (
@@ -101,8 +102,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing[12],
-    backgroundColor: color.surface,
-    borderRadius: radius.surface,
+    backgroundColor: darkTheme.colors.surfaceCard,
+    borderColor: darkTheme.colors.borderSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.lg,
     padding: spacing[12],
   },
   pressedOpacity: {

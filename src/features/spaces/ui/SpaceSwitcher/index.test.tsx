@@ -102,6 +102,7 @@ describe("SpaceSwitcher", () => {
     expect(texts.some((t) => t.props.children === "Cargando espacio…")).toBe(true);
     const trigger = tree.root.findAllByType(PressableType)[0];
     expect(trigger.props.disabled).toBe(true);
+    expect(trigger.props.accessibilityLabel).toBe("Cargando espacio");
     act(() => tree.unmount());
   });
 
@@ -119,16 +120,22 @@ describe("SpaceSwitcher", () => {
     act(() => tree.unmount());
   });
 
-  it("rol viewer muestra la insignia 'Solo lectura' en el trigger", async () => {
-    mockedListRefs.mockResolvedValue([{ spaceId: "space-personal", role: "viewer" }]);
-    mockedGetSpace.mockResolvedValue(makeSpace());
-    seedStore({ activeSpaceId: "space-personal" });
-
-    const tree = await renderSwitcher();
-
-    const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => t.props.children === "Solo lectura")).toBe(true);
-    act(() => tree.unmount());
+  it.each(["default", "home", "immersive"] as const)("comunica solo lectura en %s únicamente al viewer", async (variant) => {
+    for (const role of ["editor", "viewer"] as const) {
+      mockedListRefs.mockResolvedValue([{ spaceId: "casa", role }]);
+      mockedGetSpace.mockResolvedValue(makeSpace({ id: "casa", name: "Casa", type: "household" }));
+      seedStore({ activeSpaceId: "casa" });
+      const tree = await renderSwitcher({ variant });
+      try {
+        const trigger = tree.root.findAllByType(PressableType)[0];
+        expect(trigger.props.accessibilityLabel).toBe(
+          role === "viewer" ? "Espacio activo: Casa, solo lectura" : "Espacio activo: Casa"
+        );
+        expect(tree.root.findAllByType(Text).some((t) => t.props.children === "Solo lectura")).toBe(role === "viewer");
+      } finally {
+        act(() => tree.unmount());
+      }
+    }
   });
 
   it("abre el bottom sheet al presionar el trigger y lista los espacios con su tipo", async () => {

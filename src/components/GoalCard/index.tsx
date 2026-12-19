@@ -1,10 +1,12 @@
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import colors from "@/src/constants/colors";
 import { formatMoney } from "@/src/domain/money";
 import { GoalProgress } from "@/src/features/goals";
 import { SavingsGoal } from "@/src/models/SavingsGoal";
+import { useTheme } from "@/src/shared/theme/ThemeProvider";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
 import { FlexBox } from "../FlexBox";
 import { FlexBetween } from "../FlexBox/FlexBetween";
 import { IconButton } from "../IconButton";
@@ -17,6 +19,7 @@ interface GoalCardProps {
   progress: GoalProgress;
   onPress?: () => void;
   onEditPress?: () => void;
+  readOnly?: boolean;
 }
 
 const STATUS = {
@@ -26,26 +29,109 @@ const STATUS = {
 };
 const formatTargetDate = (date: Date) => new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" }).format(date);
 
-export const GoalCard = ({ goal, progress, onPress, onEditPress }: GoalCardProps) => {
+export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = false }: GoalCardProps) => {
+  const theme = useTheme();
   const barWidth = `${Math.min(Math.max(progress.progressRatio, 0), 1) * 100}%` as `${number}%`;
-  const content = <>
-    <FlexBetween>
-      <FlexBox style={styles.titleRow}>
-        <View style={styles.icon}>
-          <MaterialIcons name={goal.icon as MaterialIconName} size={24} color={goal.color} />
+  const contributionsLabel = readOnly ? "Ver aportes" : "Ver y añadir aportes";
+
+  const content = (
+    <>
+      <FlexBetween>
+        <FlexBox style={styles.titleRow}>
+          <View style={[styles.icon, { backgroundColor: theme.colors.surfaceSubtle }]}>
+            <MaterialIcons name={goal.icon as MaterialIconName} size={24} color={theme.colors.brandText} />
+          </View>
+          <Typography.TitleSmall numberOfLines={1} ellipsizeMode="tail" styles={{ color: theme.colors.textPrimary }}>
+            {goal.name}
+          </Typography.TitleSmall>
+        </FlexBox>
+        {onEditPress ? (
+          <IconButton name="edit" size={20} onPress={onEditPress} accessibilityLabel={`Editar meta ${goal.name}`} />
+        ) : null}
+      </FlexBetween>
+      {goal.status !== "active" ? (
+        <View style={styles.badge}>
+          <StatusBadge {...STATUS[goal.status]} />
         </View>
-        <Typography.H6.SemiBold numberOfLines={1} ellipsizeMode="tail">{goal.name}</Typography.H6.SemiBold>
-      </FlexBox>
-      {onEditPress ? <IconButton name="edit" size={20} onPress={onEditPress} accessibilityLabel={`Editar meta ${goal.name}`} /> : null}
-    </FlexBetween>
-    {goal.status !== "active" ? <View style={styles.badge}><StatusBadge {...STATUS[goal.status]} /></View> : null}
-    <View style={styles.progressTrack}><View style={[styles.progressFill, { width: barWidth, backgroundColor: goal.color }]} /></View>
-    <Typography.P4.Regular styles={styles.detail}>{`Aportado: ${formatMoney(progress.contributedMinor, goal.currency)} de ${formatMoney(goal.targetAmountMinor, goal.currency)}`}</Typography.P4.Regular>
-    {!progress.isComplete ? <Typography.P4.Regular styles={styles.detail}>{`Faltan: ${formatMoney(progress.remainingMinor, goal.currency)}`}</Typography.P4.Regular> : null}
-    {goal.targetDate ? <Typography.P4.Regular styles={styles.detail}>{`Fecha objetivo: ${formatTargetDate(goal.targetDate)}`}</Typography.P4.Regular> : null}
-  </>;
-  return onPress ? <TouchableOpacity style={styles.card} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Ver aportes de ${goal.name}`}>{content}</TouchableOpacity> : <View style={styles.card}>{content}</View>;
+      ) : null}
+      <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceSubtle }]}>
+        <View style={[styles.progressFill, { width: barWidth, backgroundColor: theme.colors.brandPrimary }]} />
+      </View>
+      <Typography.Caption styles={[styles.detail, { color: theme.colors.textSecondary }]}>
+        {`Aportado: ${formatMoney(progress.contributedMinor, goal.currency)} de ${formatMoney(goal.targetAmountMinor, goal.currency)}`}
+      </Typography.Caption>
+      {!progress.isComplete ? (
+        <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
+          {`Faltan: ${formatMoney(progress.remainingMinor, goal.currency)}`}
+        </Typography.Caption>
+      ) : null}
+      {goal.targetDate ? (
+        <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
+          {`Fecha objetivo: ${formatTargetDate(goal.targetDate)}`}
+        </Typography.Caption>
+      ) : null}
+    </>
+  );
+
+  const cardStyle = [
+    styles.card,
+    {
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+    },
+  ];
+
+  return onPress ? (
+    <View style={cardStyle}>
+      {content}
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${contributionsLabel} de ${goal.name}`} style={({ pressed }) => [styles.contribute, { backgroundColor: theme.colors.brandSubtle, opacity: pressed ? 0.7 : 1 }]}>
+        <Typography.LabelMedium styles={{ color: theme.colors.brandText }}>{`${contributionsLabel} →`}</Typography.LabelMedium>
+      </Pressable>
+    </View>
+  ) : (
+    <View style={cardStyle}>{content}</View>
+  );
 };
+
 export default GoalCard;
 
-const styles = StyleSheet.create({ card: { backgroundColor: colors.backgrounds.medium, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16 }, titleRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }, icon: { backgroundColor: colors.backgrounds.light, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" }, badge: { alignSelf: "flex-start", marginTop: 8 }, progressTrack: { backgroundColor: colors.backgrounds.light, height: 6, borderRadius: 3, marginTop: 12, overflow: "hidden" }, progressFill: { height: 6, borderRadius: 3 }, detail: { color: colors.textsAndIcons.dark, marginTop: 6 } });
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: radius.lg,
+    paddingVertical: spacing[16],
+    paddingHorizontal: spacing[16],
+    borderCurve: "continuous",
+  },
+  contribute: { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", marginTop: 12 },
+  titleRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[12],
+  },
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badge: {
+    alignSelf: "flex-start",
+    marginTop: spacing[8],
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: radius.full,
+    marginTop: spacing[12],
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: 6,
+    borderRadius: radius.full,
+  },
+  detail: {
+    marginTop: spacing[6],
+  },
+});

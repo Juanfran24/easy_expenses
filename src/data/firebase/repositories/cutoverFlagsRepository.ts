@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, getDocFromServer, setDoc } from "firebase/firestore";
 import { database } from "../../../database";
 import { CutoverFlag } from "../../../models/CutoverFlag";
 import { cutoverFlagFromFirestore } from "../converters/cutoverFlag";
@@ -13,6 +13,12 @@ export const getCutoverFlag = async (uid: string): Promise<CutoverFlag | null> =
     return null;
   }
   return cutoverFlagFromFirestore(snapshot);
+};
+
+// El gate de inicio no puede aceptar un v2 cacheado tras un rollback.
+export const getCutoverFlagFromServer = async (uid: string): Promise<CutoverFlag | null> => {
+  const snapshot = await getDocFromServer(doc(database, "cutoverFlags", uid));
+  return snapshot.exists() ? cutoverFlagFromFirestore(snapshot) : null;
 };
 
 // S-INS.3 (ADR-0012 cambió el plan a "sin migración: cada usuario se

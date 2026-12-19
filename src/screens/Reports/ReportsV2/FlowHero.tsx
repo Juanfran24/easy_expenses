@@ -15,7 +15,7 @@ export function FlowHero({ month, currency, flow }: {
   const { current, previous, netDeltaMinor } = flow;
   const { width, fontScale } = useWindowDimensions();
   return (
-    <LinearGradient colors={["#235B50", colors.brandSubtle, colors.surfaceCard]} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={styles.hero}>
+    <LinearGradient colors={[colors.surfaceElevated, colors.surfaceCard]} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={styles.hero}>
       <View style={styles.head} accessibilityLiveRegion="polite">
         <Typography.LabelMedium styles={styles.month}>{month}</Typography.LabelMedium>
         <Typography.TitleMedium accessibilityRole="header">Balance del mes</Typography.TitleMedium>
@@ -45,7 +45,7 @@ export function FlowHero({ month, currency, flow }: {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 28, padding: 20, borderWidth: 1, borderColor: "#355E51", gap: 18 },
+  hero: { borderRadius: 28, padding: 20, borderWidth: 1, borderColor: colors.borderDefault, gap: 18 },
   head: { gap: 5 },
   month: { color: colors.brandText },
   balance: { color: colors.textPrimary, fontSize: 40, lineHeight: 52, fontVariant: ["tabular-nums"] },

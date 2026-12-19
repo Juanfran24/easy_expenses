@@ -1,290 +1,177 @@
-import { AppButton } from "@/src/components/AppButton";
-import { FlexBox } from "@/src/components/FlexBox";
-import AppRadio from "@/src/components/Inputs/AppRadio";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import Typography from "@/src/components/Typography";
-import colors from "@/src/constants/colors";
-import { useCategories, useCreateCategory, useUpdateCategory } from "@/src/features/categories";
-import { Navigation, isDuplicateCategoryName } from "@/src/utils";
+import React, { useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { ScrollView, StyleSheet, TouchableOpacity, View, Alert } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
-import { RootStackParamList } from "@/src/navigation";
+import { AppButton } from "@/src/components/AppButton";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
+import { ErrorState } from "@/src/components/ErrorState";
+import { FilterChip } from "@/src/components/FilterChip";
+import { PlanFormGroup } from "@/src/components/PlanningForm";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
+import Skeleton from "@/src/components/Skeleton";
+import { TextField } from "@/src/components/TextField";
+import Typography from "@/src/components/Typography";
+import { useSaveSpaceCategory } from "@/src/features/categories/hooks/useSaveSpaceCategory";
+import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { useActiveSpace } from "@/src/features/spaces";
+import type { SpaceCategory, SpaceCategoryType } from "@/src/models/SpaceCategory";
+import type { RootStackParamList } from "@/src/navigation";
+import { appearanceSwatches } from "@/src/shared/theme/appearanceSwatches";
+import { color } from "@/src/shared/theme/colors";
+import { spacing } from "@/src/shared/theme/spacing";
+import { useStore } from "@/src/store";
+import { Navigation } from "@/src/utils";
 
-type CreateCategoryRouteProp = RouteProp<RootStackParamList, "CreateCategory">;
+const ICONS = {
+  category: "General", home: "Hogar", work: "Trabajo", restaurant: "Comida", school: "Educación",
+  "trending-up": "Crecimiento", "card-giftcard": "Regalos", "attach-money": "Dinero",
+  "directions-car": "Transporte", "electric-bolt": "Servicios", movie: "Ocio", "medical-services": "Salud",
+  "shopping-cart": "Supermercado", "local-cafe": "Café", "local-gas-station": "Combustible",
+  pets: "Mascotas", "fitness-center": "Deporte", flight: "Viajes",
+  "phone-android": "Telefonía", checkroom: "Ropa", construction: "Mantenimiento",
+  savings: "Ahorro", payments: "Cobros", computer: "Tecnología",
+} as const satisfies Partial<Record<React.ComponentProps<typeof MaterialIcons>["name"], string>>;
+const TYPES = { expense: "Gasto", income: "Ingreso" } as const;
+type Params = RootStackParamList["CreateCategory"];
 
-type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
-
-const AVAILABLE_ICONS: MaterialIconName[] = [
-  "home",
-  "work",
-  "restaurant",
-  "school",
-  "trending-up",
-  "card-giftcard",
-  "attach-money",
-  "directions-car",
-  "electric-bolt",
-  "movie",
-  "medical-services",
-  "category"
-];
-
-const CreateCategory = () => {
+export default function CreateCategory() {
+  const { params } = useRoute<RouteProp<RootStackParamList, "CreateCategory">>();
   const navigation = Navigation();
-  const route = useRoute<CreateCategoryRouteProp>();
-  const editingCategory = route.params?.category;
-  const isEditing = !!editingCategory;
-  const { data: categoriesInStore = [] } = useCategories();
-  const createCategoryMutation = useCreateCategory();
-  const updateCategoryMutation = useUpdateCategory();
+  const query = useSpaceCategories();
+  const { activeSpace, isLoading } = useActiveSpace();
+  const existing = query.data?.find((item) => item.id === params.categoryId);
+  const canWrite = activeSpace?.space.id === params.spaceId && activeSpace.role !== "viewer";
+  const title = params.categoryId ? "Editar categoría" : "Crear categoría";
 
-  const [valueCategory, setValueCategory] = useState<"Ingreso" | "Gasto">(
-    editingCategory?.type ?? "Ingreso"
+  if (canWrite && query.data && (!params.categoryId || existing)) {
+    return <CategoryForm key={`${params.spaceId}:${params.categoryId ?? "new"}`} params={params} existing={existing} categories={query.data} />;
+  }
+
+  return (
+    <ScreenScaffold horizontalPadding={spacing[16]} contentContainerStyle={styles.content} header={<ScreenBackHeader title={title} onBack={navigation.goBack} />}>
+      {isLoading || (canWrite && query.isPending) ? <Skeleton width="100%" height={112} /> : (
+        <ErrorState
+          message={!canWrite ? "No puedes gestionar categorías en este espacio." : query.isError ? "No se pudieron cargar las categorías." : "No encontramos esta categoría."}
+          onRetry={canWrite && query.isError ? () => { void query.refetch(); } : navigation.goBack}
+          retryLabel={canWrite && query.isError ? "Reintentar" : "Volver"}
+        />
+      )}
+    </ScreenScaffold>
   );
-  const [categoryName, setCategoryName] = useState(editingCategory?.name ?? "");
-  const [selectedIcon, setSelectedIcon] = useState(editingCategory?.icon ?? "");
-  const [selectedColor, setSelectedColor] = useState(
-    editingCategory?.color ?? "#FAFAFA"
-  );
-  const categories = ["Ingreso", "Gasto"];
+}
 
-  const handleCreateCategory = async () => {
-    if (!categoryName.trim()) {
-      Alert.alert("Error", "El nombre de la categoría es obligatorio");
-      return;
+function CategoryForm({ params, existing, categories }: { params: Params; existing?: SpaceCategory; categories: SpaceCategory[] }) {
+  const navigation = Navigation();
+  const notifySuccess = useSuccessNotice();
+  const save = useSaveSpaceCategory();
+  const busy = useRef(false);
+  const [type, setType] = useState<SpaceCategoryType>(existing?.type ?? params.type);
+  const [name, setName] = useState(existing?.name ?? "");
+  const [icon, setIcon] = useState(existing?.icon ?? "category");
+  const [tint, setTint] = useState(existing?.color ?? appearanceSwatches[0][1]);
+  const [nameError, setNameError] = useState<string>();
+  const [saveError, setSaveError] = useState<string>();
+  const title = existing ? "Editar categoría" : "Crear categoría";
+  const discard = useDiscardChanges(navigation, [type, name, icon, tint]);
+
+  async function submit() {
+    if (busy.current) return;
+    const trimmed = name.trim();
+    if (!trimmed) return setNameError("Escribe un nombre para la categoría.");
+    if (categories.some((item) => item.id !== existing?.id && item.type === type && item.name.trim().toLocaleLowerCase("es") === trimmed.toLocaleLowerCase("es"))) {
+      return setNameError(`Ya existe una categoría de ${TYPES[type].toLowerCase()} con ese nombre.`);
     }
-
-    if (!selectedIcon) {
-      Alert.alert("Error", "Debes seleccionar un ícono");
-      return;
-    }
-
-    if (
-      isDuplicateCategoryName(
-        categoriesInStore,
-        categoryName,
-        valueCategory,
-        editingCategory?.id
-      )
-    ) {
-      Alert.alert(
-        "Categoría duplicada",
-        `Ya existe una categoría de ${valueCategory.toLowerCase()} con ese nombre`
-      );
-      return;
-    }
-
+    busy.current = true;
+    setSaveError(undefined);
+    const details = { name: trimmed, icon, color: tint };
     try {
-      if (isEditing && editingCategory) {
-        await updateCategoryMutation.mutateAsync({
-          categoryId: editingCategory.id,
-          patch: {
-            name: categoryName,
-            icon: selectedIcon,
-            color: selectedColor,
-          },
+      await save.mutateAsync(existing
+        ? { spaceId: params.spaceId, kind: "update", categoryId: existing.id, change: { kind: "edit", details } }
+        : { spaceId: params.spaceId, kind: "create", input: { ...details, type } });
+      discard.markSaved();
+      if (useStore.getState().activeSpaceId === params.spaceId && navigation.isFocused()) {
+        notifySuccess(existing ? "Categoría actualizada" : "Categoría creada");
+        discard.leaveAfterSave(() => {
+          if (useStore.getState().activeSpaceId === params.spaceId && navigation.isFocused()) navigation.goBack();
         });
-        Alert.alert("Éxito", `Categoría ${categoryName} actualizada correctamente`);
-      } else {
-        await createCategoryMutation.mutateAsync({
-          name: categoryName,
-          type: valueCategory,
-          icon: selectedIcon,
-          color: selectedColor,
-        });
-
-        Alert.alert("Éxito", `Categoría ${categoryName} creada correctamente`);
       }
-
-      navigation.goBack();
-    } catch (error) {
-      console.error("Error al guardar la categoría:", error);
-      Alert.alert("Error", "No se pudo guardar la categoría");
+    } catch {
+      setSaveError("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      busy.current = false;
     }
-  };
+  }
 
   return (
-    <ScrollView style={styles.viewContainer}>
-      <View style={styles.backButtonAndTitle}>
-        <TouchableOpacity
-          onPressIn={() => navigation.goBack()}
-          style={{
-            marginLeft: 3,
-            padding: 10,
-          }}
-        >
-          <MaterialIcons
-            name="arrow-back-ios"
-            size={18}
-            color={colors.textsAndIcons.main}
-          />
-        </TouchableOpacity>
-        <Typography.H5.SemiBold>
-          {isEditing ? "Editar categoría" : "Crear categoría"}
-        </Typography.H5.SemiBold>
-      </View>
-      {isEditing ? (
-        <View style={{ marginTop: 8 }}>
-          <Typography.H6.Regular
-            styles={{ color: colors.textsAndIcons.inputsLabel, marginBottom: 6 }}
-          >
-            Tipo
-          </Typography.H6.Regular>
-          <Typography.H6.Regular>{valueCategory}</Typography.H6.Regular>
+    <ScreenScaffold
+      scroll
+      horizontalPadding={spacing[16]}
+      contentContainerStyle={styles.content}
+      header={<ScreenBackHeader title={title} onBack={navigation.goBack} />}
+      footer={
+        <View style={styles.footer}>
+          {saveError ? <Typography.Caption accessibilityLiveRegion="polite" styles={styles.error}>{saveError}</Typography.Caption> : null}
+          <AppButton title={existing ? "Guardar cambios" : "Crear categoría"} loading={save.isPending} onPress={submit} />
         </View>
-      ) : (
-        <AppRadio
-          label="Seleccionar tipo"
-          value={valueCategory}
-          onValueChange={(value) => setValueCategory(value as "Ingreso" | "Gasto")}
-          items={categories.map((category) => ({
-            label: category,
-            value: category,
-          }))}
-        />
-      )}
-      <View style={{ marginTop: 24, marginBottom: 36 }}>
-        <AppTextInput
-          label="Nombre categoría"
-          placeholder="Ingresar nombre"
-          value={categoryName}
-          onChangeText={setCategoryName}
-          maxLength={20}
-        />
-      </View>
-      <Typography.H5.SemiBold>Seleccionar ícono</Typography.H5.SemiBold>
-      <FlexBox style={styles.containerCardIcon}>
-        {AVAILABLE_ICONS.map((icon, index) => (
-          <TouchableOpacity 
-            key={index}
-            onPress={() => setSelectedIcon(icon !== "add" ? icon : "")}
-            style={selectedIcon === icon ? styles.selectedContainer : null}
-          >
-            <CardIcon 
-              icon={icon}
-            />
-          </TouchableOpacity>
-        ))}
-      </FlexBox>
-      <Typography.H5.SemiBold>Seleccionar color</Typography.H5.SemiBold>
-      <FlexBox style={styles.containerCircleColor}>
-        {[
-          "#FAFAFA",
-          "#37CAA0",
-          "#7667F9",
-          "#FD5EED",
-          "#FDA23B",
-          "#FD523B",
-          "#3BC3FD",
-          "#74DB6B",
-        ].map((color, index) => (
-          <TouchableOpacity 
-            key={index} 
-            onPress={() => setSelectedColor(color)}
-            style={selectedColor === color ? styles.selectedColorContainer : null}
-          >
-            <CircleColor 
-              color={color} 
-              icon={index === 0 ? "add" : null}
-            />
-          </TouchableOpacity>
-        ))}
-      </FlexBox>
-      <View style={{ marginBottom: 30 }}>
-        <AppButton
-          title={isEditing ? "Guardar cambios" : "Crear categoría"}
-          variant="primary"
-          onPress={handleCreateCategory}
-        />
-      </View>
-    </ScrollView>
-  );
-};
-
-export default CreateCategory;
-
-const CardIcon = ({ icon }: { icon: MaterialIconName }) => {
-  return (
-    <View style={styles.cardIcon}>
-      {icon && (
-        <MaterialIcons name={icon} size={24} color={colors.primary.main} />
-      )}
-    </View>
-  );
-};
-
-const CircleColor = ({
-  color,
-  icon,
-}: {
-  color: string;
-  icon: MaterialIconName | null;
-}) => {
-  return (
-    <View
-      style={{
-        backgroundColor: color,
-        ...styles.circleColor,
-      }}
+      }
     >
-      {icon && <MaterialIcons name={icon} size={20} color="black" />}
-    </View>
+      {discard.dialog}
+      <View style={styles.preview}>
+        <View style={styles.emblem}>
+          <MaterialIcons name={icon as React.ComponentProps<typeof MaterialIcons>["name"]} color={tint} size={28} importantForAccessibility="no" />
+        </View>
+        <View style={styles.previewCopy}>
+          <Typography.Caption styles={styles.muted}>{TYPES[type]} · Vista previa</Typography.Caption>
+          <Typography.TitleSmall>{name.trim() || "Tu categoría"}</Typography.TitleSmall>
+        </View>
+      </View>
+      <PlanFormGroup title="Información">
+        {!existing && !params.lockType ? (
+          <View style={styles.options}>
+            {(Object.keys(TYPES) as SpaceCategoryType[]).map((item) => (
+              <FilterChip key={item} appearance="subtle" label={TYPES[item]} selected={item === type} onPress={() => { setType(item); setNameError(undefined); }} />
+            ))}
+          </View>
+        ) : null}
+        <TextField label="Nombre" placeholder={type === "expense" ? "Ej. Supermercado" : "Ej. Salario"} value={name} onChangeText={(value) => { setName(value); setNameError(undefined); }} maxLength={40} errorText={nameError} />
+      </PlanFormGroup>
+      <PlanFormGroup title="Ícono y color">
+        <Typography.LabelMedium>Ícono</Typography.LabelMedium>
+        <View style={styles.options}>
+          {(Object.keys(ICONS) as (keyof typeof ICONS)[]).map((item) => (
+            <Pressable key={item} accessibilityRole="radio" accessibilityLabel={ICONS[item]} accessibilityState={{ checked: icon === item }} onPress={() => setIcon(item)} style={({ pressed }) => [styles.option, icon === item && styles.selected, pressed && styles.pressed]}>
+              <MaterialIcons name={item} color={icon === item ? color.brand : color.textSecondary} size={22} importantForAccessibility="no" />
+            </Pressable>
+          ))}
+        </View>
+        <Typography.LabelMedium>Color</Typography.LabelMedium>
+        <View style={styles.options}>
+          {appearanceSwatches.map(([label, value]) => (
+            <Pressable key={value} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: tint === value }} onPress={() => setTint(value)} style={({ pressed }) => [styles.option, tint === value && styles.selected, pressed && styles.pressed]}>
+              <View style={[styles.swatch, { backgroundColor: value }]}>
+                {tint === value ? <MaterialIcons name="check" size={16} color={color.onBrand} importantForAccessibility="no" /> : null}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </PlanFormGroup>
+    </ScreenScaffold>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  viewContainer: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-    paddingHorizontal: 24,
-  },
-  backButtonAndTitle: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 24,
-    marginBottom: 36,
-  },
-  containerCardIcon: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    marginTop: 24,
-    marginBottom: 36,
-  },
-  cardIcon: {
-    backgroundColor: colors.backgrounds.medium,
-    borderRadius: 10,
-    padding: 16,
-    width: 56,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  containerCircleColor: {
-    flexDirection: "row",
-    marginTop: 24,
-    gap: 15,
-    marginBottom: 36,
-  },
-  circleColor: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selectedContainer: {
-    borderWidth: 2,
-    borderColor: colors.primary.main,
-    borderRadius: 12,
-  },
-  selectedColorContainer: {
-    borderWidth: 2,
-    borderColor: colors.primary.main,
-    borderRadius: 14,
-    padding: 2,
-  },
+  content: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 20, paddingVertical: 16 },
+  footer: { width: "100%", maxWidth: 572, alignSelf: "center", gap: 8 },
+  preview: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 20, backgroundColor: color.brandStrong },
+  emblem: { width: 56, height: 56, borderRadius: 16, backgroundColor: color.canvas, alignItems: "center", justifyContent: "center" },
+  previewCopy: { flex: 1, gap: 4 },
+  muted: { color: color.textSecondary },
+  error: { color: color.negative },
+  options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  option: { width: 48, height: 48, borderWidth: 1, borderColor: color.border, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  selected: { borderColor: color.brand, backgroundColor: color.brandStrong },
+  swatch: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.65 },
 });

@@ -11,6 +11,8 @@ export const queryKeys = {
   // resuelto a los documentos `spaces/{spaceId}` completos). Ancla a uid,
   // no a spaceId, porque lista TODOS los espacios del usuario.
   spaces: (uid: string) => ["spaces", uid] as const,
+  householdMembers: (spaceId: string, uid: string) => ["space", spaceId, "members", uid] as const,
+  householdInvites: (spaceId: string, uid: string) => ["space", spaceId, "invites", uid] as const,
   // S-04.4: primera colección que ya vive bajo `spaces/{spaceId}/...`
   // (ADR-0006) — la key se ancla directo a spaceId, sin uid, siguiendo la
   // convención `["space", spaceId, "accounts"]` del plan §11.
@@ -28,6 +30,8 @@ export const queryKeys = {
   // futura (S-05.6) pedirá el historial paginado con su propia key.
   transactions: (spaceId: string, limitCount?: number) =>
     ["space", spaceId, "transactions", limitCount ?? "all"] as const,
+  transactionDetail: (spaceId: string, uid: string, transactionId: string) =>
+    ["space", spaceId, "transactions", "detail", uid, transactionId] as const,
   // S-05.6: lista paginada real, key propia (no reutiliza `transactions`
   // arriba: ese `limitCount` es una cota simple sin filtros, esto es una
   // consulta filtrada+paginada, forma distinta de cachear). El preset de

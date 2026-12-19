@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sora_300Light,
   Sora_400Regular,
@@ -8,16 +8,34 @@ import {
   useFonts,
 } from "@expo-google-fonts/sora";
 import * as SplashScreen from "expo-splash-screen";
-import { StatusBar } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
-import colors from "../constants/colors";
+import { StatusBar, View } from "react-native";
+import { DarkTheme, NavigationContainer } from "@react-navigation/native";
 import { AppProvider } from "../context";
 import RootLayout from "../layout";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth } from "../context/AuthContext/useAuth";
 import { QueryProvider } from "../data/react-query/QueryProvider";
+import { ThemeProvider } from "../shared/theme/ThemeProvider";
+import { darkTheme } from "../shared/theme/semantic";
 import { configureNotificationHandler } from "../features/notifications/notificationSetup";
+import { LaunchSplash } from "../components/LaunchSplash";
+import { SuccessNoticeHost, SuccessNoticeProvider } from "../components/SuccessNotice";
+
+// Run before React mounts so a fast native launch cannot auto-hide between frames.
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+const navigationTheme = {
+  ...DarkTheme,
+  colors: {
+    primary: darkTheme.colors.brandPrimary,
+    background: darkTheme.colors.surfaceBase,
+    card: darkTheme.colors.surfaceCard,
+    text: darkTheme.colors.textPrimary,
+    border: darkTheme.colors.borderSubtle,
+    notification: darkTheme.colors.danger,
+  },
+};
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -29,45 +47,25 @@ export default function App() {
   });
 
   useEffect(() => {
-    SplashScreen.preventAutoHideAsync();
-  }, []);
-
-  useEffect(() => {
     configureNotificationHandler();
   }, []);
 
-  // Mientras las fuentes no estén listas ni hayan fallado, mantener splash.
-  // La verificación de sesión (isLoadingSignIn) ya no se consulta aquí (ver
-  // AppGate, que monta después y sí espera la sesión real antes de ocultar
-  // el splash).
   if (!loaded && !error) {
     return null;
   }
 
   return (
     <GestureHandlerRootView
-      style={{ flex: 1, backgroundColor: colors.backgrounds.base }}
+      style={{ flex: 1, backgroundColor: darkTheme.colors.surfaceBase }}
     >
       <SafeAreaProvider>
-        {/* edges sin "top" (S-01.4): todo screen con sesión pasa por un header
-            nativo de native-stack, que ya reserva su propio inset superior y
-            no se puede desactivar bajo edge-to-edge obligatorio (SDK 35+ hace
-            que `headerTopInsetEnabled`/`topInsetEnabled` no tengan efecto,
-            ver react-native-screens). Reservarlo también aquí lo duplicaba.
-            AuthStack (sin header, `headerShown:false`) reserva su propio "top"
-            en `src/navigation/auth/index.tsx`. */}
         <SafeAreaView style={{ flex: 1 }} edges={["bottom", "left", "right"]}>
-          {/* AppProvider (AuthProvider) debe montar sin depender de un
-              useAuth() externo (bug de S-02.1): antes, App() llamaba
-              useAuth() por encima de este provider y solo veía el valor
-              por defecto del contexto (isLoading: false, nunca la sesión
-              real), así que el splash se ocultaba en cuanto cargaban las
-              fuentes sin esperar la verificación de sesión. AppGate mueve
-              ese consumo debajo del provider, donde sí lee el estado real. */}
           <QueryProvider>
-            <AppProvider>
-              <AppGate />
-            </AppProvider>
+            <ThemeProvider>
+              <AppProvider>
+                <AppGate />
+              </AppProvider>
+            </ThemeProvider>
           </QueryProvider>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -77,34 +75,27 @@ export default function App() {
 
 export function AppGate() {
   const { isLoading: isLoadingSignIn } = useAuth();
-
-  useEffect(() => {
-    if (!isLoadingSignIn) {
-      SplashScreen.hideAsync();
-    }
-  }, [isLoadingSignIn]);
-
-  // Mientras se verifica la sesión real, no montar navegación todavía.
-  if (isLoadingSignIn) {
-    return null;
-  }
+  const [showIntro, setShowIntro] = useState(true);
+  const nativeHidden = useRef(false);
+  const finishIntro = useCallback(() => setShowIntro(false), []);
+  const revealIntro = useCallback(() => {
+    if (nativeHidden.current) return;
+    nativeHidden.current = true;
+    void SplashScreen.hideAsync().catch(() => undefined);
+  }, []);
 
   return (
-    <>
-      {/* Edge-to-edge es obligatorio desde Android 15 / RN 0.81 (S-01.3):
-          `backgroundColor` de StatusBar queda sin efecto (la barra es
-          transparente por diseño) — solo controla el color de íconos.
-          El color de fondo real lo aporta el contenedor raíz de App(). */}
-      <StatusBar barStyle="light-content" />
-      {/* expo-router proveía este NavigationContainer de forma implícita
-          (aunque no participaba en el enrutamiento — ver ADR-0001). Al
-          retirarlo en S-01.5, hace falta declararlo explícitamente: sin
-          él, `@react-navigation/bottom-tabs` y
-          `@react-navigation/native-stack` no pueden registrar sus
-          navegadores ("Couldn't register the navigator"). */}
-      <NavigationContainer>
-        <RootLayout />
-      </NavigationContainer>
-    </>
+    <View style={{ flex: 1, backgroundColor: darkTheme.colors.surfaceBase }}>
+      <StatusBar barStyle="light-content" backgroundColor={darkTheme.colors.surfaceBase} />
+      {!isLoadingSignIn ? (
+        <SuccessNoticeProvider>
+          <NavigationContainer theme={navigationTheme}>
+            <RootLayout introVisible={showIntro} />
+          </NavigationContainer>
+          <SuccessNoticeHost />
+        </SuccessNoticeProvider>
+      ) : null}
+      {showIntro ? <LaunchSplash ready={!isLoadingSignIn} onLayout={revealIntro} onFinished={finishIntro} /> : null}
+    </View>
   );
 }

@@ -56,3 +56,10 @@ android
 .agents/
 .claude/skills/
 .claude/settings.local.json
+# Valores de parámetros que guarda el emulador de Functions
+.env*.local
+
+# Configuración pública por entorno de la página de eliminación
+web/account-deletion/config.json
+# Parámetros de Functions por proyecto (ver docs/qa/2026-12-19-certificacion-oauth-staging.md)
+functions/.env.*

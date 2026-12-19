@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Solicita la eliminación de tu cuenta de Easy Expenses o consulta una solicitud.">
+  <title>Eliminar cuenta de Easy Expenses</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./index.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Easy Expenses · Datos y privacidad</p>
+      <h1>Eliminar cuenta de Easy Expenses</h1>
+      <p>Solicita el borrado de tu cuenta y tus datos, o consulta una solicitud con tu comprobante.</p>
+    </header>
+
+    <p id="message" class="message" role="alert"></p>
+    <section id="login" hidden aria-labelledby="login-title">
+      <h2 id="login-title">Iniciar solicitud</h2>
+      <form id="login-form">
+        <label>Correo electrónico<input name="email" type="email" autocomplete="username" required></label>
+        <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Iniciar sesión</button>
+      </form>
+      <div id="google-login" hidden></div>
+    </section>
+
+    <section id="preview" hidden aria-labelledby="preview-title">
+      <h2 id="preview-title" tabindex="-1">Revisa qué pasará con tus datos</h2>
+      <div id="deletion-effects"></div>
+      <form id="confirm-effects">
+        <label class="choice"><input type="checkbox" required>Confirmo las acciones descritas.</label>
+        <button type="submit">Continuar a la confirmación</button>
+      </form>
+    </section>
+
+    <section id="reauth" hidden aria-labelledby="reauth-title">
+      <h2 id="reauth-title" tabindex="-1">Confirma tu identidad</h2>
+      <p>Vuelve a autenticarte para enviar la solicitud. Al aceptarla cerraremos tu sesión.</p>
+      <label>Comprobante de la solicitud<input id="proposed-receipt" type="text" readonly></label>
+      <p>Guárdalo antes de confirmar. Podrás consultar la solicitud cuando la cuenta ya no exista.</p>
+      <form id="password-reauth">
+        <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="danger">Solicitar eliminación</button>
+      </form>
+      <div id="google-reauth" hidden></div>
+      <button id="review-again" type="button" class="secondary">Volver al resumen</button>
+    </section>
+
+    <div id="session-actions" hidden>
+      <button id="refresh-preview" type="button" class="secondary" hidden>Volver a consultar mis datos</button>
+      <button id="sign-out" type="button" class="secondary">Cerrar sesión</button>
+    </div>
+
+    <section id="tracking" aria-labelledby="tracking-title">
+      <h2 id="tracking-title">Consultar una solicitud</h2>
+      <form id="status-form">
+        <label id="saved-receipts-label" hidden>Comprobantes guardados
+          <select id="saved-receipts"></select>
+        </label>
+        <label>Comprobante<input name="receipt" type="text" autocomplete="off" spellcheck="false"
+          placeholder="Pega tu comprobante" required></label>
+        <button type="submit" class="secondary" disabled>Consultar estado</button>
+      </form>
+      <p id="status" role="status"></p>
+      <p id="save-receipt" hidden>Guarda el comprobante para volver a consultar esta solicitud.</p>
+    </section>
+
+    <footer>
+      <a id="privacy" hidden>Política de privacidad</a>
+      <a id="support" hidden>Contactar a soporte de privacidad</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import Landing from "../../screens/Authentication/Landing";
 import Register from "../../screens/Authentication/Register";
 import Login from "../../screens/Authentication/Login";
@@ -9,7 +9,7 @@ export type AuthStackParamList = {
   Landing: undefined;
   Register: undefined;
   Login: undefined;
-  ResetPassword: undefined;
+  ResetPassword: { email?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -20,11 +20,8 @@ interface AuthStackProps {
 
 function AuthStack({ initialRouteName = "Landing" }: AuthStackProps) {
   return (
-    // Sin header nativo (headerShown: false en las 4 pantallas) que reserve el
-    // inset superior por su cuenta, a diferencia de RootStack (S-01.4) — este
-    // stack sí necesita reservarlo aquí.
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
-      <Stack.Navigator initialRouteName={initialRouteName}>
+    // Each auth screen now owns its safe area and keyboard avoidance via ScreenScaffold.
+      <Stack.Navigator initialRouteName={initialRouteName} screenOptions={{ contentStyle: { backgroundColor: darkTheme.colors.surfaceBase } }}>
         <Stack.Screen
           name="Landing"
           component={Landing}
@@ -46,7 +43,6 @@ function AuthStack({ initialRouteName = "Landing" }: AuthStackProps) {
           options={{ headerShown: false }}
         />
       </Stack.Navigator>
-    </SafeAreaView>
   );
 }
 

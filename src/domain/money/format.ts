@@ -76,3 +76,50 @@ export const parseMoneyInput = (
 
   return parseInt(wholePart + fractionPart, 10);
 };
+
+// Presentación del borrador MIENTRAS se escribe: agrupa la parte entera y
+// antepone el símbolo de la moneda, pero no completa decimales ni interpreta
+// cada dígito como unidad mínima. `formatMoney` no sirve aquí porque, al
+// reformatear en cada tecla, "1" en USD se convertiría en "1,00" y el cursor
+// quedaría detrás de los ceros, impidiendo escribir centavos. Conserva el
+// separador decimal y los decimales ya escritos (hasta el exponente); el
+// valor canónico sigue saliendo de `parseMoneyInput`, nunca de este string.
+export const formatMoneyInput = (
+  rawInput: string,
+  currency: CurrencyCode,
+  locale: string = DEFAULT_LOCALE
+): string => {
+  const exponent = getCurrencyExponent(currency);
+  const { group, decimal } = getSeparators(locale, currency);
+
+  let normalized = "";
+  for (const char of rawInput) {
+    if (char >= "0" && char <= "9") {
+      normalized += char;
+    } else if (char === decimal && char !== group) {
+      normalized += ".";
+    }
+  }
+  if (!normalized) return "";
+
+  const [wholeRaw, ...decimalParts] = normalized.split(".");
+  const whole = Number(wholeRaw || "0");
+  const fraction = decimalParts.join("").slice(0, exponent);
+
+  const parts = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).formatToParts(whole);
+
+  let lastNumeric = -1;
+  parts.forEach((part, index) => {
+    if (part.type === "integer" || part.type === "group") lastNumeric = index;
+  });
+  const head = parts.slice(0, lastNumeric + 1).map((part) => part.value).join("");
+  const tail = parts.slice(lastNumeric + 1).map((part) => part.value).join("");
+  const decimalDraft = exponent > 0 && decimalParts.length > 0 ? decimal + fraction : "";
+
+  return `${head}${decimalDraft}${tail}`;
+};

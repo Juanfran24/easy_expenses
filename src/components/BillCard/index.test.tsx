@@ -10,6 +10,7 @@ import { Text, TouchableOpacity } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "../AppButton";
 import { BillOccurrenceWithBill } from "@/src/features/bills";
+import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import BillCard from "./index";
 
 const TZ = "America/Bogota";
@@ -32,12 +33,13 @@ const baseOccurrence: BillOccurrenceWithBill = {
 
 const allTexts = (tree: ReturnType<typeof renderer.create>) =>
   tree.root.findAllByType(Text).map((t) => t.props.children);
+const createCard = (card: React.ReactElement) => renderer.create(<ThemeProvider>{card}</ThemeProvider>);
 
 describe("BillCard", () => {
   it("muestra el nombre, el monto en negativo, la cuenta y la categoría", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard
           occurrence={baseOccurrence}
           timezone={TZ}
@@ -57,7 +59,7 @@ describe("BillCard", () => {
   it('sin cuenta predeterminada muestra "Sin cuenta predeterminada"', () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard
           occurrence={{ ...baseOccurrence, defaultAccountId: null }}
           timezone={TZ}
@@ -81,7 +83,7 @@ describe("BillCard", () => {
     (effectiveStatus, label) => {
       let tree!: ReturnType<typeof renderer.create>;
       act(() => {
-        tree = renderer.create(
+        tree = createCard(
           <BillCard
             occurrence={{ ...baseOccurrence, effectiveStatus, status: effectiveStatus === "paid" || effectiveStatus === "skipped" ? effectiveStatus : "scheduled" }}
             timezone={TZ}
@@ -103,12 +105,13 @@ describe("BillCard", () => {
     };
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<BillCard occurrence={paidOccurrence} timezone={TZ} />);
+      tree = createCard(<BillCard occurrence={paidOccurrence} timezone={TZ} />);
     });
 
     const texts = allTexts(tree).flat().join(" ");
     expect(texts).toContain("Pagado el");
     expect(texts).not.toContain("Vence:");
+    expect(texts).not.toContain("Vencimiento original:");
     act(() => tree.unmount());
   });
 
@@ -116,7 +119,7 @@ describe("BillCard", () => {
     const longName = "Suscripción anual de streaming con nombre muy largo de verdad";
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard occurrence={{ ...baseOccurrence, billName: longName }} timezone={TZ} />
       );
     });
@@ -128,7 +131,7 @@ describe("BillCard", () => {
   it("sin onPress no es interactiva (revisión de solo lectura)", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
+      tree = createCard(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
     });
 
     expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
@@ -139,7 +142,7 @@ describe("BillCard", () => {
     const onPress = jest.fn();
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard occurrence={baseOccurrence} timezone={TZ} onPress={onPress} />
       );
     });
@@ -155,7 +158,7 @@ describe("BillCard", () => {
     const onMarkPaid = jest.fn();
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard occurrence={baseOccurrence} timezone={TZ} onMarkPaid={onMarkPaid} />
       );
     });
@@ -170,7 +173,7 @@ describe("BillCard", () => {
   it('ocurrencia "scheduled" sin onMarkPaid no muestra el botón', () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
+      tree = createCard(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
     });
 
     expect(allTexts(tree)).not.toContain("Marcar pagado");
@@ -188,7 +191,7 @@ describe("BillCard", () => {
     };
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard occurrence={paidOccurrence} timezone={TZ} onUndo={onUndo} />
       );
     });
@@ -209,7 +212,7 @@ describe("BillCard", () => {
     };
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard
           occurrence={skippedOccurrence}
           timezone={TZ}
@@ -228,7 +231,7 @@ describe("BillCard", () => {
   it("isMutating deshabilita el botón de acción visible y cambia su texto", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
+      tree = createCard(
         <BillCard
           occurrence={baseOccurrence}
           timezone={TZ}
@@ -241,6 +244,41 @@ describe("BillCard", () => {
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Marcando...")!;
     expect(button).toBeDefined();
     expect(button.props.loading).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("en listado deja crecer el nombre y separa el foco de revisión del botón de pago", () => {
+    const name = "Suscripción con el nombre largo para pantalla estrecha";
+    const onReview = jest.fn();
+    const onPay = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = createCard(
+        <BillCard
+          occurrence={{ ...baseOccurrence, billName: name, effectiveStatus: "overdue" }}
+          timezone={TZ}
+          frequencyLabel="Cada 2 meses"
+          overdueCount={3}
+          onPress={onReview}
+          onMarkPaid={onPay}
+        />
+      );
+    });
+
+    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 cuotas vencidas", "Vencido"]));
+    const title = tree.root.findAllByType(Text).find(({ props }) => props.children === name);
+    expect(title).toBeDefined();
+    expect(title?.props.numberOfLines).toBeUndefined();
+    const [review, pay] = tree.root.findAll(({ props }) => (
+      props.accessibilityRole === "button" && typeof props.onPress === "function"
+    ));
+    expect(review.findAllByType(AppButton)).toHaveLength(0);
+    expect(pay.props.accessibilityLabel).toBe("Marcar pagado");
+    act(() => pay.props.onPress());
+    expect(onPay).toHaveBeenCalledTimes(1);
+    expect(onReview).not.toHaveBeenCalled();
+    act(() => review.props.onPress());
+    expect(onReview).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

@@ -2,7 +2,7 @@
 // acciones accesibles").
 
 import React from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppTopBar } from "./index";
 import { IconButton } from "../IconButton";
@@ -39,14 +39,16 @@ describe("AppTopBar", () => {
     act(() => tree.unmount());
   });
 
-  it("muestra el slot de espacio activo cuando se pasa", () => {
+  it("da al selector su propia fila con el ancho disponible", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
-        <AppTopBar title="Cuentas" activeSpaceSlot={<Text>Casa</Text>} />
+        <AppTopBar title="Cuentas" onBack={() => {}} activeSpaceSlot={<Text>Casa con un nombre largo</Text>} />
       );
     });
-    expect(tree.root.findAllByType(Text).some((t) => t.props.children === "Casa")).toBe(true);
+    const slot = tree.root.findAllByType(Text).find((text) => text.props.children === "Casa con un nombre largo")!.parent!;
+    expect(StyleSheet.flatten(slot.props.style)).toMatchObject({ alignSelf: "stretch" });
+    expect(slot.findAllByType(Text)).toHaveLength(1);
     act(() => tree.unmount());
   });
 

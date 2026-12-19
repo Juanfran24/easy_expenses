@@ -54,9 +54,9 @@ afterAll(() => {
 
 const mockNavigation = createNavigationMock();
 
-jest.mock("@/src/utils", () => ({
-  ...jest.requireActual("@/src/utils"),
-  Navigation: () => mockNavigation,
+jest.mock("@react-navigation/native", () => ({
+  ...jest.requireActual("@react-navigation/native"),
+  useNavigation: () => mockNavigation,
 }));
 
 jest.mock("@/src/context/AuthContext/useAuth", () => ({

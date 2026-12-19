@@ -11,21 +11,36 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { Text } from "react-native";
-import { onAuthStateChanged, User } from "firebase/auth";
+import { createUserWithEmailAndPassword, fetchSignInMethodsForEmail, onAuthStateChanged, sendEmailVerification, signInWithEmailAndPassword, signOut, updateProfile, User } from "firebase/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./useAuth";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
+import { ensurePrivacyPolicyAvailable, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
 import { ensurePersonalSpace } from "../../data/firebase/repositories/spacesRepository";
 import { ensureUnassignedAccount } from "../../data/firebase/repositories/accountsRepository";
-import { ensureCutoverFlag } from "../../data/firebase/repositories/cutoverFlagsRepository";
+import { ensureCutoverFlag, getCutoverFlagFromServer } from "../../data/firebase/repositories/cutoverFlagsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn().mockResolvedValue(undefined),
+  removeItem: jest.fn().mockResolvedValue(undefined),
+}));
+const mockRecordConsent = jest.fn();
+jest.mock("../../features/privacy-consent/repository", () => ({
+  recordPrivacyConsent: (...args: unknown[]) => mockRecordConsent(...args),
+}));
+jest.mock("../../features/privacy-consent/notice", () => ({
+  ...jest.requireActual("../../features/privacy-consent/notice"),
+  ensurePrivacyPolicyAvailable: jest.fn().mockResolvedValue(undefined),
+}));
 // S-INS.2: el hook real llama a GoogleSignin.configure()/signIn(), que
 // dependen del módulo nativo de Google Play Services — no disponible bajo
 // Jest y ajeno a estas pruebas de ciclo de vida de sesión. Se mockea el
@@ -53,7 +68,8 @@ jest.mock("../../data/firebase/repositories/accountsRepository", () => ({
   ensureUnassignedAccount: jest.fn().mockResolvedValue("unassigned"),
 }));
 jest.mock("../../data/firebase/repositories/cutoverFlagsRepository", () => ({
-  ensureCutoverFlag: jest.fn().mockResolvedValue({ uid: "u1", schemaVersion: 2 }),
+  getCutoverFlagFromServer: jest.fn(),
+  ensureCutoverFlag: jest.fn(),
 }));
 // S-07.1 (plan §8.4): "materializa... al abrir la app", encadenado tras
 // ensureUnassignedAccount/setActiveSpaceId — mockeado aquí para que estas
@@ -81,6 +97,7 @@ const mockedGetUserPayments = getUserPayments as jest.Mock;
 const mockedEnsurePersonalSpace = ensurePersonalSpace as jest.Mock;
 const mockedEnsureUnassignedAccount = ensureUnassignedAccount as jest.Mock;
 const mockedEnsureCutoverFlag = ensureCutoverFlag as jest.Mock;
+const mockedGetCutoverFlag = getCutoverFlagFromServer as jest.Mock;
 const mockedMaterializeSpaceRecurrences = materializeSpaceRecurrences as jest.Mock;
 const mockedReconcileSpaceBillNotifications = reconcileSpaceBillNotifications as jest.Mock;
 const mockedUseGoogleAuth = useGoogleAuth as jest.Mock;
@@ -91,8 +108,13 @@ const makeUser = (overrides: Partial<User> = {}): User =>
 // Consumidor mínimo para leer isLoading/user desde fuera sin renderizar toda
 // la app: expone el estado como texto plano, legible con findAllByType(Text).
 const Probe = () => {
-  const { isLoading, user } = useAuth();
-  return <Text>{`loading:${isLoading} user:${user?.uid ?? "null"}`}</Text>;
+  const { isLoading, user, workspaceStatus, retryWorkspace } = useAuth();
+  return (
+    <>
+      <Text>{`loading:${isLoading} user:${user?.uid ?? "null"}`}</Text>
+      <Text testID="workspace-status" onPress={retryWorkspace}>{workspaceStatus}</Text>
+    </>
+  );
 };
 
 // Como el Probe de arriba, pero también expone handleGoogleLogin/error para
@@ -101,19 +123,23 @@ const GoogleProbe = () => {
   const { handleGoogleLogin, error } = useAuth();
   return (
     <>
-      <Text onPress={() => handleGoogleLogin()}>google-login-trigger</Text>
+      <Text onPress={() => handleGoogleLogin(false, "v1")}>google-login-trigger</Text>
       <Text>{`error:${error ?? "null"}`}</Text>
     </>
   );
 };
 
 beforeEach(() => {
+  delete jest.requireMock("../../database").auth.currentUser;
+  jest.mocked(AsyncStorage.getItem).mockReset().mockResolvedValue(null);
+  mockRecordConsent.mockReset().mockResolvedValue(undefined);
   mockedOnAuthStateChanged.mockReset();
   mockedGetUserTransactions.mockReset().mockResolvedValue([]);
   mockedGetUserPayments.mockReset().mockResolvedValue([]);
   mockedEnsurePersonalSpace.mockReset().mockResolvedValue("space-1");
   mockedEnsureUnassignedAccount.mockReset().mockResolvedValue("unassigned");
-  mockedEnsureCutoverFlag.mockReset().mockResolvedValue({ uid: "u1", schemaVersion: 2 });
+  mockedEnsureCutoverFlag.mockReset();
+  mockedGetCutoverFlag.mockReset().mockResolvedValue(null);
   mockedMaterializeSpaceRecurrences.mockReset().mockResolvedValue(undefined);
   mockedReconcileSpaceBillNotifications.mockReset().mockResolvedValue(undefined);
   useStore.getState().reset();
@@ -193,29 +219,13 @@ describe("AuthProvider — ciclo de vida de la suscripción de auth", () => {
   });
 });
 
-describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
-  it("carga transacciones y pagos en paralelo, no en secuencia", async () => {
+describe("AuthProvider — entrada v2", () => {
+  it("solo prepara una cuenta verificada, sin flag ni precarga de datos v1", async () => {
     let authCallback!: (user: User | null) => void;
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
       authCallback = cb;
       return jest.fn();
     });
-
-    // Promesas controladas: si el bootstrap fuera secuencial (await uno
-    // tras otro, como antes de esta sesión), pagos ni siquiera se habría
-    // pedido todavía mientras transacciones sigue pendiente.
-    let resolveTransactions!: (value: never[]) => void;
-    let resolvePayments!: (value: never[]) => void;
-    mockedGetUserTransactions.mockReturnValue(
-      new Promise((resolve) => {
-        resolveTransactions = resolve;
-      })
-    );
-    mockedGetUserPayments.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePayments = resolve;
-      })
-    );
 
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -226,17 +236,17 @@ describe("AuthProvider — bootstrap de datos (S-02.2)", () => {
       );
     });
 
-    await act(async () => {
-      authCallback(makeUser());
-    });
+    await act(async () => { authCallback(makeUser({ emailVerified: false })); });
+    expect(signOut).toHaveBeenCalled();
+    expect(mockedGetCutoverFlag).not.toHaveBeenCalled();
+    expect(mockedEnsurePersonalSpace).not.toHaveBeenCalled();
 
-    expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
-    expect(mockedGetUserPayments).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      resolveTransactions([]);
-      resolvePayments([]);
-    });
+    await act(async () => { authCallback(makeUser()); });
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    expect(mockedGetCutoverFlag).toHaveBeenCalledWith("u1");
+    expect(mockedEnsureCutoverFlag).not.toHaveBeenCalled();
+    expect(mockedGetUserTransactions).not.toHaveBeenCalled();
+    expect(mockedGetUserPayments).not.toHaveBeenCalled();
 
     act(() => tree.unmount());
   });
@@ -392,8 +402,8 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
     act(() => tree.unmount());
   });
 
-  it("un fallo al asegurar el espacio no bloquea el resto del bootstrap ni deja una promesa sin capturar", async () => {
-    mockedEnsurePersonalSpace.mockRejectedValue(new Error("permission-denied"));
+  it("expone error y permite reintentar cuando falla la cuenta inicial", async () => {
+    mockedEnsureUnassignedAccount.mockRejectedValueOnce(new Error("permission-denied"));
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
     let authCallback!: (user: User | null) => void;
@@ -415,12 +425,24 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
       authCallback(makeUser());
     });
 
-    expect(mockedGetUserTransactions).toHaveBeenCalledTimes(1);
-    expect(mockedGetUserPayments).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().activeSpaceId).toBeNull();
+    const status = () => tree.root.findAllByType(Text)
+      .find((node) => node.props.testID === "workspace-status")!;
+    expect(status().props.children).toBe("error");
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "No se pudo preparar el espacio personal:",
       expect.any(Error)
     );
+
+    let finish!: () => void;
+    mockedEnsureUnassignedAccount.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve("unassigned");
+    }));
+    act(() => status().props.onPress());
+    expect(status().props.children).toBe("loading");
+    await act(async () => finish());
+    expect(status().props.children).toBe("ready");
+    expect(useStore.getState().activeSpaceId).toBe("space-1");
 
     consoleErrorSpy.mockRestore();
     act(() => tree.unmount());
@@ -428,7 +450,36 @@ describe("AuthProvider — espacio personal (S-04.3, ADR-0005)", () => {
 });
 
 describe("AuthProvider — flag de cutover (S-INS.3, ADR-0012)", () => {
-  it("al iniciar sesión, asegura el flag de cutover del usuario", async () => {
+  it("reutiliza la identidad y el espacio de una cuenta v2 existente", async () => {
+    mockedGetCutoverFlag.mockResolvedValue({ uid: "existing", schemaVersion: 2 });
+    mockedEnsurePersonalSpace.mockResolvedValue("existing-space");
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+
+    await act(async () => {
+      authCallback(makeUser({ uid: "existing" }));
+    });
+
+    expect(mockedEnsureUnassignedAccount).toHaveBeenCalledWith("existing-space", "existing");
+    expect(useStore.getState().activeSpaceId).toBe("existing-space");
+    expect(mockedEnsureCutoverFlag).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("contiene el rollback explícito a v1 sin preparar otro espacio ni tocar el flag", async () => {
+    mockedGetCutoverFlag.mockResolvedValue({ uid: "u1", schemaVersion: 1 });
     let authCallback!: (user: User | null) => void;
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
       authCallback = cb;
@@ -448,38 +499,16 @@ describe("AuthProvider — flag de cutover (S-INS.3, ADR-0012)", () => {
       authCallback(makeUser({ uid: "u1" }));
     });
 
-    expect(mockedEnsureCutoverFlag).toHaveBeenCalledWith("u1");
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === "legacy")).toBe(true);
+    expect(mockedEnsurePersonalSpace).not.toHaveBeenCalled();
+    expect(mockedEnsureCutoverFlag).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
-  it("invalida la query de cutoverFlag tras asegurarlo, para que useDataVersion recoja v2 sin reiniciar la app", async () => {
-    let authCallback!: (user: User | null) => void;
-    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
-      authCallback = cb;
-      return jest.fn();
-    });
-    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
-
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(
-        <AuthProvider>
-          <Probe />
-        </AuthProvider>
-      );
-    });
-
-    await act(async () => {
-      authCallback(makeUser({ uid: "u1" }));
-    });
-
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["cutoverFlag", "u1"] });
-    invalidateSpy.mockRestore();
-    act(() => tree.unmount());
-  });
-
-  it("un fallo al asegurar el flag de cutover no bloquea el resto del bootstrap (se reporta a consola)", async () => {
-    mockedEnsureCutoverFlag.mockRejectedValue(new Error("permission-denied"));
+  it("si falla el servidor no abre v2; reintenta y respeta el rollback confirmado", async () => {
+    mockedGetCutoverFlag
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({ uid: "u1", schemaVersion: 1 });
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
     let authCallback!: (user: User | null) => void;
@@ -501,14 +530,236 @@ describe("AuthProvider — flag de cutover (S-INS.3, ADR-0012)", () => {
       authCallback(makeUser({ uid: "u1" }));
     });
 
-    expect(useStore.getState().activeSpaceId).toBe("space-1");
+    expect(useStore.getState().activeSpaceId).toBeNull();
+    expect(mockedEnsurePersonalSpace).not.toHaveBeenCalled();
+    const status = () => tree.root.findAllByType(Text)
+      .find((node) => node.props.testID === "workspace-status")!;
+    expect(status().props.children).toBe("error");
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "No se pudo activar el flag de cutover:",
+      "No se pudo preparar el espacio personal:",
       expect.any(Error)
     );
+    await act(async () => status().props.onPress());
+    expect(status().props.children).toBe("legacy");
+    expect(mockedGetCutoverFlag.mock.calls).toEqual([["u1"], ["u1"]]);
+    expect(mockedEnsurePersonalSpace).not.toHaveBeenCalled();
+    expect(mockedEnsureCutoverFlag).not.toHaveBeenCalled();
+
     consoleErrorSpy.mockRestore();
     act(() => tree.unmount());
   });
+
+  it("descarta una preparación pendiente de A al cambiar directamente a B", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    let finishA!: (spaceId: string) => void;
+    let finishB!: (spaceId: string) => void;
+    mockedEnsurePersonalSpace
+      .mockReturnValueOnce(new Promise<string>((resolve) => { finishA = resolve; }))
+      .mockReturnValueOnce(new Promise<string>((resolve) => { finishB = resolve; }));
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    const status = () => tree.root.findAllByType(Text)
+      .find((node) => node.props.testID === "workspace-status")?.props.children;
+
+    await act(async () => { authCallback(makeUser({ uid: "a" })); });
+    expect(status()).toBe("loading");
+    expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("a", expect.any(String));
+    queryClient.setQueryData(["spaces", "a"], ["space-a"]);
+
+    await act(async () => { authCallback(makeUser({ uid: "b" })); });
+    expect(queryClient.getQueryData(["spaces", "a"])).toBeUndefined();
+    expect(mockedEnsurePersonalSpace).toHaveBeenLastCalledWith("b", expect.any(String));
+    await act(async () => { finishA("space-a"); });
+    expect(status()).toBe("loading");
+    expect(useStore.getState().activeSpaceId).toBeNull();
+    expect(mockedEnsureUnassignedAccount).not.toHaveBeenCalled();
+
+    await act(async () => { finishB("space-b"); });
+    expect(status()).toBe("ready");
+    expect(useStore.getState().activeSpaceId).toBe("space-b");
+    expect(mockedEnsureUnassignedAccount.mock.calls).toEqual([["space-b", "b"]]);
+    act(() => tree.unmount());
+  });
+});
+
+it("reintenta la autorización por correo sin repetir el alta ni adelantar la verificación", async () => {
+  const { auth } = jest.requireMock("../../database");
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  mockedOnAuthStateChanged.mockImplementation((_auth, callback) => {
+    notifyAuth = callback;
+    return jest.fn();
+  });
+  const newUser = makeUser({ emailVerified: false });
+  const verify = jest.mocked(sendEmailVerification);
+  const logout = jest.mocked(signOut);
+  verify.mockClear();
+  logout.mockClear();
+  jest.mocked(fetchSignInMethodsForEmail).mockResolvedValue([]);
+  jest.mocked(createUserWithEmailAndPassword).mockImplementation(async () => {
+    auth.currentUser = newUser;
+    await notifyAuth(newUser);
+    return { user: newUser } as Awaited<ReturnType<typeof createUserWithEmailAndPassword>>;
+  });
+  mockRecordConsent.mockRejectedValueOnce(new Error("servidor inaccesible"));
+  const ConsentProbe = () => {
+    const state = useAuth();
+    return <>
+      <Text onPress={() => state.handleRegister("a@a.com", "password", "Ana", "v1").catch(() => undefined)}>alta</Text>
+      <Text onPress={state.privacyConsent?.retry}>reintentar</Text>
+    </>;
+  };
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><ConsentProbe /></AuthProvider>); });
+  const press = (label: string) => tree.root.findAllByType(Text).find((node) => node.props.children === label)!.props.onPress();
+  await act(async () => { await press("alta"); });
+  expect(mockRecordConsent).toHaveBeenCalledWith("v1", "u1");
+  expect(logout).not.toHaveBeenCalled();
+  expect(verify).not.toHaveBeenCalled();
+  await act(async () => { await press("reintentar"); });
+  expect(createUserWithEmailAndPassword).toHaveBeenCalledTimes(1);
+  expect(mockRecordConsent).toHaveBeenCalledTimes(2);
+  expect(updateProfile).toHaveBeenLastCalledWith(newUser, { displayName: "Ana" });
+  expect(verify).toHaveBeenCalledWith(newUser);
+  act(() => tree.unmount());
+  delete auth.currentUser;
+});
+
+it("no prepara Personal hasta que Google tenga un comprobante confirmado", async () => {
+  const { auth } = jest.requireMock("../../database");
+  const googleUser = makeUser({ uid: "google-uid" });
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  mockedOnAuthStateChanged.mockImplementation((_auth, callback) => {
+    notifyAuth = callback;
+    return jest.fn();
+  });
+  const handleGoogleAuth = jest.fn(async () => {
+    auth.currentUser = googleUser;
+    await notifyAuth(googleUser);
+    return { user: googleUser };
+  });
+  mockedUseGoogleAuth.mockReturnValue({ request: true, handleGoogleAuth });
+  let confirm!: () => void;
+  mockRecordConsent.mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve; }));
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><GoogleProbe /></AuthProvider>); });
+  const trigger = tree.root.findAllByType(Text).find((node) => node.props.children === "google-login-trigger")!;
+  let login!: Promise<void>;
+  await act(async () => { login = trigger.props.onPress(); });
+  expect(mockRecordConsent).toHaveBeenCalledWith("v1", "google-uid");
+  expect(mockedEnsurePersonalSpace).not.toHaveBeenCalled();
+  await act(async () => { confirm(); await login; });
+  expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("google-uid", "a@a.com");
+  act(() => tree.unmount());
+  delete auth.currentUser;
+});
+
+it("si cambia el UID mientras se envía la verificación, no cierra la cuenta nueva", async () => {
+  const { auth } = jest.requireMock("../../database");
+  const newUser = makeUser({ emailVerified: false });
+  const differentUser = makeUser({ uid: "otra-cuenta" });
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  mockedOnAuthStateChanged.mockImplementation((_auth, callback) => {
+    notifyAuth = callback;
+    return jest.fn();
+  });
+  const logout = jest.mocked(signOut);
+  logout.mockClear();
+  jest.mocked(fetchSignInMethodsForEmail).mockResolvedValue([]);
+  jest.mocked(createUserWithEmailAndPassword).mockImplementation(async () => {
+    auth.currentUser = newUser;
+    await notifyAuth(newUser);
+    return { user: newUser } as Awaited<ReturnType<typeof createUserWithEmailAndPassword>>;
+  });
+  jest.mocked(sendEmailVerification).mockImplementationOnce(async () => {
+    auth.currentUser = differentUser;
+    await notifyAuth(differentUser);
+  });
+  const SignUpProbe = () => {
+    const { handleRegister } = useAuth();
+    return <Text onPress={() => handleRegister("a@a.com", "password", "Ana", "v1").catch(() => undefined)}>alta</Text>;
+  };
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><SignUpProbe /></AuthProvider>); });
+  await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+  expect(logout).not.toHaveBeenCalled();
+  expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("otra-cuenta", "a@a.com");
+  act(() => tree.unmount());
+  delete auth.currentUser;
+});
+
+it("no reutiliza la autorización pendiente de otro UID al restaurar la sesión", async () => {
+  jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+    key === "easy-expenses:privacy-consent:otra-cuenta" ? "v1" : null);
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  mockedOnAuthStateChanged.mockImplementation((_auth, callback) => {
+    notifyAuth = callback;
+    return jest.fn();
+  });
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+  await act(async () => { await notifyAuth(makeUser({ uid: "cuenta-activa" })); });
+  expect(mockRecordConsent).not.toHaveBeenCalled();
+  expect(mockedEnsurePersonalSpace).toHaveBeenCalledWith("cuenta-activa", "a@a.com");
+  act(() => tree.unmount());
+});
+
+it("tras autenticar un correo sin verificar, recupera un intento sin UID solo con nueva confirmación", async () => {
+  const { auth } = jest.requireMock("../../database");
+  const candidate = makeUser({ emailVerified: false });
+  jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+    key === "easy-expenses:privacy-consent:unbound" ? "v1" : null);
+  jest.mocked(signInWithEmailAndPassword).mockImplementationOnce(async () => {
+    auth.currentUser = candidate;
+    return { user: candidate } as Awaited<ReturnType<typeof signInWithEmailAndPassword>>;
+  });
+  const Consumer = () => {
+    const { handleLogin, privacyConsent } = useAuth();
+    return <>
+      <Text onPress={() => handleLogin("a@a.com", "password")}>entrar</Text>
+      {privacyConsent?.needsAuthorization ? <Text onPress={privacyConsent.retry}>autorizar</Text> : null}
+    </>;
+  };
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><Consumer /></AuthProvider>); });
+  const press = (label: string) => tree.root.findAllByType(Text).find((node) => node.props.children === label)!.props.onPress();
+  await act(async () => { await press("entrar"); });
+  expect(mockRecordConsent).not.toHaveBeenCalled();
+  expect(AsyncStorage.setItem).toHaveBeenCalledWith(`easy-expenses:privacy-consent:${candidate.uid}`, JSON.stringify({ version: null }));
+  expect(AsyncStorage.removeItem).toHaveBeenCalledWith("easy-expenses:privacy-consent:unbound");
+  await act(async () => { await press("autorizar"); });
+  expect(mockRecordConsent).toHaveBeenCalledWith("v1", candidate.uid);
+  expect(sendEmailVerification).toHaveBeenCalledWith(candidate);
+  act(() => tree.unmount());
+});
+
+it("al reabrir la app, recupera el nombre pendiente para el UID que hizo el alta", async () => {
+  const { auth } = jest.requireMock("../../database");
+  const candidate = makeUser({ emailVerified: false });
+  auth.currentUser = candidate;
+  jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+    key === `easy-expenses:privacy-consent:${candidate.uid}` ? JSON.stringify({ version: "v1", displayName: "Nombre elegido" }) : null);
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  mockedOnAuthStateChanged.mockImplementation((_auth, callback) => {
+    notifyAuth = callback;
+    return jest.fn();
+  });
+  const Consumer = () => {
+    const { privacyConsent } = useAuth();
+    return <Text onPress={privacyConsent?.retry}>{privacyConsent?.needsAuthorization ? "autorizar" : "reintentar"}</Text>;
+  };
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<AuthProvider><Consumer /></AuthProvider>); });
+  await act(async () => { await notifyAuth(candidate); });
+  expect(tree.root.findByType(Text).props.children).toBe("reintentar");
+  await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+  expect(updateProfile).toHaveBeenLastCalledWith(candidate, { displayName: "Nombre elegido" });
+  expect(mockRecordConsent).toHaveBeenCalledWith("v1", candidate.uid);
+  act(() => tree.unmount());
 });
 
 describe("AuthProvider — cache de React Query (S-04.2)", () => {
@@ -528,10 +779,7 @@ describe("AuthProvider — cache de React Query (S-04.2)", () => {
       );
     });
 
-    // Login primero (rama que NO limpia), para que el clear que se verifica
-    // abajo sea el del logout real, no el del montaje inicial (user
-    // arranca en null, así que el propio mount ya pasa una vez por la rama
-    // de reset).
+    // Instalar el spy después del login para medir solo el logout.
     await act(async () => {
       authCallback(makeUser());
     });
@@ -551,7 +799,24 @@ describe("AuthProvider — cache de React Query (S-04.2)", () => {
   });
 });
 
-describe("AuthProvider — login con Google (sesión insertada, prioridad de producto)", () => {
+describe("AuthProvider - login con Google (sesión insertada, prioridad de producto)", () => {
+  it("no inicia sesión con Google si no se puede abrir la política", async () => {
+    const handleGoogleAuth = jest.fn().mockResolvedValue(undefined);
+    mockedUseGoogleAuth.mockReturnValue({ request: true, handleGoogleAuth });
+    jest.mocked(ensurePrivacyPolicyAvailable).mockRejectedValueOnce(new Error(privacyPolicyUnavailable));
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><GoogleProbe /></AuthProvider>); });
+    const trigger = tree.root.findByProps({ children: "google-login-trigger" });
+
+    await act(async () => { await trigger.props.onPress(); });
+
+    expect(handleGoogleAuth).not.toHaveBeenCalled();
+    expect(mockRecordConsent).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(Text).map((node) => node.props.children))
+      .toContain(`error:${privacyPolicyUnavailable}`);
+    act(() => tree.unmount());
+  });
+
   it("llama a handleGoogleAuth del hook cuando la solicitud ya está lista", async () => {
     const handleGoogleAuth = jest.fn().mockResolvedValue(undefined);
     mockedUseGoogleAuth.mockReturnValue({

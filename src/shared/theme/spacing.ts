@@ -1,8 +1,11 @@
 // Escala de espaciado del anexo §5.3. Claves numéricas: solo estos nueve
 // valores están en la escala — usar `spacing[16]`, no un `16` suelto.
 export const spacing = {
+  2: 2,
   4: 4,
+  6: 6,
   8: 8,
+  10: 10,
   12: 12,
   16: 16,
   20: 20,

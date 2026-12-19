@@ -146,8 +146,9 @@ describe("reconcileBillOccurrenceNotifications", () => {
       { type: "date", date: new Date("2099-08-17T17:00:00.000Z") },
     ]);
     expect(mockedSchedule.mock.calls[0][0].content).toEqual({
-      title: "Arriendo",
-      body: expect.stringMatching(/^Vence el .+ — /),
+      title: "⚠︎ Vencimiento: Arriendo",
+      body: expect.stringMatching(/^.+ · /),
+      data: { personalBillSpace: "space-1" },
     });
     expect(mockedUpdateOccurrence).toHaveBeenCalledWith("space-1", "occ-1", {
       notificationIds: ["new-1", "new-2"],

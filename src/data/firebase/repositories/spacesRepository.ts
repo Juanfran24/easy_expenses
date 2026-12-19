@@ -6,12 +6,13 @@ import {
   getDocFromServer,
   getDocs,
   getDocsFromServer,
+  onSnapshot,
   runTransaction,
   type DocumentSnapshot,
 } from "firebase/firestore";
 import { database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
-import { Space, SpaceRef } from "../../../models/Space";
+import { Space, SpaceRef, SpaceRole } from "../../../models/Space";
 import { spaceFromFirestore } from "../converters/space";
 import { spaceRefFromFirestore } from "../converters/spaceRef";
 
@@ -39,6 +40,28 @@ export const listUserSpaceRefs = async (uid: string, source?: "server"): Promise
   );
   return snapshot.docs.map(spaceRefFromFirestore);
 };
+
+export async function getSpaceRefFromServer(uid: string, spaceId: string): Promise<SpaceRef | null> {
+  const snapshot = await getDocFromServer(doc(database, "users", uid, "spaceRefs", spaceId));
+  return snapshot.exists() ? spaceRefFromFirestore(snapshot) : null;
+}
+
+const membershipRef = (uid: string, spaceId: string) => doc(database, "spaces", spaceId, "members", uid);
+
+export async function readSpaceMembershipFromServer(uid: string, spaceId: string): Promise<SpaceRole | null> {
+  const snapshot = await getDocFromServer(membershipRef(uid, spaceId));
+  return snapshot.exists() ? spaceRefFromFirestore(snapshot).role : null;
+}
+
+export function observeSpaceMembership(
+  uid: string, spaceId: string, onServerRole: (role: SpaceRole | null) => void, onError: (error: FirebaseError) => void,
+): () => void {
+  return onSnapshot(membershipRef(uid, spaceId), { includeMetadataChanges: true }, (snapshot) => {
+    if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+      onServerRole(snapshot.exists() ? spaceRefFromFirestore(snapshot).role : null);
+    }
+  }, onError);
+}
 
 // Primer repositorio de este PR que recibe un `spaceId` real (plan §11):
 // a diferencia de categoriesRepository (todavía anclado a `uid` por

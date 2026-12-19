@@ -1,9 +1,9 @@
 import { spacing, screenPaddingHorizontal, formFieldGap, labelToControlGap } from "./spacing";
 
 describe("spacing", () => {
-  it("fija la escala del anexo §5.3: 4, 8, 12, 16, 20, 24, 32, 40, 48", () => {
-    expect(Object.keys(spacing).map(Number)).toEqual([4, 8, 12, 16, 20, 24, 32, 40, 48]);
-    expect(Object.values(spacing)).toEqual([4, 8, 12, 16, 20, 24, 32, 40, 48]);
+  it("conserva la escala del anexo y ofrece 2, 6 y 10 para espacios compactos", () => {
+    expect(Object.keys(spacing).map(Number)).toEqual([2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48]);
+    expect(Object.values(spacing)).toEqual([2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48]);
   });
 });
 

@@ -3,7 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from "react-native";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
-import colors from "@/src/constants/colors";
+import { color } from "@/src/shared/theme/colors";
 
 interface ConfirmDialogProps {
   visible: boolean;
@@ -50,7 +50,7 @@ export const ConfirmDialog = ({
       >
         <Pressable style={styles.card} onPress={() => {}}>
           <Typography.H6.SemiBold>{title}</Typography.H6.SemiBold>
-          <Typography.P4.Regular styles={styles.message}>{message}</Typography.P4.Regular>
+          <Typography.BodyLarge styles={styles.message}>{message}</Typography.BodyLarge>
           <FlexBox style={styles.actions}>
             <View style={{ flex: 1 }}>
               <AppButton
@@ -80,17 +80,17 @@ export default ConfirmDialog;
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.6)",
+    backgroundColor: `${color.canvas}99`,
     justifyContent: "center",
     paddingHorizontal: 24,
   },
   card: {
-    backgroundColor: colors.backgrounds.light,
+    backgroundColor: color.surface,
     borderRadius: 12,
     padding: 20,
   },
   message: {
-    color: colors.textsAndIcons.dark,
+    color: color.textSecondary,
     marginTop: 8,
   },
   actions: {

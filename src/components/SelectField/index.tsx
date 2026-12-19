@@ -140,7 +140,7 @@ export const SelectField = ({
         </Typography.Caption>
       ) : null}
 
-      <BottomSheet visible={visible} onClose={close} title={label} testID={testID ? `${testID}-sheet` : undefined}>
+      <BottomSheet visible={visible} onClose={close} title={label} keyboardAware={searchable} testID={testID ? `${testID}-sheet` : undefined}>
         {searchable ? (
           <View style={styles.searchRow}>
             <MaterialIcons name="search" size={20} color={color.textMuted} />
@@ -171,7 +171,7 @@ export const SelectField = ({
                 style={({ pressed }) => [styles.option, pressed && styles.pressedOpacity]}
               >
                 <Typography.BodyLarge
-                  styles={{ flex: 1, color: isSelected ? color.brand : color.textPrimary }}
+                  styles={{ flex: 1, color: color.textPrimary }}
                 >
                   {item.label}
                 </Typography.BodyLarge>
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: color.border,
+    borderColor: color.brand,
   },
   searchInput: {
     flex: 1,
@@ -255,5 +255,5 @@ const styles = StyleSheet.create({
     gap: spacing[8],
   },
   footerAction: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border, paddingVertical: spacing[8] },
-  actionLabel: { color: color.brand, flex: 1 },
+  actionLabel: { color: color.textPrimary, flex: 1 },
 });

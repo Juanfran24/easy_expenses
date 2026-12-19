@@ -65,6 +65,7 @@ export function useGoogleAuth() {
       const credential = GoogleAuthProvider.credential(idToken);
       const userCred = await signInWithCredential(auth, credential);
       setUserCredential(userCred);
+      return userCred;
     } catch (err) {
       if (
         isErrorWithCode(err) &&
