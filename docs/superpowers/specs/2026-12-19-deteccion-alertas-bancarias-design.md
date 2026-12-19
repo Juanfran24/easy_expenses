@@ -111,6 +111,8 @@ Las fases 1 a 5 en dispositivo usan una variante aislada `com.easyexpenses.app.a
 - Delegó el cómo técnico.
 - **Lanzamiento (19 de diciembre):** la primera publicación de v2 incluye la detección por notificaciones de apps bancarias. El canal SMS se construye detrás de un **interruptor de compilación**, por ejemplo `EXPO_PUBLIC_BANK_ALERTS_SMS` leído por el config plugin. Sin el interruptor no se declaran `RECEIVE_SMS` ni el receptor, y la UI oculta el canal. El canal entra en una actualización cuando Google apruebe la excepción. Un rechazo no bloquea la app. La fase 5 prepara la declaración de SMS, pero solo se envía con esa actualización.
 
+- **Diseño aprobado el 19 de diciembre**, con una observación del responsable: valora especialmente la bandeja **Por revisar** de alertas detectadas sin confirmar. Es parte central de la experiencia, no un accesorio.
+
 ## Decisiones del implementador (revisables)
 
 - Enfoque B con respaldo C.
