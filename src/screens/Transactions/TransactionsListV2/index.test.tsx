@@ -5,7 +5,9 @@
 // árbol montado bajo SafeAreaProvider + QueryClient de prueba.
 
 import React from "react";
-import { AccessibilityInfo, Animated, Pressable, SectionList, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Animated, Dimensions, Pressable, SectionList, StyleSheet, Text, TextInput } from "react-native";
+import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
+import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
@@ -203,13 +205,15 @@ beforeEach(() => {
   mockNavigation.goBack.mockReset();
 });
 
-const renderScreen = async () => {
+const renderScreen = async (tabBarHeight?: number) => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <ThemeProvider>
-          {withQueryClient(<TransactionsListV2 />, queryClient)}
+          <BottomTabBarHeightContext.Provider value={tabBarHeight}>
+            {withQueryClient(<TransactionsListV2 />, queryClient)}
+          </BottomTabBarHeightContext.Provider>
         </ThemeProvider>
       </SafeAreaProvider>
     );
@@ -257,6 +261,30 @@ const tapOptionByLabel = async (tree: ReturnType<typeof renderer.create>, label:
     option.props.onPress();
   });
 };
+
+it.each([
+  [320, 1.5, "owner", true],
+  [390, 1, "owner", false],
+  [320, 1.5, "viewer", false],
+] as const)("reserva el pie de Registrar según ancho %i, escala %s y rol %s", async (width, fontScale, role, docked) => {
+  const window = Dimensions.get("window");
+  let tree: Awaited<ReturnType<typeof renderScreen>> | undefined;
+  try {
+    Dimensions.set({ window: { ...window, width, fontScale } });
+    mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: personalSpace.id, role }]);
+    tree = await renderScreen(64);
+    await settle();
+    const screen = tree.root.findByType(SpaceScreen);
+    expect(Boolean(screen.props.footer)).toBe(docked);
+    if (docked || role === "viewer") {
+      expect(StyleSheet.flatten(screen.props.style).paddingBottom).toBe(64);
+    }
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Agregar movimiento" }).length > 0).toBe(role === "owner");
+  } finally {
+    act(() => tree?.unmount());
+    Dimensions.set({ window });
+  }
+});
 
 describe("TransactionsListV2 — estados de carga", () => {
   it("muestra skeleton mientras cargan cuentas, categorías y transacciones", async () => {

@@ -6,6 +6,7 @@ import React from "react";
 import { Animated } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { FirebaseError } from "firebase/app";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -15,12 +16,13 @@ import { ErrorState } from "@/src/components/ErrorState";
 import { Skeleton } from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
-import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
+import { deserializeFinanceTransaction, FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
-import { updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { getTransaction, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import TransactionDetailV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -45,6 +47,7 @@ jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
   listSpaceCategories: jest.fn(),
 }));
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
+  getTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
 jest.mock("@/src/services/transactions", () => ({
@@ -55,12 +58,13 @@ jest.mock("@/src/services/payments", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn().mockResolvedValue([{ spaceId: "space-1", role: "editor" }]),
-  getSpace: jest.fn().mockResolvedValue({ id: "space-1", type: "household" }),
+  getSpace: jest.fn().mockResolvedValue({ id: "space-1", type: "household", timezone: "America/Bogota" }),
 }));
 
 const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
-const mockedUpdateTransaction = updateTransaction as jest.Mock;
+const mockedGetTransaction = jest.mocked(getTransaction);
+const mockedUpdateTransaction = jest.mocked(updateTransaction);
 
 let loopSpy: jest.SpyInstance;
 beforeAll(() => {
@@ -137,20 +141,35 @@ beforeEach(() => {
   queryClient = createTestQueryClient();
   mockedListAccounts.mockReset().mockResolvedValue(existingAccounts);
   mockedListSpaceCategories.mockReset().mockResolvedValue(existingCategories);
+  mockedGetTransaction.mockReset().mockImplementation(async () => deserializeFinanceTransaction(mockRouteParams.transaction));
   mockedUpdateTransaction.mockReset();
   mockNavigation.navigate.mockReset();
 });
 
-const renderScreen = async () => {
+afterEach(() => {
+  queryClient.clear();
+});
+
+const renderScreen = async (extra?: React.ReactNode) => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
     tree = renderer.create(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        {withQueryClient(<TransactionDetailV2 />, queryClient)}
+        {withQueryClient(<>{extra}<TransactionDetailV2 /></>, queryClient)}
       </SafeAreaProvider>
     );
   });
   return tree;
+};
+
+const renderWithEditor = async () => {
+  let save!: ReturnType<typeof useUpdateTransaction>["mutateAsync"];
+  function Editor() {
+    save = useUpdateTransaction().mutateAsync;
+    return null;
+  }
+  const tree = await renderScreen(<Editor />);
+  return { tree, save };
 };
 
 const settle = async () => {
@@ -182,6 +201,36 @@ it("cierra la confirmación y retira las acciones si el Editor se convierte en L
 });
 
 describe("TransactionDetailV2 — contenido", () => {
+  it("oculta el movimiento anterior al cambiar de espacio con el detalle abierto", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => seedStore({ activeSpaceId: "space-2" }));
+
+    expect(JSON.stringify(tree.toJSON())).not.toContain("12.000");
+    expect(buttonByTitle(tree, "Editar")).toBeUndefined();
+    expect(mockedGetTransaction).not.toHaveBeenCalledWith("space-2", "tx-1");
+    act(() => tree.unmount());
+  });
+
+  it("oculta el monto y las acciones si Firestore ya no permite leer el movimiento", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+    const tree = await renderScreen();
+    await settle();
+    expect(JSON.stringify(tree.toJSON())).toContain("12.000");
+
+    mockedGetTransaction.mockRejectedValue(new FirebaseError("permission-denied", "Acceso retirado"));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["space", "space-1", "transactions"] });
+    });
+
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
+    expect(JSON.stringify(tree.toJSON())).not.toContain("12.000");
+    expect(buttonByTitle(tree, "Duplicar")).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
   it("presenta el movimiento en la escena v2 con Atrás", async () => {
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
@@ -202,6 +251,19 @@ describe("TransactionDetailV2 — contenido", () => {
     expect(text).toContain("Nequi");
     expect(text).toContain("Mercado");
     expect(text).toContain("Tú");
+    act(() => tree.unmount());
+  });
+
+  it("muestra el día y la hora del espacio cuando el movimiento cruza medianoche en UTC", async () => {
+    const occurredAt = new Date("2026-12-04T04:59:00Z");
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ occurredAt })) };
+    const tree = await renderScreen();
+    await settle();
+
+    const dateInBogota = new Intl.DateTimeFormat("es-CO", {
+      timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short",
+    }).format(occurredAt);
+    expect(JSON.stringify(tree.toJSON())).toContain(dateInBogota);
     act(() => tree.unmount());
   });
 
@@ -268,7 +330,60 @@ describe("TransactionDetailV2 — contenido", () => {
   });
 });
 
-describe("TransactionDetailV2 — acciones", () => {
+describe("TransactionDetailV2 - acciones", () => {
+  it("tras actualizar un movimiento abierto muestra y reutiliza el monto guardado al editar o duplicar", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+    const { tree, save } = await renderWithEditor();
+    await settle();
+    expect(JSON.stringify(tree.toJSON())).toContain("12.000");
+
+    mockedUpdateTransaction.mockImplementation(async () => {
+      mockedGetTransaction.mockResolvedValue(makeTransaction({ amountMinor: 9_000 }));
+      return { id: "tx-1" };
+    });
+    await act(async () => {
+      await save({ transactionId: "tx-1", patch: { amountMinor: 9_000 } });
+    });
+
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("9.000");
+    expect(text).not.toContain("12.000");
+    for (const [title, isEditing] of [["Editar", true], ["Duplicar", false]] as const) {
+      act(() => buttonByTitle(tree, title).props.onPress());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", expect.objectContaining({
+        isEditing,
+        transaction: expect.objectContaining({ amountMinor: 9_000 }),
+      }));
+    }
+    act(() => tree.unmount());
+  });
+
+  it("invalida el espacio de la escritura si el espacio activo cambia antes de que termine", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    const originalKey = queryKeys.transactions("space-1");
+    const newKey = queryKeys.transactions("space-2");
+    queryClient.setQueryData(originalKey, [makeTransaction()]);
+    queryClient.setQueryData(newKey, []);
+    let finishWrite!: (value: { id: string }) => void;
+    mockedUpdateTransaction.mockImplementation(() => new Promise((resolve) => { finishWrite = resolve; }));
+    const { tree, save } = await renderWithEditor();
+
+    let pending!: ReturnType<typeof save>;
+    await act(async () => {
+      pending = save({ transactionId: "tx-1", patch: { amountMinor: 9_000 } });
+    });
+    expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", { amountMinor: 9_000 });
+    act(() => seedStore({ activeSpaceId: "space-2" }));
+    await act(async () => {
+      finishWrite({ id: "tx-1" });
+      await pending;
+    });
+
+    expect(queryClient.getQueryState(originalKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(newKey)?.isInvalidated).toBe(false);
+    act(() => tree.unmount());
+  });
+
   it("Editar navega a CreateTransactionV2 en modo edición con la transacción actual", async () => {
     const transaction = makeTransaction();
     mockRouteParams = { transaction: serializeFinanceTransaction(transaction) };
@@ -308,7 +423,10 @@ describe("TransactionDetailV2 — acciones", () => {
   });
 
   it("Anular pide confirmación y, al confirmar, llama a updateTransaction con status void", async () => {
-    mockedUpdateTransaction.mockResolvedValue({ id: "tx-1" });
+    mockedUpdateTransaction.mockImplementation(async () => {
+      mockedGetTransaction.mockResolvedValue(makeTransaction({ status: "void" }));
+      return { id: "tx-1" };
+    });
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
     await settle();
@@ -344,7 +462,10 @@ describe("TransactionDetailV2 — acciones", () => {
   });
 
   it('una transacción pendiente ofrece "Confirmar" y, al tocarlo, pasa a posted sin diálogo', async () => {
-    mockedUpdateTransaction.mockResolvedValue({ id: "tx-1" });
+    mockedUpdateTransaction.mockImplementation(async () => {
+      mockedGetTransaction.mockResolvedValue(makeTransaction({ status: "posted" }));
+      return { id: "tx-1" };
+    });
     mockRouteParams = {
       transaction: serializeFinanceTransaction(makeTransaction({ status: "pending" })),
     };

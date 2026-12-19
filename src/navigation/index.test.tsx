@@ -60,6 +60,14 @@ it("monta directamente las cuatro pantallas v2", () => {
   ]);
 });
 
+it("muestra Historial sin cambiar el destino ni el nombre accesible de Movimientos", () => {
+  expect(routes(BottomTabStack())[1]).toMatchObject({
+    name: "Movimientos",
+    component: TransactionsListV2,
+    options: { tabBarLabel: "Historial", tabBarAccessibilityLabel: "Movimientos" },
+  });
+});
+
 it("no registra rutas v1 en el stack autenticado", () => {
   const stack = routes(RootStack());
   expect(stack[0]).toMatchObject({ name: "Home", component: BottomTabStack });

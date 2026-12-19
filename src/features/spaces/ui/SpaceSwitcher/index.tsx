@@ -60,7 +60,9 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         disabled={!displayReady}
         accessibilityRole="button"
         accessibilityLabel={
-          displayReady ? `Espacio activo: ${activeSpace.space.name}` : "Cargando espacio"
+          displayReady
+            ? `Espacio activo: ${activeSpace.space.name}${isReadOnly ? ", solo lectura" : ""}`
+            : "Cargando espacio"
         }
         accessibilityHint={displayReady ? "Abre la lista de espacios disponibles" : undefined}
         accessibilityState={{ disabled: !displayReady, expanded: visible }}

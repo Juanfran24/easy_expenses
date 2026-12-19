@@ -12,6 +12,7 @@ jest.mock("lottie-react-native", () => mockEvaluateLottie());
 jest.mock("../context/AuthContext/useAuth", () => ({
   useAuth: () => ({ user: { uid: "verified" }, workspaceStatus: "loading", handleLogout: jest.fn() }),
 }));
+jest.mock("../database", () => ({ auth: { currentUser: { uid: "verified" } } }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
 jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({ useActiveHouseholdAccess: jest.fn() }));
 jest.mock("../navigation", () => () => null);

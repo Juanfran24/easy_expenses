@@ -12,7 +12,7 @@ export const useUpdateTransaction = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       transactionId,
       patch,
     }: {
@@ -21,12 +21,10 @@ export const useUpdateTransaction = () => {
     }) => {
       if (!user?.uid) throw new Error("Usuario no autenticado");
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
-      return updateTransaction(activeSpaceId, transactionId, user.uid, patch);
+      const updated = await updateTransaction(activeSpaceId, transactionId, user.uid, patch);
+      return { ...updated, spaceId: activeSpaceId };
     },
-    onSuccess: () => {
-      if (activeSpaceId) {
-        queryClient.invalidateQueries({ queryKey: ["space", activeSpaceId, "transactions"] });
-      }
-    },
+    onSuccess: ({ spaceId }) =>
+      queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] }),
   });
 };

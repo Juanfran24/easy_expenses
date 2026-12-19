@@ -107,6 +107,7 @@ export const AmountField = ({
         accessibilityHint={errorText ?? helperText}
         accessibilityState={{ disabled: !!disabled }}
         selectionColor={color.brand}
+        selectTextOnFocus={amountMinor === 0}
         caretHidden={showCenteredCaret}
         style={styles.amount}
       />

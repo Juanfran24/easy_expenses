@@ -11,6 +11,22 @@ import { formatMoney } from "@/src/domain/money";
 const findInput = (tree: ReturnType<typeof renderer.create>) => tree.root.findByType(TextInput);
 
 describe("AmountField", () => {
+  it.each([[0, true], [100000, false], [null, false]])(
+    "selecciona al enfocar solo el importe cero existente en un campo hero (%s)",
+    (amountMinor, shouldSelect) => {
+      let tree!: ReturnType<typeof renderer.create>;
+      act(() => {
+        tree = renderer.create(
+          <AmountField label="Saldo inicial" appearance="hero" amountMinor={amountMinor} currency="COP" onChangeAmount={jest.fn()} />
+        );
+      });
+      const input = findInput(tree);
+      expect(input.props.selectTextOnFocus).toBe(shouldSelect);
+      expect(input.props.value).toBe(amountMinor === null ? "" : formatMoney(amountMinor, "COP"));
+      act(() => tree.unmount());
+    }
+  );
+
   it("muestra el monto formateado cuando no está enfocado", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {

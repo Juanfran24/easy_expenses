@@ -82,6 +82,7 @@ export const BottomSheet = ({ visible, onClose, onDismiss, title, children, over
     onClose();
   };
 
+  const accessibleBackdrop = dismissible && !title;
   return (
     <Modal
       visible={visible}
@@ -94,8 +95,10 @@ export const BottomSheet = ({ visible, onClose, onDismiss, title, children, over
       <Pressable
         style={styles.backdrop}
         onPress={handleRequestClose}
-        accessibilityRole="button"
-        accessibilityLabel="Cerrar"
+        accessible={accessibleBackdrop}
+        importantForAccessibility={accessibleBackdrop ? "yes" : "no"}
+        accessibilityRole={accessibleBackdrop ? "button" : undefined}
+        accessibilityLabel={accessibleBackdrop ? "Cerrar" : undefined}
         disabled={!dismissible}
       />
       <KeyboardViewport enabled={visible && keyboardAware} pointerEvents="box-none">

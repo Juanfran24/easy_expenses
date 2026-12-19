@@ -45,6 +45,30 @@ afterAll(() => {
 });
 
 describe("BottomSheet", () => {
+  it.each([
+    { title: "Opciones", dismissible: true, count: 1 },
+    { title: undefined, dismissible: true, count: 1 },
+    { title: "Guardando", dismissible: false, count: 0 },
+    { title: undefined, dismissible: false, count: 0 },
+  ])("expone $count cierres con título $title y dismissible=$dismissible", ({ title, dismissible, count }) => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(withSafeArea(
+        <BottomSheet visible title={title} dismissible={dismissible} onClose={jest.fn()}>
+          <Text>Contenido</Text>
+        </BottomSheet>
+      ));
+    });
+    try {
+      const closes = tree.root.findAllByType(PressableType).filter(({ props }) =>
+        props.accessibilityLabel === "Cerrar" && props.accessible !== false
+      );
+      expect(closes).toHaveLength(count);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+
   it("el Modal no está visible cuando visible=false", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -127,8 +151,8 @@ describe("BottomSheet", () => {
     const closeButtons = tree.root
       .findAllByType(PressableType)
       .filter((node) => node.props.accessibilityLabel === "Cerrar");
-    expect(closeButtons.length).toBeGreaterThanOrEqual(2); // backdrop + IconButton
-    act(() => closeButtons[closeButtons.length - 1].props.onPress());
+    expect(closeButtons).toHaveLength(1);
+    act(() => closeButtons[0].props.onPress());
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });

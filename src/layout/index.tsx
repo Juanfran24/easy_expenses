@@ -93,11 +93,15 @@ function WorkspaceProgress({ message, onRetry, introVisible, allowDeletion }: {
           >
             {message}
           </Typography.BodyMedium>
-          {onRetry ? <AppButton variant="primary" title="Reintentar" onPress={onRetry} /> : null}
         </View>
       </ScrollView>
       {/* The app root already reserves bottom/left/right safe-area insets. */}
       <View style={styles.footer}>
+        {onRetry ? (
+          <View style={styles.retryAction}>
+            <AppButton variant="primary" title="Reintentar" onPress={onRetry} />
+          </View>
+        ) : null}
         {allowDeletion ? <AppButton title="Eliminar cuenta" variant="text" onPress={() => openAccountDeletion()} /> : null}
         <Pressable
           accessibilityRole="button"
@@ -121,6 +125,7 @@ const styles = StyleSheet.create({
   messageGroup: { alignSelf: "center", width: "100%", maxWidth: 360, alignItems: "center", gap: 16, marginTop: 16 },
   message: { color: launchBrand.text, textAlign: "center" },
   footer: { alignItems: "center", paddingHorizontal: 24, ...footerPadding },
+  retryAction: { width: "100%", maxWidth: 360, marginBottom: 8 },
   logout: { minHeight: minActionSize, minWidth: minActionSize, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 8 },
   logoutText: { color: launchBrand.mint, textAlign: "center" },
   pressed: { opacity: 0.72 },

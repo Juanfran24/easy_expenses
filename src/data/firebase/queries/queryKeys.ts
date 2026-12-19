@@ -30,6 +30,8 @@ export const queryKeys = {
   // futura (S-05.6) pedirá el historial paginado con su propia key.
   transactions: (spaceId: string, limitCount?: number) =>
     ["space", spaceId, "transactions", limitCount ?? "all"] as const,
+  transactionDetail: (spaceId: string, uid: string, transactionId: string) =>
+    ["space", spaceId, "transactions", "detail", uid, transactionId] as const,
   // S-05.6: lista paginada real, key propia (no reutiliza `transactions`
   // arriba: ese `limitCount` es una cota simple sin filtros, esto es una
   // consulta filtrada+paginada, forma distinta de cachear). El preset de

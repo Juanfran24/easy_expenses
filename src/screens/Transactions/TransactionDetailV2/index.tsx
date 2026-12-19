@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useActiveSpace } from "@/src/features/spaces";
 import { Alert, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
 import { DetailScene, detailStyles } from "@/src/components/DetailScene";
@@ -11,6 +12,8 @@ import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Skeleton from "@/src/components/Skeleton";
 import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
+import { getTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
@@ -18,7 +21,6 @@ import { buildDuplicateTransactionDraft } from "@/src/features/transactions/dupl
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import {
   deserializeFinanceTransaction,
-  FinanceTransaction,
   serializeFinanceTransaction,
   TransactionStatus,
   TransactionType,
@@ -60,20 +62,24 @@ const STATUS_PRESENTATION = {
 // tipo, estado, monto, cuenta, categoría, fecha, autor y entidad vinculada";
 // "acciones: duplicar, editar y anular según reglas"). Mismo patrón ADR-0010
 // que CreateTransactionV2/TransactionsListV2: ruta registrada, alcanzable
-// desde la lista v2, pero fuera del flujo real hasta el cutover de S-05.8.
-// Recibe la transacción completa por parámetros de navegación (igual que la
-// edición) en vez de volver a pedirla por id — la lista ya la tiene en
-// memoria, y no hay reglas de Firestore propias todavía para una lectura
-// real por id contra un backend no-emulador.
+// desde la lista v2. La ruta permite mostrar el movimiento mientras llega
+// la lectura que se refresca tras editar, confirmar o anular.
 const TransactionDetailV2 = () => {
   const navigation = Navigation();
   const route = useRoute<TransactionDetailV2RouteProp>();
   const { user } = useAuth();
-  const { activeSpace } = useActiveSpace();
+  const { activeSpace, activeSpaceId } = useActiveSpace();
 
-  const [transaction, setTransaction] = useState<FinanceTransaction>(() =>
-    deserializeFinanceTransaction(route.params.transaction)
-  );
+  const [scope] = useState(() => ({ uid: user?.uid, spaceId: activeSpaceId }));
+  const inScope = !!scope.uid && !!scope.spaceId && scope.uid === user?.uid && scope.spaceId === activeSpaceId;
+  const spaceId = inScope ? scope.spaceId : null;
+  const initialTransaction = useMemo(() => deserializeFinanceTransaction(route.params.transaction), [route.params.transaction]);
+  const transactionQuery = useQuery({
+    queryKey: queryKeys.transactionDetail(spaceId ?? "no-space", scope.uid ?? "", initialTransaction.id),
+    queryFn: spaceId ? () => getTransaction(spaceId, initialTransaction.id) : skipToken,
+    placeholderData: inScope ? initialTransaction : undefined,
+  });
+  const transaction = transactionQuery.data ?? initialTransaction;
   const [confirmVoidVisible, setConfirmVoidVisible] = useState(false);
 
   const accountsQuery = useAccounts();
@@ -106,7 +112,11 @@ const TransactionDetailV2 = () => {
   const amountPrefix = isTransfer ? "" : transaction.type === "income" ? "+" : "-";
   const formattedAmount = formatMoney(transaction.amountMinor, transaction.currency);
   const amountLabel = `${amountPrefix}${formattedAmount}`;
-  const formattedDate = transaction.occurredAt.toLocaleString();
+  const formattedDate = transaction.occurredAt.toLocaleString("es-CO", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: activeSpace?.space.timezone,
+  });
 
   const linkedEntityLabel = transaction.billOccurrenceId
     ? "Vinculada a una obligación"
@@ -123,8 +133,8 @@ const TransactionDetailV2 = () => {
   const canConfirm = canWrite && !managedInPlan && transaction.status === "pending";
   if (!canVoid && confirmVoidVisible) setConfirmVoidVisible(false);
 
-  const loadError = accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
+  const loadError = transactionQuery.error ?? accountsQuery.error ?? categoriesQuery.error;
+  const hasBlockingError = !inScope || transactionQuery.isError || accountsQuery.isError || categoriesQuery.isError;
   const isLoading = accountsQuery.isLoading || categoriesQuery.isLoading;
 
   const handleEdit = () => {
@@ -153,7 +163,6 @@ const TransactionDetailV2 = () => {
         transactionId: transaction.id,
         patch: { status: nextStatus },
       });
-      setTransaction((prev) => ({ ...prev, status: nextStatus }));
     } catch (error) {
       console.error("Error al cambiar el estado de la transacción:", error);
       Alert.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
@@ -182,11 +191,13 @@ const TransactionDetailV2 = () => {
       <ScreenScaffold scroll>
         <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
         <ErrorState
-          message={message}
-          onRetry={() => {
+          message={inScope ? message : "Este movimiento no está disponible en el espacio activo."}
+          retryLabel={inScope ? undefined : "Volver"}
+          onRetry={inScope ? () => {
+            transactionQuery.refetch();
             accountsQuery.refetch();
             categoriesQuery.refetch();
-          }}
+          } : () => navigation.goBack()}
         />
       </ScreenScaffold>
     );

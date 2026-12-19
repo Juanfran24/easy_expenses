@@ -58,6 +58,9 @@ const BottomTabStack = () => {
         name="Movimientos"
         component={TransactionsListV2}
         options={{
+          tabBarLabel: "Historial",
+          tabBarAccessibilityLabel: "Movimientos",
+          tabBarItemStyle: { flex: 1.5 },
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="sync-alt" color={color} size={24} />
           ),
@@ -76,6 +79,7 @@ const BottomTabStack = () => {
         name="Reportes"
         component={ReportsV2}
         options={{
+          tabBarItemStyle: { flex: 1.5 },
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="bar-chart" color={color} size={24} />
           ),

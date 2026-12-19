@@ -1,11 +1,13 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { RouteProp, useRoute } from "@react-navigation/native";
+import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import {
   FlatList,
   Pressable,
@@ -15,6 +17,7 @@ import {
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Feather, MaterialIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -407,9 +410,14 @@ const FilterSheetChip = <T extends string>({
 
 const TransactionsListV2 = () => {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
   const navigation = Navigation();
   const route = useRoute<TransactionsListV2RouteProp>();
   const { activeSpace, activeSpaceId } = useActiveSpace();
+  const showRegister = activeSpace?.role !== "viewer";
+  const dockRegister = showRegister && width / fontScale <= 240;
+  const floatRegister = showRegister && !dockRegister;
   const originSpaceId = useRef(activeSpaceId);
   const routeMonth = activeSpaceId === originSpaceId.current
     ? route.params?.reportMonth ?? route.params?.budgetMonth
@@ -917,8 +925,13 @@ const TransactionsListV2 = () => {
     <>
       <SpaceScreen
         keyboardAware
-        style={{ backgroundColor: theme.colors.surfaceBase }}
+        style={{
+          backgroundColor: theme.colors.surfaceBase,
+          paddingBottom: floatRegister ? 0 : tabBarHeight,
+        }}
         background={<LinearGradient colors={immersiveGradient} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} />}
+        footer={dockRegister ? <SpeedFabView extended docked /> : undefined}
+        footerStyle={{ backgroundColor: theme.colors.surfaceBase }}
       >
         <View style={styles.hero}>
         <View style={styles.heroTitleRow}>
@@ -1038,12 +1051,12 @@ const TransactionsListV2 = () => {
             maxToRenderPerBatch={15}
             windowSize={10}
             removeClippedSubviews
-            contentContainerStyle={styles.content}
+            contentContainerStyle={floatRegister ? styles.floatingClearance : undefined}
           />
         )}
         </View>
       </SpaceScreen>
-      {activeSpace?.role !== "viewer" ? <SpeedFabView extended /> : null}
+      {floatRegister ? <SpeedFabView extended /> : null}
     </>
   );
 };
@@ -1057,7 +1070,7 @@ const styles = StyleSheet.create({
   ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
   periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
   loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },
-  content: {
+  floatingClearance: {
     paddingBottom: FAB_CLEARANCE,
   },
   filters: {

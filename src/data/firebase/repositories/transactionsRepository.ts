@@ -110,6 +110,14 @@ export const listTransactions = async (
   return snapshot.docs.map(financeTransactionFromFirestore);
 };
 
+export const getTransaction = async (spaceId: string, transactionId: string): Promise<FinanceTransaction> => {
+  const snapshot = await getDoc(doc(database, "spaces", spaceId, "transactions", transactionId));
+  if (!snapshot.exists()) {
+    throw new Error("No encontramos este movimiento.");
+  }
+  return financeTransactionFromFirestore(snapshot);
+};
+
 // S-05.6: filtro por cuenta/categoría/rango de fecha para la lista paginada.
 // `accountId` solo compara contra el campo `accountId` (ingreso/gasto) — una
 // transferencia no lo tiene, usa `sourceAccountId`/`destinationAccountId` en

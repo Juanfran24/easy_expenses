@@ -9,7 +9,7 @@ import Divider from "../Divider";
 import { Navigation } from "@/src/utils";
 import type { TransactionType } from "@/src/models/FinanceTransaction";
 
-const SpeedFabView = ({ extended = false }: { extended?: boolean }) => {
+const SpeedFabView = ({ extended = false, docked = false }: { extended?: boolean; docked?: boolean }) => {
   const [showSpeedDial, setSpeedDial] = useState(false);
   const openSpeedDial = () => setSpeedDial(!showSpeedDial);
   const navigation = Navigation();
@@ -19,7 +19,7 @@ const SpeedFabView = ({ extended = false }: { extended?: boolean }) => {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={docked ? styles.docked : styles.container}>
       <Modal
         transparent
         visible={showSpeedDial && !extended}
@@ -135,6 +135,9 @@ const FabButton = ({ onPress, showSpeedDial, extended }: FabButtonProps) => {
 export default SpeedFabView;
 
 const styles = StyleSheet.create({
+  docked: {
+    alignItems: "flex-end",
+  },
   container: {
     position: "absolute",
     right: 20,
