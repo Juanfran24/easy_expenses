@@ -78,7 +78,10 @@ async function acceptDeletion(db, uid, data, authTime, proof) {
 async function manageAccountDeletion(db, { auth, data }) {
   if (data?.action === "status") {
     const receipt = await receiptRef(db, data.receipt).get();
-    if (!receipt.exists) throw new HttpsError("not-found", "No se encontró ese comprobante.");
+    // TTL deletion is not immediate: treat an expired receipt as already removed.
+    if (!receipt.exists || receipt.get("expiresAt")?.toMillis() <= Date.now()) {
+      throw new HttpsError("not-found", "No se encontró ese comprobante.");
+    }
     return { status: receipt.get("status") };
   }
   if (!isDocumentId(auth?.uid)) throw new HttpsError("unauthenticated", "Inicia sesión para gestionar tu cuenta.");

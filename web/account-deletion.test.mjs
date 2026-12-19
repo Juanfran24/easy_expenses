@@ -14,11 +14,12 @@ const receipt = "a".repeat(64);
 const preview = { googlePreviewId: "synthetic-preview", receipt, confirmation: "b".repeat(64), personalCount: 1, legacyCount: 0, households: [] };
 const rejected = (code) => Object.assign(new Error("Synthetic rejection"), { code: `functions/${code}` });
 
-async function page(t, { googleClientId = "test.apps.googleusercontent.com", call, previousReceipt } = {}) {
+async function page(t, { googleClientId = "test.apps.googleusercontent.com", appCheckSiteKey, call, previousReceipt } = {}) {
   const dom = new JSDOM(html, { runScripts: "outside-only", url: "http://127.0.0.1:4100" });
   const { window } = dom;
   const auth = { currentUser: null };
   const requests = [];
+  const appChecks = [];
   let widget;
   t.after(() => dom.window.close());
   if (previousReceipt) window.localStorage.setItem("easy-expenses.deletion-receipt", previousReceipt);
@@ -31,10 +32,14 @@ async function page(t, { googleClientId = "test.apps.googleusercontent.com", cal
     },
   } } };
   window.fetch = async () => ({ ok: true, json: async () => ({
-    firebase: {}, privacyPolicyUrl: "./privacidad.html", supportEmail: "privacy@example.test", googleClientId,
+    firebase: {}, privacyPolicyUrl: "./privacidad.html", supportEmail: "privacy@example.test", googleClientId, appCheckSiteKey,
   }) });
   const imports = {
-    "firebase-app.js": { initializeApp: () => ({}) },
+    "firebase-app.js": { initializeApp: (_, name = "[DEFAULT]") => ({ name }) },
+    "firebase-app-check.js": {
+      initializeAppCheck: (app, options) => { appChecks.push({ app: app.name, options }); },
+      ReCaptchaV3Provider: class { constructor(siteKey) { this.siteKey = siteKey; } },
+    },
     "firebase-auth.js": {
       connectAuthEmulator() {}, EmailAuthProvider: { credential: () => ({}) }, initializeAuth: () => auth,
       inMemoryPersistence: {}, browserPopupRedirectResolver: {},
@@ -78,7 +83,7 @@ async function page(t, { googleClientId = "test.apps.googleusercontent.com", cal
     get("confirm-effects").querySelector("input").checked = true;
     await submit("confirm-effects");
   };
-  return { auth, get, requests, submit, chooseGoogle, confirmEffects, storage: window.localStorage };
+  return { auth, appChecks, get, requests, submit, chooseGoogle, confirmEffects, storage: window.localStorage };
 }
 
 test("una segunda vista previa no borra el comprobante de una aceptación con estado incierto", async (t) => {
@@ -177,4 +182,15 @@ test("sin configuración de Google, correo y contraseña y el comprobante siguen
   await ui.submit("password-reauth");
   assert.match(ui.get("status").textContent, /recibida/);
   assert.equal(ui.requests.some(({ name }) => name === "manageGoogleAccountDeletion"), false);
+});
+
+test("App Check solo se activa con clave y sobre la app que llama al endpoint de Google", async (t) => {
+  const without = await page(t, { call: async () => preview });
+  assert.deepEqual(without.appChecks, []);
+
+  const withKey = await page(t, { appCheckSiteKey: " site-key ", call: async () => preview });
+  assert.equal(withKey.appChecks.length, 1);
+  assert.equal(withKey.appChecks[0].app, "public-deletion-status");
+  assert.equal(withKey.appChecks[0].options.provider.siteKey, "site-key");
+  assert.equal(withKey.appChecks[0].options.isTokenAutoRefreshEnabled, true);
 });

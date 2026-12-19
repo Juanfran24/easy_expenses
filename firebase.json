@@ -1,11 +1,54 @@
 {
   "functions": {
     "source": "functions",
-    "ignore": ["node_modules", ".git", "*.test.js", "firebase-debug.log", "firebase-debug.*.log"]
+    "ignore": [
+      "node_modules",
+      ".git",
+      "*.test.js",
+      "firebase-debug.log",
+      "firebase-debug.*.log"
+    ]
   },
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "web/account-deletion",
+    "ignore": [
+      "config.example.json",
+      "**/.*",
+      "**/*.test.*"
+    ],
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          }
+        ]
+      },
+      {
+        "source": "**/@(config.json|index.mjs|index.html)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ]
   },
   "emulators": {
     "auth": {

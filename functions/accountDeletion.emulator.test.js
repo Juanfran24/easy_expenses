@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { randomBytes, randomUUID } = require("node:crypto");
+const { createHash, randomBytes, randomUUID } = require("node:crypto");
 const { after, test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
@@ -192,6 +192,34 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     await member.delete();
     await processAccountDeletion(db, auth, uid, { resumeReview: true });
     assert.deepEqual(await status(), { status: "completed" });
+  });
+
+  test("el comprobante caduca a los 90 días y el registro de borrado cubre las copias de 30 días", async () => {
+    const { manageAccountDeletion } = require("./accountDeletion");
+    const { previewAccountDeletion } = require("./accountDeletionPreview");
+    const { processAccountDeletion } = require("./accountDeletionWorker");
+    const uid = randomUUID();
+    await seedSpace(`retention-${uid}`, "personal", uid);
+    const { confirmation } = await previewAccountDeletion(db, uid);
+    const request = deletionRequest(uid, confirmation);
+    const status = () => manageAccountDeletion(db, { data: { action: "status", receipt: request.data.receipt } });
+    await manageAccountDeletion(db, request);
+    const before = Date.now();
+    await processAccountDeletion(db, { deleteUser: async () => {} }, uid);
+
+    assert.deepEqual(await status(), { status: "completed" });
+    const receiptId = createHash("sha256").update(request.data.receipt).digest("hex");
+    const receipt = await db.collection("accountDeletionReceipts").doc(receiptId).get();
+    assert.ok(receipt.get("expiresAt"), "el comprobante completado debe tener expiresAt");
+    const retentionDays = (receipt.get("expiresAt").toMillis() - before) / 86_400_000;
+    assert.ok(retentionDays > 89.9 && retentionDays < 90.1, `retención inesperada: ${retentionDays}`);
+    // The completed job doubles as the restore register: it must outlive 30-day backups plus margin.
+    const blocker = await db.collection("accountDeletions").doc(uid).get();
+    const blockerDays = (blocker.get("expiresAt").toMillis() - before) / 86_400_000;
+    assert.ok(blockerDays > 36.9 && blockerDays < 37.1, `registro de restauración inesperado: ${blockerDays}`);
+
+    await receipt.ref.update({ expiresAt: new Date(Date.now() - 1000) });
+    await assert.rejects(status(), { code: "not-found" });
   });
 
   test("el trabajo reanuda un fallo antes de Auth y conserva importes y datos ajenos", {

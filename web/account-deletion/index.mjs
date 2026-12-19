@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.7.3/firebase-app.js";
+import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/11.7.3/firebase-app-check.js";
 import {
   connectAuthEmulator, EmailAuthProvider, initializeAuth, inMemoryPersistence,
   reauthenticateWithCredential, signInWithEmailAndPassword, signOut,
@@ -279,6 +280,11 @@ async function initialize() {
 
   const firebase = initializeApp(config.firebase);
   const trackingApp = initializeApp(config.firebase, "public-deletion-status");
+  const appCheckSiteKey = config.appCheckSiteKey?.trim();
+  if (appCheckSiteKey && !config.emulators) {
+    // Only the anonymous tracking app calls the web-only Google endpoint that may enforce App Check.
+    initializeAppCheck(trackingApp, { provider: new ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+  }
   auth = initializeAuth(firebase, { persistence: inMemoryPersistence });
   const functions = getFunctions(firebase);
   const trackingFunctions = getFunctions(trackingApp);

@@ -6,6 +6,7 @@
   },
   "emulators": { "authPort": 9099, "functionsPort": 5001 },
   "googleClientId": "",
+  "appCheckSiteKey": "",
   "privacyPolicyUrl": "./privacidad.html",
   "supportEmail": "privacy@example.test"
 }

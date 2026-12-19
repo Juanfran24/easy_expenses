@@ -3,7 +3,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onCall } = require("firebase-functions/v2/https");
-const { defineSecret, defineString } = require("firebase-functions/params");
+const { defineBoolean, defineInt, defineSecret, defineString } = require("firebase-functions/params");
 const { manageAccountDeletion } = require("./accountDeletion");
 const { manageGoogleAccountDeletion } = require("./accountDeletionGoogle");
 const { recordPrivacyConsent } = require("./privacyConsent");
@@ -16,6 +16,11 @@ initializeApp();
 
 const deletionGoogleClientId = defineString("DELETION_GOOGLE_CLIENT_ID", { default: "" });
 const deletionGoogleNonceSecret = defineSecret("DELETION_GOOGLE_NONCE_SECRET");
+// Public deletion endpoints: cap scale-out so abusive traffic cannot grow cost without bound.
+const deletionMaxInstances = defineInt("DELETION_MAX_INSTANCES", { default: 3 });
+// Web-only Google endpoint; the Android app also calls manageAccountDeletion, so App Check stays off there.
+const deletionEnforceAppCheck = defineBoolean("DELETION_ENFORCE_APP_CHECK", { default: false });
+const deletionLimits = { maxInstances: deletionMaxInstances, concurrency: 20 };
 
 exports.manageHouseholdMembership = onCall((request) =>
   manageHousehold(getFirestore(), request.auth?.uid, request.data, {
@@ -27,8 +32,12 @@ exports.manageHouseholdBill = onCall((request) =>
   manageHouseholdBill(getFirestore(), request.auth?.uid, request.data)
 );
 
-exports.manageAccountDeletion = onCall((request) => manageAccountDeletion(getFirestore(), request));
-exports.manageGoogleAccountDeletion = onCall({ secrets: [deletionGoogleNonceSecret] }, ({ data }) =>
+exports.manageAccountDeletion = onCall(deletionLimits, (request) => manageAccountDeletion(getFirestore(), request));
+exports.manageGoogleAccountDeletion = onCall({
+  ...deletionLimits,
+  secrets: [deletionGoogleNonceSecret],
+  enforceAppCheck: deletionEnforceAppCheck,
+}, ({ data }) =>
   manageGoogleAccountDeletion(getFirestore(), getAuth(), data, {
     audience: deletionGoogleClientId.value(),
     secret: deletionGoogleNonceSecret.value(),

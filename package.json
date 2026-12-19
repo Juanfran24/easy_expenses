@@ -13,6 +13,7 @@
     "test:ci": "jest --ci --passWithNoTests",
     "test:rules": "node ./scripts/test-rules.js",
     "test:migration": "node ./scripts/test-migration.js",
+    "test:web": "node --experimental-vm-modules --test web/account-deletion.test.mjs",
     "migration:dry-run": "tsx scripts/migration/dryRun.ts",
     "migration:categories": "tsx scripts/migration/migrateCategories.ts",
     "migration:transactions": "tsx scripts/migration/migrateTransactions.ts",

@@ -5,7 +5,12 @@ const { legacyCollections } = require("./accountDeletionPreview");
 const batchSize = 100;
 const householdPageSize = 10;
 const leaseMs = 10 * 60_000; // Must outlast one worker invocation.
-const oldSessionMs = 24 * 60 * 60_000;
+// The completed job blocks previously issued ID tokens (24 h would suffice) and is also the restore
+// register: after restoring a Firestore backup (30-day retention), every UID listed here must be deleted
+// again before reopening access. 37 days = backup retention + 7-day margin.
+const completedJobRetentionMs = 37 * 24 * 60 * 60_000;
+// Completed receipts stay queryable for 90 days; a Firestore TTL policy on expiresAt removes them.
+const receiptRetentionMs = 90 * 24 * 60 * 60_000;
 const deletedAuthor = "deleted-account";
 const authorCollections = ["accounts", "categories", "transactions", "bills", "budgets", "goals",
   "goalContributions", "recurringRules"];
@@ -143,9 +148,12 @@ async function processAccountDeletion(db, auth, uid, { resumeReview = false } = 
     // Previously issued ID tokens may still reach Firestore after Auth deletion.
     batch.set(jobRef, {
       stage: "completed", receiptHash: job.receiptHash,
-      expiresAt: Timestamp.fromMillis(Date.now() + oldSessionMs),
+      expiresAt: Timestamp.fromMillis(Date.now() + completedJobRetentionMs),
     });
-    batch.update(receipt, { status: "completed", completedAt: FieldValue.serverTimestamp() });
+    batch.update(receipt, {
+      status: "completed", completedAt: FieldValue.serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + receiptRetentionMs),
+    });
     await batch.commit();
   } catch (error) {
     await db.runTransaction(async (tx) => {
