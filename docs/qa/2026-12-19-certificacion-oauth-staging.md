@@ -10,9 +10,15 @@ Estado al 19 de diciembre de 2026: código, Hosting y límites listos en la rama
 - **Cloud Functions** exige el plan Blaze. La cuota mensual sin costo cubre 2.000.000 de invocaciones, 400.000 GB-s, 200.000 CPU-s y 5 GB de salida. Cada despliegue guarda la imagen del contenedor en Artifact Registry; por encima de 0,5 GB se cobra un importe pequeño. Secret Manager incluye 6 versiones activas sin costo.
 - Antes de pasar a Blaze, crear en Google Cloud Billing un **presupuesto con alerta (por ejemplo 1 USD)** para el proyecto. Un presupuesto avisa, no corta el gasto. `DELETION_MAX_INSTANCES` limita el escalado de los callables públicos.
 
+**Decisión del 19 de diciembre de 2026:** la app v2 también necesita Functions en producción. Siete funciones cubren el consentimiento, el Hogar, los pagos y la eliminación. Por eso no hay publicación posible en Spark.
+
+- **Ahora:** certificar staging con una cuenta de facturación de [prueba gratuita de Google Cloud](https://docs.cloud.google.com/free) (300 USD durante 90 días, sin cobros; al agotarse se detienen los recursos). Requisito: no haber sido nunca cliente de pago de Google Cloud, Firebase ni Maps.
+- **Al publicar:** convertir esa cuenta en cuenta de pago, con un presupuesto de 1 USD y un interruptor que desvincula la facturación al superarlo.
+- **Descartado:** migrar el backend a Vercel o Azure. Los créditos de Azure del GitHub Student Pack solo servirían para esa opción, y el esfuerzo y el riesgo no compensan.
+
 ## Preparación (persona responsable, en consola)
 
-1. Pasar `easy-expenses-staging` a Blaze y crear la alerta de presupuesto.
+1. Activar la prueba gratuita de Google Cloud y vincular su cuenta de facturación a `easy-expenses-staging`; Firebase lo pasa a Blaze. Crear la alerta de presupuesto de todos modos.
 2. Firestore en modo nativo, si aún no existe. Authentication: habilitar **Correo/contraseña** y **Google**; comprobar que `easy-expenses-staging.web.app` figura en los dominios autorizados.
 3. Google Cloud → APIs y servicios → Credenciales → **ID de cliente OAuth de tipo Aplicación web**. Orígenes JavaScript autorizados: `https://easy-expenses-staging.web.app` y `https://easy-expenses-staging.firebaseapp.com`. GIS con `callback` no necesita URI de redirección.
 4. Opcional: App Check con reCAPTCHA v3 para la app web de staging. Sin clave, `DELETION_ENFORCE_APP_CHECK` debe quedar en `false`.
