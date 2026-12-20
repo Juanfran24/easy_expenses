@@ -40,6 +40,8 @@ export type BankAlertResult =
 const purchaseStart = /^(?:compraste\b|compra aprobada\b)\s*:?\s*(?:por\s+)?/i;
 // Push titles such as "Te enviaron plata por Bre-B" precede the real body.
 const pushTitle = /^te enviaron plata por bre-?b\s+/i;
+// Marketing wording: a promo that merely contains an amount is not a movement.
+const promotional = /\b(?:regalo|regalamos|descuentos?|promo\w*|aprovecha\w*|gana\w*|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
 const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b)?)\s*:?\s*(?:por\s+)?/i;
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
 const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
@@ -199,7 +201,7 @@ export function readBankAlertDraft(
   const body = header ? alert.slice(header[0].length) : alert;
   const purchase = purchaseStart.exec(body);
   const movement = purchase ?? flexibleMovementStart.exec(body);
-  if (!movement || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
+  if (!movement || promotional.test(body) || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
 
   const tail = body.slice(movement[0].length);
   if (ambiguousMovement.test(tail)) return null;
@@ -214,6 +216,8 @@ export function readBankAlertDraft(
 
   const parsedAmount = readDraftAmount(amount[3]);
   const textDate = readCivilDateTime(details, draftCivilDates);
+  // A date present but invalid or ambiguous must never fall back to the reception date.
+  if (!textDate.civilDate && new RegExp(draftCivilDates.source, "i").test(details)) return null;
   // The date in the text wins; the reception time is only a fallback for dateless pushes.
   const { civilDate, civilTime } = textDate.civilDate ? textDate : (receivedAt ?? {});
   if ((!parsedAmount.amountMinor && !parsedAmount.amountIssue) || !civilDate) return null;

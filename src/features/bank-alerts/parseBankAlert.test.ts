@@ -242,3 +242,25 @@ describe("readBankAlertDraft con avisos push y fecha de recepción", () => {
     expect(readBankAlertDraft(text, receivedAt)).toBeNull();
   });
 });
+
+describe("readBankAlertDraft con receivedAt no sustituye fechas ambiguas ni avisos no transaccionales", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+
+  it.each([
+    "Pagaste $4.000 el 31/11/26",
+    "Pagaste $4.000 el 03/12/26 y el 04/12/26",
+  ])("devuelve null si el texto trae una fecha inválida o ambigua: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Recibiste $50.000 de regalo en tu próxima compra",
+    "Te enviaron $50.000 de descuento",
+    "Enviaste $4.000 y gana un cashback del 5%",
+    "Pagaste $4.000, operación rechazada",
+    "Pagaste $4.000, reversión de la operación",
+    "Pagaste USD 40 en tienda",
+  ])("devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+});
