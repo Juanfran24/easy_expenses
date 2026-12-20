@@ -1,3 +1,5 @@
+import * as SecureStore from "expo-secure-store";
+
 import type { BankAlertDraft } from "../parseBankAlert";
 import {
   clearDetectedDrafts,
@@ -6,16 +8,18 @@ import {
   listDetectedDrafts,
   saveDetectedDraft,
 } from "./draftStore";
+import { crossChannelSignature } from "./signature";
 
 const mockStore = new Map<string, string>();
+// Plain functions (not jest.fn) so jest.spyOn(...).mockRestore() truly restores them.
 jest.mock("expo-secure-store", () => ({
-  getItemAsync: jest.fn(async (k: string) => mockStore.get(k) ?? null),
-  setItemAsync: jest.fn(async (k: string, v: string) => {
+  getItemAsync: async (k: string) => mockStore.get(k) ?? null,
+  setItemAsync: async (k: string, v: string) => {
     mockStore.set(k, v);
-  }),
-  deleteItemAsync: jest.fn(async (k: string) => {
+  },
+  deleteItemAsync: async (k: string) => {
     mockStore.delete(k);
-  }),
+  },
 }));
 
 const KEY = "bankAlertDrafts.v1";
@@ -38,7 +42,10 @@ const input = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-beforeEach(() => mockStore.clear());
+beforeEach(() => {
+  mockStore.clear();
+  jest.restoreAllMocks();
+});
 
 describe("draftStore", () => {
   it("guarda y lista un borrador vigente del mismo uid y espacio", async () => {
@@ -132,5 +139,87 @@ describe("draftStore", () => {
     for (const e of JSON.parse(raw)) {
       expect(Object.keys(e).filter((k) => !allowed.includes(k) && k !== "receptionKey")).toEqual([]);
     }
+  });
+
+  describe("receptionKey vencida", () => {
+    const LATE = T0 + 10 * MIN + 1;
+    const seed = async () => {
+      await saveDetectedDraft(input({ receptionKey: "secret-hash" }), T0);
+      expect(mockStore.get(KEY)).toContain("secret-hash");
+    };
+
+    it("consume elimina claves vencidas", async () => {
+      await seed();
+      jest.spyOn(Date, "now").mockReturnValue(LATE);
+      await consumeDetectedDraft("nope");
+      expect(mockStore.get(KEY)).not.toContain("secret-hash");
+    });
+
+    it("clear(uid) de otro uid elimina claves vencidas", async () => {
+      await seed();
+      jest.spyOn(Date, "now").mockReturnValue(LATE);
+      await clearDetectedDrafts("u2");
+      expect(mockStore.get(KEY)).not.toContain("secret-hash");
+    });
+
+    it("list elimina claves vencidas del JSON persistido", async () => {
+      await seed();
+      expect(await listDetectedDrafts("u1", "s1", LATE)).toHaveLength(1);
+      expect(mockStore.get(KEY)).not.toContain("secret-hash");
+    });
+
+    it("get elimina claves vencidas del JSON persistido", async () => {
+      await seed();
+      const [d] = await listDetectedDrafts("u1", "s1", T0);
+      expect(await getDetectedDraft(d.id, "u1", "s1", LATE)).not.toBeNull();
+      expect(mockStore.get(KEY)).not.toContain("secret-hash");
+    });
+  });
+
+  describe("errores de almacenamiento", () => {
+    it("si la lectura falla, save/consume/clear propagan el error y no escriben", async () => {
+      await saveDetectedDraft(input(), T0);
+      const before = mockStore.get(KEY);
+      jest.spyOn(SecureStore, "getItemAsync").mockRejectedValue(new Error("keystore"));
+      await expect(
+        saveDetectedDraft(input({ draft: draft({ civilTime: "13:00" }) }), T0 + 1),
+      ).rejects.toThrow("keystore");
+      await expect(consumeDetectedDraft("x")).rejects.toThrow("keystore");
+      await expect(clearDetectedDrafts("u1")).rejects.toThrow("keystore");
+      expect(mockStore.get(KEY)).toBe(before);
+    });
+
+    it("si la lectura falla, list devuelve [] y get devuelve null", async () => {
+      const saved = await saveDetectedDraft(input(), T0);
+      jest.spyOn(SecureStore, "getItemAsync").mockRejectedValue(new Error("keystore"));
+      expect(await listDetectedDrafts("u1", "s1", T0)).toEqual([]);
+      expect(await getDetectedDraft(saved!.id, "u1", "s1", T0)).toBeNull();
+    });
+
+    it("tras un fallo de escritura la cadena sigue funcionando", async () => {
+      jest.spyOn(SecureStore, "setItemAsync").mockRejectedValueOnce(new Error("write"));
+      await expect(saveDetectedDraft(input(), T0)).rejects.toThrow("write");
+      expect(await saveDetectedDraft(input(), T0 + 1)).not.toBeNull();
+      expect(await listDetectedDrafts("u1", "s1", T0 + 2)).toHaveLength(1);
+    });
+  });
+
+  it("dos guardados concurrentes con la misma firma crean un solo borrador", async () => {
+    const [a, b] = await Promise.all([
+      saveDetectedDraft(input({ receptionKey: "a" }), T0),
+      saveDetectedDraft(input({ receptionKey: "b" }), T0 + 1),
+    ]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+    expect(await listDetectedDrafts("u1", "s1", T0 + 2)).toHaveLength(1);
+  });
+
+  it("firma nula si accountHint no trae sufijo y no hay hora ni comercio", () => {
+    expect(
+      crossChannelSignature({
+        civilDate: "2026-12-19",
+        amountMinor: 100,
+        accountHint: { suffix: "", role: "source" },
+      }),
+    ).toBeNull();
   });
 });

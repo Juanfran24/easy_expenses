@@ -47,13 +47,23 @@ function isStored(v: unknown): v is StoredDraft {
   );
 }
 
-// Corrupt or unreadable storage is treated as an empty list.
+// A failed keystore read throws: callers must not write after it, or they would
+// overwrite every stored draft. Only an unparsable or invalid value is empty.
 async function readAll(): Promise<StoredDraft[]> {
+  const raw = await SecureStore.getItemAsync(STORAGE_KEY);
+  if (!raw) return [];
   try {
-    const raw = await SecureStore.getItemAsync(STORAGE_KEY);
-    if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(isStored) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Read-only callers degrade to an empty list when the keystore fails.
+async function readAllSafe(): Promise<StoredDraft[]> {
+  try {
+    return await readAll();
   } catch {
     return [];
   }
@@ -67,6 +77,21 @@ async function writeAll(items: StoredDraft[]): Promise<void> {
   await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(items));
 }
 
+const hasStaleKey = (e: StoredDraft, now: number) =>
+  e.receptionKey !== undefined && now - e.createdAt > DEDUPE_MS;
+
+// Drops expired drafts and receptionKeys older than the dedupe window. Every
+// store operation prunes, so a stale key can only survive until the next one.
+function prune(all: StoredDraft[], now: number): StoredDraft[] {
+  return all
+    .filter((e) => e.expiresAt >= now)
+    .map((e) => {
+      if (!hasStaleKey(e, now)) return e;
+      const { receptionKey: _dropped, ...rest } = e;
+      return rest as StoredDraft;
+    });
+}
+
 // Serialize every read-modify-write to avoid lost updates between callers.
 let chain: Promise<unknown> = Promise.resolve();
 function serialized<T>(task: () => Promise<T>): Promise<T> {
@@ -75,22 +100,23 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// Reads persist the pruned list when stale keys are found (same serialized chain).
+async function pruneOnRead(all: StoredDraft[], now: number): Promise<void> {
+  if (!all.some((e) => hasStaleKey(e, now))) return;
+  try {
+    await serialized(async () => writeAll(prune(await readAll(), now)));
+  } catch {
+    // Best effort; the next operation prunes again.
+  }
+}
+
 export function saveDetectedDraft(
   input: { uid: string; spaceId: string; draft: BankAlertDraft; receptionKey?: string },
   now: number = Date.now(),
 ): Promise<DetectedDraft | null> {
   return serialized(async () => {
     const all = await readAll();
-    // Prune expired drafts and drop receptionKeys older than the dedupe window.
-    const kept = all
-      .filter((e) => e.expiresAt >= now)
-      .map((e) => {
-        if (e.receptionKey !== undefined && now - e.createdAt > DEDUPE_MS) {
-          const { receptionKey: _dropped, ...rest } = e;
-          return rest as StoredDraft;
-        }
-        return e;
-      });
+    const kept = prune(all, now);
 
     const signature = crossChannelSignature(input.draft);
     const duplicate = kept.some(
@@ -138,7 +164,8 @@ export async function listDetectedDrafts(
   spaceId: string,
   now: number = Date.now(),
 ): Promise<DetectedDraft[]> {
-  const all = await readAll();
+  const all = await readAllSafe();
+  await pruneOnRead(all, now);
   return all
     .filter((e) => e.uid === uid && e.spaceId === spaceId && e.expiresAt >= now)
     .sort((a, b) => b.createdAt - a.createdAt)
@@ -151,7 +178,8 @@ export async function getDetectedDraft(
   spaceId: string,
   now: number = Date.now(),
 ): Promise<DetectedDraft | null> {
-  const all = await readAll();
+  const all = await readAllSafe();
+  await pruneOnRead(all, now);
   const found = all.find(
     (e) => e.id === id && e.uid === uid && e.spaceId === spaceId && e.expiresAt >= now,
   );
@@ -160,7 +188,7 @@ export async function getDetectedDraft(
 
 export function consumeDetectedDraft(id: string): Promise<void> {
   return serialized(async () => {
-    const all = await readAll();
+    const all = prune(await readAll(), Date.now());
     await writeAll(all.filter((e) => e.id !== id));
   });
 }
@@ -168,7 +196,7 @@ export function consumeDetectedDraft(id: string): Promise<void> {
 export function clearDetectedDrafts(uid?: string): Promise<void> {
   return serialized(async () => {
     if (uid === undefined) return writeAll([]);
-    const all = await readAll();
+    const all = prune(await readAll(), Date.now());
     await writeAll(all.filter((e) => e.uid !== uid));
   });
 }

@@ -6,7 +6,7 @@ import type { BankAlertDraft } from "../parseBankAlert";
  */
 export function crossChannelSignature(draft: BankAlertDraft): string | null {
   if (draft.amountMinor === undefined) return null;
-  if (!draft.civilTime && !draft.merchant && !draft.accountHint) return null;
+  if (!draft.civilTime && !draft.merchant && !draft.accountHint?.suffix) return null;
   const merchant = (draft.merchant ?? "").toLowerCase().replace(/\s+/g, " ").trim();
   return [
     draft.amountMinor,
