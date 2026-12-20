@@ -19,7 +19,8 @@ import {
 } from "@/src/data/firebase/repositories/transactionsRepository";
 import { BankAlertReview } from "./BankAlertReview";
 
-jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
+let mockUid = "u1";
+jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: mockUid } }) }));
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   usePreventRemove: jest.fn(),
@@ -84,6 +85,7 @@ const saveButton = (tree: Tree) => tree.root.findAllByType(AppButton)
 const chooseType = (tree: Tree, title: string) => act(() => button(tree, title).props.onPress());
 
 beforeEach(() => {
+  mockUid = "u1";
   act(() => { resetStore(); seedStore({ activeSpaceId: "space-1" }); });
   queryClient = createTestQueryClient();
   queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
@@ -204,5 +206,39 @@ it("un error de validación libera el intento y muestra el mensaje", async () =>
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(JSON.stringify(tree.toJSON())).toContain("Revisa la cuenta y la categoría.");
   expect(saveButton(tree).props.title).toBe("Guardar movimiento");
+  act(() => tree.unmount());
+});
+
+it("si cambia el usuario con el formulario abierto se cierra sin guardar", async () => {
+  const tree = await renderReview();
+  mockUid = "u2";
+  await act(async () => {
+    tree.update(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        {withQueryClient(<BankAlertReview draft={draft} onClose={onClose} onSaved={onSaved} />, queryClient)}
+      </SafeAreaProvider>,
+    );
+  });
+  await flush();
+  expect(onClose).toHaveBeenCalled();
+  expect(mockedSave).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it("abierto fuera de Personal se cierra y no reaparece al volver a Personal", async () => {
+  (getSpace as jest.Mock).mockImplementation(async (id: string) => (
+    id === "space-1" ? { ...personalSpace, id: "space-1", type: "household" } : { ...personalSpace, id }
+  ));
+  (listUserSpaceRefs as jest.Mock).mockResolvedValue([
+    { spaceId: "space-1", role: "owner" }, { spaceId: "space-2", role: "owner" },
+  ]);
+  const tree = await renderReview();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+  await act(async () => { seedStore({ activeSpaceId: "space-2" }); });
+  await flush();
+  expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+  expect(mockedSave).not.toHaveBeenCalled();
   act(() => tree.unmount());
 });

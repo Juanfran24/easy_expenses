@@ -80,11 +80,15 @@ export function BankAlertReview({ draft, onClose, onSaved }: BankAlertReviewProp
   if (!scope.current && uid && spaceId && space && isPersonal) {
     scope.current = { uid, spaceId, timezone: space.timezone };
   }
+  // Latched: a form opened with no user or outside Personal/COP stays closed, even if the scope becomes valid later.
+  const rejected = useRef(false);
+  if (!scope.current && (!uid || (activeSpace && !isPersonal))) rejected.current = true;
   const changed = !!scope.current && (uid !== scope.current.uid || spaceId !== scope.current.spaceId);
+  const shouldClose = changed || rejected.current;
   useEffect(() => {
-    if (changed) onClose();
-  }, [changed, onClose]);
-  if (!scope.current || changed) return null;
+    if (shouldClose) onClose();
+  }, [shouldClose, onClose]);
+  if (!scope.current || shouldClose) return null;
   return <ReviewForm {...scope.current} draft={draft} accounts={accounts} categories={categories}
     onClose={onClose} onSaved={onSaved} />;
 }
