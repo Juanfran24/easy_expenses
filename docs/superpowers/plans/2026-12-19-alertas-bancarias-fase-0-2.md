@@ -138,7 +138,7 @@
   - `ImportAlertSheet`: `pegar una alerta reconocida abre la revisión`, `un texto no reconocido muestra «No reconocimos esta alerta»`.
   - `AuthProvider`: `cerrar sesión borra los borradores del uid`.
 - [ ] **Step 2:** ejecutar; deben fallar.
-- [ ] **Step 3:** implementar. La entrada en Movimientos queda como una fila «Por revisar (n)» encima de la lista, junto a la acción «Importar alerta». Detrás de `EXPO_PUBLIC_BANK_ALERT_QA=true` se añade «Simular alerta detectada», que guarda un borrador ficticio fijo (`Compraste $4.000,00 en TIENDA QA el 03/12/2026 a las 10:15`) y publica el aviso. Esta entrada sustituye a la QA del snapshot.
+- [ ] **Step 3:** implementar. La entrada en Movimientos queda como una fila «Por revisar (n)» encima de la lista, «Importar alerta» y «Simular alerta detectada», que guarda un borrador ficticio fijo (`Compraste $4.000,00 en TIENDA QA el 03/12/2026 a las 10:15`) y publica el aviso; ambas acciones solo existen detrás de `EXPO_PUBLIC_BANK_ALERT_QA=true`. Esta entrada sustituye a la QA del snapshot.
 - [ ] **Step 4:** pruebas en verde, más `tsc`, `eslint` y la suite Jest completa con `--forceExit`. Commit.
 - [ ] **Step 5:** QA en el AVD API 35 con una build de QA contra los emuladores locales:
   - Simular la alerta con el permiso de notificaciones denegado; luego concederlo.

@@ -10,7 +10,7 @@ Es el diferenciador de Easy Expenses: los movimientos llegan solos y la persona 
 
 1. Detectar en Android una alerta bancaria nueva por **notificación de una app bancaria** o por **SMS**, interpretarla en el dispositivo y, si se reconoce, avisar con una notificación propia.
 2. Al tocar el aviso, abrir **Revisar movimiento** con monto, fecha y comercio (si es inequívoco) prellenados. La persona elige el tipo (Gasto · Ingreso · Entre mis cuentas), completa cuenta y categoría y confirma. Debe funcionar con la app viva y en arranque en frío.
-3. Mantener **Importar alerta** (pegar texto) como acceso manual y herramienta de prueba del extractor; comparte el formulario.
+3. **Importar alerta** (pegar texto) es **solo una herramienta de prueba** del extractor, visible únicamente en builds de QA (`EXPO_PUBLIC_BANK_ALERT_QA=true`); comparte el formulario. La detección para el usuario es automática (aclaración del responsable, 20 dic).
 4. Dejar preparadas las declaraciones de Google Play y la evidencia para publicar, sin publicar.
 
 ## No objetivos
