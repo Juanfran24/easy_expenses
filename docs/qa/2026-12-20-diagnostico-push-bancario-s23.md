@@ -30,3 +30,21 @@ Fase 0 del [diseño de detección de alertas bancarias](../superpowers/specs/202
 
 - Ejemplos anonimizados (estructura real, datos ficticios) de los dos SMS de Bancolombia y de las notificaciones de Nu y Nequi, como fixtures del extractor (Task 2).
 - No probado: compras con tarjeta, pagos, avisos de Bancolombia app en otros tipos de movimiento, ni bloqueo con «Ocultar contenido».
+
+## Fixtures (estructura real, datos de persona ficticios)
+
+Copiados por el responsable desde la bandeja de notificaciones del S23 (captura del 20 dic, 5:36 p. m.). Se conservan formato de monto, signos y orden; los nombres enmascarados se sustituyen por ficticios.
+
+- **Nequi · recepción Bre-B** (`com.nequi.MobileApp`)
+  - Título: `Te enviaron plata por Bre-B`
+  - Texto: `Te enviaron $4.000. Entra a tu app y revisa tu saldo.`
+- **Nu · envío Bre-B** (`com.nu.production`)
+  - Título: `Enviaste $4.000,00`
+  - Texto: `Le enviaste a ANA*** RIO****** PAZ***** GIL****** en su cuenta de Nequi S.A. CF.`
+
+Hallazgos de formato:
+
+- **Ninguno trae fecha ni hora**: la fecha del borrador sale del momento de publicación del aviso (`StatusBarNotification.getPostTime()` en la zona del dispositivo). Regla anotada en la Task 2 del plan.
+- Nequi pone el monto en el texto sin decimales (`$4.000`); Nu lo pone en el título con decimales (`$4.000,00`).
+- El destinatario llega enmascarado; no sirve como comercio y no debe guardarse.
+- Bancolombia (SMS): sus formatos de compra, transferencia enviada y recibida ya están en las pruebas del prototipo (`opencode-alertas-snapshot`).
