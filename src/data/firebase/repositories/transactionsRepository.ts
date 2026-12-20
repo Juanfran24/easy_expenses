@@ -11,12 +11,13 @@ import {
   orderBy,
   query,
   QueryConstraint,
+  runTransaction,
   startAfter,
   Timestamp,
   updateDoc,
   where,
 } from "firebase/firestore";
-import { database } from "../../../database";
+import { auth, database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
 import { stripUndefined } from "../../../services/helpers";
 import {
@@ -32,6 +33,9 @@ import {
   validateTransactionInvariants,
 } from "../../../features/transactions/transactionInvariants";
 import { financeTransactionFromFirestore } from "../converters/financeTransaction";
+import { accountFromFirestore } from "../converters/account";
+import { spaceCategoryFromFirestore } from "../converters/spaceCategory";
+import { spaceFromFirestore } from "../converters/space";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
@@ -204,8 +208,14 @@ export const createTransaction = async (
 
   validateTransactionInvariants(input, { space, ...references });
 
+  const payload = newTransactionPayload(uid, input);
+  const docRef = await addDoc(collection(database, "spaces", spaceId, "transactions"), payload);
+  return { id: docRef.id, ...payload } as FinanceTransaction;
+};
+
+const newTransactionPayload = (uid: string, input: NewTransactionInput) => {
   const now = new Date();
-  const payload = stripUndefined({
+  return stripUndefined({
     ...input,
     status: "posted" as TransactionStatus,
     createdBy: uid,
@@ -214,13 +224,109 @@ export const createTransaction = async (
     updatedAt: now,
     schemaVersion: 2 as const,
   });
-
-  const docRef = await addDoc(
-    collection(database, "spaces", spaceId, "transactions"),
-    payload
-  );
-  return { id: docRef.id, ...payload } as FinanceTransaction;
 };
+
+export type ImportedExpenseInput = Pick<NewTransactionInput, "amountMinor" | "occurredAt"> & {
+  type: "expense";
+  currency: "COP";
+  accountId: string;
+  categoryId: string;
+  payee: string;
+};
+
+type ImportedTransactionDetails = Pick<NewTransactionInput, "amountMinor" | "occurredAt" | "payee"> & {
+  currency: "COP";
+};
+
+export type ImportedTransactionInput = ImportedTransactionDetails & (
+  | { type: "expense" | "income"; accountId: string; categoryId: string }
+  | { type: "transfer"; sourceAccountId: string; destinationAccountId: string }
+);
+
+export const newImportedExpenseId = (spaceId: string) =>
+  doc(collection(database, "spaces", spaceId, "transactions")).id;
+
+export class ImportedExpenseValidationError extends Error {}
+
+export const saveImportedExpense = (
+  spaceId: string,
+  uid: string,
+  attemptId: string,
+  input: ImportedExpenseInput,
+  isCurrent: () => boolean,
+): Promise<FinanceTransaction> => saveImportedTransaction(spaceId, uid, attemptId, input, isCurrent);
+
+export async function saveImportedTransaction(
+  spaceId: string,
+  uid: string,
+  attemptId: string,
+  input: ImportedTransactionInput,
+  isCurrent: () => boolean,
+): Promise<FinanceTransaction> {
+  const assertCurrent = () => {
+    if (!isCurrent() || auth.currentUser?.uid !== uid) throw new Error("Cambió la sesión o el espacio.");
+  };
+  assertCurrent();
+  const { type, amountMinor, occurredAt, currency, payee } = input;
+  if (!Number.isFinite(occurredAt.getTime())) {
+    throw new ImportedExpenseValidationError("Revisa la fecha del movimiento.");
+  }
+  const references = input.type === "transfer"
+    ? { sourceAccountId: input.sourceAccountId, destinationAccountId: input.destinationAccountId }
+    : { accountId: input.accountId, categoryId: input.categoryId };
+  const candidate: NewTransactionInput = { type, amountMinor, occurredAt, currency, payee, ...references };
+  const ref = doc(database, "spaces", spaceId, "transactions", attemptId);
+  return runTransaction(database, async (transaction) => {
+    assertCurrent();
+    const snapshot = await transaction.get(ref);
+    assertCurrent();
+    if (snapshot.exists()) {
+      const saved = financeTransactionFromFirestore(snapshot);
+      if (saved.createdBy === uid && saved.type === type && saved.currency === currency
+        && saved.amountMinor === amountMinor && saved.occurredAt.getTime() === occurredAt.getTime()
+        && saved.payee === payee && REFERENCE_FIELDS.every((field) => saved[field] === candidate[field])) {
+        return saved;
+      }
+      throw new Error("El intento ya corresponde a otro movimiento.");
+    }
+
+    const readAccount = async (id?: string) => {
+      if (!id) return null;
+      const snapshot = await transaction.get(doc(database, "spaces", spaceId, "accounts", id));
+      return snapshot.exists() ? accountFromFirestore(snapshot) : null;
+    };
+    const readCategory = async (id?: string) => {
+      if (!id) return null;
+      const snapshot = await transaction.get(doc(database, "spaces", spaceId, "categories", id));
+      return snapshot.exists() ? spaceCategoryFromFirestore(snapshot) : null;
+    };
+    const [spaceSnapshot, account, sourceAccount, destinationAccount, category] = await Promise.all([
+      transaction.get(doc(database, "spaces", spaceId)),
+      readAccount(candidate.accountId),
+      readAccount(candidate.sourceAccountId),
+      readAccount(candidate.destinationAccountId),
+      readCategory(candidate.categoryId),
+    ]);
+    const space = spaceSnapshot.exists() ? spaceFromFirestore(spaceSnapshot) : null;
+    if (space?.type !== "personal" || space.ownerId !== uid || space.baseCurrency !== "COP") {
+      throw new ImportedExpenseValidationError("Solo puedes importar movimientos a tu espacio Personal en COP.");
+    }
+    try {
+      validateTransactionInvariants(candidate, { space, account, sourceAccount, destinationAccount, category });
+      if ([account, sourceAccount, destinationAccount].some((entry) => entry && entry.currency !== "COP")) {
+        throw new Error("Las cuentas deben estar en COP.");
+      }
+    } catch {
+      throw new ImportedExpenseValidationError(type === "transfer"
+        ? "Revisa que las cuentas estén disponibles, sean distintas y estén en COP."
+        : "Revisa la cuenta y la categoría: una de las opciones ya no está disponible.");
+    }
+    assertCurrent();
+    const payload = newTransactionPayload(uid, candidate);
+    transaction.set(ref, payload);
+    return { id: attemptId, ...payload } as FinanceTransaction;
+  });
+}
 
 export const updateTransaction = async (
   spaceId: string,
