@@ -167,7 +167,8 @@ export const listTransactionsPage = async (
   spaceId: string,
   filter: TransactionsPageFilter = {},
   pageSize: number,
-  cursor?: TransactionsPageCursor
+  cursor?: TransactionsPageCursor,
+  source?: "server"
 ): Promise<TransactionsPage> => {
   const direction = filter.order ?? "desc";
   const constraints: QueryConstraint[] = [];
@@ -181,7 +182,7 @@ export const listTransactionsPage = async (
   constraints.push(firestoreLimit(pageSize));
 
   const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
-  const snapshot = await getDocs(q);
+  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
   const items = snapshot.docs.map(financeTransactionFromFirestore);
   const lastDoc = snapshot.docs[snapshot.docs.length - 1];
   // El modelo usa Date para la UI; el cursor conserva la precisión del servidor.
