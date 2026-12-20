@@ -39,6 +39,7 @@ Rules, que es exactamente el motivo de ser de PR-03).
 | `EXPO_PUBLIC_APP_ID` | ídem | `appId` de Firebase |
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID` | [`src/hooks/useGoogleAuth.tsx`](../src/hooks/useGoogleAuth.tsx) | Client ID de Google OAuth para Android |
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | ídem (línea comentada, `clientId` no se pasa hoy) | Client ID de Google OAuth web — **declarado pero no usado activamente**: el login de Google está oculto de todas formas (`handleGoogleLogin` vacío, ver plan §5 y sesión S-02.3/U-02.1), consistente con que esta variable exista sin consumirse de verdad todavía |
+| `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores |
 
 **Hallazgo menor, documentado y no corregido en esta sesión** (aparece también en
 `ADR-0001`, consecuencias): [`src/config/config.ts`](../src/config/config.ts)

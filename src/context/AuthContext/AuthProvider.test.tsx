@@ -939,4 +939,38 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     expect(clear).toHaveBeenCalledWith("u1");
     act(() => tree.unmount());
   });
+
+  it("no borra los borradores si la misma cuenta pasa a recuperar la autorización; sí al cerrar sesión desde ahí", async () => {
+    const { auth } = jest.requireMock("../../database");
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    const clear = jest.mocked(clearDetectedDrafts);
+    clear.mockClear();
+    const LogoutProbe = () => {
+      const { user, privacyConsent, handleLogout } = useAuth();
+      return <Text onPress={() => handleLogout()}>{`user:${user?.uid ?? "null"} consent:${privacyConsent?.user.uid ?? "none"}`}</Text>;
+    };
+    const user = makeUser();
+    auth.currentUser = user;
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><LogoutProbe /></AuthProvider>); });
+    await act(async () => { await notifyAuth(user); });
+    // The same Firebase user is reported again with a pending authorization:
+    // `user` becomes null while the session (and Firebase) still belong to u1.
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+      key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null);
+    await act(async () => { await notifyAuth(user); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:null consent:u1");
+    expect(clear).not.toHaveBeenCalled();
+
+    auth.currentUser = null;
+    await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith("u1");
+    act(() => tree.unmount());
+    delete auth.currentUser;
+  });
 });

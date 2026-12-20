@@ -31,7 +31,7 @@ let mockAuth: { user: { uid: string } | null; workspaceStatus: string } = { user
 jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => mockAuth }));
 let mockSpaces: { activeSpace: UserSpace | null; isLoading: boolean; error: unknown } = { activeSpace: null, isLoading: false, error: null };
 jest.mock("@/src/features/spaces", () => ({ useActiveSpace: () => mockSpaces }));
-type ReviewProps = { draft: unknown; onClose: () => void; onSaved: (id: string) => void };
+type ReviewProps = { draft: unknown; attemptId?: string; onClose: () => void; onSaved: (id: string) => void };
 const mockReview = jest.fn<null, [ReviewProps]>(() => null);
 jest.mock("./BankAlertReview", () => ({ BankAlertReview: (props: ReviewProps) => mockReview(props) }));
 
@@ -172,7 +172,7 @@ describe("BankAlertNotificationHost", () => {
     act(() => tree.unmount());
     mockAuth = { user: { uid: "u1" }, workspaceStatus: "ready" };
     tree = await render(<BankAlertNotificationHost introVisible={false} />);
-    expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ draft: detected.draft }));
+    expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ draft: detected.draft, attemptId: detected.id }));
   });
 
   it("si no cargan los espacios descarta el aviso con el mensaje en vez de una pantalla vacía", async () => {

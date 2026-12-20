@@ -37,14 +37,15 @@ it("muestra «Por revisar (2)» con dos borradores en Personal", async () => {
   await saveDetectedDraft({ uid: "u1", spaceId: "space-1", draft: draft(9_000) });
   const tree = await render(<PendingAlertsEntry />);
   expect(hasText(tree, "Por revisar (2)")).toBe(true);
-  expect(button(tree, "Importar alerta")).toBeDefined();
+  // Paste import is a QA tool only: absent from normal builds.
+  expect(button(tree, "Importar alerta")).toBeUndefined();
   act(() => tree.unmount());
 });
 
 it("no se muestra en Hogar ni con cero borradores", async () => {
   const empty = await render(<PendingAlertsEntry />);
-  expect(texts(empty).some((text) => text.startsWith("Por revisar"))).toBe(false);
-  expect(button(empty, "Importar alerta")).toBeDefined();
+  expect(texts(empty)).toEqual([]);
+  expect(button(empty, "Importar alerta")).toBeUndefined();
   act(() => empty.unmount());
 
   await saveDetectedDraft({ uid: "u1", spaceId: "home-1", draft: draft(4_000) });
@@ -56,17 +57,19 @@ it("no se muestra en Hogar ni con cero borradores", async () => {
   act(() => household.unmount());
 });
 
-it("con EXPO_PUBLIC_BANK_ALERT_QA=true «Simular alerta detectada» guarda el borrador fijo y publica el aviso", async () => {
+it("con EXPO_PUBLIC_BANK_ALERT_QA=true aparecen «Importar alerta» y «Simular alerta detectada», que guarda el borrador fijo y publica el aviso", async () => {
   const notifications = jest.requireMock("expo-notifications");
   notifications.getPermissionsAsync.mockResolvedValue({ granted: true });
   notifications.scheduleNotificationAsync.mockReset().mockResolvedValue("id");
   const tree = await render(<PendingAlertsEntry />);
   expect(button(tree, "Simular alerta detectada")).toBeUndefined();
+  expect(button(tree, "Importar alerta")).toBeUndefined();
   act(() => tree.unmount());
 
   process.env.EXPO_PUBLIC_BANK_ALERT_QA = "true";
   try {
     const qa = await render(<PendingAlertsEntry />);
+    expect(button(qa, "Importar alerta")).toBeDefined();
     await press(qa, "Simular alerta detectada");
     const [saved] = await listDetectedDrafts("u1", "space-1");
     expect(saved.draft).toEqual({ civilDate: "2026-12-03", civilTime: "10:15", amountMinor: 4_000, merchant: "TIENDA QA" });

@@ -12,6 +12,7 @@ import { getDetectedDraft, type DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
 
 export const UNAVAILABLE_ALERT = "Esta alerta ya no está disponible";
+const OPEN_FAILED = "No pudimos abrir esta alerta. Inténtalo de nuevo.";
 
 type PendingAlertsSheetProps = {
   uid: string;
@@ -43,13 +44,18 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
     if (busyId) return;
     setBusyId(id);
     setNotice("");
-    const detected = isDraftSettled(id) ? null : await getDetectedDraft(id, uid, spaceId);
-    setBusyId(undefined);
-    if (detected) {
-      setReviewing(detected);
-    } else {
-      setNotice(UNAVAILABLE_ALERT);
-      onChanged();
+    try {
+      const detected = isDraftSettled(id) ? null : await getDetectedDraft(id, uid, spaceId);
+      if (detected) {
+        setReviewing(detected);
+      } else {
+        setNotice(UNAVAILABLE_ALERT);
+        onChanged();
+      }
+    } catch {
+      setNotice(OPEN_FAILED);
+    } finally {
+      setBusyId(undefined);
     }
   };
 
@@ -62,7 +68,7 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
   };
 
   if (reviewing) {
-    return <BankAlertReview key={reviewing.id} draft={reviewing.draft}
+    return <BankAlertReview key={reviewing.id} draft={reviewing.draft} attemptId={reviewing.id}
       onClose={() => setReviewing(undefined)}
       onSaved={() => {
         const { id } = reviewing;

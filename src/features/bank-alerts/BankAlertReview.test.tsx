@@ -242,3 +242,22 @@ it("abierto fuera de Personal se cierra y no reaparece al volver a Personal", as
   expect(mockedSave).not.toHaveBeenCalled();
   act(() => tree.unmount());
 });
+
+it("con attemptId del borrador, reabrir tras un guardado confirmado sin consumir reutiliza el mismo ID", async () => {
+  const fill = async (tree: Tree) => {
+    chooseType(tree, "Gasto");
+    act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+    await act(async () => { await saveButton(tree).props.onPress(); });
+  };
+  mockedSave.mockResolvedValue({ id: "DraftId0123456789abc" });
+  // First mount commits; the process dies before the draft is consumed.
+  const first = await renderReview({ attemptId: "DraftId0123456789abc" });
+  await fill(first);
+  act(() => first.unmount());
+  // Reopening the same draft writes with the same id, so the repository returns the existing movement.
+  const second = await renderReview({ attemptId: "DraftId0123456789abc" });
+  await fill(second);
+  expect(mockedSave.mock.calls.map((call) => call[2])).toEqual(["DraftId0123456789abc", "DraftId0123456789abc"]);
+  expect(mockedNewId).not.toHaveBeenCalled();
+  act(() => second.unmount());
+});

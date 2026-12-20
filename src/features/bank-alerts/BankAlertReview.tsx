@@ -61,13 +61,17 @@ const normalizePayee = (text: string) => text.normalize("NFC").trim().replace(/\
 
 type BankAlertReviewProps = {
   draft: BankAlertDraft;
+  // Write id for the movement. Pass the detected draft id so reopening the same
+  // draft (e.g. after the app died between commit and consume) reuses it and the
+  // idempotent write returns the existing movement. Generated per mount if absent.
+  attemptId?: string;
   onClose: () => void;
   onSaved: (transactionId: string) => void;
 };
 
 // Resolves the signed-in user and the active Personal space. Whenever either
 // changes while the sheet is open, it closes without saving.
-export function BankAlertReview({ draft, onClose, onSaved }: BankAlertReviewProps) {
+export function BankAlertReview({ draft, attemptId, onClose, onSaved }: BankAlertReviewProps) {
   const { user } = useAuth();
   const { activeSpace } = useActiveSpace();
   const { data: accounts = [] } = useAccounts();
@@ -89,11 +93,11 @@ export function BankAlertReview({ draft, onClose, onSaved }: BankAlertReviewProp
     if (shouldClose) onClose();
   }, [shouldClose, onClose]);
   if (!scope.current || shouldClose) return null;
-  return <ReviewForm {...scope.current} draft={draft} accounts={accounts} categories={categories}
+  return <ReviewForm {...scope.current} draft={draft} attemptId={attemptId} accounts={accounts} categories={categories}
     onClose={onClose} onSaved={onSaved} />;
 }
 
-function ReviewForm({ draft, uid, spaceId, timezone, accounts, categories, onClose, onSaved }: Scope & BankAlertReviewProps & {
+function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, categories, onClose, onSaved }: Scope & BankAlertReviewProps & {
   accounts: Account[];
   categories: SpaceCategory[];
 }) {
@@ -182,7 +186,7 @@ function ReviewForm({ draft, uid, spaceId, timezone, accounts, categories, onClo
     setSaveError("");
     Keyboard.dismiss();
     try {
-      const currentAttempt = attempt.current ?? (input && { id: newImportedExpenseId(spaceId), input });
+      const currentAttempt = attempt.current ?? (input && { id: attemptId ?? newImportedExpenseId(spaceId), input });
       if (!currentAttempt) return;
       attempt.current = currentAttempt;
       const saved = await saveImportedTransaction(spaceId, uid, currentAttempt.id, currentAttempt.input, isCurrent);

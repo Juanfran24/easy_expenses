@@ -46,8 +46,12 @@ function Entry({ uid, spaceId }: { uid: string; spaceId: string }) {
     }
   };
 
+  const qa = isBankAlertQA();
+  // Nothing to show: keep the Movimientos header unchanged.
+  if (drafts.length === 0 && !qa && !open) return null;
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, drafts.length > 0 || qa ? styles.spaced : null]}>
       {drafts.length > 0 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => setOpen("pending")}
           style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}>
@@ -56,12 +60,13 @@ function Entry({ uid, spaceId }: { uid: string; spaceId: string }) {
           <MaterialIcons name="chevron-right" size={20} color={color.textSecondary} />
         </Pressable>
       ) : null}
-      <View style={styles.actions}>
-        <AppButton title="Importar alerta" variant="text" onPress={() => setOpen("import")} />
-        {isBankAlertQA() ? (
+      {/* QA-only tools: real users get drafts from automatic detection. */}
+      {qa ? (
+        <View style={styles.actions}>
+          <AppButton title="Importar alerta" variant="text" onPress={() => setOpen("import")} />
           <AppButton title="Simular alerta detectada" variant="text" loading={simulating} onPress={() => void simulate()} />
-        ) : null}
-      </View>
+        </View>
+      ) : null}
       {open === "pending" ? (
         <PendingAlertsSheet uid={uid} spaceId={spaceId} drafts={drafts}
           onClose={() => setOpen(undefined)} onChanged={refresh} />
@@ -72,7 +77,7 @@ function Entry({ uid, spaceId }: { uid: string; spaceId: string }) {
 }
 
 const styles = StyleSheet.create({
-  container: { gap: spacing[8], paddingBottom: spacing[12] },
+  container: { gap: spacing[8] },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -87,4 +92,5 @@ const styles = StyleSheet.create({
   rowLabel: { flex: 1, color: color.textPrimary },
   pressed: { opacity: 0.72 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing[8] },
+  spaced: { paddingBottom: spacing[12] },
 });

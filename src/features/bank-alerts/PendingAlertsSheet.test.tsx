@@ -7,7 +7,7 @@ import { saveImportedTransaction } from "@/src/data/firebase/repositories/transa
 import { listDetectedDrafts, saveDetectedDraft, type DetectedDraft } from "./drafts/draftStore";
 import { PendingAlertsEntry } from "./PendingAlertsEntry";
 import { PendingAlertsSheet } from "./PendingAlertsSheet";
-import { flush, hasText, makeSpace, press, pressLabel, render } from "./test/bankAlertTestHelpers";
+import { button, flush, hasText, makeSpace, press, pressLabel, render } from "./test/bankAlertTestHelpers";
 
 const mockStore = new Map<string, string>();
 jest.mock("expo-secure-store", () => ({
@@ -24,7 +24,7 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: 
 let mockActiveSpace: UserSpace | null = null;
 jest.mock("@/src/features/spaces", () => ({ useActiveSpace: () => ({ activeSpace: mockActiveSpace }) }));
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({ saveImportedTransaction: jest.fn() }));
-type ReviewProps = { draft: unknown; onClose: () => void; onSaved: (id: string) => void };
+type ReviewProps = { draft: unknown; attemptId?: string; onClose: () => void; onSaved: (id: string) => void };
 const mockReview = jest.fn<null, [ReviewProps]>(() => null);
 jest.mock("./BankAlertReview", () => ({ BankAlertReview: (props: ReviewProps) => mockReview(props) }));
 
@@ -66,7 +66,8 @@ it("al guardar desde la revisión consume el borrador y refresca el contador", a
   await pressLabel(tree, "Por revisar (2)");
   // Newest first: the second saved draft is listed first.
   await press(tree, "Revisar", 1);
-  expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ draft: first.draft }));
+  // The draft id is the write id, so a reopened draft can never create a second movement.
+  expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ draft: first.draft, attemptId: first.id }));
   await act(async () => mockReview.mock.lastCall![0].onSaved("tx-1"));
   await flush();
   expect((await listDetectedDrafts("u1", "space-1")).map(({ id }) => id)).not.toContain(first.id);
@@ -85,4 +86,24 @@ it("Descartar consume sin escribir en Firestore", async () => {
   expect(saveImportedTransaction).not.toHaveBeenCalled();
   expect(mockReview).not.toHaveBeenCalled();
   act(() => tree.unmount());
+});
+
+it("si falla la lectura del borrador, libera los botones y avisa", async () => {
+  const drafts = await savedDrafts();
+  const read = jest.spyOn(jest.requireActual<typeof import("./drafts/draftStore")>("./drafts/draftStore"), "getDetectedDraft")
+    .mockRejectedValueOnce(new Error("keystore"));
+  try {
+    const tree = await render(<PendingAlertsSheet uid="u1" spaceId="space-1" drafts={drafts}
+      onClose={jest.fn()} onChanged={jest.fn()} />);
+    await press(tree, "Revisar", 0);
+    expect(hasText(tree, "No pudimos abrir esta alerta. Inténtalo de nuevo.")).toBe(true);
+    expect(mockReview).not.toHaveBeenCalled();
+    expect(button(tree, "Revisar")!.props.disabled).toBe(false);
+    expect(button(tree, "Revisar")!.props.loading).toBe(false);
+    await press(tree, "Revisar", 0);
+    expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ attemptId: drafts[0].id }));
+    act(() => tree.unmount());
+  } finally {
+    read.mockRestore();
+  }
 });

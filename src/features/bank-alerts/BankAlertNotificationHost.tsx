@@ -107,7 +107,7 @@ function Host({ introVisible }: { introVisible: boolean }) {
     );
   }
   const { detected } = shown;
-  return <BankAlertReview key={detected.id} draft={detected.draft}
+  return <BankAlertReview key={detected.id} draft={detected.draft} attemptId={detected.id}
     onClose={() => setShown(undefined)}
     onSaved={() => {
       setShown(undefined);

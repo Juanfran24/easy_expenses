@@ -114,15 +114,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [uid]);
 
   // Detected bank-alert drafts belong to one user: drop them when that session
-  // ends (logout, account deletion or a switch to another account).
+  // ends (logout, account deletion or a switch to another account). Keyed by the
+  // session uid, not `user`: privacy-consent recovery sets `user` to null while
+  // the same Firebase user stays signed in, and that must not clear them.
   useEffect(() => {
     const previous = draftOwner.current;
-    draftOwner.current = uid;
-    if (!previous || previous === uid) return;
+    draftOwner.current = reminderSessionUid;
+    if (!previous || previous === reminderSessionUid) return;
     void clearDetectedDrafts(previous).catch((error) => {
       console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
     });
-  }, [uid]);
+  }, [reminderSessionUid]);
 
   useEffect(() => {
     if (isLoading) return;
