@@ -1,0 +1,241 @@
+import { isSafeAmountMinor } from "../../domain/money/amount";
+import { getCurrencyExponent } from "../../domain/money/currency";
+
+const movementPatterns = [
+  ["incomingTransfer", /^recibiste\s+(?:una\s+)?transferencia\b/i],
+  ["transfer", /^transferiste\b/i],
+  ["payment", /^pagaste\b/i],
+  ["withdrawal", /^retiraste\b/i],
+] as const;
+
+type PaymentMethod = "qr" | "bankButton" | "debitCard" | "creditCard";
+
+type PurchaseAmount = {
+  amountMinor?: number;
+  amountIssue?: "fractionalCOP";
+};
+
+export type BankAlertDraft = {
+  civilDate: string;
+  civilTime?: string;
+  merchant?: string;
+  accountHint?: { suffix: string; role: "source" | "destination" };
+} & PurchaseAmount;
+
+export type BankAlertResult =
+  | ({
+      kind: "purchase";
+      merchant?: string;
+      paymentMethod?: PaymentMethod;
+      maskedAccountSuffix?: string;
+      civilDate?: string;
+      civilTime?: string;
+    } & PurchaseAmount)
+  | {
+      kind: "notPurchase";
+      movement: (typeof movementPatterns)[number][0] | "rejected" | "reversed";
+    }
+  | { kind: "unrecognized" };
+
+const purchaseStart = /^(?:compraste\b|compra aprobada\b)\s*:?\s*(?:por\s+)?/i;
+// Push titles such as "Te enviaron plata por Bre-B" precede the real body.
+const pushTitle = /^te enviaron plata por bre-?b\s+/i;
+const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b)?)\s*:?\s*(?:por\s+)?/i;
+const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
+const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
+const reversed = /\b(?:reversi[óo]n|reverso|reversad[ao]s?|anulad[ao]s?|cancelad[ao]s?|reembolso|reembolsad[ao]s?|devoluci[óo]n)\b/i;
+const ambiguousMovement = /\b(?:compraste|compra aprobada|transferiste|recibiste|pagaste|retiraste|pendiente|en proceso)\b|\b(?:transferencia|retiro|pago)\s*(?::|(?:enviad[ao]|recibid[ao]|exitos[ao]|aprobad[ao]|realizad[ao])\b)/i;
+const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)\b|\b(?:US|MX|R)\s*\$/i;
+const amountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
+const formattedAmount = /^(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d{2}))?$/;
+const draftAmountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{2,4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
+const englishAmount = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{2}))?$/;
+const otherAmount = /\$\s*\d|\bCOP\s*\d|\d\s*COP\b/i;
+const amountConnectors = new Set(["con", "del", "las", "los", "por", "sin", "una", "via"]);
+
+const cardOrAccount = /(?:^|[,·]\s*|\b(?:con|desde|y)\s+)(?:tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?)|(?:tu\s+)?tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
+const ownAccount = /(?:^|\b(?:desde|con|en|a)\s+)tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?|tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
+const merchantStart = /^(?:en\s+|·\s*)/i;
+const merchantEnd = /[,·]|\.\s|\s+(?:el\s+\d|para\b|a nombre de\b|(?:con|desde)\s+tu\b|(?:por|mediante)\s+(?:c[óo]digo QR|bot[óo]n Bancolombia))/i;
+const nonMerchant = /\b(?:cuenta|tarjeta|llave|destinatario|beneficiario|referencia|c[óo]digo|QR|bot[óo]n bancolombia)\b/i;
+const merchantName = /^[\p{L}\d '&().-]+(?:\*\p{L}[\p{L}\d '&().-]*)?$/u;
+
+const months = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+const civilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
+const draftCivilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4}|\d{2})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
+
+function readCopAmount(value: string): PurchaseAmount {
+  const match = formattedAmount.exec(value);
+  if (!match) return {};
+
+  const [, integer, fraction = ""] = match;
+  const exponent = getCurrencyExponent("COP");
+  if (/[1-9]/.test(fraction.slice(exponent))) return { amountIssue: "fractionalCOP" };
+
+  const amountMinor = Number(integer.replace(/\./g, "") + fraction.padEnd(exponent, "0").slice(0, exponent));
+  return isSafeAmountMinor(amountMinor) ? { amountMinor } : {};
+}
+
+function readCivilDateTime(text: string, datePattern = civilDates): { civilDate?: string; civilTime?: string } {
+  const dates = [...text.matchAll(datePattern)];
+  if (dates.length !== 1) return {};
+
+  const match = dates[0];
+  const [date, numericDay, numericMonth, numericYear, writtenDay, monthName, writtenYear] = match;
+  const day = Number(numericDay ?? writtenDay);
+  const month = numericMonth ? Number(numericMonth) : months.indexOf(monthName.toLowerCase()) + 1;
+  const year = numericYear?.length === 2 ? 2000 + Number(numericYear) : Number(numericYear ?? writtenYear);
+  // La fecha civil de la alerta no depende de la zona horaria del teléfono.
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() + 1 !== month ||
+      calendarDate.getUTCDate() !== day) return {};
+
+  const civilDate = calendarDate.toISOString().slice(0, 10);
+  const time = /^\s+a las (\d{1,2}):(\d{2})(?![\d:])(?:\s*([ap])\.?\s*m\b\.?)?/i
+    .exec(text.slice(match.index + date.length));
+  if (!time || Number(time[1]) > 23 || Number(time[2]) > 59) return { civilDate };
+
+  const [, hourText, minutes, meridiem] = time;
+  let hour = Number(hourText);
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return { civilDate };
+    hour = hour % 12 + (meridiem.toLowerCase() === "p" ? 12 : 0);
+  }
+  return { civilDate, civilTime: `${String(hour).padStart(2, "0")}:${minutes}` };
+}
+
+function readMerchant(details: string): string | undefined {
+  const start = merchantStart.exec(details);
+  if (!start) return undefined;
+
+  const [name] = details.slice(start[0].length).split(merchantEnd, 1);
+  const merchant = name.replace(/\.$/, "").trim();
+  // Dejar el campo vacío es preferible a copiar referencias o destinatarios.
+  if (merchant.length > 80 || nonMerchant.test(merchant) || /\d(?:[ .-]*\d){3}/.test(merchant) ||
+      !merchantName.test(merchant) || !/\p{L}/u.test(merchant)) return undefined;
+  return merchant;
+}
+
+function readPaymentMethod(details: string, account?: RegExpMatchArray): PaymentMethod | undefined {
+  if (/\b(?:por|mediante|con)\s+c[óo]digo QR\b/i.test(details)) return "qr";
+  if (/\b(?:por|mediante|con)\s+bot[óo]n Bancolombia\b/i.test(details)) return "bankButton";
+  if (account && /\b(?:d[ée]b(?:ito)?)\b/i.test(account[0])) return "debitCard";
+  if (account && /\b(?:cr[ée]d(?:ito)?)\b/i.test(account[0])) return "creditCard";
+  return undefined;
+}
+
+export function parseBankAlert(text: string): BankAlertResult {
+  // Es una sola alerta, no un hilo, extracto ni adjunto.
+  if (!text.trim() || text.length > 2_000) return { kind: "unrecognized" };
+  const alert = text.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (purchaseStart.test(alert)) return parsePurchase(alert, false);
+  const header = alertHeader.exec(alert);
+  const body = header ? alert.slice(header[0].length) : alert;
+  if (purchaseStart.test(body)) {
+    return parsePurchase(body, header?.[1].trim().toLowerCase() === "bancolombia");
+  }
+  if (/^(?:reversi[óo]n|reverso)\s+de\s+compra\b/i.test(body)) {
+    return { kind: "notPurchase", movement: "reversed" };
+  }
+  if (/^compra\b/i.test(body) && rejected.test(body)) {
+    return { kind: "notPurchase", movement: "rejected" };
+  }
+  const movement = movementPatterns.find(([, pattern]) => pattern.test(body))?.[0];
+  return movement ? { kind: "notPurchase", movement } : { kind: "unrecognized" };
+}
+
+function parsePurchase(body: string, isBancolombia: boolean): BankAlertResult {
+  if (rejected.test(body)) return { kind: "notPurchase", movement: "rejected" };
+  if (reversed.test(body)) return { kind: "notPurchase", movement: "reversed" };
+
+  const detailsStart = body.replace(purchaseStart, "");
+  if (ambiguousMovement.test(detailsStart) || foreignCurrency.test(detailsStart)) return { kind: "unrecognized" };
+
+  const amount = amountStart.exec(detailsStart);
+  if (!amount || !(amount[1] || amount[4] || (isBancolombia && amount[2]))) {
+    return { kind: "unrecognized" };
+  }
+  const details = detailsStart.slice(amount[0].length).trim();
+  // Una sigla de tres letras justo después del importe puede cambiar su moneda.
+  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
+  if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return { kind: "unrecognized" };
+  if (otherAmount.test(details)) return { kind: "unrecognized" };
+
+  const accounts = [...details.matchAll(cardOrAccount)];
+  const account = accounts.length === 1 ? accounts[0] : undefined;
+  const merchantText = account?.index === 0 ? details.slice(account[0].length).trim() : details;
+  const merchant = readMerchant(merchantText);
+  const paymentMethod = readPaymentMethod(details, account);
+  return {
+    kind: "purchase",
+    ...readCopAmount(amount[3]),
+    ...readCivilDateTime(details),
+    ...(merchant && { merchant }),
+    ...(paymentMethod && { paymentMethod }),
+    ...(account && { maskedAccountSuffix: account[1] }),
+  };
+}
+
+function readDraftAmount(value: string): PurchaseAmount {
+  if (formattedAmount.test(value)) return readCopAmount(value);
+  const match = englishAmount.exec(value);
+  if (!match) return {};
+  const [, integer, fraction] = match;
+  const normalized = integer.replace(/,/g, "") + (fraction ? `,${fraction}` : "");
+  return readCopAmount(normalized);
+}
+
+export function readBankAlertDraft(
+  text: string,
+  receivedAt?: { civilDate: string; civilTime: string },
+): BankAlertDraft | null {
+  if (!text.trim() || text.length > 2_000) return null;
+  const alert = text.normalize("NFC").replace(/\s+/g, " ").trim().replace(pushTitle, "");
+  const hasDirectMovement = purchaseStart.test(alert) || flexibleMovementStart.test(alert);
+  const header = hasDirectMovement ? null : alertHeader.exec(alert);
+  const body = header ? alert.slice(header[0].length) : alert;
+  const purchase = purchaseStart.exec(body);
+  const movement = purchase ?? flexibleMovementStart.exec(body);
+  if (!movement || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
+
+  const tail = body.slice(movement[0].length);
+  if (ambiguousMovement.test(tail)) return null;
+  const amount = draftAmountStart.exec(tail);
+  const knownHeader = header?.[1].trim().toLowerCase() === "bancolombia";
+  if (!amount || !(amount[1] || amount[4] || (amount[2] && (!header || knownHeader)))) return null;
+
+  const details = tail.slice(amount[0].length).trim();
+  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
+  if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return null;
+  if (otherAmount.test(details)) return null;
+
+  const parsedAmount = readDraftAmount(amount[3]);
+  const textDate = readCivilDateTime(details, draftCivilDates);
+  // The date in the text wins; the reception time is only a fallback for dateless pushes.
+  const { civilDate, civilTime } = textDate.civilDate ? textDate : (receivedAt ?? {});
+  if ((!parsedAmount.amountMinor && !parsedAmount.amountIssue) || !civilDate) return null;
+
+  const accounts = [...details.matchAll(ownAccount)];
+  const account = accounts.length === 1 ? accounts[0] : undefined;
+  const receiving = /^recibiste\b/i.test(body);
+  const role = receiving ? "destination" : "source";
+  const compatibleAccount = receiving
+    ? /^(?:en|a)\s+tu\b/i
+    : /^(?:desde|con)\s+tu\b/i;
+  const accountHint = account && compatibleAccount.test(account[0])
+    ? { suffix: account[1], role } as const
+    : undefined;
+  const merchantText = account?.index === 0 ? details.slice(account[0].length).trim() : details;
+  const merchant = purchase ? readMerchant(merchantText) : undefined;
+
+  return {
+    civilDate,
+    ...parsedAmount,
+    ...(civilTime && { civilTime }),
+    ...(merchant && { merchant }),
+    ...(accountHint && { accountHint }),
+  };
+}
