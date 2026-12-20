@@ -26,6 +26,8 @@ jest.mock("react", () => ({
   lazy: () => jest.requireMock("../features/account-deletion/AccountDeletionScreen").AccountDeletionScreen,
 }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
+// Covered by its own tests; here it would need the full spaces module.
+jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
 jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({
   useActiveHouseholdAccess: () => ({ blocked: false, navigationRevision: 0 }),
 }));

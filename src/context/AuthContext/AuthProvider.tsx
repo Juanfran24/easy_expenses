@@ -9,6 +9,7 @@ import { getCutoverFlagFromServer } from "../../data/firebase/repositories/cutov
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
+import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { beginPrivacyConsent, bindPrivacyConsent, clearPendingConsent, clearUnboundConsent, readPendingConsent, type PendingConsent } from "../../features/privacy-consent/pending";
@@ -46,6 +47,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [consentBusy, setConsentBusy] = useState(false);
   const consentInFlight = useRef(false);
   const reconcileAuth = useRef<(user: User | null) => Promise<void>>(async () => {});
+  const draftOwner = useRef<string | undefined>(undefined);
   const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
   const uid = user?.uid;
   const reminderSessionUid = uid ?? consentRecovery?.user.uid;
@@ -109,6 +111,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     useStore.getState().reset();
     queryClient.clear();
+  }, [uid]);
+
+  // Detected bank-alert drafts belong to one user: drop them when that session
+  // ends (logout, account deletion or a switch to another account).
+  useEffect(() => {
+    const previous = draftOwner.current;
+    draftOwner.current = uid;
+    if (!previous || previous === uid) return;
+    void clearDetectedDrafts(previous).catch((error) => {
+      console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
+    });
   }, [uid]);
 
   useEffect(() => {

@@ -1,0 +1,122 @@
+import React, { useEffect, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { AppButton } from "@/src/components/AppButton";
+import { BottomSheet } from "@/src/components/BottomSheet";
+import Typography from "@/src/components/Typography";
+import { formatMoney } from "@/src/domain/money";
+import { color } from "@/src/shared/theme/colors";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
+import { BankAlertReview } from "./BankAlertReview";
+import { getDetectedDraft, type DetectedDraft } from "./drafts/draftStore";
+import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
+
+export const UNAVAILABLE_ALERT = "Esta alerta ya no está disponible";
+
+type PendingAlertsSheetProps = {
+  uid: string;
+  spaceId: string;
+  drafts: DetectedDraft[];
+  onClose: () => void;
+  onChanged: () => void;
+};
+
+const civilDateLabel = ({ civilDate, civilTime }: DetectedDraft["draft"]) => {
+  const [year, month, day] = civilDate.split("-");
+  const date = `${day}/${month}/${year}`;
+  return civilTime ? `${date} · ${civilTime}` : date;
+};
+
+// Lists the detected drafts of the current Personal space. Reviewing swaps the
+// list for «Revisar movimiento» so two modal sheets never stack.
+export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }: PendingAlertsSheetProps) {
+  const [reviewing, setReviewing] = useState<DetectedDraft>();
+  const [busyId, setBusyId] = useState<string>();
+  const [notice, setNotice] = useState("");
+
+  // Another view (the notification) may save the same draft: close this copy.
+  useEffect(() => subscribeDetectedDrafts(() => {
+    setReviewing((current) => current && isDraftSettled(current.id) ? undefined : current);
+  }), []);
+
+  const review = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    setNotice("");
+    const detected = isDraftSettled(id) ? null : await getDetectedDraft(id, uid, spaceId);
+    setBusyId(undefined);
+    if (detected) {
+      setReviewing(detected);
+    } else {
+      setNotice(UNAVAILABLE_ALERT);
+      onChanged();
+    }
+  };
+
+  const discard = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    await settleDetectedDraft(id);
+    setBusyId(undefined);
+    onChanged();
+  };
+
+  if (reviewing) {
+    return <BankAlertReview key={reviewing.id} draft={reviewing.draft}
+      onClose={() => setReviewing(undefined)}
+      onSaved={() => {
+        const { id } = reviewing;
+        setReviewing(undefined);
+        void settleDetectedDraft(id).then(onChanged);
+      }} />;
+  }
+
+  return (
+    <BottomSheet visible title="Por revisar" onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.list}>
+        <Typography.BodyMedium styles={styles.secondary}>
+          Movimientos detectados en tus alertas bancarias. Revísalos para registrarlos en Personal.
+        </Typography.BodyMedium>
+        {notice ? <Typography.BodyMedium accessibilityRole="alert">{notice}</Typography.BodyMedium> : null}
+        {drafts.length === 0 ? <Typography.BodyMedium>No hay alertas por revisar.</Typography.BodyMedium> : null}
+        {drafts.map((entry) => (
+          <View key={entry.id} style={styles.row}>
+            <View style={styles.summary}>
+              <Typography.TitleSmall>
+                {entry.draft.amountMinor !== undefined ? formatMoney(entry.draft.amountMinor, "COP") : "Monto por confirmar"}
+              </Typography.TitleSmall>
+              <Typography.BodyMedium styles={styles.secondary}>{civilDateLabel(entry.draft)}</Typography.BodyMedium>
+              <Typography.BodyMedium>{entry.draft.merchant ?? "Comercio sin identificar"}</Typography.BodyMedium>
+            </View>
+            <View style={styles.actions}>
+              <View style={styles.action}>
+                <AppButton title="Revisar" loading={busyId === entry.id} disabled={!!busyId}
+                  onPress={() => void review(entry.id)} />
+              </View>
+              <View style={styles.action}>
+                <AppButton title="Descartar" variant="secondary" disabled={!!busyId}
+                  onPress={() => void discard(entry.id)} />
+              </View>
+            </View>
+          </View>
+        ))}
+      </ScrollView>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { padding: spacing[20], gap: spacing[12] },
+  row: {
+    gap: spacing[12],
+    padding: spacing[16],
+    borderRadius: radius.surface,
+    backgroundColor: color.surfaceElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.border,
+  },
+  summary: { gap: spacing[4] },
+  actions: { flexDirection: "row", gap: spacing[8] },
+  action: { flex: 1 },
+  secondary: { color: color.textSecondary },
+});

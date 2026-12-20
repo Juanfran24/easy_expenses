@@ -25,6 +25,7 @@ import { ensureCutoverFlag, getCutoverFlagFromServer } from "../../data/firebase
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
+import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
@@ -79,6 +80,9 @@ jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
 }));
 jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => ({
   reconcileSpaceBillNotifications: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
+  clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
@@ -901,6 +905,38 @@ describe("AuthProvider - login con Google (sesión insertada, prioridad de produ
           typeof c === "string" && c.includes("Google Sign-In cancelado")
       )
     ).toBe(true);
+    act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — alertas bancarias detectadas", () => {
+  it("cerrar sesión borra los borradores del uid", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const clear = jest.mocked(clearDetectedDrafts);
+    clear.mockClear();
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+    await act(async () => {
+      authCallback(makeUser());
+    });
+    expect(clear).not.toHaveBeenCalled();
+
+    await act(async () => {
+      authCallback(null);
+    });
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith("u1");
     act(() => tree.unmount());
   });
 });

@@ -14,6 +14,8 @@ jest.mock("../context/AuthContext/useAuth", () => ({
 }));
 jest.mock("../database", () => ({ auth: { currentUser: { uid: "verified" } } }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
+// Covered by its own tests; here it would need the full spaces module.
+jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
 jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({ useActiveHouseholdAccess: jest.fn() }));
 jest.mock("../navigation", () => () => null);
 jest.mock("../navigation/auth", () => () => null);
