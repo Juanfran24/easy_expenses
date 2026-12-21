@@ -53,6 +53,8 @@ class BankAlertsModule : Module() {
         return startSettings(detail)
       } catch (_: ActivityNotFoundException) {
         // Some devices only have the general list.
+      } catch (_: SecurityException) {
+        // Others do not let apps open the detail screen.
       }
     }
     startSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

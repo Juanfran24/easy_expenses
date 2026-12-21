@@ -63,10 +63,22 @@ class ChannelSettingsTest {
   }
 
   @Test
-  fun aFailedWriteIsReported() {
+  fun aFailedEnableIsReportedAndLeavesTheChannelDisabled() {
     store.failWrites = true
 
     assertThrows(IllegalStateException::class.java) { settings.setEnabled(PUSH, true) }
+
+    assertFalse(settings.isEnabled(PUSH))
+  }
+
+  @Test
+  fun aFailedDisableIsReportedAndStopsTheCapture() {
+    settings.setEnabled(PUSH, true)
+    store.failWrites = true
+
+    assertThrows(IllegalStateException::class.java) { settings.setEnabled(PUSH, false) }
+
+    assertFalse(settings.isEnabled(PUSH))
   }
 
   @Test

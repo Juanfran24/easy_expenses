@@ -2,7 +2,10 @@ package expo.modules.bankalerts
 
 import java.security.SecureRandom
 
-/** Private persistent strings. [write] is atomic and returns whether it reached the disk. */
+/**
+ * Private persistent strings. [write] is atomic and returns whether it reached
+ * the disk; when it did not, [read] still returns the new values.
+ */
 internal interface LocalStore {
   fun read(key: String): String?
   fun write(values: Map<String, String>): Boolean
@@ -32,7 +35,10 @@ internal class ChannelSettings(
     if (isEnabled(channel) == enabled) return
     val values = mutableMapOf(enabledKey(channel) to enabled.toString())
     if (enabled) values[watermarkKey(channel)] = now().toString()
-    check(store.write(values)) { "Could not store the channel state" }
+    if (store.write(values)) return
+    // The caller is told it failed, so the channel must not capture meanwhile.
+    if (enabled) store.write(mapOf(enabledKey(channel) to "false"))
+    error("Could not store the channel state")
   }
 
   // A missing watermark reads as "now": nothing older can be trusted as new.
