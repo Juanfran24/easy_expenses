@@ -75,7 +75,7 @@
   - `listDetectedDrafts(uid: string, spaceId: string, now = Date.now()): Promise<DetectedDraft[]>`: solo los vigentes, del más reciente al más antiguo.
   - `getDetectedDraft(id: string, uid: string, spaceId: string, now = Date.now()): Promise<DetectedDraft | null>`.
   - `consumeDetectedDraft(id: string): Promise<void>`.
-  - `clearDetectedDrafts(uid?: string): Promise<void>`.
+  - `clearDetectedDrafts({ exceptUid }: { exceptUid: string | undefined }): Promise<void>` (conserva solo los de ese UID; revisión final).
   - Clave de almacenamiento: `bankAlertDrafts.v1`. El ID es opaco, de 20 caracteres alfanuméricos.
 
 - [ ] **Step 1: pruebas** en `draftStore.test.ts` con `expo-secure-store` simulado en memoria:
@@ -164,3 +164,9 @@
 ---
 
 **Siguiente plan (no incluido aquí):** fases 3 a 5 (canal push con la lista de orígenes de la Task 1, canal SMS con interruptor de compilación, activación y consentimiento, variante `alertsqa` con su registro en Firebase de staging, documentación y declaraciones de Play), según la decisión de la Task 6.
+
+**Requisito de entrada, antes de conectar cualquier canal:** rediseñar la firma entre canales (`drafts/signature.ts` y la deduplicación de `drafts/draftStore.ts`; revisión final, Important 3). La firma actual falla en tres casos:
+
+- Un SMS con comercio y sufijo y un push de la misma compra sin ellos dan firmas distintas y **duplican** el borrador. Hay que comparar por compatibilidad: monto y fecha iguales; comercio y sufijo solo cuando ambos los traen.
+- Dos operaciones reales del **mismo canal** con igual firma dentro de 10 minutos se descartan como si fueran una. La regla debe limitarse a canales distintos, con un canal efímero que no se guarde en el borrador.
+- La hora se compara al minuto exacto, y dos avisos con segundos de diferencia pueden cruzarlo. El borde de minuto necesita tolerancia (±1 min).
