@@ -8,7 +8,7 @@ import {
   listDetectedDrafts,
   saveDetectedDraft,
 } from "./draftStore";
-import { crossChannelSignature } from "./signature";
+import { isSameMovement } from "./signature";
 
 const mockStore = new Map<string, string>();
 // Plain functions (not jest.fn) so jest.spyOn(...).mockRestore() truly restores them.
@@ -77,12 +77,6 @@ describe("draftStore", () => {
     expect(await saveDetectedDraft(b, T0 + 10 * MIN + 1)).not.toBeNull();
   });
 
-  it("descarta la misma firma entre canales dentro de 10 minutos", async () => {
-    expect(await saveDetectedDraft(input({ receptionKey: "a" }), T0)).not.toBeNull();
-    expect(await saveDetectedDraft(input({ receptionKey: "b" }), T0 + 5 * MIN)).toBeNull();
-    expect(await saveDetectedDraft(input({ receptionKey: "c" }), T0 + 11 * MIN)).not.toBeNull();
-  });
-
   it("dos compras con igual monto y fecha pero distinta hora sí crean dos borradores", async () => {
     await saveDetectedDraft(input(), T0);
     const second = await saveDetectedDraft(input({ draft: draft({ civilTime: "10:40" }) }), T0 + 1);
@@ -135,9 +129,9 @@ describe("draftStore", () => {
     await saveDetectedDraft(input({ draft: draft({ civilTime: "12:00" }) }), T0 + 10 * MIN + 1);
     const raw = mockStore.get(KEY)!;
     expect(raw).not.toContain("secret-hash");
-    const allowed = ["id", "uid", "spaceId", "draft", "createdAt", "expiresAt", "signature"];
+    const allowed = ["id", "uid", "spaceId", "draft", "createdAt", "expiresAt"];
     for (const e of JSON.parse(raw)) {
-      expect(Object.keys(e).filter((k) => !allowed.includes(k) && k !== "receptionKey")).toEqual([]);
+      expect(Object.keys(e).filter((k) => !allowed.includes(k) && k !== "receptionKeys")).toEqual([]);
     }
   });
 
@@ -213,22 +207,196 @@ describe("draftStore", () => {
     });
   });
 
-  it("dos guardados concurrentes con la misma firma crean un solo borrador", async () => {
+  it("dos guardados concurrentes del mismo movimiento por orígenes distintos crean un solo borrador", async () => {
     const [a, b] = await Promise.all([
-      saveDetectedDraft(input({ receptionKey: "a" }), T0),
-      saveDetectedDraft(input({ receptionKey: "b" }), T0 + 1),
+      saveDetectedDraft(input({ receptionKey: "a", sourceKey: "sms" }), T0),
+      saveDetectedDraft(input({ receptionKey: "b", sourceKey: "push" }), T0 + 1),
     ]);
     expect([a, b].filter(Boolean)).toHaveLength(1);
     expect(await listDetectedDrafts("u1", "s1", T0 + 2)).toHaveLength(1);
   });
 
-  it("firma nula si accountHint no trae sufijo y no hay hora ni comercio", () => {
-    expect(
-      crossChannelSignature({
-        civilDate: "2026-12-19",
-        amountMinor: 100,
-        accountHint: { suffix: "", role: "source" },
-      }),
-    ).toBeNull();
+  describe("deduplicación por origen", () => {
+    const from = (sourceKey: string | undefined, receptionKey?: string, over: Partial<BankAlertDraft> = {}) =>
+      input({ sourceKey, receptionKey, draft: draft(over) });
+    const count = async (now = T0 + 5 * MIN) => (await listDetectedDrafts("u1", "s1", now)).length;
+
+    it("el mismo movimiento por SMS y push deja un solo borrador", async () => {
+      const sms = { amountMinor: 4000, civilDate: "2026-12-21", civilTime: "10:15", merchant: "Éxito",
+        accountHint: { suffix: "1234", role: "source" as const } };
+      const push = { amountMinor: 4000, civilDate: "2026-12-21", civilTime: "10:16" };
+      expect(await saveDetectedDraft(input({ sourceKey: "sms", receptionKey: "a", draft: sms }), T0)).not.toBeNull();
+      expect(await saveDetectedDraft(input({ sourceKey: "push", receptionKey: "b", draft: push }), T0 + MIN)).toBeNull();
+      expect(await count()).toBe(1);
+    });
+
+    it("dos operaciones iguales del mismo origen dan dos borradores", async () => {
+      await saveDetectedDraft(from("push", "a"), T0);
+      expect(await saveDetectedDraft(from("push", "b"), T0 + MIN)).not.toBeNull();
+      expect(await count()).toBe(2);
+    });
+
+    it.each([["sms", undefined], [undefined, "push"], [undefined, undefined]])(
+      "sin origen en alguno (%s, %s) nunca descarta por parecido", async (first, second) => {
+        await saveDetectedDraft(from(first, "a"), T0);
+        expect(await saveDetectedDraft(from(second, "b"), T0 + MIN)).not.toBeNull();
+      });
+
+    it("fuera de la ventana de 10 minutos no descarta por parecido", async () => {
+      await saveDetectedDraft(from("sms", "a"), T0);
+      expect(await saveDetectedDraft(from("push", "b"), T0 + 10 * MIN + 1)).not.toBeNull();
+    });
+
+    it("no compara movimientos de otro uid", async () => {
+      await saveDetectedDraft(from("sms", "a"), T0);
+      expect(await saveDetectedDraft({ ...from("push", "a"), uid: "u2" }, T0)).not.toBeNull();
+    });
+
+    it("una compra repetida no se pierde aunque la primera ya se haya emparejado con otro origen", async () => {
+      await saveDetectedDraft(from("sms", "s1"), T0);
+      expect(await saveDetectedDraft(from("push", "p1"), T0 + 1)).toBeNull();
+      expect(await saveDetectedDraft(from("push", "p2"), T0 + 2)).not.toBeNull();
+      expect(await saveDetectedDraft(from("sms", "s2"), T0 + 3)).toBeNull();
+      expect(await count()).toBe(2);
+    });
+
+    it("la reentrega de una alerta ya emparejada se descarta", async () => {
+      await saveDetectedDraft(from("sms", "s1"), T0);
+      await saveDetectedDraft(from("push", "p1"), T0 + 1);
+      expect(await saveDetectedDraft(from("push", "p1"), T0 + 2)).toBeNull();
+      expect(await count()).toBe(1);
+    });
+
+    it.each(["list", "get", "consume", "clear"])("%s elimina las claves de origen vencidas", async (op) => {
+      await saveDetectedDraft(from("sms-hash", "a-hash"), T0);
+      await saveDetectedDraft(from("push-hash", "b-hash"), T0 + 5 * MIN);
+      expect(mockStore.get(KEY)).toContain("push-hash");
+      const late = T0 + 10 * MIN + 1;
+      jest.spyOn(Date, "now").mockReturnValue(late);
+      if (op === "list") await listDetectedDrafts("u1", "s1", late);
+      else if (op === "get") await getDetectedDraft("nope", "u1", "s1", late);
+      else if (op === "consume") await consumeDetectedDraft("nope");
+      else await clearDetectedDrafts({ exceptUid: "u1" });
+      expect(mockStore.get(KEY)).not.toContain("-hash");
+      expect(await count(late)).toBe(1);
+    });
+
+    it("no expone las claves a quien guarda, lista o abre", async () => {
+      const fields = ["createdAt", "draft", "expiresAt", "id", "spaceId", "uid"];
+      const saved = await saveDetectedDraft(from("sms", "a"), T0);
+      const [listed] = await listDetectedDrafts("u1", "s1", T0);
+      const opened = await getDetectedDraft(saved!.id, "u1", "s1", T0);
+      for (const d of [saved, listed, opened]) expect(Object.keys(d!).sort()).toEqual(fields);
+    });
+  });
+
+  describe("lápidas", () => {
+    const at = (now: number) => jest.spyOn(Date, "now").mockReturnValue(now);
+    const settle = async (over: Record<string, unknown> = {}) => {
+      const saved = await saveDetectedDraft(input({ sourceKey: "sms-hash", receptionKey: "a-hash", ...over }), T0);
+      at(T0 + MIN);
+      await consumeDetectedDraft(saved!.id);
+      return saved!;
+    };
+    const push = input({ sourceKey: "push-hash", receptionKey: "b-hash" });
+
+    it("un movimiento consumido no reaparece por otro origen a los 5 min y sí a los 11", async () => {
+      await settle();
+      expect(await saveDetectedDraft(push, T0 + 5 * MIN)).toBeNull();
+      expect(await saveDetectedDraft(push, T0 + 11 * MIN)).not.toBeNull();
+    });
+
+    it("un movimiento consumido no reaparece por reentrega", async () => {
+      await settle();
+      expect(await saveDetectedDraft(input({ sourceKey: "sms-hash", receptionKey: "a-hash" }), T0 + 5 * MIN)).toBeNull();
+    });
+
+    it("una compra repetida del mismo origen sí aparece tras consumir la primera", async () => {
+      await settle();
+      expect(await saveDetectedDraft(input({ sourceKey: "sms-hash", receptionKey: "c" }), T0 + 5 * MIN)).not.toBeNull();
+    });
+
+    it("no se lista ni se abre", async () => {
+      const { id } = await settle();
+      expect(await listDetectedDrafts("u1", "s1", T0 + 2 * MIN)).toEqual([]);
+      expect(await getDetectedDraft(id, "u1", "s1", T0 + 2 * MIN)).toBeNull();
+    });
+
+    it("no ocupa cupo en el tope de 20", async () => {
+      await settle();
+      for (let i = 0; i < 20; i++) {
+        await saveDetectedDraft(input({ draft: draft({ amountMinor: 100 + i }) }), T0 + 2 * MIN + i);
+      }
+      expect(await listDetectedDrafts("u1", "s1", T0 + 3 * MIN)).toHaveLength(20);
+      expect(await saveDetectedDraft(push, T0 + 4 * MIN)).toBeNull();
+    });
+
+    it.each(["list", "get", "save"])("%s la borra del disco tras 10 minutos", async (op) => {
+      const { id } = await settle();
+      expect(mockStore.get(KEY)).toContain(id);
+      const late = T0 + 10 * MIN + 1;
+      if (op === "list") await listDetectedDrafts("u1", "s1", late);
+      else if (op === "get") await getDetectedDraft(id, "u1", "s1", late);
+      else await saveDetectedDraft(input({ draft: draft({ amountMinor: 7 }) }), late);
+      const raw = mockStore.get(KEY) ?? "";
+      expect(raw).not.toContain(id);
+      expect(raw).not.toContain("-hash");
+    });
+
+    it("consumir pasada la ventana elimina el borrador sin dejar lápida", async () => {
+      const saved = await saveDetectedDraft(input({ sourceKey: "sms-hash" }), T0);
+      at(T0 + 10 * MIN + 1);
+      await consumeDetectedDraft(saved!.id);
+      expect(mockStore.has(KEY)).toBe(false);
+    });
+
+    it("clearDetectedDrafts la borra", async () => {
+      await settle();
+      await clearDetectedDrafts({ exceptUid: "u2" });
+      expect(mockStore.has(KEY)).toBe(false);
+    });
+  });
+
+  it("las entradas v1 con signature siguen siendo legibles y conservan su receptionKey", async () => {
+    mockStore.set(KEY, JSON.stringify([{
+      id: "v1", uid: "u1", spaceId: "s1", draft: draft(), createdAt: T0, expiresAt: T0 + 72 * H,
+      signature: "old|signature", receptionKey: "k",
+    }]));
+    const [listed] = await listDetectedDrafts("u1", "s1", T0);
+    expect(listed).toEqual({
+      id: "v1", uid: "u1", spaceId: "s1", draft: draft(), createdAt: T0, expiresAt: T0 + 72 * H,
+    });
+    expect(await saveDetectedDraft(input({ receptionKey: "k" }), T0 + 1)).toBeNull();
+    expect(await saveDetectedDraft(input({ receptionKey: "z", sourceKey: "push" }), T0 + 2)).not.toBeNull();
+    expect(mockStore.get(KEY)).not.toContain("old|signature");
+  });
+
+  describe("isSameMovement", () => {
+    const suffix = (value: string) => ({ accountHint: { suffix: value, role: "source" as const } });
+    const none = { merchant: undefined, civilTime: undefined };
+    it.each<[string, Partial<BankAlertDraft>, Partial<BankAlertDraft>, boolean]>([
+      ["1 minuto de diferencia", {}, { civilTime: "10:16" }, true],
+      ["2 minutos de diferencia", {}, { civilTime: "10:17" }, false],
+      ["23:59 y 00:00 del día siguiente", { civilTime: "23:59" }, { civilDate: "2026-12-20", civilTime: "00:00" }, true],
+      ["23:59 y 00:00 del mismo día", { civilTime: "23:59" }, { civilTime: "00:00" }, false],
+      ["fin de año", { civilDate: "2026-12-31", civilTime: "23:59" }, { civilDate: "2027-01-01", civilTime: "00:00" }, true],
+      ["misma hora de otro día", {}, { civilDate: "2026-12-20" }, false],
+      ["montos distintos", {}, { amountMinor: 2 }, false],
+      ["monto ausente en ambos", { amountMinor: undefined }, { amountMinor: undefined }, false],
+      ["comercios distintos", {}, { merchant: "Otra" }, false],
+      ["comercio solo en uno", {}, { merchant: undefined }, true],
+      ["comercio con tildes, mayúsculas y espacios", { merchant: "Éxito  Norte" }, { merchant: " EXITO norte" }, true],
+      ["sufijos distintos", suffix("1234"), suffix("9999"), false],
+      ["sufijo vacío equivale a ausente", suffix("1234"), suffix(""), true],
+      ["sin hora, mismo comercio", {}, { civilTime: undefined }, true],
+      ["sin hora, mismo sufijo", { ...none, ...suffix("1234") }, { ...none, ...suffix("1234") }, true],
+      ["sin hora, mismo comercio y sufijo distinto", { civilTime: undefined, ...suffix("1234") }, suffix("9999"), false],
+      ["sin hora, otra fecha", {}, { civilTime: undefined, civilDate: "2026-12-20" }, false],
+      ["sin hora ni datos comunes", none, none, false],
+      ["sin hora, comercio solo en uno", {}, none, false],
+    ])("%s", (_name, a, b, expected) => {
+      expect(isSameMovement(draft(a), draft(b))).toBe(expected);
+      expect(isSameMovement(draft(b), draft(a))).toBe(expected);
+    });
   });
 });
