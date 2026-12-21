@@ -88,7 +88,7 @@
   - `getDetectedDraft devuelve null tras consumeDetectedDraft`.
   - `mantiene como máximo 20 borradores vigentes por uid`.
   - `un valor corrupto en el almacenamiento se trata como lista vacía` (Review Focus 5).
-  - `clearDetectedDrafts(uid) solo borra los de ese uid`.
+  - `clearDetectedDrafts({ exceptUid }) conserva solo los de ese uid`.
   - `el JSON persistido no contiene receptionKey de más de 10 minutos ni campos fuera de DetectedDraft`.
 - [ ] **Step 2:** ejecutar; deben fallar porque el módulo no existe.
 - [ ] **Step 3:** implementar `signature.ts` y `draftStore.ts`. Una sola lectura y escritura del JSON por operación; serializar las escrituras con una promesa en cadena del módulo para evitar carreras.
@@ -121,7 +121,7 @@
 
 **Files:**
 - Create: `src/features/bank-alerts/PendingAlertsEntry.tsx`, `src/features/bank-alerts/PendingAlertsSheet.tsx`, `src/features/bank-alerts/ImportAlertSheet.tsx`, `src/features/bank-alerts/notification.ts` y sus `*.test.tsx`/`*.test.ts`
-- Modify: `src/screens/Transactions/TransactionsListV2/index.tsx` (montar la entrada solo en Personal), `src/layout/index.tsx` (manejar la respuesta del aviso, como hace el snapshot en `src/layout/index.tsx`), `src/context/AuthContext/AuthProvider.tsx` (`clearDetectedDrafts(uid)` al cerrar sesión o eliminar la cuenta)
+- Modify: `src/screens/Transactions/TransactionsListV2/index.tsx` (montar la entrada solo en Personal), `src/layout/index.tsx` (manejar la respuesta del aviso, como hace el snapshot en `src/layout/index.tsx`), `src/context/AuthContext/AuthProvider.tsx` (`clearDetectedDrafts({ exceptUid })` al cerrar sesión o eliminar la cuenta)
 
 **Interfaces:**
 - Consumes: el almacén (Task 3) y `BankAlertReview` (Task 4).
@@ -170,3 +170,10 @@
 - Un SMS con comercio y sufijo y un push de la misma compra sin ellos dan firmas distintas y **duplican** el borrador. Hay que comparar por compatibilidad: monto y fecha iguales; comercio y sufijo solo cuando ambos los traen.
 - Dos operaciones reales del **mismo canal** con igual firma dentro de 10 minutos se descartan como si fueran una. La regla debe limitarse a canales distintos, con un canal efímero que no se guarde en el borrador.
 - La hora se compara al minuto exacto, y dos avisos con segundos de diferencia pueden cruzarlo. El borde de minuto necesita tolerancia (±1 min).
+
+**Lecciones de la Task 6 para la fase 3** (evidencia en `docs/qa/2026-12-21-verificacion-headless-alertas.md`):
+
+- Al reconectarse el listener (`onListenerConnected`), leer los avisos activos: Android puede tardar en revivir un proceso caído varias veces y los avisos de ese hueco se perderían.
+- Con varios borradores pendientes, publicar un solo aviso que abra «Por revisar»: a partir de cierto número Android crea un resumen que solo abre la app.
+- `.gitignore` ignora cualquier carpeta `android`, incluida la de `modules/bank-alerts`. Hay que acotar esa regla a `/android` antes de versionar el módulo.
+- La tarea Headless necesita `uid` y espacio Personal sin depender de React: guardarlos cifrados al preparar la sesión y borrarlos al cerrarla.
