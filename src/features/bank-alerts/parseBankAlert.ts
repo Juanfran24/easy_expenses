@@ -41,7 +41,8 @@ const purchaseStart = /^(?:compraste\b|compra aprobada\b)\s*:?\s*(?:por\s+)?/i;
 // Push titles such as "Te enviaron plata por Bre-B" precede the real body.
 const pushTitle = /^te enviaron plata por bre-?b\s+/i;
 // Marketing wording: a promo that merely contains an amount is not a movement.
-const promotional = /\b(?:regalo|regalamos|descuentos?|promo\w*|aprovecha\w*|gana\w*|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
+// Whole words only: open prefixes also matched merchants («PROMOTORA», «GANADERIA»).
+const promotional = /\b(?:regalo|regalamos|descuentos?|promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?|aprovecha\w*|gana(?:s|n|r|ste|dor(?:a|es|as)?)?|has ganado|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
 const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b)?)\s*:?\s*(?:por\s+)?/i;
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
 const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
@@ -68,6 +69,15 @@ const months = [
 ];
 const civilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
 const draftCivilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4}|\d{2})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
+const monthPattern = "(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t(?:iembre)?)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\\b\\.?";
+// Anything written like a date, in any order. Without a year it needs a leading
+// «el», because merchants use such names too («EXITO 20 DE JULIO»).
+const dateLike = new RegExp([
+  "(?<!\\d|\\d[-/.])(?:\\d{4}([-/.])\\d{1,2}\\1\\d{1,2}|\\d{1,2}([-/.])\\d{1,2}\\2(?:\\d{4}|\\d{2}))(?![-/.]?\\d)",
+  `\\b\\d{1,2}[ /-](?:de )?${monthPattern}[ /-](?:del? )?(?:\\d{4}|\\d{2})\\b`,
+  `\\b${monthPattern} \\d{1,2},? (?:del? )?\\d{4}\\b`,
+  `\\bel \\d{1,2}(?:[/-]\\d{1,2}\\b| (?:de )?${monthPattern})`,
+].join("|"), "i");
 
 function readCopAmount(value: string): PurchaseAmount {
   const match = formattedAmount.exec(value);
@@ -201,7 +211,7 @@ export function readBankAlertDraft(
   const body = header ? alert.slice(header[0].length) : alert;
   const purchase = purchaseStart.exec(body);
   const movement = purchase ?? flexibleMovementStart.exec(body);
-  if (!movement || promotional.test(body) || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
+  if (!movement || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
 
   const tail = body.slice(movement[0].length);
   if (ambiguousMovement.test(tail)) return null;
@@ -216,8 +226,9 @@ export function readBankAlertDraft(
 
   const parsedAmount = readDraftAmount(amount[3]);
   const textDate = readCivilDateTime(details, draftCivilDates);
-  // A date present but invalid or ambiguous must never fall back to the reception date.
-  if (!textDate.civilDate && new RegExp(draftCivilDates.source, "i").test(details)) return null;
+  // A date present but invalid, ambiguous or in an unsupported format must never
+  // fall back to the reception date.
+  if (!textDate.civilDate && (dateLike.test(details) || new RegExp(draftCivilDates.source, "i").test(details))) return null;
   // The date in the text wins; the reception time is only a fallback for dateless pushes.
   const { civilDate, civilTime } = textDate.civilDate ? textDate : (receivedAt ?? {});
   if ((!parsedAmount.amountMinor && !parsedAmount.amountIssue) || !civilDate) return null;
@@ -234,6 +245,9 @@ export function readBankAlertDraft(
     : undefined;
   const merchantText = account?.index === 0 ? details.slice(account[0].length).trim() : details;
   const merchant = purchase ? readMerchant(merchantText) : undefined;
+  // A purchase that names your own card is a real one: its merchant may be called
+  // «LA REBAJA». The rest of the text is still checked.
+  if (promotional.test(merchant && account ? body.replace(merchant, "") : body)) return null;
 
   return {
     civilDate,

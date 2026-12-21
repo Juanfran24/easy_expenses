@@ -260,7 +260,41 @@ describe("readBankAlertDraft con receivedAt no sustituye fechas ambiguas ni avis
     "Pagaste $4.000, operación rechazada",
     "Pagaste $4.000, reversión de la operación",
     "Pagaste USD 40 en tienda",
+    "Compraste $50.000 en Tienda QA y gana un bono",
+    "Compraste $50.000 en Tienda QA, promoción válida hoy",
+    "Compraste $50.000 en Tienda QA con tu T.Deb *0123, aprovecha tu descuento",
+    "Recibiste $50.000, has ganado",
   ])("devuelve null para «%s»", (text) => {
     expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each(["PROMOTORA MEDICA", "LA GANADERIA"])("reconoce una compra real en «%s»", (merchant) => {
+    const expected = { amountMinor: 48_900, civilDate: "2026-12-05", civilTime: "08:31", merchant };
+    expect(readBankAlertDraft(`Bancolombia: Compraste $48.900 en ${merchant} el 05/12/2026 a las 08:31`)).toEqual(expected);
+    expect(readBankAlertDraft(
+      `Bancolombia: Compraste $48.900,00 en ${merchant} con tu T.Deb *0123, el 05/12/2026 a las 08:31.`,
+    )).toEqual({ ...expected, accountHint: { suffix: "0123", role: "source" } });
+  });
+
+  it("no toma por publicidad el nombre del comercio cuando la alerta identifica tu tarjeta", () => {
+    expect(readBankAlertDraft(
+      "Bancolombia: Compraste $48.900 en DROGAS LA REBAJA con tu T.Deb *0123, el 05/12/2026 a las 08:31.",
+    )).toMatchObject({ amountMinor: 48_900, merchant: "DROGAS LA REBAJA" });
+  });
+
+  it.each([
+    "2026-12-05", "2026/12/05", "05-12-2026", "05.12.2026", "5/12/2026", "2026-12-05T10:15",
+    "5 dic 2026", "5 de dic. de 2026", "05-dic-2026", "dic 5, 2026", "el 5 de diciembre", "el 05/12",
+  ])("no usa la fecha de recepción si el texto trae la fecha no admitida «%s»", (date) => {
+    expect(readBankAlertDraft(`Pagaste $4.000 a EPM ${date}`, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Pagaste $4.000 en EXITO 20 DE JULIO",
+    "Pagaste $4.000. Soporte: 601 555 0100",
+    "Pagaste $4.000. Soporte: 300-12-34-567",
+    "Pagaste $4.000 a EPM a las 10:15",
+  ])("usa la fecha de recepción si no hay una fecha en «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toMatchObject({ amountMinor: 4_000, civilDate: "2026-12-20" });
   });
 });
