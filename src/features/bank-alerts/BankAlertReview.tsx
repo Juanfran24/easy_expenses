@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { FirebaseError } from "firebase/app";
 import { civilComponentsInTimeZone, zonedComponentsToUtc } from "../../../functions/recurrenceCalendar";
 import { AmountField } from "@/src/components/AmountField";
 import { AppButton } from "@/src/components/AppButton";
@@ -13,6 +14,7 @@ import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
 import {
   ImportedExpenseValidationError,
+  ImportedTransactionAlreadySavedError,
   ImportedTransactionInput,
   listTransactionsPage,
   newImportedExpenseId,
@@ -56,6 +58,10 @@ const dayRange = (date: string, timezone: string) => {
     endBefore: zonedComponentsToUtc({ ...midnight, day: day + 1 }, timezone),
   };
 };
+
+// Retrying the same write cannot fix these, unlike a network failure.
+const isPermissionError = (error: unknown) =>
+  error instanceof FirebaseError && ["permission-denied", "unauthenticated"].includes(error.code);
 
 const normalizePayee = (text: string) => text.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -118,6 +124,9 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const mounted = useRef(false);
   const saving = useRef(false);
   const attempt = useRef<{ id: string; input: ImportedTransactionInput }>(undefined);
+  // Kept when the attempt is released: an earlier try may have been committed, and
+  // a new id could then create a second movement.
+  const writeId = useRef(attemptId);
   const queryClient = useQueryClient();
   const notifySuccess = useSuccessNotice();
   useEffect(() => {
@@ -185,23 +194,37 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
     setBusy(true);
     setSaveError("");
     Keyboard.dismiss();
-    try {
-      const currentAttempt = attempt.current ?? (input && { id: attemptId ?? newImportedExpenseId(spaceId), input });
-      if (!currentAttempt) return;
-      attempt.current = currentAttempt;
-      const saved = await saveImportedTransaction(spaceId, uid, currentAttempt.id, currentAttempt.input, isCurrent);
+    const finish = (id: string, notice: string) => {
       void queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] });
       if (isCurrent()) {
-        onSaved(saved.id);
-        notifySuccess("Movimiento guardado en Personal");
+        onSaved(id);
+        notifySuccess(notice);
       }
+    };
+    try {
+      if (!attempt.current && input) {
+        writeId.current ??= newImportedExpenseId(spaceId);
+        attempt.current = { id: writeId.current, input };
+      }
+      const currentAttempt = attempt.current;
+      if (!currentAttempt) return;
+      const saved = await saveImportedTransaction(spaceId, uid, currentAttempt.id, currentAttempt.input, isCurrent);
+      finish(saved.id, "Movimiento guardado en Personal");
     } catch (error) {
+      if (error instanceof ImportedTransactionAlreadySavedError && attempt.current) {
+        finish(attempt.current.id, "Este movimiento ya estaba registrado");
+        return;
+      }
+      let message = "No confirmamos el guardado. Reintenta para comprobar el mismo movimiento.";
       if (error instanceof ImportedExpenseValidationError) {
         attempt.current = undefined;
+        message = error.message;
         void queryClient.invalidateQueries({ queryKey: ["space", spaceId] });
+      } else if (isPermissionError(error)) {
+        attempt.current = undefined;
+        message = "No tienes permiso para guardar este movimiento. Revisa tu sesión o cierra este formulario.";
       }
-      if (isCurrent()) setSaveError(error instanceof ImportedExpenseValidationError
-        ? error.message : "No confirmamos el guardado. Reintenta para comprobar el mismo movimiento.");
+      if (isCurrent()) setSaveError(message);
     } finally {
       saving.current = false;
       if (isCurrent()) setBusy(false);

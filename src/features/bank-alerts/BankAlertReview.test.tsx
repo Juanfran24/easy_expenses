@@ -1,4 +1,5 @@
 import React from "react";
+import { FirebaseError } from "firebase/app";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -14,6 +15,7 @@ import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCateg
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import {
   ImportedExpenseValidationError,
+  ImportedTransactionAlreadySavedError,
   listTransactionsPage,
   saveImportedTransaction,
 } from "@/src/data/firebase/repositories/transactionsRepository";
@@ -30,10 +32,13 @@ jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({ listUserSpaceRefs: jest.fn(), getSpace: jest.fn() }));
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   ImportedExpenseValidationError: class extends Error {},
+  ImportedTransactionAlreadySavedError: class extends Error {},
   listTransactionsPage: jest.fn(),
   newImportedExpenseId: jest.fn(),
   saveImportedTransaction: jest.fn(),
 }));
+const mockNotice = jest.fn();
+jest.mock("@/src/components/SuccessNotice", () => ({ useSuccessNotice: () => mockNotice }));
 jest.mock("@/src/services/transactions", () => ({ getUserTransactions: jest.fn() }));
 jest.mock("@/src/services/payments", () => ({ getUserPayments: jest.fn() }));
 
@@ -98,6 +103,7 @@ beforeEach(() => {
   mockedNewId.mockReset().mockReturnValue("attempt-1");
   onClose.mockReset();
   onSaved.mockReset();
+  mockNotice.mockReset();
 });
 afterEach(() => queryClient.clear());
 
@@ -206,6 +212,43 @@ it("un error de validación libera el intento y muestra el mensaje", async () =>
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(JSON.stringify(tree.toJSON())).toContain("Revisa la cuenta y la categoría.");
   expect(saveButton(tree).props.title).toBe("Guardar movimiento");
+  act(() => tree.unmount());
+});
+
+it("si el borrador ya se registró con otros datos lo da por guardado y lo avisa", async () => {
+  mockedSave.mockRejectedValueOnce(new ImportedTransactionAlreadySavedError());
+  const tree = await renderReview({ attemptId: "DraftId0123456789abc" });
+  chooseType(tree, "Gasto");
+  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  await act(async () => { await saveButton(tree).props.onPress(); });
+  expect(mockedSave).toHaveBeenCalledTimes(1);
+  expect(onSaved).toHaveBeenCalledTimes(1);
+  expect(onSaved).toHaveBeenCalledWith("DraftId0123456789abc");
+  expect(mockNotice.mock.calls).toEqual([["Este movimiento ya estaba registrado"]]);
+  expect(JSON.stringify(tree.toJSON())).not.toContain("No confirmamos el guardado");
+  act(() => tree.unmount());
+});
+
+it("un error permanente no bloquea el formulario y conserva el ID de escritura", async () => {
+  mockedSave.mockRejectedValueOnce(new Error("network"))
+    .mockRejectedValueOnce(new FirebaseError("permission-denied", "denegado"));
+  mockedNewId.mockReturnValueOnce("attempt-1").mockReturnValue("attempt-2");
+  const tree = await renderReview();
+  chooseType(tree, "Gasto");
+  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  await act(async () => { await saveButton(tree).props.onPress(); });
+  expect(amount(tree).props.disabled).toBe(true);
+  await act(async () => { await saveButton(tree).props.onPress(); });
+  expect(saveButton(tree).props.title).toBe("Guardar movimiento");
+  expect(amount(tree).props.disabled).toBe(false);
+  expect(JSON.stringify(tree.toJSON())).toContain("No tienes permiso para guardar este movimiento");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Reintenta");
+  // The first try may have reached the server, so an edited save must keep its id.
+  act(() => amount(tree).props.onChangeAmount(50_000));
+  await flush();
+  await act(async () => { await saveButton(tree).props.onPress(); });
+  expect(mockedSave.mock.calls.map((call) => call[2])).toEqual(["attempt-1", "attempt-1", "attempt-1"]);
+  expect(mockedSave.mock.calls[2][3]).toMatchObject({ amountMinor: 50_000 });
   act(() => tree.unmount());
 });
 

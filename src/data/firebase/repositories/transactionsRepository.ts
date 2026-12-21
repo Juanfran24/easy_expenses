@@ -227,14 +227,6 @@ const newTransactionPayload = (uid: string, input: NewTransactionInput) => {
   });
 };
 
-export type ImportedExpenseInput = Pick<NewTransactionInput, "amountMinor" | "occurredAt"> & {
-  type: "expense";
-  currency: "COP";
-  accountId: string;
-  categoryId: string;
-  payee: string;
-};
-
 type ImportedTransactionDetails = Pick<NewTransactionInput, "amountMinor" | "occurredAt" | "payee"> & {
   currency: "COP";
 };
@@ -249,13 +241,9 @@ export const newImportedExpenseId = (spaceId: string) =>
 
 export class ImportedExpenseValidationError extends Error {}
 
-export const saveImportedExpense = (
-  spaceId: string,
-  uid: string,
-  attemptId: string,
-  input: ImportedExpenseInput,
-  isCurrent: () => boolean,
-): Promise<FinanceTransaction> => saveImportedTransaction(spaceId, uid, attemptId, input, isCurrent);
+// The write id already holds a movement with other data: an earlier attempt was
+// committed. The existing movement is left untouched.
+export class ImportedTransactionAlreadySavedError extends Error {}
 
 export async function saveImportedTransaction(
   spaceId: string,
@@ -288,7 +276,7 @@ export async function saveImportedTransaction(
         && saved.payee === payee && REFERENCE_FIELDS.every((field) => saved[field] === candidate[field])) {
         return saved;
       }
-      throw new Error("El intento ya corresponde a otro movimiento.");
+      throw new ImportedTransactionAlreadySavedError("El intento ya corresponde a otro movimiento.");
     }
 
     const readAccount = async (id?: string) => {

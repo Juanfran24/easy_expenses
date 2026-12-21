@@ -17,7 +17,7 @@ import {
 import {
   createTransaction,
   ImportedExpenseValidationError,
-  saveImportedExpense,
+  ImportedTransactionAlreadySavedError,
   saveImportedTransaction,
   listTransactions,
   listTransactionsPage,
@@ -88,7 +88,7 @@ it.each([false, true])("lee las referencias dentro de la transacción (archivada
     type: "expense" as const, currency: "COP" as const, amountMinor: 48_900,
     accountId: "acc-1", categoryId: "cat-1", occurredAt: new Date("2026-12-04T18:12:00Z"), payee: "Mercado Palma",
   };
-  const save = () => saveImportedExpense("space-1", "u1", "attempt", input, () => true);
+  const save = () => saveImportedTransaction("space-1", "u1", "attempt", input, () => true);
   if (archived) {
     await expect(save()).rejects.toBeInstanceOf(ImportedExpenseValidationError);
     expect(set).not.toHaveBeenCalled();
@@ -97,8 +97,9 @@ it.each([false, true])("lee las referencias dentro de la transacción (archivada
   await expect(save()).resolves.toMatchObject({ id: "attempt" });
   await expect(save()).resolves.toMatchObject({ id: "attempt" });
   expect(set).toHaveBeenCalledTimes(1);
-  await expect(saveImportedExpense("space-1", "u1", "attempt", { ...input, amountMinor: 1 }, () => true))
-    .rejects.toThrow();
+  await expect(saveImportedTransaction("space-1", "u1", "attempt", { ...input, amountMinor: 1 }, () => true))
+    .rejects.toBeInstanceOf(ImportedTransactionAlreadySavedError);
+  expect(set).toHaveBeenCalledTimes(1);
 });
 
 it.each(["income", "expense", "transfer"] as const)(
@@ -145,7 +146,7 @@ it.each(["income", "expense", "transfer"] as const)(
       : ["attempt", "space-1", "source", "category"]);
     if (type === "transfer") expect(saved).not.toHaveProperty("categoryId");
     await expect(save()).resolves.toMatchObject({ id: "attempt", type });
-    await expect(save({ ...input, amountMinor: 5000 })).rejects.toThrow("El intento ya corresponde a otro movimiento.");
+    await expect(save({ ...input, amountMinor: 5000 })).rejects.toBeInstanceOf(ImportedTransactionAlreadySavedError);
     current = false;
     await expect(save()).rejects.toThrow("Cambió la sesión o el espacio.");
     expect(set).toHaveBeenCalledTimes(1);
