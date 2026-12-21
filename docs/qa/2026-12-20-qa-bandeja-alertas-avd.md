@@ -10,8 +10,16 @@ Build de desarrollo (QA, `EXPO_PUBLIC_BANK_ALERT_QA=true`) en AVD Pixel_4a contr
 | 4. Toque con la app viva | ✅ Abre «Revisar movimiento» prellenado y sin tipo; cerrar sin guardar conserva «Por revisar (1)» |
 | 5. Toque en frío (`am kill`) | ✅ Arranca y abre la revisión, sin pantalla en blanco |
 | Guardar como Gasto (Nequi, Mercado) | ✅ «Movimiento guardado en Personal»; gastos del mes $ 390.000 → $ 394.000 |
-| 6–10 (aviso viejo tras guardar desde la bandeja, Hogar, cerrar sesión, recordatorio de obligación, Importar alerta) | ⏳ Pendientes |
+| 6. Guardar desde la bandeja y tocar el aviso viejo | ✅ «Esta alerta ya no está disponible»; sigue habiendo 9 movimientos en Firestore, sin duplicado |
+| 7. Tocar el aviso con un Hogar activo | ✅ «Esta alerta ya no está disponible»; el espacio activo no cambia y la alerta sigue en Personal |
+| 8. Cerrar sesión con una alerta pendiente | ✅ El aviso muestra «no está disponible»; al volver a entrar no hay «Por revisar» |
+| 9. Tocar un recordatorio de obligación | ✅ Solo abre la app (Inicio); no aparece la revisión |
+| 10. Importar alerta (QA) | ✅ `hola` → «No reconocimos esta alerta»; el SMS de Bancolombia abre la revisión con $ 48.900 · 2026-12-04 · 13:12 |
+
+Los pasos 6 a 10 se ejecutaron el 21 de diciembre de 2026. El hogar de prueba se creó con `createHousehold` contra el emulador y, en el paso 9, la obligación de prueba se ajustó en el emulador para que venciera en un minuto.
 
 Observaciones (menores):
 - El aviso usa el canal genérico de Expo (`expo_notifications_fallback_notification_channel`) y el icono por defecto; conviene un canal propio «Alertas bancarias».
 - En la revisión, «COP» se repite encima de «Monto en COP».
+- Al cerrar sesión o cambiar de espacio, el aviso sigue en la barra del sistema aunque ya no sirva; conviene retirarlo al guardar, descartar o cerrar sesión.
+- En un Hogar el texto «ya no está disponible» es impreciso: la alerta sigue en Personal.
