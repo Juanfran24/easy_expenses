@@ -6,6 +6,7 @@ import {
   consumeDetectedDraft,
   getDetectedDraft,
   listDetectedDrafts,
+  readDetectedDrafts,
   saveDetectedDraft,
 } from "./draftStore";
 import { isSameMovement } from "./signature";
@@ -190,6 +191,13 @@ describe("draftStore", () => {
       await expect(consumeDetectedDraft("x")).rejects.toThrow("keystore");
       await expect(clearDetectedDrafts({ exceptUid: "u1" })).rejects.toThrow("keystore");
       expect(mockStore.get(KEY)).toBe(before);
+    });
+
+    it("si la lectura falla, readDetectedDrafts propaga el error en vez de decir que no hay", async () => {
+      const spy = jest.spyOn(SecureStore, "getItemAsync").mockRejectedValue(new Error("keystore"));
+      await expect(readDetectedDrafts("u1", "s1", T0)).rejects.toThrow("keystore");
+      spy.mockRestore();
+      expect(await readDetectedDrafts("u1", "s1", T0)).toEqual(await listDetectedDrafts("u1", "s1", T0));
     });
 
     it("si la lectura falla, list devuelve [] y get devuelve null", async () => {

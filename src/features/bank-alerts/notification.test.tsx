@@ -2,6 +2,7 @@ import React from "react";
 import { Platform } from "react-native";
 import { act } from "react-test-renderer";
 import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
 import type { UserSpace } from "@/src/features/spaces";
 import { clearDetectedDrafts, listDetectedDrafts, saveDetectedDraft } from "./drafts/draftStore";
 import { BankAlertNotificationHost } from "./BankAlertNotificationHost";
@@ -111,6 +112,7 @@ describe("notifyPendingDrafts", () => {
       name: "Alertas bancarias",
       importance: Notifications.AndroidImportance.HIGH,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+      enableVibrate: true,
     }));
     expect(jest.mocked(Notifications.setNotificationChannelAsync).mock.invocationCallOrder[0])
       .toBeLessThan(jest.mocked(Notifications.scheduleNotificationAsync).mock.invocationCallOrder[0]);
@@ -133,6 +135,30 @@ describe("notifyPendingDrafts", () => {
     await clearDetectedDrafts({ exceptUid: undefined });
     await notifyPendingDrafts("u1", "space-1", cleared);
     expect(published()).toEqual([]);
+  });
+});
+
+describe("si no se puede leer el almacén", () => {
+  const failingRead = () => jest.spyOn(SecureStore, "getItemAsync").mockRejectedValue(new Error("keystore"));
+
+  it("syncPendingNotice deja el aviso como estaba", async () => {
+    await save();
+    presented("bank-alerts");
+    const read = failingRead();
+    await syncPendingNotice("u1", "space-1");
+    read.mockRestore();
+    expect(Notifications.dismissNotificationAsync).not.toHaveBeenCalled();
+    expect(published()).toEqual([]);
+  });
+
+  it("notifyPendingDrafts entrega el error a quien llama y no bloquea el siguiente aviso", async () => {
+    const detected = await save();
+    const read = failingRead();
+    await expect(notifyPendingDrafts("u1", "space-1", detected)).rejects.toThrow("keystore");
+    read.mockRestore();
+    expect(published()).toEqual([]);
+    await notifyPendingDrafts("u1", "space-1", detected);
+    expect(published()).toHaveLength(1);
   });
 });
 

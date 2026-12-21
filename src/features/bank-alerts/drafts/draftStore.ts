@@ -202,17 +202,31 @@ function strip({ receptionKeys: _r, sourceKeys: _s, settled: _t, ...rest }: Stor
   return rest;
 }
 
-export async function listDetectedDrafts(
+// Throws if the keystore cannot be read: for callers that must tell that apart
+// from having no drafts.
+export async function readDetectedDrafts(
   uid: string,
   spaceId: string,
   now: number = Date.now(),
 ): Promise<DetectedDraft[]> {
-  const all = await readAllSafe();
+  const all = await readAll();
   await pruneOnRead(all, now);
   return all
     .filter((e) => e.uid === uid && e.spaceId === spaceId && !e.settled && e.expiresAt >= now)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map(strip);
+}
+
+export async function listDetectedDrafts(
+  uid: string,
+  spaceId: string,
+  now: number = Date.now(),
+): Promise<DetectedDraft[]> {
+  try {
+    return await readDetectedDrafts(uid, spaceId, now);
+  } catch {
+    return [];
+  }
 }
 
 export async function getDetectedDraft(

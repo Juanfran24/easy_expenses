@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
-import { getDetectedDraft, listDetectedDrafts, type DetectedDraft } from "./drafts/draftStore";
+import { getDetectedDraft, readDetectedDrafts, type DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled } from "./drafts/settledDrafts";
 
 // No React or app store here: a headless JS task publishes the notice too.
@@ -31,16 +31,18 @@ function serialized(task: () => Promise<void>): Promise<void> {
   return run;
 }
 
+// Throws if the drafts cannot be read, which does not mean there are none.
 const pendingDrafts = async (uid: string, spaceId: string) =>
-  (await listDetectedDrafts(uid, spaceId)).filter(({ id }) => !isDraftSettled(id));
+  (await readDetectedDrafts(uid, spaceId)).filter(({ id }) => !isDraftSettled(id));
 
 async function publish(pending: DetectedDraft[], { silent }: { silent: boolean }): Promise<void> {
-  // Android keeps the importance and visibility of the first creation, except
+  // Android keeps the importance, visibility and vibration of the first creation, except
   // that an app may lower the importance later but never raise it.
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: "Alertas bancarias",
     importance: Notifications.AndroidImportance.HIGH,
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    enableVibrate: true,
   });
   await Notifications.scheduleNotificationAsync({
     identifier: NOTICE_ID,
@@ -58,7 +60,7 @@ async function publish(pending: DetectedDraft[], { silent }: { silent: boolean }
 
 // Announces a newly saved draft. Does nothing without notification permission
 // (the draft is still listed in «Por revisar») or if that draft was settled, or
-// cleared by a sign-out, before its turn came.
+// cleared by a sign-out, before its turn came. Rejects if the drafts cannot be read.
 export function notifyPendingDrafts(uid: string, spaceId: string, newest: DetectedDraft): Promise<void> {
   return serialized(async () => {
     if (Platform.OS !== "android") return;
@@ -72,11 +74,19 @@ export function notifyPendingDrafts(uid: string, spaceId: string, newest: Detect
 
 // Brings the notice in line with what is still pending: removes it when nothing
 // is left (or there is no session) and otherwise updates it silently, but only
-// if it is still showing. One the person swiped away or tapped stays gone.
+// if it is still showing. One the person swiped away or tapped stays gone. If the
+// drafts cannot be read, the notice stays as it was.
 export function syncPendingNotice(uid: string | undefined, spaceId: string | undefined): Promise<void> {
   return serialized(async () => {
     if (Platform.OS !== "android") return;
-    const pending = uid && spaceId ? await pendingDrafts(uid, spaceId) : [];
+    let pending: DetectedDraft[] = [];
+    if (uid && spaceId) {
+      try {
+        pending = await pendingDrafts(uid, spaceId);
+      } catch {
+        return;
+      }
+    }
     if (pending.length === 0) {
       await Notifications.dismissNotificationAsync(NOTICE_ID);
       return;
