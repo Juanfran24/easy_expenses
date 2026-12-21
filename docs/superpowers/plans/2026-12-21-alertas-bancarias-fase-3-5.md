@@ -74,7 +74,7 @@ Reglas:
 Reglas nativas:
 - `BankNotificationListener` descarta en este orden: canal desactivado, paquete fuera de la lista, `FLAG_GROUP_SUMMARY`, `FLAG_ONGOING_EVENT`, cuerpo vacío.
 - Texto: título + `\n` + cuerpo. Cuerpo: último mensaje de `MessagingStyle`, si no `EXTRA_BIG_TEXT`, si no `EXTRA_TEXT`.
-- `sourceKey = sha256(sal + "push" + paquete)`; `receptionKey = sha256(sal + sbn.key + texto)`. La sal es aleatoria, se crea una vez y vive en `SharedPreferences` privadas.
+- `sourceKey = sha256(sal + "push" + paquete)`; `receptionKey = sha256(sal + sbn.key + instante + texto)`, donde el instante es `notification.when` si es mayor que 0 y, si no, `postTime`: dos avisos iguales con el mismo `sbn.key` no se confunden y releer el mismo da la misma clave. En ambas, cada parte va precedida de su longitud. La sal es aleatoria, se crea una vez y vive en `SharedPreferences` privadas.
 - `onListenerConnected` procesa `activeNotifications` ordenadas por `postTime`, solo con `postTime` mayor que la marca guardada. La marca es el mayor `postTime` procesado y se pone en «ahora» al activar el canal, para no leer avisos anteriores.
 - Logs: ninguno con contenido, paquete ni claves.
 - Las decisiones (filtro, elección de texto, marca, claves) van en clases Kotlin sin dependencias de Android para probarlas con JUnit.
