@@ -26,6 +26,7 @@ import { materializeSpaceRecurrences } from "../../features/recurrence/materiali
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
+import { clearDetection } from "../../features/bank-alerts/detection/settings";
 import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useStore } from "../../store";
 
@@ -84,6 +85,9 @@ jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => 
 }));
 jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
   clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/detection/settings", () => ({
+  clearDetection: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../features/bank-alerts/notification", () => ({
   syncPendingNotice: jest.fn().mockResolvedValue(undefined),
@@ -954,6 +958,28 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     expect(sync).not.toHaveBeenCalled();
     await act(async () => { fail(new Error("keystore")); });
     expect(sync.mock.calls).toEqual([[undefined, undefined]]);
+    act(() => tree.unmount());
+    consoleError.mockRestore();
+  });
+
+  it("detiene la captura con la misma cuenta que los borradores, y un fallo no impide borrarlos", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const stop = jest.mocked(clearDetection);
+    stop.mockClear();
+    jest.mocked(clearDetectedDrafts).mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    expect(stop).not.toHaveBeenCalled();
+    await act(async () => { authCallback(makeUser()); });
+    stop.mockRejectedValueOnce(new Error("keystore"));
+    await act(async () => { authCallback(null); });
+    expect(stop.mock.calls).toEqual([[{ exceptUid: "u1" }], [{ exceptUid: undefined }]]);
+    expect(kept()).toEqual(["u1", undefined]);
     act(() => tree.unmount());
     consoleError.mockRestore();
   });

@@ -10,6 +10,7 @@ import { materializeSpaceRecurrences } from "../../features/recurrence/materiali
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
+import { clearDetection } from "../../features/bank-alerts/detection/settings";
 import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
@@ -120,6 +121,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (isLoading) return;
     const exceptUid = reminderSessionUid ?? currentAuthUid();
+    // Queued before clearing the drafts, so an alert being processed right now sees
+    // that the session is gone. Neither cleanup depends on the other succeeding.
+    void clearDetection({ exceptUid }).catch((error) => {
+      console.error("No se pudo detener la detección de alertas bancarias:", error);
+    });
     void clearDetectedDrafts({ exceptUid }).catch((error) => {
       console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
     }).then(() => {

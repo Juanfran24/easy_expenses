@@ -4,6 +4,14 @@
 // `@react-navigation/*` bajo Expo SDK 56 — ver ADR-0001).
 import "@expo/metro-runtime";
 import { registerRootComponent } from "expo";
+import { AppRegistry, Platform } from "react-native";
+import { BANK_ALERT_TASK } from "./modules/bank-alerts";
 import App from "./src/app";
+import { handleBankAlert } from "./src/features/bank-alerts/detection/task";
+
+// At module scope: with the app closed Android loads this file without mounting React.
+if (Platform.OS === "android") {
+  AppRegistry.registerHeadlessTask(BANK_ALERT_TASK, () => handleBankAlert);
+}
 
 registerRootComponent(App);
