@@ -19,7 +19,7 @@ Build de desarrollo (QA, `EXPO_PUBLIC_BANK_ALERT_QA=true`) en AVD Pixel_4a contr
 Los pasos 6 a 10 se ejecutaron el 21 de diciembre de 2026. El hogar de prueba se creó con `createHousehold` contra el emulador y, en el paso 9, la obligación de prueba se ajustó en el emulador para que venciera en un minuto.
 
 Observaciones (menores):
-- El aviso usa el canal genérico de Expo (`expo_notifications_fallback_notification_channel`) y el icono por defecto; conviene un canal propio «Alertas bancarias».
+- El aviso usa el canal genérico de Expo (`expo_notifications_fallback_notification_channel`); conviene un canal propio «Alertas bancarias». El icono antiguo se debía a la carpeta `android/` sin regenerar y ya está corregido.
 - En la revisión, «COP» se repite encima de «Monto en COP».
 - Al cerrar sesión o cambiar de espacio, el aviso sigue en la barra del sistema aunque ya no sirva; conviene retirarlo al guardar, descartar o cerrar sesión.
 - En un Hogar el texto «ya no está disponible» es impreciso: la alerta sigue en Personal.
