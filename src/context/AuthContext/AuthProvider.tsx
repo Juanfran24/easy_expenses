@@ -9,6 +9,7 @@ import { getCutoverFlagFromServer } from "../../data/firebase/repositories/cutov
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
+import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { beginPrivacyConsent, bindPrivacyConsent, clearPendingConsent, clearUnboundConsent, readPendingConsent, type PendingConsent } from "../../features/privacy-consent/pending";
@@ -110,6 +111,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     useStore.getState().reset();
     queryClient.clear();
   }, [uid]);
+
+  // Detected bank-alert drafts belong to one user: drop everyone else's at startup
+  // (a previous cleanup may have failed) and whenever the session changes. Falls
+  // back to the Firebase session: privacy-consent recovery leaves both `user` and
+  // the recovery state empty for a moment while the same user stays signed in.
+  useEffect(() => {
+    if (isLoading) return;
+    void clearDetectedDrafts({ exceptUid: reminderSessionUid ?? currentAuthUid() }).catch((error) => {
+      console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
+    });
+  }, [isLoading, reminderSessionUid]);
 
   useEffect(() => {
     if (isLoading) return;

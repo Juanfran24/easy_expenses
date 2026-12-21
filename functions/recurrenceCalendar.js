@@ -154,4 +154,4 @@ const computeRecurrenceOccurrenceDates = (rule, params) => {
     }
     return results;
 };
-module.exports = { computeRecurrenceOccurrenceDates, combineDateAndTimeInZone };
+module.exports = { computeRecurrenceOccurrenceDates, combineDateAndTimeInZone, zonedComponentsToUtc, civilComponentsInTimeZone };

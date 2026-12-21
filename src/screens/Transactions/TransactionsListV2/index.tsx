@@ -39,6 +39,7 @@ import { spacing } from "@/src/shared/theme/spacing";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { PendingAlertsEntry } from "@/src/features/bank-alerts/PendingAlertsEntry";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { useTransactionsList } from "@/src/features/transactions/hooks/useTransactionsList";
@@ -961,6 +962,7 @@ const TransactionsListV2 = () => {
           </Typography.TitleLarge>
         </View>
         {searchField}
+        {isDrillDown ? null : <PendingAlertsEntry />}
         </View>
         <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (

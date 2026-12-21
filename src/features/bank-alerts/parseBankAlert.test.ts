@@ -1,0 +1,300 @@
+import { parseBankAlert, readBankAlertDraft } from "./parseBankAlert";
+
+describe("readBankAlertDraft", () => {
+  it.each([
+    ["Transferiste $4,000.00 desde tu cuenta *0123 a la cuenta *9898 el 03/12/26", {
+      amountMinor: 4000, civilDate: "2026-12-03", accountHint: { suffix: "0123", role: "source" },
+    }],
+    ["Bancolombia: Recibiste una transferencia por $4.000,00 en tu cuenta *4567 el 03/12/2026", {
+      amountMinor: 4000, civilDate: "2026-12-03", accountHint: { suffix: "4567", role: "destination" },
+    }],
+    ["Bancolombia: Compraste $48.900 en PASARELA*GIMNASIO24SIETE el 03/12/26 a las 13:12", {
+      amountMinor: 48900, civilDate: "2026-12-03", civilTime: "13:12", merchant: "PASARELA*GIMNASIO24SIETE",
+    }],
+    ["Pagaste COP $4.000 el 03/12/26. Soporte: 601 555 0100", {
+      amountMinor: 4000, civilDate: "2026-12-03",
+    }],
+    ["Pagaste COP $4.000,50 el 03/12/26", {
+      amountIssue: "fractionalCOP", civilDate: "2026-12-03",
+    }],
+    ["Transferiste $4.000 a la cuenta *9898 el 03/12/26", {
+      amountMinor: 4000, civilDate: "2026-12-03",
+    }],
+    ["Transferiste $4.000 desde tu cuenta *0123 a tu cuenta *9898 el 03/12/26", {
+      amountMinor: 4000, civilDate: "2026-12-03",
+    }],
+  ])("extrae únicamente los datos editables de «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text)).toEqual(expected);
+  });
+
+  it.each([
+    "Pagaste $4.000 y $5.000 el 03/12/26",
+    "Pagaste $4.000; recibiste $5.000 el 03/12/26",
+    "Pagaste $4.000 el 31/11/26",
+    "Pagaste $4.000 el 03/12/26 y el 04/12/26",
+    "Pagaste USD $4.000 el 03/12/26",
+    "Pagaste $4.000 NZD el 03/12/26",
+    "Pagaste $4.000 el 03/12/26, operación rechazada",
+    "Pagaste $4.000 el 03/12/26, operación reversada",
+    "Pagaste $48 900 el 03/12/26",
+    "Pagaste $4.000,,00 el 03/12/26",
+    "Pagaste $4.000",
+    "Pagaste la factura 4000 el 03/12/26",
+    "Banco Ficticio: Pagaste $4.000 el 03/12/26",
+  ])("omite una alerta ambigua o no admitida: «%s»", (text) => {
+    expect(readBankAlertDraft(text)).toBeNull();
+  });
+});
+
+describe("parseBankAlert", () => {
+  it.each(["48.900", "48.900,00"])("lee %s como pesos enteros", (amount) => {
+    expect(parseBankAlert(
+      `Bancolombia: COMPRASTE $${amount} en Mercado Palma con tu T.Deb**0123 el 04/12/2026 a las 13:12`,
+    )).toEqual({
+      kind: "purchase",
+      amountMinor: 48_900,
+      merchant: "Mercado Palma",
+      paymentMethod: "debitCard",
+      maskedAccountSuffix: "0123",
+      civilDate: "2026-12-04",
+      civilTime: "13:12",
+    });
+  });
+
+  it("marca la fracción sin redondear ni prellenar el monto", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900,50 en Mercado Palma")).toEqual({
+      kind: "purchase",
+      amountIssue: "fractionalCOP",
+      merchant: "Mercado Palma",
+    });
+  });
+
+  it("extrae una compra explícita en COP sin conocer el banco ni asumir una cuenta", () => {
+    expect(parseBankAlert("Banco Ficticio:\nCOMPRA APROBADA:\n$48.900 COP · Mercado Palma · 4 de diciembre de 2026."))
+      .toEqual({ kind: "purchase", amountMinor: 48_900, merchant: "Mercado Palma", civilDate: "2026-12-04" });
+  });
+
+  it("lee el formato de compra aprobada sin encabezado, con tarjeta y fecha", () => {
+    expect(parseBankAlert("Compra aprobada por COP $48.900 en Mercado Palma, tarjeta ****1234. 04/12/2026."))
+      .toEqual({
+        kind: "purchase", amountMinor: 48_900, merchant: "Mercado Palma",
+        maskedAccountSuffix: "1234", civilDate: "2026-12-04",
+      });
+  });
+
+  it.each([
+    ["compra rechazada por COP $48.900", "rejected"],
+    ["compraste COP $48.900, operación no aprobada", "rejected"],
+    ["compraste $48.900, no fue aprobada", "rejected"],
+    ["reversión de compra por COP $48.900", "reversed"],
+    ["pagaste $48.900", "payment"],
+    ["retiraste $48.900", "withdrawal"],
+    ["transferiste $48.900 desde tu cuenta *9900 a la llave @d000", "transfer"],
+    ["recibiste una transferencia por $48.900", "incomingTransfer"],
+  ])("clasifica «%s» sin devolver un borrador", (text, movement) => {
+    expect(parseBankAlert(`Bancolombia: ${text}`)).toEqual({ kind: "notPurchase", movement });
+  });
+
+  it.each([
+    "Bancolombia: compraste $48.900 y compraste $20.000",
+    "Bancolombia: compraste $48.900 y transferiste $20.000",
+    "Bancolombia: compraste $48.900 en Mercado Palma.\nTransferencia enviada: 20.000 a Ana Ríos",
+    "Bancolombia: compraste $48.900 en Mercado Palma el 04/12/2026 por $20.000",
+    "Bancolombia: compraste USD $48.900",
+    "Bancolombia: compraste $48.900 EUR",
+    "Bancolombia: compraste $48.900 COP (USD 11,50)",
+    "Bancolombia: compraste COP $48.900, operación pendiente",
+    "Bancolombia: compraste $-48.900",
+    "Bancolombia: compraste US$48.900",
+    "Bancolombia: compraste $48.900 AUD",
+    "Bancolombia: compraste $48.900 NZD en Mercado Palma",
+    "Bancolombia: compraste $48.900 nzd en Mercado Palma",
+    "Banco Ficticio: compraste $48.900",
+    "Te damos un descuento en tu próxima compra por COP $48.900",
+    "https://banco.example/alerta",
+    "",
+  ])("no sugiere una compra para «%s»", (text) => {
+    expect(parseBankAlert(text)).toEqual({ kind: "unrecognized" });
+  });
+
+  it("omite fechas imposibles y horas fuera de rango", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 el 29/02/2026 a las 24:12"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900 });
+  });
+
+  it("conserva una fecha bisiesta válida y normaliza una hora de un dígito", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 el 29/02/2028 a las 9:05"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900, civilDate: "2028-02-29", civilTime: "09:05" });
+  });
+
+  it.each([["9:05 p. m.", "21:05"], ["12:05 a.m.", "00:05"]])(
+    "interpreta la hora de 12 horas «%s»",
+    (time, civilTime) => {
+      expect(parseBankAlert(`Bancolombia: compraste $48.900 el 04/12/2026 a las ${time}`))
+        .toEqual({ kind: "purchase", amountMinor: 48_900, civilDate: "2026-12-04", civilTime });
+    },
+  );
+
+  it("omite un monto que supera el rango seguro", () => {
+    expect(parseBankAlert("Bancolombia: compraste $9007199254740993 en Mercado Palma"))
+      .toEqual({ kind: "purchase", merchant: "Mercado Palma" });
+  });
+
+  it.each(["48.90.000", "48 900", "48/900"])("no prellena un fragmento del monto «%s»", (amount) => {
+    expect(parseBankAlert(`Bancolombia: compraste $${amount} en Mercado Palma`))
+      .toEqual({ kind: "purchase", merchant: "Mercado Palma" });
+  });
+
+  it("extrae el comercio cuando el aviso menciona primero la tarjeta de origen", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 con tu T.Deb**0123 en Mercado Palma"))
+      .toEqual({
+        kind: "purchase", amountMinor: 48_900, paymentMethod: "debitCard",
+        maskedAccountSuffix: "0123", merchant: "Mercado Palma",
+      });
+  });
+
+  it("separa el canal QR, la cuenta de origen y el comercio ausente", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 por código QR desde tu cuenta *9900"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900, paymentMethod: "qr", maskedAccountSuffix: "9900" });
+  });
+
+  it("reconoce el botón del banco sin usarlo como comercio", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 por Botón Bancolombia con tu cuenta *9900"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900, paymentMethod: "bankButton", maskedAccountSuffix: "9900" });
+  });
+
+  it("separa el comercio del nombre de un destinatario", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 en Mercado Palma para Ana Ríos"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900, merchant: "Mercado Palma" });
+  });
+
+  it("conserva el descriptor del comercio con asterisco sin incorporar la cuenta ni el pie del SMS", () => {
+    expect(parseBankAlert(
+      "Bancolombia: Compraste $58.700,00 en PASARELA*GIMNASIO24SIETE con tu T.Deb *0123, el 05/08/2026 a las 08:31. Si tienes dudas, consulta nuestros canales de atención.",
+    )).toEqual({
+      kind: "purchase",
+      amountMinor: 58_700,
+      merchant: "PASARELA*GIMNASIO24SIETE",
+      paymentMethod: "debitCard",
+      maskedAccountSuffix: "0123",
+      civilDate: "2026-08-05",
+      civilTime: "08:31",
+    });
+  });
+
+  it("omite una referencia cuando el texto incluye dos cuentas enmascaradas", () => {
+    expect(parseBankAlert("Bancolombia: compraste $48.900 con tu cuenta *9900 y tu cuenta *1234"))
+      .toEqual({ kind: "purchase", amountMinor: 48_900 });
+  });
+
+  it.each([
+    "en la llave @d000",
+    "en cuenta 12345678901234",
+    "en Mercado Palma a la llave @d000",
+    "en https://banco.example/cobros",
+    "en TIENDA*0123",
+    "en TIENDA*VENTAS 6010001234",
+    "desde la cuenta de destino *9900",
+    "para la tarjeta ****1234",
+    "a la tarjeta ****1234",
+  ])("no prellena identificadores ni destinos desde «%s»", (details) => {
+    expect(parseBankAlert(`Bancolombia: compraste $48.900 ${details}`))
+      .toEqual({ kind: "purchase", amountMinor: 48_900 });
+  });
+});
+
+describe("readBankAlertDraft con avisos push y fecha de recepción", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+
+  it("lee Nequi recepción Bre-B con la fecha de recepción", () => {
+    const text = "Te enviaron plata por Bre-B\nTe enviaron $4.000. Entra a tu app y revisa tu saldo.";
+    expect(readBankAlertDraft(text, receivedAt)).toEqual({
+      amountMinor: 4000, civilDate: "2026-12-20", civilTime: "17:36",
+    });
+  });
+
+  it("lee Nu envío Bre-B sin usar el destinatario enmascarado", () => {
+    const text = "Enviaste $4.000,00\nLe enviaste a ANA*** RIO****** PAZ***** GIL****** en su cuenta de Nequi S.A. CF.";
+    const draft = readBankAlertDraft(text, receivedAt);
+    expect(draft).toEqual({ amountMinor: 4000, civilDate: "2026-12-20", civilTime: "17:36" });
+    expect(draft).not.toHaveProperty("merchant");
+    expect(draft).not.toHaveProperty("accountHint");
+  });
+
+  it("devuelve null sin fecha en el texto ni fecha de recepción", () => {
+    expect(readBankAlertDraft("Enviaste $4.000,00\nLe enviaste a ANA*** RIO****** en su cuenta de Nequi S.A. CF."))
+      .toBeNull();
+  });
+
+  it("prefiere la fecha del texto sobre la de recepción", () => {
+    expect(readBankAlertDraft(
+      "Bancolombia: Transferiste $50.000 desde tu cuenta *0123 a la cuenta *4567 el 03/12/2026 a las 13:12.",
+      receivedAt,
+    )).toMatchObject({ civilDate: "2026-12-03" });
+  });
+
+  it.each([
+    "Bancolombia: Tu clave dinámica es 123456. No la compartas.",
+    "Tu código es 123456",
+    "Nu: Aprovecha $50.000 de descuento en tu primera compra",
+    "Nequi: Tienes una solicitud de aprobación de pago por $20.000. Ábrela en tu app",
+  ])("devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+});
+
+describe("readBankAlertDraft con receivedAt no sustituye fechas ambiguas ni avisos no transaccionales", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+
+  it.each([
+    "Pagaste $4.000 el 31/11/26",
+    "Pagaste $4.000 el 03/12/26 y el 04/12/26",
+  ])("devuelve null si el texto trae una fecha inválida o ambigua: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Recibiste $50.000 de regalo en tu próxima compra",
+    "Te enviaron $50.000 de descuento",
+    "Enviaste $4.000 y gana un cashback del 5%",
+    "Pagaste $4.000, operación rechazada",
+    "Pagaste $4.000, reversión de la operación",
+    "Pagaste USD 40 en tienda",
+    "Compraste $50.000 en Tienda QA y gana un bono",
+    "Compraste $50.000 en Tienda QA, promoción válida hoy",
+    "Compraste $50.000 en Tienda QA con tu T.Deb *0123, aprovecha tu descuento",
+    "Recibiste $50.000, has ganado",
+  ])("devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each(["PROMOTORA MEDICA", "LA GANADERIA"])("reconoce una compra real en «%s»", (merchant) => {
+    const expected = { amountMinor: 48_900, civilDate: "2026-12-05", civilTime: "08:31", merchant };
+    expect(readBankAlertDraft(`Bancolombia: Compraste $48.900 en ${merchant} el 05/12/2026 a las 08:31`)).toEqual(expected);
+    expect(readBankAlertDraft(
+      `Bancolombia: Compraste $48.900,00 en ${merchant} con tu T.Deb *0123, el 05/12/2026 a las 08:31.`,
+    )).toEqual({ ...expected, accountHint: { suffix: "0123", role: "source" } });
+  });
+
+  it("no toma por publicidad el nombre del comercio cuando la alerta identifica tu tarjeta", () => {
+    expect(readBankAlertDraft(
+      "Bancolombia: Compraste $48.900 en DROGAS LA REBAJA con tu T.Deb *0123, el 05/12/2026 a las 08:31.",
+    )).toMatchObject({ amountMinor: 48_900, merchant: "DROGAS LA REBAJA" });
+  });
+
+  it.each([
+    "2026-12-05", "2026/12/05", "05-12-2026", "05.12.2026", "5/12/2026", "2026-12-05T10:15",
+    "5 dic 2026", "5 de dic. de 2026", "05-dic-2026", "dic 5, 2026", "el 5 de diciembre", "el 05/12",
+  ])("no usa la fecha de recepción si el texto trae la fecha no admitida «%s»", (date) => {
+    expect(readBankAlertDraft(`Pagaste $4.000 a EPM ${date}`, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Pagaste $4.000 en EXITO 20 DE JULIO",
+    "Pagaste $4.000. Soporte: 601 555 0100",
+    "Pagaste $4.000. Soporte: 300-12-34-567",
+    "Pagaste $4.000 a EPM a las 10:15",
+  ])("usa la fecha de recepción si no hay una fecha en «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toMatchObject({ amountMinor: 4_000, civilDate: "2026-12-20" });
+  });
+});

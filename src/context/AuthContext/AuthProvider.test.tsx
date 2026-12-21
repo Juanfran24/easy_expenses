@@ -25,6 +25,7 @@ import { ensureCutoverFlag, getCutoverFlagFromServer } from "../../data/firebase
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
+import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
@@ -79,6 +80,9 @@ jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
 }));
 jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => ({
   reconcileSpaceBillNotifications: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
+  clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
@@ -902,5 +906,98 @@ describe("AuthProvider - login con Google (sesión insertada, prioridad de produ
       )
     ).toBe(true);
     act(() => tree.unmount());
+  });
+});
+
+describe("AuthProvider — alertas bancarias detectadas", () => {
+  // Uids kept by each cleanup call: the session user must always be among them.
+  const kept = () => jest.mocked(clearDetectedDrafts).mock.calls.map(([filter]) => filter.exceptUid);
+
+  it("al arrancar borra los borradores de otras cuentas y no antes de conocer la sesión", async () => {
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    jest.mocked(clearDetectedDrafts).mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    expect(kept()).toEqual([]);
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(kept()).toEqual(["u1"]);
+    act(() => tree.unmount());
+  });
+
+  it("cerrar sesión borra los borradores del uid", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const clear = jest.mocked(clearDetectedDrafts);
+    clear.mockClear();
+
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+    });
+    await act(async () => {
+      authCallback(makeUser());
+    });
+    expect(kept()).toEqual(["u1"]);
+
+    await act(async () => {
+      authCallback(null);
+    });
+    expect(kept()).toEqual(["u1", undefined]);
+    act(() => tree.unmount());
+  });
+
+  it("no borra los borradores si la misma cuenta pasa a recuperar la autorización; sí al cerrar sesión desde ahí", async () => {
+    const { auth } = jest.requireMock("../../database");
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    const clear = jest.mocked(clearDetectedDrafts);
+    clear.mockClear();
+    const LogoutProbe = () => {
+      const { user, privacyConsent, handleLogout } = useAuth();
+      return <Text onPress={() => handleLogout()}>{`user:${user?.uid ?? "null"} consent:${privacyConsent?.user.uid ?? "none"}`}</Text>;
+    };
+    const user = makeUser();
+    auth.currentUser = user;
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><LogoutProbe /></AuthProvider>); });
+    await act(async () => { await notifyAuth(user); });
+    // The same Firebase user is reported again with a pending authorization:
+    // `user` becomes null while the session (and Firebase) still belong to u1.
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+      key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null);
+    await act(async () => { await notifyAuth(user); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:null consent:u1");
+    // Reported once more: the recovery state is reset while the pending consent is read.
+    let releaseRead!: () => void;
+    const reading = new Promise<void>((resolve) => { releaseRead = resolve; });
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) => {
+      await reading;
+      return key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null;
+    });
+    let observed!: Promise<void>;
+    await act(async () => { observed = notifyAuth(user); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:null consent:none");
+    await act(async () => { releaseRead(); await observed; });
+    expect(kept().every((keptUid) => keptUid === "u1")).toBe(true);
+
+    auth.currentUser = null;
+    await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+    expect(kept().at(-1)).toBeUndefined();
+    act(() => tree.unmount());
+    delete auth.currentUser;
   });
 });

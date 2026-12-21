@@ -8,6 +8,7 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   startAfter,
   Timestamp,
   updateDoc,
@@ -15,6 +16,9 @@ import {
 } from "firebase/firestore";
 import {
   createTransaction,
+  ImportedExpenseValidationError,
+  ImportedTransactionAlreadySavedError,
+  saveImportedTransaction,
   listTransactions,
   listTransactionsPage,
   updateTransaction,
@@ -25,12 +29,12 @@ import { getSpace } from "./spacesRepository";
 import { Account } from "../../../models/Account";
 import { calculateSpaceBalance } from "../../../features/accounts/balanceSelector";
 
-jest.mock("../../../database", () => ({ database: {} }));
+jest.mock("../../../database", () => ({ database: {}, auth: { currentUser: { uid: "u1" } } }));
 
 jest.mock("firebase/firestore", () => ({
   ...jest.requireActual("firebase/firestore"),
   collection: jest.fn(() => ({ __type: "collection" })),
-  doc: jest.fn(() => ({ __type: "doc" })),
+  doc: jest.fn((_db, ...path) => ({ __type: "doc", path })),
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(),
   where: jest.fn(),
@@ -40,6 +44,7 @@ jest.mock("firebase/firestore", () => ({
   getDoc: jest.fn(),
   getDocs: jest.fn(),
   updateDoc: jest.fn(),
+  runTransaction: jest.fn(),
   deleteField: jest.fn(() => "__deleteField__"),
 }));
 
@@ -59,6 +64,94 @@ const mockedOrderBy = orderBy as jest.Mock;
 const mockedStartAfter = startAfter as jest.Mock;
 
 const SPACE_COP = { id: "space-1", baseCurrency: "COP" };
+
+it.each([false, true])("lee las referencias dentro de la transacción (archivada: %s)", async (archived) => {
+  const now = new Date("2026-12-01");
+  const common = { createdBy: "u1", schemaVersion: 2, createdAt: now, updatedAt: now };
+  const documents: Record<string, object> = {
+    "space-1": { ...common, ...SPACE_COP, type: "personal", ownerId: "u1", name: "Personal", timezone: "America/Bogota" },
+    "acc-1": { ...common, name: "Nequi", type: "wallet", currency: "COP", openingBalanceMinor: 0,
+      sortOrder: 0, includeInTotal: true, archivedAt: archived ? now : null },
+    "cat-1": { ...common, name: "Mercado", color: "#37CAA0", icon: "cart", type: "expense", archivedAt: null },
+  };
+  let saved: object | undefined;
+  const set = jest.fn((_ref, data) => { saved = data; });
+  jest.mocked(runTransaction).mockImplementation(async (_database, update) => update({
+    get: async ({ path }: { path: string[] }) => {
+      const id = path.at(-1)!;
+      const value = id === "attempt" ? saved : documents[id];
+      return { id, exists: () => !!value, data: () => value };
+    },
+    set,
+  } as never));
+  const input = {
+    type: "expense" as const, currency: "COP" as const, amountMinor: 48_900,
+    accountId: "acc-1", categoryId: "cat-1", occurredAt: new Date("2026-12-04T18:12:00Z"), payee: "Mercado Palma",
+  };
+  const save = () => saveImportedTransaction("space-1", "u1", "attempt", input, () => true);
+  if (archived) {
+    await expect(save()).rejects.toBeInstanceOf(ImportedExpenseValidationError);
+    expect(set).not.toHaveBeenCalled();
+    return;
+  }
+  await expect(save()).resolves.toMatchObject({ id: "attempt" });
+  await expect(save()).resolves.toMatchObject({ id: "attempt" });
+  expect(set).toHaveBeenCalledTimes(1);
+  await expect(saveImportedTransaction("space-1", "u1", "attempt", { ...input, amountMinor: 1 }, () => true))
+    .rejects.toBeInstanceOf(ImportedTransactionAlreadySavedError);
+  expect(set).toHaveBeenCalledTimes(1);
+});
+
+it.each(["income", "expense", "transfer"] as const)(
+  "guarda %s una sola vez y valida sus referencias en la transacción",
+  async (type) => {
+    const now = new Date("2026-12-03T15:00:00Z");
+    const common = { createdBy: "u1", schemaVersion: 2, createdAt: now, updatedAt: now };
+    const account = { ...common, name: "Cuenta QA", type: "wallet", currency: "COP",
+      openingBalanceMinor: 0, sortOrder: 0, includeInTotal: true, archivedAt: null };
+    const documents: Record<string, object> = {
+      "space-1": { ...common, ...SPACE_COP, type: "personal", ownerId: "u1", name: "Personal", timezone: "America/Bogota" },
+      source: account,
+      destination: account,
+      category: { ...common, name: "Categoría QA", color: "#37CAA0", icon: "cart", type, archivedAt: null },
+    };
+    let saved: object | undefined;
+    let current = true;
+    const reads: string[] = [];
+    const set = jest.fn((_ref, data) => { saved = data; });
+    jest.mocked(runTransaction).mockImplementation(async (_database, update) => update({
+      get: async ({ path }: { path: string[] }) => {
+        const id = path.at(-1)!;
+        reads.push(id);
+        const value = id === "attempt" ? saved : documents[id];
+        return { id, exists: () => !!value, data: () => value };
+      },
+      set,
+    } as never));
+    const base = { currency: "COP" as const, amountMinor: 4000, occurredAt: now };
+    const input = type === "transfer"
+      ? { ...base, type, sourceAccountId: "source", destinationAccountId: "destination" }
+      : { ...base, type, accountId: "source", categoryId: "category" };
+    const invalidInput = type === "transfer"
+      ? { ...base, type, sourceAccountId: "source", destinationAccountId: "source" }
+      : { ...base, type, accountId: "source", categoryId: "missing" };
+    const save = (draft = input) => saveImportedTransaction("space-1", "u1", "attempt", draft, () => current);
+
+    await expect(save(invalidInput)).rejects.toThrow();
+    expect(set).not.toHaveBeenCalled();
+    reads.length = 0;
+    await expect(save()).resolves.toMatchObject({ id: "attempt", type });
+    expect(reads).toEqual(type === "transfer"
+      ? ["attempt", "space-1", "source", "destination"]
+      : ["attempt", "space-1", "source", "category"]);
+    if (type === "transfer") expect(saved).not.toHaveProperty("categoryId");
+    await expect(save()).resolves.toMatchObject({ id: "attempt", type });
+    await expect(save({ ...input, amountMinor: 5000 })).rejects.toBeInstanceOf(ImportedTransactionAlreadySavedError);
+    current = false;
+    await expect(save()).rejects.toThrow("Cambió la sesión o el espacio.");
+    expect(set).toHaveBeenCalledTimes(1);
+  },
+);
 
 const activeAccount = (id: string) => ({ id, currency: "COP", archivedAt: null });
 const archivedAccount = (id: string) => ({
