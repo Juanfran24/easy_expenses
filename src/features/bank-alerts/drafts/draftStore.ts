@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import type { BankAlertDraft } from "../parseBankAlert";
-import { isSameMovement } from "./signature";
+import { fillMissing, matchMovement, type MovementMatch } from "./signature";
 
 // Pure module on purpose: it is called from a headless JS task, so it must not
 // depend on React or the app store.
@@ -123,6 +123,25 @@ async function pruneOnRead(all: StoredDraft[], now: number): Promise<void> {
   }
 }
 
+const isCloser = (a: MovementMatch, b: MovementMatch) =>
+  a.minutes !== b.minutes ? a.minutes < b.minutes : a.sharesDetail && !b.sharesDetail;
+
+// Each draft absorbs one alert per source. A second one from the same source is
+// a real repeated movement, even if the first was absorbed.
+function findSameMovement(
+  recent: StoredDraft[],
+  draft: BankAlertDraft,
+  sourceKey: string,
+): StoredDraft | undefined {
+  let best: { entry: StoredDraft; match: MovementMatch } | undefined;
+  for (const entry of recent) {
+    if (!entry.sourceKeys || entry.sourceKeys.includes(sourceKey)) continue;
+    const match = matchMovement(entry.draft, draft);
+    if (match && (!best || isCloser(match, best.match))) best = { entry, match };
+  }
+  return best?.entry;
+}
+
 export function saveDetectedDraft(
   input: {
     uid: string;
@@ -144,15 +163,13 @@ export function saveDetectedDraft(
       return null;
     }
 
-    // Each draft absorbs one alert per source. A second one from the same
-    // source is a real repeated movement, even if the first was absorbed.
-    const match = sourceKey !== undefined && recent.find(
-      (e) => e.sourceKeys && !e.sourceKeys.includes(sourceKey) && isSameMovement(e.draft, input.draft),
-    );
-    if (match) {
-      match.sourceKeys = [...match.sourceKeys!, sourceKey];
+    const same = sourceKey === undefined ? undefined : findSameMovement(recent, input.draft, sourceKey);
+    if (same && sourceKey !== undefined) {
+      // Filling the gaps also keeps a third, contradictory alert from matching.
+      same.draft = fillMissing(same.draft, input.draft);
+      same.sourceKeys = [...(same.sourceKeys ?? []), sourceKey];
       if (receptionKey !== undefined) {
-        match.receptionKeys = [...(match.receptionKeys ?? []), receptionKey];
+        same.receptionKeys = [...(same.receptionKeys ?? []), receptionKey];
       }
       await writeAll(kept);
       return null;

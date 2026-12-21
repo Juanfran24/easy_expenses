@@ -47,7 +47,10 @@ Reglas:
 - Misma `receptionKey` en la ventana: se descarta (reentrega).
 - `sourceKey` distinta en ambos y `isSameMovement`: se descarta (mismo movimiento por otro origen).
 - Misma `sourceKey`, o alguna ausente: nunca se descarta por parecido.
-- `isSameMovement`: monto definido e igual; hora presente en ambos con diferencia de 1 minuto como máximo, cruzando medianoche si hace falta; comercio y sufijo iguales solo cuando ambos los traen. Comercio normalizado sin tildes, mayúsculas ni espacios repetidos. Si falta la hora en alguno: misma fecha y además comercio o sufijo presentes en ambos e iguales.
+- `isSameMovement`: monto definido e igual; hora presente en ambos con diferencia de 1 minuto como máximo, cruzando medianoche si hace falta; comercio igual solo cuando ambos lo traen. Comercio normalizado sin tildes, mayúsculas ni espacios repetidos. Si falta la hora en alguno: misma fecha y además comercio o sufijo presentes en ambos e iguales.
+- Sufijo presente en ambos: con el mismo rol deben ser iguales y cuenta como dato compartido; con rol distinto, sufijos iguales impiden la unión y sufijos distintos se ignoran.
+- Entre varios borradores compatibles se une con el de menor diferencia de minutos y, en empate, con el que comparta comercio o sufijo; cada borrador absorbe una sola alerta por origen.
+- Al absorber una alerta se completan solo los campos ausentes del borrador o de la lápida (comercio, hora, sufijo), sin sustituir los presentes.
 - Consumir un borrador dentro de la ventana lo deja como lápida (`settled: true`): no se lista, no se abre, no cuenta en el tope, sigue deduplicando y se elimina al pasar 10 minutos. `clearDetectedDrafts` sí lo borra.
 - `receptionKey` y `sourceKey` se podan con el mismo mecanismo.
 

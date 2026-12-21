@@ -242,6 +242,75 @@ describe("draftStore", () => {
         expect(await saveDetectedDraft(from(second, "b"), T0 + MIN)).not.toBeNull();
       });
 
+    it("tres orígenes del mismo movimiento dejan un solo borrador", async () => {
+      await saveDetectedDraft(from("sms", "s1"), T0);
+      expect(await saveDetectedDraft(from("push-a", "a1"), T0 + 1)).toBeNull();
+      expect(await saveDetectedDraft(from("push-b", "b1"), T0 + 2)).toBeNull();
+      expect(await count()).toBe(1);
+    });
+
+    it("dos SMS y luego sus dos push dejan dos borradores", async () => {
+      await saveDetectedDraft(from("sms", "s1"), T0);
+      expect(await saveDetectedDraft(from("sms", "s2"), T0 + 1)).not.toBeNull();
+      expect(await saveDetectedDraft(from("push", "p1"), T0 + 2)).toBeNull();
+      expect(await saveDetectedDraft(from("push", "p2"), T0 + 3)).toBeNull();
+      expect(await saveDetectedDraft(from("push", "p3"), T0 + 4)).not.toBeNull();
+    });
+
+    it("une con el borrador de hora más cercana, no con el primero", async () => {
+      await saveDetectedDraft(from("sms", "s1", { civilTime: "10:15" }), T0);
+      await saveDetectedDraft(from("sms", "s2", { civilTime: "10:16" }), T0 + 1);
+      expect(await saveDetectedDraft(from("push", "p1", { civilTime: "10:16" }), T0 + 2)).toBeNull();
+      expect(await saveDetectedDraft(from("push", "p2", { civilTime: "10:14" }), T0 + 3)).toBeNull();
+      expect(await count()).toBe(2);
+    });
+
+    it("prefiere una hora coincidente a un borrador sin hora", async () => {
+      await saveDetectedDraft(from("sms", "s1", { civilTime: undefined }), T0);
+      await saveDetectedDraft(from("sms", "s2"), T0 + 1);
+      await saveDetectedDraft(from("push", "p1"), T0 + 2);
+      const list = await listDetectedDrafts("u1", "s1", T0 + 3);
+      expect(list.map((e) => e.draft.civilTime)).toEqual(["10:15", undefined]);
+    });
+
+    it.each<[string, Partial<BankAlertDraft>]>([
+      ["comercio", { merchant: "Tienda" }],
+      ["sufijo", { merchant: undefined, accountHint: { suffix: "1234", role: "source" } }],
+    ])("con igual hora une con el que comparte %s", async (_name, shared) => {
+      await saveDetectedDraft(from("sms", "s1", { merchant: undefined }), T0);
+      await saveDetectedDraft(from("sms", "s2", shared), T0 + 1);
+      expect(await saveDetectedDraft(from("push", "p1", shared), T0 + 2)).toBeNull();
+      const [, first] = await listDetectedDrafts("u1", "s1", T0 + 3);
+      // The first draft was not the one matched, so nothing was filled in.
+      expect(first.draft).toEqual({ civilDate: "2026-12-19", civilTime: "10:15", amountMinor: 1_500_000 });
+    });
+
+    it("al unir completa solo los campos ausentes", async () => {
+      await saveDetectedDraft(from("sms", "s1", { merchant: undefined }), T0);
+      const accountHint = { suffix: "1234", role: "source" as const };
+      await saveDetectedDraft(from("push", "p1", { civilTime: "10:16", merchant: "Éxito", accountHint }), T0 + 1);
+      const [first] = await listDetectedDrafts("u1", "s1", T0 + 2);
+      expect(first.draft).toEqual(draft({ merchant: "Éxito", accountHint }));
+
+      await saveDetectedDraft(
+        from("push-b", "b1", { merchant: "EXITO", accountHint: { suffix: "9999", role: "destination" } }), T0 + 3);
+      const [again] = await listDetectedDrafts("u1", "s1", T0 + 4);
+      expect(again.draft).toEqual(first.draft);
+    });
+
+    it("al unir completa la hora ausente", async () => {
+      await saveDetectedDraft(from("sms", "s1", { civilTime: undefined }), T0);
+      expect(await saveDetectedDraft(from("push", "p1"), T0 + 1)).toBeNull();
+      const [only] = await listDetectedDrafts("u1", "s1", T0 + 2);
+      expect(only.draft.civilTime).toBe("10:15");
+    });
+
+    it("una tercera alerta que contradice lo completado no se absorbe", async () => {
+      await saveDetectedDraft(from("sms", "s1", { merchant: undefined }), T0);
+      await saveDetectedDraft(from("push-a", "a1", { merchant: "Éxito" }), T0 + 1);
+      expect(await saveDetectedDraft(from("push-b", "b1", { merchant: "Otra" }), T0 + 2)).not.toBeNull();
+    });
+
     it("fuera de la ventana de 10 minutos no descarta por parecido", async () => {
       await saveDetectedDraft(from("sms", "a"), T0);
       expect(await saveDetectedDraft(from("push", "b"), T0 + 10 * MIN + 1)).not.toBeNull();
@@ -316,6 +385,21 @@ describe("draftStore", () => {
       expect(await saveDetectedDraft(input({ sourceKey: "sms-hash", receptionKey: "c" }), T0 + 5 * MIN)).not.toBeNull();
     });
 
+    it("una lápida ya emparejada no absorbe una compra nueva del segundo origen", async () => {
+      await settle();
+      expect(await saveDetectedDraft(push, T0 + 2 * MIN)).toBeNull();
+      expect(await saveDetectedDraft({ ...push, receptionKey: "p2" }, T0 + 3 * MIN)).not.toBeNull();
+      expect(await saveDetectedDraft(input({ sourceKey: "sms-hash", receptionKey: "s2" }), T0 + 4 * MIN)).toBeNull();
+      expect(await listDetectedDrafts("u1", "s1", T0 + 5 * MIN)).toHaveLength(1);
+    });
+
+    it("la lápida también se completa y rechaza una tercera alerta contradictoria", async () => {
+      await settle({ draft: draft({ merchant: undefined }) });
+      expect(await saveDetectedDraft(push, T0 + 2 * MIN)).toBeNull();
+      const other = input({ sourceKey: "third", receptionKey: "t", draft: draft({ merchant: "Otra" }) });
+      expect(await saveDetectedDraft(other, T0 + 3 * MIN)).not.toBeNull();
+    });
+
     it("no se lista ni se abre", async () => {
       const { id } = await settle();
       expect(await listDetectedDrafts("u1", "s1", T0 + 2 * MIN)).toEqual([]);
@@ -373,6 +457,7 @@ describe("draftStore", () => {
 
   describe("isSameMovement", () => {
     const suffix = (value: string) => ({ accountHint: { suffix: value, role: "source" as const } });
+    const target = (value: string) => ({ accountHint: { suffix: value, role: "destination" as const } });
     const none = { merchant: undefined, civilTime: undefined };
     it.each<[string, Partial<BankAlertDraft>, Partial<BankAlertDraft>, boolean]>([
       ["1 minuto de diferencia", {}, { civilTime: "10:16" }, true],
@@ -391,6 +476,13 @@ describe("draftStore", () => {
       ["sin hora, mismo comercio", {}, { civilTime: undefined }, true],
       ["sin hora, mismo sufijo", { ...none, ...suffix("1234") }, { ...none, ...suffix("1234") }, true],
       ["sin hora, mismo comercio y sufijo distinto", { civilTime: undefined, ...suffix("1234") }, suffix("9999"), false],
+      ["roles distintos, sufijos distintos", suffix("1234"), target("9999"), true],
+      ["roles distintos, mismo sufijo", suffix("1234"), target("1234"), false],
+      ["sin hora, roles y sufijos distintos", { ...none, ...suffix("1234") }, { ...none, ...target("9999") }, false],
+      ["sin hora, roles y sufijos distintos, mismo comercio", { civilTime: undefined, ...suffix("1234") }, target("9999"), true],
+      ["sin hora, roles distintos y mismo sufijo", { civilTime: undefined, ...suffix("1234") }, target("1234"), false],
+      ["sin hora, mismo rol y sufijos distintos", { ...none, ...suffix("1234") }, { ...none, ...suffix("9999") }, false],
+      ["mismo rol y sufijo", suffix("1234"), suffix("1234"), true],
       ["sin hora, otra fecha", {}, { civilTime: undefined, civilDate: "2026-12-20" }, false],
       ["sin hora ni datos comunes", none, none, false],
       ["sin hora, comercio solo en uno", {}, none, false],
