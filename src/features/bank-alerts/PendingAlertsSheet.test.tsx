@@ -19,6 +19,11 @@ jest.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: () => undefined }),
   getPermissionsAsync: jest.fn(),
   scheduleNotificationAsync: jest.fn(),
+  setNotificationChannelAsync: jest.fn(),
+  getPresentedNotificationsAsync: jest.fn(async () => []),
+  dismissNotificationAsync: jest.fn(),
+  AndroidImportance: { HIGH: 6 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
 let mockActiveSpace: UserSpace | null = null;

@@ -5,6 +5,7 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useActiveSpace } from "@/src/features/spaces";
 import { listDetectedDrafts, type DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, subscribeDetectedDrafts } from "./drafts/draftEvents";
+import { bankAlertTargetOf } from "./notification";
 
 // The current user's Personal/COP space id, or undefined anywhere else.
 export function usePersonalAlertScope(): { uid: string; spaceId: string } | undefined {
@@ -19,7 +20,7 @@ export function usePersonalAlertScope(): { uid: string; spaceId: string } | unde
 // Pending drafts of the signed-in user in the active Personal space. Refreshes
 // on scope change, when the app returns to the foreground (a headless task may
 // have saved one), when a bank-alert notice arrives and when any view settles one.
-export function useDetectedDrafts(): { drafts: DetectedDraft[]; refresh(): void } {
+export function useDetectedDrafts(): { drafts: DetectedDraft[]; ready: boolean; refresh(): void } {
   const scope = usePersonalAlertScope();
   const uid = scope?.uid;
   const spaceId = scope?.spaceId;
@@ -32,7 +33,7 @@ export function useDetectedDrafts(): { drafts: DetectedDraft[]; refresh(): void 
     const unsubscribe = subscribeDetectedDrafts(refresh);
     const appState = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
     const received = Notifications.addNotificationReceivedListener((notification) => {
-      if (notification.request.content.data?.bankAlertDraftId) refresh();
+      if (bankAlertTargetOf(notification)) refresh();
     });
     return () => {
       unsubscribe();
@@ -50,6 +51,7 @@ export function useDetectedDrafts(): { drafts: DetectedDraft[]; refresh(): void 
     return () => { current = false; };
   }, [uid, spaceId, key, revision]);
 
-  const drafts = loaded && loaded.key === key ? loaded.drafts.filter(({ id }) => !isDraftSettled(id)) : [];
-  return { drafts, refresh };
+  const ready = !!loaded && loaded.key === key;
+  const drafts = ready ? loaded.drafts.filter(({ id }) => !isDraftSettled(id)) : [];
+  return { drafts, ready, refresh };
 }

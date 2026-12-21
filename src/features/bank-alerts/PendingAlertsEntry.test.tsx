@@ -16,6 +16,11 @@ jest.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: () => undefined }),
   getPermissionsAsync: jest.fn(),
   scheduleNotificationAsync: jest.fn(),
+  setNotificationChannelAsync: jest.fn(),
+  getPresentedNotificationsAsync: jest.fn(async () => []),
+  dismissNotificationAsync: jest.fn(),
+  AndroidImportance: { HIGH: 6 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
 let mockActiveSpace: UserSpace | null = null;
@@ -81,4 +86,33 @@ it("con EXPO_PUBLIC_BANK_ALERT_QA=true aparecen «Importar alerta» y «Simular 
   } finally {
     delete process.env.EXPO_PUBLIC_BANK_ALERT_QA;
   }
+});
+
+describe("petición de abrir la bandeja desde el aviso", () => {
+  const SHEET_TEXT = "Movimientos detectados en tus alertas bancarias. Revísalos para registrarlos en Personal.";
+
+  it("abre «Por revisar» y da la petición por atendida", async () => {
+    await saveDetectedDraft({ uid: "u1", spaceId: "space-1", draft: draft(4_000) });
+    const handled = jest.fn();
+    const tree = await render(<PendingAlertsEntry traySpaceId="space-1" onTrayHandled={handled} />);
+    expect(hasText(tree, SHEET_TEXT)).toBe(true);
+    expect(hasText(tree, "TIENDA QA")).toBe(true);
+    expect(handled).toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("abre la bandeja vacía si ya no queda nada por revisar", async () => {
+    const tree = await render(<PendingAlertsEntry traySpaceId="space-1" onTrayHandled={jest.fn()} />);
+    expect(hasText(tree, "No hay alertas por revisar.")).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("descarta la petición de otro espacio en vez de abrirla más tarde", async () => {
+    mockActiveSpace = { space: makeSpace({ id: "home-1", type: "household" }), role: "owner" };
+    const handled = jest.fn();
+    const tree = await render(<PendingAlertsEntry traySpaceId="space-1" onTrayHandled={handled} />);
+    expect(texts(tree)).toEqual([]);
+    expect(handled).toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
 });

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { RouteProp, useRoute } from "@react-navigation/native";
+import { CommonActions, RouteProp, useRoute } from "@react-navigation/native";
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import {
   FlatList,
@@ -420,11 +420,18 @@ const TransactionsListV2 = () => {
   const dockRegister = showRegister && width / fontScale <= 240;
   const floatRegister = showRegister && !dockRegister;
   const originSpaceId = useRef(activeSpaceId);
+  // The two routes that show this screen take different params.
+  const isDrillDown = route.name === "TransactionsListV2";
+  const listParams = route.name === "TransactionsListV2" ? route.params : undefined;
+  const bankAlertTray = route.name === "Movimientos" ? route.params?.bankAlertTray : undefined;
+  const clearBankAlertTray = useCallback(() => {
+    navigation.dispatch({ ...CommonActions.setParams({ bankAlertTray: undefined }), source: route.key });
+  }, [navigation, route.key]);
   const routeMonth = activeSpaceId === originSpaceId.current
-    ? route.params?.reportMonth ?? route.params?.budgetMonth
+    ? listParams?.reportMonth ?? listParams?.budgetMonth
     : undefined;
   const periodOptions: FilterSheetOption<ListPeriod>[] = routeMonth
-    ? [{ label: `${route.params?.reportMonth ? "Reporte" : "Presupuesto"}: ${routeMonth.periodKey}`, value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
+    ? [{ label: `${listParams?.reportMonth ? "Reporte" : "Presupuesto"}: ${routeMonth.periodKey}`, value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
     : TRANSACTION_PERIOD_OPTIONS;
   const timezone =
     activeSpace?.space.timezone ??
@@ -432,20 +439,20 @@ const TransactionsListV2 = () => {
 
   const [searchText, setSearchText] = useState("");
   const [period, setPeriod] = useState<ListPeriod>(
-    routeMonth ? "budgetMonth" : route.params?.period ?? "all",
+    routeMonth ? "budgetMonth" : listParams?.period ?? "all",
   );
   const [accountId, setAccountId] = useState(ALL_VALUE);
   const [categoryId, setCategoryId] = useState(
-    route.params?.categoryId ?? ALL_VALUE,
+    listParams?.categoryId ?? ALL_VALUE,
   );
   const [type, setType] = useState<TransactionTypeFilter>(
-    route.params?.type ?? "all",
+    listParams?.type ?? "all",
   );
   const [status, setStatus] = useState<TransactionStatusFilter>(
-    route.params?.status ?? "all",
+    listParams?.status ?? "all",
   );
   const [costNature, setCostNature] = useState<CostNatureFilter>(
-    route.params?.costNature ?? "all",
+    listParams?.costNature ?? "all",
   );
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [refreshing, setRefreshing] = useState(false);
@@ -479,7 +486,6 @@ const TransactionsListV2 = () => {
     },
     PAGE_SIZE,
   );
-  const isDrillDown = route.name === "TransactionsListV2";
   useDevDrillDownError(
     "transactions-page",
     isDrillDown && (transactionsQuery.isLoadingError || transactionsQuery.isFetchNextPageError)
@@ -962,7 +968,7 @@ const TransactionsListV2 = () => {
           </Typography.TitleLarge>
         </View>
         {searchField}
-        {isDrillDown ? null : <PendingAlertsEntry />}
+        {isDrillDown ? null : <PendingAlertsEntry traySpaceId={bankAlertTray} onTrayHandled={clearBankAlertTray} />}
         </View>
         <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (

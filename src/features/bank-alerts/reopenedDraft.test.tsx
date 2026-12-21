@@ -27,6 +27,7 @@ jest.mock("expo-secure-store", () => ({
 let mockTap: ((response: NotificationResponse) => void) | undefined;
 jest.mock("expo-notifications", () => ({
   DEFAULT_ACTION_IDENTIFIER: "default",
+  dismissNotificationAsync: async () => undefined,
   getLastNotificationResponse: () => null,
   clearLastNotificationResponse: () => undefined,
   addNotificationResponseReceivedListener: (listener: typeof mockTap) => {

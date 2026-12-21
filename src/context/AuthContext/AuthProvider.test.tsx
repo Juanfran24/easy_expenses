@@ -26,6 +26,7 @@ import { materializeSpaceRecurrences } from "../../features/recurrence/materiali
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
+import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
@@ -83,6 +84,9 @@ jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => 
 }));
 jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
   clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/notification", () => ({
+  syncPendingNotice: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
@@ -926,6 +930,32 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     await act(async () => { await notifyAuth(makeUser()); });
     expect(kept()).toEqual(["u1"]);
     act(() => tree.unmount());
+  });
+
+  it("cerrar sesión retira el aviso después de borrar los borradores, aunque el borrado falle", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const clear = jest.mocked(clearDetectedDrafts);
+    const sync = jest.mocked(syncPendingNotice);
+    sync.mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    await act(async () => { authCallback(makeUser()); });
+    // Someone still signed in keeps their notice.
+    expect(sync).not.toHaveBeenCalled();
+
+    let fail!: (error: Error) => void;
+    clear.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
+    await act(async () => { authCallback(null); });
+    expect(sync).not.toHaveBeenCalled();
+    await act(async () => { fail(new Error("keystore")); });
+    expect(sync.mock.calls).toEqual([[undefined, undefined]]);
+    act(() => tree.unmount());
+    consoleError.mockRestore();
   });
 
   it("cerrar sesión borra los borradores del uid", async () => {

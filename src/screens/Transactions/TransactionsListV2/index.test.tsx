@@ -5,7 +5,7 @@
 // árbol montado bajo SafeAreaProvider + QueryClient de prueba.
 
 import React from "react";
-import { AccessibilityInfo, Animated, Dimensions, Pressable, SectionList, StyleSheet, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Animated, Dimensions, Platform, Pressable, SectionList, StyleSheet, Text, TextInput } from "react-native";
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import renderer, { act } from "react-test-renderer";
@@ -29,6 +29,7 @@ import { listTransactionsPage } from "@/src/data/firebase/repositories/transacti
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import type { RootStackParamList } from "@/src/navigation";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { useStore } from "@/src/store";
 import TransactionsListV2 from "./index";
 
@@ -58,13 +59,14 @@ afterAll(() => {
 
 jest.setTimeout(15000);
 
+jest.mock("expo-secure-store", () => ({ getItemAsync: async () => null }));
 const mockNavigation = createNavigationMock();
-let mockRouteParams: RootStackParamList["TransactionsListV2"];
+let mockRouteParams: RootStackParamList["TransactionsListV2"] | BottomTabParamList["Movimientos"];
 let mockRouteName: "TransactionsListV2" | "Movimientos";
 const loadLogPrefix = "[Movimientos v2] Error de carga ";
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
-  useRoute: () => ({ name: mockRouteName, params: mockRouteParams }),
+  useRoute: () => ({ key: "route-1", name: mockRouteName, params: mockRouteParams }),
 }));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
@@ -958,6 +960,23 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
 // Cierre S-05.6: "prueba con un dataset grande de fixtures sin degradación
 // perceptible". U-05.2 mantiene la misma cobertura sobre la pantalla
 // completa (ahora agrupando por fecha además de virtualizar).
+describe("TransactionsListV2 — aviso de alertas bancarias", () => {
+  it("abre «Por revisar» cuando ya conoce el espacio y consume el parámetro de la ruta", async () => {
+    const platform = jest.replaceProperty(Platform, "OS", "android");
+    mockNavigation.dispatch.mockReset();
+    mockRouteParams = { bankAlertTray: "space-1" };
+    const tree = await renderScreen();
+    await settle();
+    await settle();
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === "No hay alertas por revisar.")).toBe(true);
+    expect(mockNavigation.dispatch.mock.calls).toEqual([[
+      { type: "SET_PARAMS", payload: { params: { bankAlertTray: undefined } }, source: "route-1" },
+    ]]);
+    act(() => tree.unmount());
+    platform.restore();
+  });
+});
+
 describe("TransactionsListV2 — dataset grande", () => {
   it("renderiza 200 movimientos con ids únicos sin romper la virtualización ni la agrupación", async () => {
     const items = Array.from({ length: 200 }, (_, i) =>

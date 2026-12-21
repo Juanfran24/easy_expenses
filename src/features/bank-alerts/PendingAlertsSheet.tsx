@@ -69,10 +69,10 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
     }
   };
 
-  const discard = async (id: string) => {
+  const discard = async (detected: DetectedDraft) => {
     if (busyId) return;
-    setBusyId(id);
-    await settleDetectedDraft(id);
+    setBusyId(detected.id);
+    await settleDetectedDraft(detected);
     setBusyId(undefined);
     setDiscarding(undefined);
     onChanged();
@@ -82,9 +82,8 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
     return <BankAlertReview key={reviewing.id} draft={reviewing.draft} attemptId={reviewing.id}
       onClose={() => setReviewing(undefined)}
       onSaved={() => {
-        const { id } = reviewing;
         setReviewing(undefined);
-        void settleDetectedDraft(id).then(onChanged);
+        void settleDetectedDraft(reviewing).then(onChanged);
       }} />;
   }
 
@@ -92,7 +91,7 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
     <BottomSheet visible title="Por revisar" onClose={onClose} overlay={discarding ? (
       <ConfirmDialog visible title="Descartar alerta" message={discardMessage(discarding)}
         confirmLabel="Sí, descartar" cancelLabel="Conservar" loading={busyId === discarding.id}
-        onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard(discarding.id)} />
+        onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard(discarding)} />
     ) : null}>
       <ScrollView contentContainerStyle={styles.list}>
         <Typography.BodyMedium styles={styles.secondary}>

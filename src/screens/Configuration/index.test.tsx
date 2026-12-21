@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, Share, Text } from "react-native";
 import renderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
+import { usePreventRemove } from "@react-navigation/native";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
@@ -261,6 +262,8 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   act(() => row("Unirme a un Hogar").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText("corto"));
+  // A notification tap can remove this screen from under the sheet: ask first.
+  expect(jest.mocked(usePreventRemove).mock.lastCall?.[0]).toBe(true);
   await act(async () => row("Aceptar invitación").props.onPress());
   expect(manage).not.toHaveBeenCalled();
   act(() => field!.props.onChangeText(` ${invitation} `));

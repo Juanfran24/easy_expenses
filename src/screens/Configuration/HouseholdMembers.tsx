@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
-import { useDiscardConfirmation } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useDiscardOnLeave } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { SuccessNoticeHost, useSuccessNotice } from "@/src/components/SuccessNotice";
 import Typography from "@/src/components/Typography";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
@@ -14,6 +14,7 @@ import {
   type HouseholdMembershipRequest, type HouseholdMembershipResult,
 } from "@/src/data/firebase/repositories/householdMembershipRepository";
 import { auth } from "@/src/database";
+import { Navigation } from "@/src/utils";
 import type { UserSpace } from "@/src/features/spaces/hooks/useUserSpaces";
 
 import { darkTheme } from "@/src/shared/theme/semantic";
@@ -34,7 +35,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   const [created, setCreated] = useState<CreatedInvite>();
   const [role, setRole] = useState<HouseholdGuestRole>("viewer");
   const [panel, setPanel] = useState<"create" | "manage">();
-  const discard = useDiscardConfirmation(panel === "create" && !created && role !== "viewer");
+  const discard = useDiscardOnLeave(Navigation(), panel === "create" && !created && role !== "viewer");
   const notifySuccess = useSuccessNotice();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();

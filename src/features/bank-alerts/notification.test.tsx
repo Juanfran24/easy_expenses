@@ -3,9 +3,10 @@ import { Platform } from "react-native";
 import { act } from "react-test-renderer";
 import * as Notifications from "expo-notifications";
 import type { UserSpace } from "@/src/features/spaces";
-import { saveDetectedDraft } from "./drafts/draftStore";
+import { clearDetectedDrafts, listDetectedDrafts, saveDetectedDraft } from "./drafts/draftStore";
 import { BankAlertNotificationHost } from "./BankAlertNotificationHost";
-import { notifyDetectedDraft, openDraftFromNotification } from "./notification";
+import { settleDetectedDraft } from "./drafts/draftEvents";
+import { notifyPendingDrafts, openDraftFromNotification, syncPendingNotice } from "./notification";
 import { flush, hasText, makeSpace, press, render, withSafeArea, type Tree } from "./test/bankAlertTestHelpers";
 
 const mockStore = new Map<string, string>();
@@ -19,6 +20,11 @@ jest.mock("expo-notifications", () => ({
   DEFAULT_ACTION_IDENTIFIER: "expo.modules.notifications.actions.DEFAULT",
   getPermissionsAsync: jest.fn(),
   scheduleNotificationAsync: jest.fn(),
+  setNotificationChannelAsync: jest.fn(),
+  getPresentedNotificationsAsync: jest.fn(),
+  dismissNotificationAsync: jest.fn(),
+  AndroidImportance: { HIGH: 6 },
+  AndroidNotificationVisibility: { PRIVATE: 2 },
   getLastNotificationResponse: jest.fn(() => null),
   clearLastNotificationResponse: jest.fn(),
   addNotificationReceivedListener: () => ({ remove: () => undefined }),
@@ -36,6 +42,7 @@ const mockReview = jest.fn<null, [ReviewProps]>(() => null);
 jest.mock("./BankAlertReview", () => ({ BankAlertReview: (props: ReviewProps) => mockReview(props) }));
 
 const UNAVAILABLE = "Esta alerta ya no está disponible";
+const IN_PERSONAL = "Esta alerta está en tu espacio Personal";
 const draft = { civilDate: "2026-12-03", civilTime: "10:15", amountMinor: 4_000, merchant: "TIENDA QA" };
 const personal = (): UserSpace => ({ space: makeSpace(), role: "owner" });
 let tapCount = 0;
@@ -53,11 +60,20 @@ const tap = async (response: Notifications.NotificationResponse) => {
 const save = async (uid = "u1", spaceId = "space-1") =>
   (await saveDetectedDraft({ uid, spaceId, draft }))!;
 
+const saveOther = async (amountMinor: number) =>
+  (await saveDetectedDraft({ uid: "u1", spaceId: "space-1", draft: { ...draft, amountMinor } }))!;
+const presented = (...identifiers: string[]) => jest.mocked(Notifications.getPresentedNotificationsAsync).mockReset()
+  .mockResolvedValue(identifiers.map((identifier) => responseFor({}, identifier).notification));
+const published = () => jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request);
+
 let platform: jest.ReplaceProperty<typeof Platform.OS>;
 beforeEach(() => {
   mockStore.clear();
   mockReview.mockClear();
   jest.mocked(Notifications.scheduleNotificationAsync).mockReset().mockResolvedValue("id");
+  jest.mocked(Notifications.setNotificationChannelAsync).mockReset().mockResolvedValue(null);
+  jest.mocked(Notifications.dismissNotificationAsync).mockReset().mockResolvedValue(undefined);
+  presented();
   jest.mocked(Notifications.getPermissionsAsync).mockReset()
     .mockResolvedValue({ granted: true } as Notifications.NotificationPermissionsStatus);
   jest.mocked(Notifications.getLastNotificationResponse).mockReset().mockReturnValue(null);
@@ -68,25 +84,124 @@ beforeEach(() => {
 });
 afterEach(() => platform.restore());
 
-describe("notifyDetectedDraft", () => {
-  it("el aviso lleva solo bankAlertDraftId y el copy exacto", async () => {
+const SINGLE = { title: "Movimiento bancario detectado", body: "Toca para revisar y completar el registro" };
+const SEVERAL = { title: "Movimientos bancarios detectados", body: "Toca para revisarlos en Por revisar" };
+
+describe("notifyPendingDrafts", () => {
+  it("con un pendiente usa el copy individual y lleva solo bankAlertDraftId", async () => {
     const detected = await save();
-    await notifyDetectedDraft(detected);
-    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-    const request = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
-    expect(request.content).toEqual({
-      title: "Movimiento bancario detectado",
-      body: "Toca para revisar y completar el registro",
-      data: { bankAlertDraftId: detected.id },
-    });
-    expect(request.trigger).toBeNull();
+    await notifyPendingDrafts("u1", "space-1", detected);
+    expect(published()).toEqual([{
+      identifier: "bank-alerts",
+      content: { ...SINGLE, data: { bankAlertDraftId: detected.id } },
+      trigger: { channelId: "bank-alerts" },
+    }]);
+  });
+
+  it("con dos o más reemplaza el mismo aviso por el múltiple, sin datos de los movimientos", async () => {
+    await notifyPendingDrafts("u1", "space-1", await save());
+    await notifyPendingDrafts("u1", "space-1", await saveOther(9_000));
+    expect(published().map(({ identifier }) => identifier)).toEqual(["bank-alerts", "bank-alerts"]);
+    expect(published()[1].content).toEqual({ ...SEVERAL, data: { bankAlertTray: true } });
+  });
+
+  it("crea antes su propio canal, privado en la pantalla de bloqueo", async () => {
+    await notifyPendingDrafts("u1", "space-1", await save());
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith("bank-alerts", expect.objectContaining({
+      name: "Alertas bancarias",
+      importance: Notifications.AndroidImportance.HIGH,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    }));
+    expect(jest.mocked(Notifications.setNotificationChannelAsync).mock.invocationCallOrder[0])
+      .toBeLessThan(jest.mocked(Notifications.scheduleNotificationAsync).mock.invocationCallOrder[0]);
   });
 
   it("sin permiso no publica el aviso y el borrador sigue en la bandeja", async () => {
     jest.mocked(Notifications.getPermissionsAsync)
       .mockResolvedValue({ granted: false } as Notifications.NotificationPermissionsStatus);
-    await notifyDetectedDraft(await save());
-    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    await notifyPendingDrafts("u1", "space-1", await save());
+    expect(published()).toEqual([]);
+    expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(1);
+  });
+
+  it("no avisa si el borrador se resolvió o se borró al cerrar sesión antes de publicarlo", async () => {
+    const settled = await save();
+    await saveOther(9_000);
+    await settleDetectedDraft(settled);
+    await notifyPendingDrafts("u1", "space-1", settled);
+    const cleared = await saveOther(7_000);
+    await clearDetectedDrafts({ exceptUid: undefined });
+    await notifyPendingDrafts("u1", "space-1", cleared);
+    expect(published()).toEqual([]);
+  });
+});
+
+describe("syncPendingNotice", () => {
+  it("sin pendientes retira solo el aviso propio", async () => {
+    presented("bank-alerts", "bill-1", "bank-alert-viejo");
+    await syncPendingNotice("u1", "space-1");
+    expect(jest.mocked(Notifications.dismissNotificationAsync).mock.calls).toEqual([["bank-alerts"]]);
+    expect(published()).toEqual([]);
+  });
+
+  it("si queda uno y el aviso seguía visible, lo actualiza sin sonido", async () => {
+    const detected = await save();
+    presented("bill-1", "bank-alerts");
+    await syncPendingNotice("u1", "space-1");
+    expect(published()).toEqual([{
+      identifier: "bank-alerts",
+      content: { ...SINGLE, data: { bankAlertDraftId: detected.id }, sound: false },
+      trigger: { channelId: "bank-alerts" },
+    }]);
+    expect(Notifications.dismissNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it("si la persona ya había quitado el aviso, no reaparece", async () => {
+    await save();
+    presented("bill-1", "bank-alert-viejo");
+    await syncPendingNotice("u1", "space-1");
+    expect(published()).toEqual([]);
+    expect(Notifications.dismissNotificationAsync).not.toHaveBeenCalled();
+  });
+
+  it("sin sesión retira el aviso aunque queden borradores guardados", async () => {
+    await save();
+    presented("bank-alerts");
+    await syncPendingNotice(undefined, undefined);
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith("bank-alerts");
+    expect(published()).toEqual([]);
+  });
+
+  it("guardar o descartar sincroniza el aviso con lo que queda", async () => {
+    const first = await save();
+    const second = await saveOther(9_000);
+    presented("bank-alerts");
+    await settleDetectedDraft(first);
+    await flush();
+    expect(published().map(({ content }) => content.data)).toEqual([{ bankAlertDraftId: second.id }]);
+    await settleDetectedDraft(second);
+    await flush();
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith("bank-alerts");
+  });
+
+  it("una alerta que llega durante la actualización deja publicado el estado final", async () => {
+    await save();
+    let release!: () => void;
+    jest.mocked(Notifications.getPresentedNotificationsAsync).mockReset().mockImplementation(async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return [responseFor({}, "bank-alerts").notification];
+    });
+    const syncing = syncPendingNotice("u1", "space-1");
+    await flush();
+    const notifying = notifyPendingDrafts("u1", "space-1", await saveOther(9_000));
+    await flush();
+    expect(published()).toEqual([]);
+    release();
+    await Promise.all([syncing, notifying]);
+    expect(published().map(({ content }) => [content.data, content.sound])).toEqual([
+      [{ bankAlertDraftId: expect.any(String) }, false],
+      [{ bankAlertTray: true }, undefined],
+    ]);
   });
 });
 
@@ -119,12 +234,12 @@ describe("BankAlertNotificationHost", () => {
     expect(mockReview).not.toHaveBeenCalled();
   });
 
-  it("en Hogar no abre el borrador ni cambia de espacio", async () => {
+  it.each(["individual", "múltiple"])("en un Hogar el toque del aviso %s dice dónde está la alerta, sin abrirla", async (kind) => {
     const detected = await save();
     mockSpaces = { activeSpace: { space: makeSpace({ id: "home-1", type: "household" }), role: "owner" }, isLoading: false, error: null };
     tree = await render(<BankAlertNotificationHost introVisible={false} />);
-    await tap(responseFor({ bankAlertDraftId: detected.id }));
-    expect(hasText(tree, UNAVAILABLE)).toBe(true);
+    await tap(responseFor(kind === "individual" ? { bankAlertDraftId: detected.id } : { bankAlertTray: true }));
+    expect(hasText(tree, IN_PERSONAL)).toBe(true);
     expect(mockReview).not.toHaveBeenCalled();
   });
 

@@ -1,18 +1,23 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import * as Notifications from "expo-notifications";
+import { CommonActions, NavigationContainerRefContext, type NavigatorScreenParams } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useActiveSpace } from "@/src/features/spaces";
+import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { spacing } from "@/src/shared/theme/spacing";
 import { BankAlertReview } from "./BankAlertReview";
 import type { DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
-import { bankAlertDraftIdOf, openDraftFromNotification } from "./notification";
+import { openDraftFromNotification, tappedBankAlert } from "./notification";
 import { UNAVAILABLE_ALERT } from "./PendingAlertsSheet";
 
-type Shown = { kind: "review"; detected: DetectedDraft } | { kind: "unavailable" };
+const IN_PERSONAL_ALERT = "Esta alerta está en tu espacio Personal";
+
+type Shown = { kind: "review"; detected: DetectedDraft } | { kind: "message"; title: string };
+const UNAVAILABLE: Shown = { kind: "message", title: UNAVAILABLE_ALERT };
 
 // Responses already taken in this JS process, so a remount or a duplicate
 // delivery (listener plus last response) never handles the same tap twice.
@@ -22,9 +27,19 @@ let queuedResponse: Notifications.NotificationResponse | undefined;
 const responseKey = ({ notification }: Notifications.NotificationResponse) =>
   `${notification.request.identifier}:${notification.date}`;
 
-// Opens «Revisar movimiento» when a bank-alert notice is tapped, warm or cold.
-// Only responses with data.bankAlertDraftId are taken; others (bill reminders)
-// keep their default behavior.
+// `pop` returns to the existing tabs instead of stacking a second copy. Leaving
+// a screen this way goes through its unsaved-changes guard; the request travels
+// in the route params, so it is dropped if the person decides to stay.
+const openTrayAction = (spaceId: string) => {
+  const params: NavigatorScreenParams<BottomTabParamList> = {
+    screen: "Movimientos", params: { bankAlertTray: spaceId },
+  };
+  return CommonActions.navigate("Home", params, { pop: true });
+};
+
+// Handles a tap on the bank-alert notice, warm or cold: opens «Revisar
+// movimiento» for one draft, or Movimientos with the tray open for several.
+// Other responses (bill reminders) keep their default behavior.
 export function BankAlertNotificationHost({ introVisible }: { introVisible: boolean }) {
   if (Platform.OS !== "android") return null;
   return <Host introVisible={introVisible} />;
@@ -33,6 +48,8 @@ export function BankAlertNotificationHost({ introVisible }: { introVisible: bool
 function Host({ introVisible }: { introVisible: boolean }) {
   const { user, workspaceStatus } = useAuth();
   const { activeSpace, isLoading, error } = useActiveSpace();
+  const navigation = useContext(NavigationContainerRefContext);
+  const [navigationRevision, setNavigationRevision] = useState(0);
   const [pending, setPendingState] = useState(queuedResponse);
   const setPending = useCallback((response: Notifications.NotificationResponse | undefined) => {
     queuedResponse = response;
@@ -43,7 +60,7 @@ function Host({ introVisible }: { introVisible: boolean }) {
 
   useLayoutEffect(() => {
     const take = (response: Notifications.NotificationResponse | null) => {
-      if (!response || !bankAlertDraftIdOf(response)) return;
+      if (!response || !tappedBankAlert(response)) return;
       const key = responseKey(response);
       if (takenResponses.has(key)) return;
       takenResponses.add(key);
@@ -66,25 +83,37 @@ function Host({ introVisible }: { introVisible: boolean }) {
 
   useEffect(() => {
     if (!pending || introVisible || resolving.current) return;
-    const pendingId = bankAlertDraftIdOf(pending);
-    if (shown?.kind === "review" && shown.detected.id === pendingId) {
+    const target = tappedBankAlert(pending);
+    if (shown?.kind === "review" && target?.kind === "draft" && shown.detected.id === target.id) {
       setPending(undefined);
       return;
     }
     // Wait for whatever is on screen to close before showing the next tap.
     if (shown) return;
-    let decision: "wait" | "unavailable" | "open";
+    let decision: "wait" | "unavailable" | "inPersonal" | "open";
     if (!uid) decision = "unavailable";
     else if (workspaceStatus === "loading") decision = "wait";
     else if (workspaceStatus !== "ready") decision = "unavailable";
+    else if (space?.type === "household") decision = "inPersonal";
     else if (space) decision = personalId ? "open" : "unavailable";
     else if (error || !isLoading) decision = "unavailable";
     else decision = "wait";
     if (decision === "wait") return;
 
+    if (decision === "open" && personalId && target?.kind === "tray") {
+      // After a cold start the tabs mount later than this host: try again when
+      // the navigation state changes.
+      if (!navigation?.isReady() || !navigation.getRootState()?.routeNames.includes("Home")) {
+        return navigation?.addListener("state", () => setNavigationRevision((value) => value + 1));
+      }
+      setPending(undefined);
+      navigation.dispatch(openTrayAction(personalId));
+      return;
+    }
+
     setPending(undefined);
-    if (decision === "unavailable") {
-      setShown({ kind: "unavailable" });
+    if (decision !== "open") {
+      setShown(decision === "inPersonal" ? { kind: "message", title: IN_PERSONAL_ALERT } : UNAVAILABLE);
       return;
     }
     resolving.current = true;
@@ -92,14 +121,15 @@ function Host({ introVisible }: { introVisible: boolean }) {
       .catch(() => null)
       .then((detected) => {
         resolving.current = false;
-        setShown(detected ? { kind: "review", detected } : { kind: "unavailable" });
+        setShown(detected ? { kind: "review", detected } : UNAVAILABLE);
       });
-  }, [pending, introVisible, shown, uid, workspaceStatus, space, personalId, error, isLoading, setPending]);
+  }, [pending, introVisible, shown, uid, workspaceStatus, space, personalId, error, isLoading, setPending,
+    navigation, navigationRevision]);
 
   if (!shown || introVisible) return null;
-  if (shown.kind === "unavailable") {
+  if (shown.kind === "message") {
     return (
-      <BottomSheet visible title={UNAVAILABLE_ALERT} onClose={() => setShown(undefined)}>
+      <BottomSheet visible title={shown.title} onClose={() => setShown(undefined)}>
         <View style={styles.body}>
           <AppButton title="Entendido" onPress={() => setShown(undefined)} />
         </View>
@@ -111,7 +141,7 @@ function Host({ introVisible }: { introVisible: boolean }) {
     onClose={() => setShown(undefined)}
     onSaved={() => {
       setShown(undefined);
-      void settleDetectedDraft(detected.id);
+      void settleDetectedDraft(detected);
     }} />;
 }
 

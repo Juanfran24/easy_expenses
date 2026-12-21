@@ -37,8 +37,20 @@ export function useDiscardConfirmation(dirty: boolean) {
   return { request, dialog };
 }
 
+type Dispatcher = { dispatch: (action: NavigationAction) => void };
+
+// Also asks when navigation started elsewhere (a tapped notification) would
+// remove the screen, even from under an open sheet.
+export function useDiscardOnLeave(navigation: Dispatcher, dirty: boolean) {
+  const confirmation = useDiscardConfirmation(dirty);
+  usePreventRemove(dirty, ({ data }) => {
+    confirmation.request(() => navigation.dispatch(data.action));
+  });
+  return confirmation;
+}
+
 export function useDiscardChanges(
-  navigation: { dispatch: (action: NavigationAction) => void },
+  navigation: Dispatcher,
   values: readonly unknown[],
   enabled = true,
 ) {
@@ -46,11 +58,7 @@ export function useDiscardChanges(
   const [baseline, setBaseline] = useState(snapshot);
   const [savedExit, setSavedExit] = useState<(() => void) | null>(null);
   const dirty = enabled && savedExit === null && snapshot !== baseline;
-  const confirmation = useDiscardConfirmation(dirty);
-
-  usePreventRemove(dirty, ({ data }) => {
-    confirmation.request(() => navigation.dispatch(data.action));
-  });
+  const confirmation = useDiscardOnLeave(navigation, dirty);
 
   useEffect(() => {
     if (!savedExit) return;
