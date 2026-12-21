@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import Typography from "@/src/components/Typography";
 import { formatMoney } from "@/src/domain/money";
 import { color } from "@/src/shared/theme/colors";
@@ -28,10 +29,19 @@ const civilDateLabel = ({ civilDate, civilTime }: DetectedDraft["draft"]) => {
   return civilTime ? `${date} · ${civilTime}` : date;
 };
 
+const amountLabel = ({ amountMinor }: DetectedDraft["draft"]) =>
+  amountMinor !== undefined ? formatMoney(amountMinor, "COP") : undefined;
+
+const discardMessage = ({ draft }: DetectedDraft) => {
+  const amount = amountLabel(draft);
+  return `Se quitará la alerta${amount ? ` de ${amount}` : ""} del ${civilDateLabel(draft)} y no se registrará ningún movimiento. No podrás recuperarla.`;
+};
+
 // Lists the detected drafts of the current Personal space. Reviewing swaps the
 // list for «Revisar movimiento» so two modal sheets never stack.
 export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }: PendingAlertsSheetProps) {
   const [reviewing, setReviewing] = useState<DetectedDraft>();
+  const [discarding, setDiscarding] = useState<DetectedDraft>();
   const [busyId, setBusyId] = useState<string>();
   const [notice, setNotice] = useState("");
 
@@ -64,6 +74,7 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
     setBusyId(id);
     await settleDetectedDraft(id);
     setBusyId(undefined);
+    setDiscarding(undefined);
     onChanged();
   };
 
@@ -78,7 +89,11 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
   }
 
   return (
-    <BottomSheet visible title="Por revisar" onClose={onClose}>
+    <BottomSheet visible title="Por revisar" onClose={onClose} overlay={discarding ? (
+      <ConfirmDialog visible title="Descartar alerta" message={discardMessage(discarding)}
+        confirmLabel="Sí, descartar" cancelLabel="Conservar" loading={busyId === discarding.id}
+        onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard(discarding.id)} />
+    ) : null}>
       <ScrollView contentContainerStyle={styles.list}>
         <Typography.BodyMedium styles={styles.secondary}>
           Movimientos detectados en tus alertas bancarias. Revísalos para registrarlos en Personal.
@@ -89,7 +104,7 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
           <View key={entry.id} style={styles.row}>
             <View style={styles.summary}>
               <Typography.TitleSmall>
-                {entry.draft.amountMinor !== undefined ? formatMoney(entry.draft.amountMinor, "COP") : "Monto por confirmar"}
+                {amountLabel(entry.draft) ?? "Monto por confirmar"}
               </Typography.TitleSmall>
               <Typography.BodyMedium styles={styles.secondary}>{civilDateLabel(entry.draft)}</Typography.BodyMedium>
               <Typography.BodyMedium>{entry.draft.merchant ?? "Comercio sin identificar"}</Typography.BodyMedium>
@@ -101,7 +116,7 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
               </View>
               <View style={styles.action}>
                 <AppButton title="Descartar" variant="secondary" disabled={!!busyId}
-                  onPress={() => void discard(entry.id)} />
+                  onPress={() => setDiscarding(entry)} />
               </View>
             </View>
           </View>

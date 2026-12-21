@@ -75,14 +75,31 @@ it("al guardar desde la revisión consume el borrador y refresca el contador", a
   act(() => tree.unmount());
 });
 
-it("Descartar consume sin escribir en Firestore", async () => {
+it("Descartar pide confirmación y cancelar conserva el borrador", async () => {
   const drafts = await savedDrafts();
   const onChanged = jest.fn();
   const tree = await render(<PendingAlertsSheet uid="u1" spaceId="space-1" drafts={drafts}
     onClose={jest.fn()} onChanged={onChanged} />);
   await press(tree, "Descartar", 0);
+  expect(hasText(tree, "Descartar alerta")).toBe(true);
+  expect(hasText(tree, `Se quitará la alerta de ${formatMoney(4_000, "COP")} del 03/12/2026 · 10:15 y no se registrará ningún movimiento. No podrás recuperarla.`)).toBe(true);
+  await press(tree, "Conservar");
+  expect(hasText(tree, "Descartar alerta")).toBe(false);
+  expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(2);
+  expect(onChanged).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
+
+it("confirmar el descarte consume solo ese borrador, sin escribir en Firestore", async () => {
+  const drafts = await savedDrafts();
+  const onChanged = jest.fn();
+  const tree = await render(<PendingAlertsSheet uid="u1" spaceId="space-1" drafts={drafts}
+    onClose={jest.fn()} onChanged={onChanged} />);
+  await press(tree, "Descartar", 0);
+  await press(tree, "Sí, descartar");
+  expect(hasText(tree, "Descartar alerta")).toBe(false);
   expect((await listDetectedDrafts("u1", "space-1")).map(({ id }) => id)).toEqual([drafts[1].id]);
-  expect(onChanged).toHaveBeenCalled();
+  expect(onChanged).toHaveBeenCalledTimes(1);
   expect(saveImportedTransaction).not.toHaveBeenCalled();
   expect(mockReview).not.toHaveBeenCalled();
   act(() => tree.unmount());
