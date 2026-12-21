@@ -254,6 +254,15 @@ export function consumeDetectedDraft(id: string): Promise<void> {
   });
 }
 
+// Undoes a save. Unlike consuming it, no tombstone is left, so the same movement
+// can still come in through another source.
+export function deleteDetectedDraft(id: string): Promise<void> {
+  return serialized(async () => {
+    const all = await readAll();
+    await writeAll(prune(all.filter((e) => e.id !== id), Date.now()));
+  });
+}
+
 // Keeps only the drafts of `exceptUid`; with undefined (no session) drops all.
 export function clearDetectedDrafts({ exceptUid }: { exceptUid: string | undefined }): Promise<void> {
   return serialized(async () => {

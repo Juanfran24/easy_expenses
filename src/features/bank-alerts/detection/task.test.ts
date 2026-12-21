@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import type { BankAlertEvent } from "../../../../modules/bank-alerts";
+import { setChannelEnabled, type BankAlertEvent } from "../../../../modules/bank-alerts";
 import { subscribeDetectedDrafts } from "../drafts/draftEvents";
 import * as draftStore from "../drafts/draftStore";
 import { notifyPendingDrafts } from "../notification";
@@ -7,7 +7,9 @@ import { clearDetection, disableChannel, enableChannel } from "./settings";
 import { handleBankAlert } from "./task";
 
 const mockStore = new Map<string, string>();
+// __esModule: without it each importer may get its own copy, and a spy would miss some.
 jest.mock("expo-secure-store", () => ({
+  __esModule: true,
   getItemAsync: async (key: string) => mockStore.get(key) ?? null,
   setItemAsync: async (key: string, value: string) => { mockStore.set(key, value); },
   deleteItemAsync: async (key: string) => { mockStore.delete(key); },
@@ -159,13 +161,65 @@ it("deshace el guardado si entró otra cuenta, sin tocar los borradores de esa c
   expect(notifyPendingDrafts).not.toHaveBeenCalled();
 });
 
-it("desactivar el canal entretanto no borra los borradores de la misma cuenta", async () => {
-  await enableChannel(scope, "push");
+// The channel is turned off while the task is between its first read and the save.
+const disableBeforeSaving = () => {
   const save = draftStore.saveDetectedDraft;
   jest.spyOn(draftStore, "saveDetectedDraft").mockImplementationOnce(async (...args) => {
     await disableChannel("push");
     return save(...args);
   });
+};
+
+it("si el canal se desactiva entretanto, quita solo el borrador nuevo y no avisa", async () => {
+  await enableChannel(scope, "push");
+  await enableChannel(scope, "sms");
+  await handleBankAlert(event({ text: "Pagaste $9.000 a EPM", receptionKey: "r0" }));
+  const before = await drafts();
+  expect(before).toHaveLength(1);
+  jest.mocked(notifyPendingDrafts).mockClear();
+  disableBeforeSaving();
   await handleBankAlert(event());
+  expect(await drafts()).toEqual(before);
+  expect(notifyPendingDrafts).not.toHaveBeenCalled();
+  // No tombstone: the same purchase still gets in through the other channel.
+  await handleBankAlert(event({ channel: "sms", receptionKey: "r2", sourceKey: "sms" }));
+  expect(await drafts()).toHaveLength(2);
+});
+
+it("si el canal se desactiva entretanto y la alerta se unió a un borrador, no deshace nada", async () => {
+  await enableChannel(scope, "push");
+  await handleBankAlert(event());
+  const before = await drafts();
+  jest.mocked(notifyPendingDrafts).mockClear();
+  disableBeforeSaving();
+  await handleBankAlert(event({ text: NEQUI, receptionKey: "r2", sourceKey: "nequi" }));
+  expect(await drafts()).toEqual(before);
+  expect(notifyPendingDrafts).not.toHaveBeenCalled();
+});
+
+it("si falla la segunda lectura, no lanza ni avisa, y el borrador sigue en la bandeja", async () => {
+  await enableChannel(scope, "push");
+  const save = draftStore.saveDetectedDraft;
+  jest.spyOn(draftStore, "saveDetectedDraft").mockImplementationOnce(async (...args) => {
+    const saved = await save(...args);
+    jest.spyOn(SecureStore, "getItemAsync").mockRejectedValueOnce(new Error("keystore"));
+    return saved;
+  });
+  await expect(handleBankAlert(event())).resolves.toBeUndefined();
   expect(await drafts()).toHaveLength(1);
+  expect(changed).toHaveBeenCalled();
+  expect(notifyPendingDrafts).not.toHaveBeenCalled();
+});
+
+it("con una zona horaria inválida no lanza ni crea nada", async () => {
+  await enableChannel({ ...scope, timezone: "Marte/Olympus" }, "push");
+  await expect(handleBankAlert(event())).resolves.toBeUndefined();
+  expect(await drafts()).toEqual([]);
+});
+
+it("apaga un canal nativo que capturó sin consentimiento, sin tocar los aceptados", async () => {
+  await enableChannel(scope, "sms");
+  jest.mocked(setChannelEnabled).mockClear();
+  await handleBankAlert(event());
+  expect(jest.mocked(setChannelEnabled).mock.calls).toEqual([["push", false]]);
 });

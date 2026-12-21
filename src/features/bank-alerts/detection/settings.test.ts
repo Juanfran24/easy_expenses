@@ -1,11 +1,13 @@
 import * as SecureStore from "expo-secure-store";
 
 import { isChannelEnabled, setChannelEnabled } from "../../../../modules/bank-alerts";
-import { clearDetection, disableChannel, enableChannel, readDetection } from "./settings";
+import { clearDetection, disableChannel, enableChannel, readDetection, stopUnconsentedChannels } from "./settings";
 
 const mockStore = new Map<string, string>();
 // Plain functions (not jest.fn) so jest.spyOn(...).mockRestore() truly restores them.
+// __esModule: without it each importer may get its own copy, and a spy would miss some.
 jest.mock("expo-secure-store", () => ({
+  __esModule: true,
   getItemAsync: async (key: string) => mockStore.get(key) ?? null,
   setItemAsync: async (key: string, value: string) => { mockStore.set(key, value); },
   deleteItemAsync: async (key: string) => { mockStore.delete(key); },
@@ -74,6 +76,35 @@ describe("enableChannel", () => {
     await expect(enableChannel(scope, "push")).rejects.toThrow("disk");
     expect((await readDetection())?.channels).toEqual({ sms: consent });
     expect(isChannelEnabled("push")).toBe(false);
+  });
+});
+
+it("si fallan la activación nativa y la retirada del consentimiento, el canal queda apagado y se informa del fallo nativo", async () => {
+  jest.mocked(setChannelEnabled).mockImplementation((channel, enabled) => {
+    if (enabled) {
+      jest.spyOn(SecureStore, "setItemAsync").mockRejectedValue(new Error("keystore"));
+      throw new Error("disk");
+    }
+    mockNative.set(channel, enabled);
+  });
+  mockNative.set("push", true);
+  await expect(enableChannel(scope, "push")).rejects.toThrow("disk");
+  expect(isChannelEnabled("push")).toBe(false);
+});
+
+describe("stopUnconsentedChannels", () => {
+  it("apaga solo los canales sin consentimiento", async () => {
+    await enableChannel(scope, "push");
+    mockNative.set("sms", true);
+    await stopUnconsentedChannels();
+    expect([isChannelEnabled("push"), isChannelEnabled("sms")]).toEqual([true, false]);
+  });
+
+  it("no apaga un canal que se está activando", async () => {
+    const enabling = enableChannel(scope, "push");
+    await stopUnconsentedChannels();
+    await enabling;
+    expect(isChannelEnabled("push")).toBe(true);
   });
 });
 
@@ -168,11 +199,30 @@ describe("clearDetection", () => {
     expect(isChannelEnabled("push")).toBe(false);
   });
 
-  it("con la sesión abierta, un fallo de lectura no desactiva nada", async () => {
+  it("con la sesión abierta, un fallo de lectura aislado no cambia nada", async () => {
     await enableChannel(scope, "push");
     jest.spyOn(SecureStore, "getItemAsync").mockRejectedValueOnce(new Error("keystore"));
-    await expect(clearDetection({ exceptUid: "u1" })).rejects.toThrow("keystore");
+    await clearDetection({ exceptUid: "u1" });
     expect(isChannelEnabled("push")).toBe(true);
-    expect(await readDetection()).not.toBeNull();
+    expect((await readDetection())?.channels.push).toBeDefined();
+  });
+
+  it("con la sesión abierta, si la lectura falla dos veces apaga los canales, conserva el registro y avisa", async () => {
+    await enableChannel(scope, "push");
+    mockNative.set("sms", true);
+    jest.spyOn(SecureStore, "getItemAsync")
+      .mockRejectedValueOnce(new Error("keystore")).mockRejectedValueOnce(new Error("keystore"));
+    await expect(clearDetection({ exceptUid: "u1" })).rejects.toThrow("keystore");
+    expect([isChannelEnabled("push"), isChannelEnabled("sms")]).toEqual([false, false]);
+    expect((await readDetection())?.channels.push).toBeDefined();
+  });
+
+  it("al cerrar sesión apaga los canales de inmediato, y otra vez tras una activación en curso", async () => {
+    await enableChannel(scope, "push");
+    const enabling = enableChannel(scope, "sms");
+    const clearing = clearDetection({ exceptUid: undefined });
+    expect(isChannelEnabled("push")).toBe(false);
+    await Promise.all([enabling, clearing]);
+    expect([isChannelEnabled("push"), isChannelEnabled("sms")]).toEqual([false, false]);
   });
 });

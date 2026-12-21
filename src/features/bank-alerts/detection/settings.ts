@@ -110,10 +110,11 @@ export function enableChannel(
       };
       await write(next);
       try {
-        await runAll(stopChannels(CHANNELS.filter((other) => !next.channels[other])));
+        await runAll(stopWithoutConsent(next));
         setChannelEnabled(channel, true);
       } catch (error) {
-        await write(without(next, channel));
+        // If this fails too the consent stays, but the channel is off (see below).
+        await write(without(next, channel)).catch(() => undefined);
         throw error;
       }
     } catch (error) {
@@ -134,17 +135,46 @@ export function disableChannel(channel: BankAlertChannel): Promise<void> {
   ]));
 }
 
+const stopWithoutConsent = (detection: Detection | null) =>
+  stopChannels(CHANNELS.filter((channel) => !detection?.channels[channel]));
+
+/** For an alert that arrived from a channel nobody accepted. Queued, so it cannot undo an activation in progress. */
+export function stopUnconsentedChannels(): Promise<void> {
+  return serialized(async () => runAll(stopWithoutConsent(await read())));
+}
+
 /**
  * Keeps only the record of `exceptUid`; with undefined (no session) it removes
- * any. Every channel without a consent in the kept record stops capturing.
+ * any. Every channel without a consent in the kept record stops capturing. If
+ * the record cannot be read, all of them stop and it stays for the next try.
  */
 export function clearDetection({ exceptUid }: { exceptUid: string | undefined }): Promise<void> {
+  if (exceptUid === undefined) {
+    // Now, without waiting for the queue. Repeated below, after any activation
+    // in progress, and that is where a failure is reported. No await here: the
+    // cleanup must join the queue before the caller does anything else.
+    for (const stop of stopChannels(CHANNELS)) {
+      try {
+        stop();
+      } catch {
+        // Repeated below.
+      }
+    }
+  }
   return serialized(async () => {
+    let current: Detection | null = null;
     // Signing out must not depend on being able to read the record.
-    const current = exceptUid === undefined ? null : await read();
+    if (exceptUid !== undefined) {
+      try {
+        current = await read().catch(read);
+      } catch (error) {
+        await runAll(stopChannels(CHANNELS)).catch(() => undefined);
+        throw error;
+      }
+    }
     const kept = current?.uid === exceptUid ? current : null;
     await runAll([
-      ...stopChannels(CHANNELS.filter((channel) => !kept?.channels[channel])),
+      ...stopWithoutConsent(kept),
       async () => {
         if (!kept) await SecureStore.deleteItemAsync(STORAGE_KEY);
       },

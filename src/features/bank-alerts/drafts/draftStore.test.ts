@@ -4,6 +4,7 @@ import type { BankAlertDraft } from "../parseBankAlert";
 import {
   clearDetectedDrafts,
   consumeDetectedDraft,
+  deleteDetectedDraft,
   getDetectedDraft,
   listDetectedDrafts,
   readDetectedDrafts,
@@ -46,6 +47,16 @@ const input = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   mockStore.clear();
   jest.restoreAllMocks();
+});
+
+describe("deleteDetectedDraft", () => {
+  it("quita solo ese borrador y no deja lápida: la misma compra por otro canal vuelve a entrar", async () => {
+    const kept = await saveDetectedDraft(input({ draft: draft({ amountMinor: 9_000 }) }));
+    const saved = await saveDetectedDraft(input({ receptionKey: "r1", sourceKey: "nu" }));
+    await deleteDetectedDraft(saved!.id);
+    expect(await listDetectedDrafts("u1", "s1")).toEqual([kept]);
+    expect(await saveDetectedDraft(input({ receptionKey: "r2", sourceKey: "sms" }))).not.toBeNull();
+  });
 });
 
 describe("draftStore", () => {
