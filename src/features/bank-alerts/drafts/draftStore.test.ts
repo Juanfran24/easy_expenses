@@ -119,13 +119,13 @@ describe("draftStore", () => {
     expect(await listDetectedDrafts("u1", "s1", T0)).toHaveLength(1);
   });
 
-  it("clearDetectedDrafts(uid) solo borra los de ese uid", async () => {
+  it("clearDetectedDrafts({ exceptUid }) conserva solo los de ese uid", async () => {
     await saveDetectedDraft(input(), T0);
     await saveDetectedDraft({ ...input(), uid: "u2" }, T0);
-    await clearDetectedDrafts("u1");
+    await clearDetectedDrafts({ exceptUid: "u2" });
     expect(await listDetectedDrafts("u1", "s1", T0)).toEqual([]);
     expect(await listDetectedDrafts("u2", "s1", T0)).toHaveLength(1);
-    await clearDetectedDrafts();
+    await clearDetectedDrafts({ exceptUid: undefined });
     expect(await listDetectedDrafts("u2", "s1", T0)).toEqual([]);
   });
 
@@ -139,6 +139,15 @@ describe("draftStore", () => {
     for (const e of JSON.parse(raw)) {
       expect(Object.keys(e).filter((k) => !allowed.includes(k) && k !== "receptionKey")).toEqual([]);
     }
+  });
+
+  it.each(["list", "get"])("%s borra del disco los borradores vencidos y conserva los vigentes", async (read) => {
+    const expired = await saveDetectedDraft(input(), T0);
+    const fresh = await saveDetectedDraft(input({ draft: draft({ civilTime: "12:00" }) }), T0 + H);
+    const now = T0 + 72 * H + 1;
+    if (read === "list") await listDetectedDrafts("u1", "s1", now);
+    else await getDetectedDraft(expired!.id, "u1", "s1", now);
+    expect(JSON.parse(mockStore.get(KEY)!).map((e: { id: string }) => e.id)).toEqual([fresh!.id]);
   });
 
   describe("receptionKey vencida", () => {
@@ -155,10 +164,10 @@ describe("draftStore", () => {
       expect(mockStore.get(KEY)).not.toContain("secret-hash");
     });
 
-    it("clear(uid) de otro uid elimina claves vencidas", async () => {
+    it("clear conservando el uid elimina claves vencidas", async () => {
       await seed();
       jest.spyOn(Date, "now").mockReturnValue(LATE);
-      await clearDetectedDrafts("u2");
+      await clearDetectedDrafts({ exceptUid: "u1" });
       expect(mockStore.get(KEY)).not.toContain("secret-hash");
     });
 
@@ -185,7 +194,7 @@ describe("draftStore", () => {
         saveDetectedDraft(input({ draft: draft({ civilTime: "13:00" }) }), T0 + 1),
       ).rejects.toThrow("keystore");
       await expect(consumeDetectedDraft("x")).rejects.toThrow("keystore");
-      await expect(clearDetectedDrafts("u1")).rejects.toThrow("keystore");
+      await expect(clearDetectedDrafts({ exceptUid: "u1" })).rejects.toThrow("keystore");
       expect(mockStore.get(KEY)).toBe(before);
     });
 

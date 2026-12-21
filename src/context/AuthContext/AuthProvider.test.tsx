@@ -910,6 +910,24 @@ describe("AuthProvider - login con Google (sesión insertada, prioridad de produ
 });
 
 describe("AuthProvider — alertas bancarias detectadas", () => {
+  // Uids kept by each cleanup call: the session user must always be among them.
+  const kept = () => jest.mocked(clearDetectedDrafts).mock.calls.map(([filter]) => filter.exceptUid);
+
+  it("al arrancar borra los borradores de otras cuentas y no antes de conocer la sesión", async () => {
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    jest.mocked(clearDetectedDrafts).mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    expect(kept()).toEqual([]);
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(kept()).toEqual(["u1"]);
+    act(() => tree.unmount());
+  });
+
   it("cerrar sesión borra los borradores del uid", async () => {
     let authCallback!: (user: User | null) => void;
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
@@ -930,13 +948,12 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     await act(async () => {
       authCallback(makeUser());
     });
-    expect(clear).not.toHaveBeenCalled();
+    expect(kept()).toEqual(["u1"]);
 
     await act(async () => {
       authCallback(null);
     });
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(clear).toHaveBeenCalledWith("u1");
+    expect(kept()).toEqual(["u1", undefined]);
     act(() => tree.unmount());
   });
 
@@ -964,12 +981,22 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
       key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null);
     await act(async () => { await notifyAuth(user); });
     expect(tree.root.findByType(Text).props.children).toBe("user:null consent:u1");
-    expect(clear).not.toHaveBeenCalled();
+    // Reported once more: the recovery state is reset while the pending consent is read.
+    let releaseRead!: () => void;
+    const reading = new Promise<void>((resolve) => { releaseRead = resolve; });
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) => {
+      await reading;
+      return key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null;
+    });
+    let observed!: Promise<void>;
+    await act(async () => { observed = notifyAuth(user); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:null consent:none");
+    await act(async () => { releaseRead(); await observed; });
+    expect(kept().every((keptUid) => keptUid === "u1")).toBe(true);
 
     auth.currentUser = null;
     await act(async () => { await tree.root.findByType(Text).props.onPress(); });
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(clear).toHaveBeenCalledWith("u1");
+    expect(kept().at(-1)).toBeUndefined();
     act(() => tree.unmount());
     delete auth.currentUser;
   });

@@ -39,6 +39,8 @@ export default {
         { icon: "./assets/images/notification-mark.png" },
       ],
       "expo-status-bar",
+      // Keeps the secure store out of Android backups.
+      "expo-secure-store",
       // Sin objeto de opciones a propósito: esa variante del plugin exige
       // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS
       // ni cliente OAuth de iOS configurado (S-INS.1). Sin opciones, el

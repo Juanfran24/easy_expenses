@@ -47,7 +47,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [consentBusy, setConsentBusy] = useState(false);
   const consentInFlight = useRef(false);
   const reconcileAuth = useRef<(user: User | null) => Promise<void>>(async () => {});
-  const draftOwner = useRef<string | undefined>(undefined);
   const setActiveSpaceId = useStore((state) => state.setActiveSpaceId);
   const uid = user?.uid;
   const reminderSessionUid = uid ?? consentRecovery?.user.uid;
@@ -113,18 +112,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     queryClient.clear();
   }, [uid]);
 
-  // Detected bank-alert drafts belong to one user: drop them when that session
-  // ends (logout, account deletion or a switch to another account). Keyed by the
-  // session uid, not `user`: privacy-consent recovery sets `user` to null while
-  // the same Firebase user stays signed in, and that must not clear them.
+  // Detected bank-alert drafts belong to one user: drop everyone else's at startup
+  // (a previous cleanup may have failed) and whenever the session changes. Falls
+  // back to the Firebase session: privacy-consent recovery leaves both `user` and
+  // the recovery state empty for a moment while the same user stays signed in.
   useEffect(() => {
-    const previous = draftOwner.current;
-    draftOwner.current = reminderSessionUid;
-    if (!previous || previous === reminderSessionUid) return;
-    void clearDetectedDrafts(previous).catch((error) => {
+    if (isLoading) return;
+    void clearDetectedDrafts({ exceptUid: reminderSessionUid ?? currentAuthUid() }).catch((error) => {
       console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
     });
-  }, [reminderSessionUid]);
+  }, [isLoading, reminderSessionUid]);
 
   useEffect(() => {
     if (isLoading) return;

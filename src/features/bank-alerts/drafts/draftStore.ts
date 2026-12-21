@@ -100,9 +100,10 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-// Reads persist the pruned list when stale keys are found (same serialized chain).
+// Reads persist the pruned list when expired drafts or stale keys are found
+// (same serialized chain).
 async function pruneOnRead(all: StoredDraft[], now: number): Promise<void> {
-  if (!all.some((e) => hasStaleKey(e, now))) return;
+  if (!all.some((e) => e.expiresAt < now || hasStaleKey(e, now))) return;
   try {
     await serialized(async () => writeAll(prune(await readAll(), now)));
   } catch {
@@ -193,10 +194,11 @@ export function consumeDetectedDraft(id: string): Promise<void> {
   });
 }
 
-export function clearDetectedDrafts(uid?: string): Promise<void> {
+// Keeps only the drafts of `exceptUid`; with undefined (no session) drops all.
+export function clearDetectedDrafts({ exceptUid }: { exceptUid: string | undefined }): Promise<void> {
   return serialized(async () => {
-    if (uid === undefined) return writeAll([]);
+    if (exceptUid === undefined) return writeAll([]);
     const all = prune(await readAll(), Date.now());
-    await writeAll(all.filter((e) => e.uid !== uid));
+    await writeAll(all.filter((e) => e.uid === exceptUid));
   });
 }
