@@ -222,10 +222,10 @@ export async function readDetectedDrafts(
     .map(strip);
 }
 
-// Across all spaces, for a sign-out that drops them all. Throws like readDetectedDrafts.
+// Across all spaces. Throws like readDetectedDrafts. It never writes: the sign-out
+// dialog gives this read little time, and the result is already filtered.
 export async function readPendingDraftIds(uid: string, now: number = Date.now()): Promise<string[]> {
   const all = await readAll();
-  await pruneOnRead(all, now);
   return all.filter((e) => e.uid === uid && !e.settled && e.expiresAt >= now).map((e) => e.id);
 }
 

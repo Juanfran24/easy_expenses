@@ -8,6 +8,7 @@ import {
   getDetectedDraft,
   listDetectedDrafts,
   readDetectedDrafts,
+  readPendingDraftIds,
   saveDetectedDraft,
 } from "./draftStore";
 import { isSameMovement } from "./signature";
@@ -56,6 +57,24 @@ describe("deleteDetectedDraft", () => {
     await deleteDetectedDraft(saved!.id);
     expect(await listDetectedDrafts("u1", "s1")).toEqual([kept]);
     expect(await saveDetectedDraft(input({ receptionKey: "r2", sourceKey: "sms" }))).not.toBeNull();
+  });
+});
+
+describe("readPendingDraftIds", () => {
+  it("filtra vencidos, resueltos y ajenos sin escribir en el almacén", async () => {
+    const pending = await saveDetectedDraft(input({ spaceId: "s2" }), T0);
+    const entry = (id: string, over: object) => ({ ...pending, id, ...over });
+    mockStore.set(KEY, JSON.stringify([
+      pending,
+      entry("vencido", { expiresAt: T0 - 1 }),
+      entry("resuelto", { settled: true }),
+      entry("ajeno", { uid: "u2" }),
+    ]));
+    const write = jest.spyOn(SecureStore, "setItemAsync");
+    const erase = jest.spyOn(SecureStore, "deleteItemAsync");
+    expect(await readPendingDraftIds("u1", T0)).toEqual([pending!.id]);
+    expect(write).not.toHaveBeenCalled();
+    expect(erase).not.toHaveBeenCalled();
   });
 });
 
