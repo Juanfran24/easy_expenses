@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import renderer, { act } from "react-test-renderer";
 
@@ -33,6 +34,7 @@ const consent = { version: "v1", acceptedAt: 1_000 };
 const handleLogout = jest.fn();
 const hook = {} as { logout: ReturnType<typeof useLogoutConfirmation> };
 let tree: renderer.ReactTestRenderer;
+let platform: jest.ReplaceProperty<typeof Platform.OS>;
 
 function Harness() {
   const logout = useLogoutConfirmation(handleLogout);
@@ -65,6 +67,7 @@ const request = async () => {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  platform = jest.replaceProperty(Platform, "OS", "android");
   shown = [];
   mockStore.clear();
   jest.mocked(SecureStore.getItemAsync).mockReset().mockImplementation(async (key) => mockStore.get(key) ?? null);
@@ -76,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => tree.unmount());
+  platform.restore();
   jest.useRealTimers();
 });
 
@@ -161,6 +165,18 @@ it("al desmontar limpia la espera", async () => {
   act(() => tree.unmount());
   expect(jest.getTimerCount()).toBe(0);
   await release();
+});
+
+it.each(["ios", "web"] as const)("en %s abre al momento con el texto corto y no lee nada", async (os) => {
+  platform.replaceValue(os);
+  storeDetection({ push: consent });
+  jest.mocked(SecureStore.getItemAsync).mockRejectedValue(new Error("not available"));
+  // Not awaited: it must open without waiting for anything.
+  void tap();
+  expect(dialog()).toMatchObject({ visible: true, message: KEPT });
+  await elapse(300);
+  expect(shown.every((message) => message === KEPT)).toBe(true);
+  expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
 });
 
 it("conserva el mensaje de fallo", async () => {

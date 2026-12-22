@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { readDetection } from "@/src/features/bank-alerts/detection/settings";
 import { readPendingDraftIds } from "@/src/features/bank-alerts/drafts/draftStore";
@@ -40,6 +41,8 @@ export function useLogoutConfirmation(handleLogout: () => Promise<void>) {
       setNothingToLose(nothing);
       setVisible(true);
     };
+    // Detection and its drafts only exist on Android.
+    if (Platform.OS !== "android") return open(true);
     if (!uid) return open(false);
     const settle = (nothing: boolean) => {
       // Too late: already opened, or the screen is gone.
