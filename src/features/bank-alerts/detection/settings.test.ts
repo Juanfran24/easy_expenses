@@ -1,7 +1,9 @@
 import * as SecureStore from "expo-secure-store";
 
 import { isChannelEnabled, setChannelEnabled } from "../../../../modules/bank-alerts";
-import { clearDetection, disableChannel, enableChannel, readDetection, stopUnconsentedChannels } from "./settings";
+import {
+  clearDetection, completeActivation, disableChannel, enableChannel, holdForAccess, readDetection, stopUnconsentedChannels,
+} from "./settings";
 
 const mockStore = new Map<string, string>();
 // Plain functions (not jest.fn) so jest.spyOn(...).mockRestore() truly restores them.
@@ -90,6 +92,63 @@ it("si fallan la activación nativa y la retirada del consentimiento, el canal q
   mockNative.set("push", true);
   await expect(enableChannel(scope, "push")).rejects.toThrow("disk");
   expect(isChannelEnabled("push")).toBe(false);
+});
+
+describe("activación a la espera del acceso de Android", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("no cuenta como canal aceptado y apaga la captura; al completarla conserva la fecha", async () => {
+    mockNative.set("push", true);
+    await holdForAccess(scope, "push", 1_000);
+    expect(await readDetection()).toEqual({ ...scope, channels: {}, awaitingAccess: { push: { ...consent, since: 1_000 } } });
+    expect(isChannelEnabled("push")).toBe(false);
+    await completeActivation("u1", "push", 1_000 + DAY);
+    expect(await readDetection()).toEqual({ ...scope, channels: { push: consent } });
+    expect(isChannelEnabled("push")).toBe(true);
+  });
+
+  it("volver a pedir el acceso renueva el plazo, no la fecha del consentimiento", async () => {
+    await enableChannel(scope, "push", 1_000);
+    await holdForAccess(scope, "push", 5_000, 1_000);
+    expect((await readDetection())?.awaitingAccess).toEqual({ push: { ...consent, since: 5_000 } });
+    expect(isChannelEnabled("push")).toBe(false);
+  });
+
+  it.each([
+    ["es de otra cuenta", "u2", 2_000],
+    ["caducó", "u1", 1_001 + DAY],
+    ["el reloj retrocedió", "u1", 999],
+  ])("no la completa si %s", async (_case, uid, now) => {
+    await holdForAccess(scope, "push", 1_000);
+    await completeActivation(uid, "push", now);
+    expect(isChannelEnabled("push")).toBe(false);
+    expect((await readDetection())?.channels).toEqual({});
+  });
+
+  it("no completa nada sin la marca, aunque haya consentimiento", async () => {
+    await enableChannel(scope, "push", 1_000);
+    mockNative.set("push", false);
+    await completeActivation("u1", "push", 2_000);
+    expect(isChannelEnabled("push")).toBe(false);
+  });
+
+  it.each([
+    ["desactivar", () => disableChannel("push")],
+    ["cerrar sesión", () => clearDetection({ exceptUid: undefined })],
+    ["cambiar de cuenta", () => clearDetection({ exceptUid: "u2" })],
+  ])("%s borra la marca", async (_case, clear) => {
+    await holdForAccess(scope, "push", 1_000);
+    await clear();
+    await completeActivation("u1", "push", 2_000);
+    expect(isChannelEnabled("push")).toBe(false);
+    expect((await readDetection())?.awaitingAccess?.push).toBeUndefined();
+  });
+
+  it("activar un canal conserva la espera del otro", async () => {
+    await holdForAccess(scope, "sms", 1_000);
+    await enableChannel(scope, "push", 1_000);
+    expect(await readDetection()).toEqual({ ...scope, channels: { push: consent }, awaitingAccess: { sms: { ...consent, since: 1_000 } } });
+  });
 });
 
 describe("stopUnconsentedChannels", () => {

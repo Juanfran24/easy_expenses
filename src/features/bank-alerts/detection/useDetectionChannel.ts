@@ -8,8 +8,8 @@ import { isChannelEnabled, setChannelEnabled, type BankAlertChannel } from "../.
 import { detectedDraftsChanged, isDraftSettled } from "../drafts/draftEvents";
 import { clearDetectedDrafts, readDetectedDrafts } from "../drafts/draftStore";
 import { syncPendingNotice } from "../notification";
-import { CHANNEL_ACCESS, CHANNELS, hasAccess, stopChannelsWithoutAccess } from "./access";
-import { disableChannel, enableChannel, readDetection } from "./settings";
+import { CHANNEL_ACCESS, CHANNELS, completeActivations, hasAccess, stopChannelsWithoutAccess } from "./access";
+import { disableChannel, enableChannel, holdForAccess, readDetection, type Detection } from "./settings";
 
 const CONSENT_FAILED = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const ENABLE_FAILED = "No pudimos activar la detección en este teléfono. Inténtalo de nuevo.";
@@ -28,8 +28,10 @@ type Scope = { uid: string; spaceId: string; timezone: string };
 
 const failWith = (message: string) => () => { throw new Error(message); };
 
+const consentOf = (detection: Detection | null, uid: string, channel: BankAlertChannel) =>
+  detection?.uid === uid ? detection.channels[channel] ?? detection.awaitingAccess?.[channel] : undefined;
+
 async function readStatus(channel: BankAlertChannel, uid: string): Promise<ChannelStatus> {
-  await stopChannelsWithoutAccess();
   let detection;
   try {
     detection = await readDetection().catch(readDetection);
@@ -42,7 +44,7 @@ async function readStatus(channel: BankAlertChannel, uid: string): Promise<Chann
     }
     return "off";
   }
-  if (detection?.uid !== uid || !detection.channels[channel]) return "off";
+  if (!consentOf(detection, uid, channel)) return "off";
   if (!await hasAccess(channel)) return "missingAccess";
   return isChannelEnabled(channel) ? "on" : "off";
 }
@@ -64,10 +66,8 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const reading = useRef(0);
-  // The person was sent to grant the access: finish the activation once it is
-  // there. Not stored: after a restart, or if the access comes back on its own,
-  // the person turns the channel on again.
-  const awaitingAccess = useRef(false);
+  // Set only while the server is answering: later it is too late to cancel.
+  const cancelRequest = useRef<() => void>(undefined);
 
   // What is on screen now, for the checks after each await; empty once unmounted.
   const latest = useRef<{ uid?: string; scope?: Scope }>({});
@@ -83,8 +83,13 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     const session = latest.current.uid;
     if (!session) return;
     const turn = ++reading.current;
+    await stopChannelsWithoutAccess();
+    let failed = false;
+    await completeActivations(session, [channel]).catch(() => { failed = true; });
     const status = await readStatus(channel, session);
-    if (turn === reading.current && latest.current.uid === session) setShown({ uid: session, status });
+    if (turn !== reading.current || latest.current.uid !== session) return;
+    setShown({ uid: session, status });
+    if (failed) setError(ENABLE_FAILED);
   }, [channel]);
 
   // One action at a time. Every one ends by showing the real status.
@@ -105,21 +110,22 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     }
   };
 
-  const finishActivation = async () => {
-    if (!await hasAccess(channel)) return;
-    const detection = await readDetection().catch(failWith(ENABLE_FAILED));
-    const scope = latest.current.scope;
-    if (!scope || !isCurrent(scope)) return;
-    awaitingAccess.current = false;
-    const consent = detection?.uid === scope.uid ? detection.channels[channel] : undefined;
-    // Same consent, so it keeps the date on which it was given.
-    if (consent) await enableChannel(scope, channel, consent.acceptedAt).catch(failWith(ENABLE_FAILED));
-  };
+  // If the access is granted, the refresh that ends the action completes the
+  // activation; if it comes later, the next return to the app does.
+  const obtainAccess = (how: "request" | "openSettings") =>
+    CHANNEL_ACCESS[channel][how]().catch(failWith(ACCESS_FAILED[channel]));
 
-  const obtainAccess = async (how: "request" | "openSettings") => {
-    awaitingAccess.current = true;
-    await CHANNEL_ACCESS[channel][how]().catch(failWith(ACCESS_FAILED[channel]));
-    await finishActivation();
+  // False if the person cancelled first: what the server records later is ignored.
+  const recordConsent = async (session: string): Promise<boolean> => {
+    const cancelled = new Promise<boolean>((resolve) => { cancelRequest.current = () => resolve(false); });
+    try {
+      return await Promise.race([
+        recordBankAlertConsent(channel, session).then(() => true, failWith(CONSENT_FAILED)),
+        cancelled,
+      ]);
+    } finally {
+      cancelRequest.current = undefined;
+    }
   };
 
   /** Call it only after the disclosure was accepted. Resolves to whether the consent was stored. */
@@ -128,23 +134,35 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     await run(async () => {
       const scope = latest.current.scope;
       if (!scope || !isCurrent(scope)) return;
-      await recordBankAlertConsent(channel, scope.uid).catch(failWith(CONSENT_FAILED));
+      if (!await recordConsent(scope.uid)) return;
+      const granted = await hasAccess(channel);
       if (!isCurrent(scope)) return;
-      await enableChannel(scope, channel).catch(failWith(ENABLE_FAILED));
+      await (granted ? enableChannel : holdForAccess)(scope, channel).catch(failWith(ENABLE_FAILED));
       accepted = true;
-      // Off again until the access is granted, before anything can arrive.
-      await stopChannelsWithoutAccess();
-      if (!await hasAccess(channel) && isCurrent(scope)) await obtainAccess("request");
+      if (!granted && isCurrent(scope)) await obtainAccess("request");
     });
     return accepted;
   };
 
+  /** Whether the disclosure can close: false once an accepted activation is under way. */
+  const cancelActivation = (): boolean => {
+    if (working.current && !cancelRequest.current) return false;
+    cancelRequest.current?.();
+    setError(undefined);
+    return true;
+  };
+
   /** From "missingAccess": the consent is already given. */
   const openAccessSettings = () => run(async () => {
-    if (latest.current.scope) await obtainAccess("openSettings");
+    const scope = latest.current.scope;
+    if (!scope) return;
+    const consent = consentOf(await readDetection().catch(failWith(ENABLE_FAILED)), scope.uid, channel);
+    if (!consent || !isCurrent(scope)) return;
+    await holdForAccess(scope, channel, Date.now(), consent.acceptedAt).catch(failWith(ENABLE_FAILED));
+    if (isCurrent(scope)) await obtainAccess("openSettings");
   });
 
-  /** Whether turning it off deletes alerts nobody reviewed. True if they cannot be read. */
+  // Whether turning it off deletes alerts nobody reviewed. True if they cannot be read.
   const wouldDeleteDrafts = async (): Promise<boolean> => {
     if (!isLastChannelOn(channel)) return false;
     try {
@@ -157,13 +175,13 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     }
   };
 
-  const deactivate = () => run(async (session) => {
-    awaitingAccess.current = false;
+  const turnOff = async (session: string, keepDrafts: boolean) => {
+    // After a change of account, its own cleanup turned the channel off.
+    if (auth.currentUser?.uid !== session) return;
     let withdrawn = true;
     await disableChannel(channel).catch(() => { withdrawn = false; });
     if (isChannelEnabled(channel)) throw new Error(DISABLE_FAILED);
-    // After a change of account, its own cleanup takes care of the drafts.
-    if (isLastChannelOn(channel) && auth.currentUser?.uid === session) {
+    if (!keepDrafts && isLastChannelOn(channel) && auth.currentUser?.uid === session) {
       try {
         await clearDetectedDrafts({ exceptUid: undefined }).catch(failWith(DRAFTS_FAILED));
       } finally {
@@ -172,19 +190,28 @@ export function useDetectionChannel(channel: BankAlertChannel) {
       await syncPendingNotice(undefined, undefined).catch(() => undefined);
     }
     if (!withdrawn) throw new Error(WITHDRAW_FAILED);
-  });
+  };
 
-  const onForeground = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    onForeground.current = () => void (awaitingAccess.current && !working.current ? run(finishActivation) : refresh());
-  });
+  /**
+   * Resolves to true if it did nothing because the person must first confirm
+   * deleting the pending alerts. If they already left the screen nobody can
+   * answer: it turns off all the same and keeps those alerts.
+   */
+  const deactivate = async ({ confirmed = false } = {}): Promise<boolean> => {
+    let needsConfirmation = false;
+    await run(async (session) => {
+      const pending = !confirmed && await wouldDeleteDrafts();
+      needsConfirmation = pending && isSession(session);
+      if (!needsConfirmation) await turnOff(session, pending);
+    });
+    return needsConfirmation;
+  };
 
   useEffect(() => {
-    awaitingAccess.current = false;
     setError(undefined);
     void refresh();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") onForeground.current();
+      if (state === "active") void refresh();
     });
     return () => subscription.remove();
   }, [uid, refresh]);
@@ -192,6 +219,6 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const status: ChannelStatus = shown && shown.uid === uid ? shown.status : "loading";
   return {
     status, error, busy, canActivate: !!uid && !!spaceId,
-    activate, openAccessSettings, wouldDeleteDrafts, deactivate,
+    activate, cancelActivation, openAccessSettings, deactivate,
   };
 }

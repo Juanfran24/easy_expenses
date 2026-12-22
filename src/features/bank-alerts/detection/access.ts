@@ -1,11 +1,11 @@
 import { Linking, PermissionsAndroid } from "react-native";
 import {
   hasNotificationAccess,
-  isChannelEnabled,
   openNotificationAccessSettings,
   setChannelEnabled,
   type BankAlertChannel,
 } from "../../../../modules/bank-alerts";
+import { completeActivation } from "./settings";
 
 export const CHANNELS: BankAlertChannel[] = ["push", "sms"];
 
@@ -44,12 +44,24 @@ export const hasAccess = (channel: BankAlertChannel): Promise<boolean> =>
  */
 export async function stopChannelsWithoutAccess(): Promise<void> {
   for (const channel of CHANNELS) {
-    if (!isChannelEnabled(channel) || await hasAccess(channel)) continue;
+    if (await hasAccess(channel)) continue;
     try {
+      // Even if it already looks off: after a failed write the disk may still say on.
       setChannelEnabled(channel, false);
     } catch {
       // Not stored on disk, but already off for this process. Tried again on
       // the next return to the foreground.
     }
+  }
+}
+
+/**
+ * Finishes the activations that were only waiting for their Android access. A
+ * consent alone is not enough: if the access comes back on its own, the person
+ * turns the channel on again.
+ */
+export async function completeActivations(uid: string, channels: BankAlertChannel[] = CHANNELS): Promise<void> {
+  for (const channel of channels) {
+    if (await hasAccess(channel)) await completeActivation(uid, channel);
   }
 }

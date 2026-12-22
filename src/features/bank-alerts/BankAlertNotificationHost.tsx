@@ -9,7 +9,7 @@ import { useActiveSpace } from "@/src/features/spaces";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { spacing } from "@/src/shared/theme/spacing";
 import { BankAlertReview } from "./BankAlertReview";
-import { stopChannelsWithoutAccess } from "./detection/access";
+import { completeActivations, stopChannelsWithoutAccess } from "./detection/access";
 import type { DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
 import { openDraftFromNotification, tappedBankAlert } from "./notification";
@@ -48,6 +48,7 @@ export function BankAlertNotificationHost({ introVisible }: { introVisible: bool
 
 function Host({ introVisible }: { introVisible: boolean }) {
   const { user, workspaceStatus } = useAuth();
+  const uid = user?.uid;
   const { activeSpace, isLoading, error } = useActiveSpace();
   const navigation = useContext(NavigationContainerRefContext);
   const [navigationRevision, setNavigationRevision] = useState(0);
@@ -74,21 +75,25 @@ function Host({ introVisible }: { introVisible: boolean }) {
   }, [setPending]);
 
   // On any screen: if Android withdrew an access while the app was away, stop that
-  // capture now, so what arrives until it is granted again is never read.
+  // capture now, so what arrives until it is granted again is never read. And if
+  // it granted the one an accepted channel was waiting for, start that channel.
   useEffect(() => {
-    void stopChannelsWithoutAccess();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void stopChannelsWithoutAccess();
-    });
+    const check = async () => {
+      await stopChannelsWithoutAccess();
+      if (uid) await completeActivations(uid);
+    };
+    // On failure the channel stays off, and its screen shows it that way.
+    const run = () => void check().catch(() => undefined);
+    run();
+    const subscription = AppState.addEventListener("change", (state) => { if (state === "active") run(); });
     return () => subscription.remove();
-  }, []);
+  }, [uid]);
 
   // Saved elsewhere (the tray): close this copy of the form.
   useEffect(() => subscribeDetectedDrafts(() => {
     setShown((current) => current?.kind === "review" && isDraftSettled(current.detected.id) ? undefined : current);
   }), []);
 
-  const uid = user?.uid;
   const space = activeSpace?.space;
   const personalId = space?.type === "personal" && space.baseCurrency === "COP" ? space.id : undefined;
 

@@ -10,7 +10,12 @@ export type DetectionConsent = { version: "v1"; acceptedAt: number };
 type DetectionScope = { uid: string; spaceId: string; timezone: string };
 export type Detection = DetectionScope & {
   channels: Partial<Record<BankAlertChannel, DetectionConsent>>;
+  // Accepted, but the person was sent to grant the Android access at `since`. Kept
+  // apart from `channels`, so the background task never takes it as an active consent.
+  awaitingAccess?: Partial<Record<BankAlertChannel, DetectionConsent & { since: number }>>;
 };
+
+const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
 
 // Default SecureStore options, as in draftStore: on Android the key asks for no
 // authentication, so it can also be read while the phone is locked.
@@ -33,7 +38,7 @@ function parse(raw: string): Detection | null {
     return null;
   }
   if (!value || typeof value !== "object") return null;
-  const { uid, spaceId, timezone, channels } = value as Record<string, unknown>;
+  const { uid, spaceId, timezone, channels, awaitingAccess } = value as Record<string, unknown>;
   if (typeof uid !== "string" || typeof spaceId !== "string" || typeof timezone !== "string") return null;
   const stored = (channels ?? {}) as Record<string, unknown>;
   const accepted: Detection["channels"] = {};
@@ -41,7 +46,15 @@ function parse(raw: string): Detection | null {
     const consent = stored[channel];
     if (isConsent(consent)) accepted[channel] = consent;
   }
-  return { uid, spaceId, timezone, channels: accepted };
+  const waiting = (awaitingAccess ?? {}) as Record<string, unknown>;
+  const awaiting: Detection["awaitingAccess"] = {};
+  for (const channel of CHANNELS) {
+    const consent = waiting[channel];
+    if (!isConsent(consent)) continue;
+    const { since } = consent as DetectionConsent & { since?: unknown };
+    if (typeof since === "number") awaiting[channel] = { ...consent, since };
+  }
+  return { uid, spaceId, timezone, channels: accepted, ...(Object.keys(awaiting).length ? { awaitingAccess: awaiting } : {}) };
 }
 
 async function read(): Promise<Detection | null> {
@@ -51,10 +64,15 @@ async function read(): Promise<Detection | null> {
 
 const write = (detection: Detection) => SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(detection));
 
-function without({ channels, ...scope }: Detection, channel: BankAlertChannel): Detection {
+function without({ channels, awaitingAccess = {}, ...scope }: Detection, channel: BankAlertChannel): Detection {
   const { [channel]: _removed, ...rest } = channels;
-  return { ...scope, channels: rest };
+  const { [channel]: _waiting, ...awaiting } = awaitingAccess;
+  return { ...scope, channels: rest, awaitingAccess: awaiting };
 }
+
+// The record for `scope` without `channel`; nothing is inherited from another account.
+const baseFor = ({ uid, spaceId, timezone }: DetectionScope, current: Detection | null, channel: BankAlertChannel) =>
+  without({ ...(current?.uid === uid ? current : { channels: {} }), uid, spaceId, timezone }, channel);
 
 // Reads wait their turn too: after a sign-out starts, nobody sees its record.
 let chain: Promise<unknown> = Promise.resolve();
@@ -89,38 +107,72 @@ export function readDetection(): Promise<Detection | null> {
   return serialized(read);
 }
 
+async function enable(scope: DetectionScope, channel: BankAlertChannel, acceptedAt: number): Promise<void> {
+  try {
+    const base = baseFor(scope, await read(), channel);
+    const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: "v1", acceptedAt } } };
+    await write(next);
+    try {
+      await runAll(stopWithoutConsent(next));
+      setChannelEnabled(channel, true);
+    } catch (error) {
+      // If this fails too the consent stays, but the channel is off (see below).
+      await write(base).catch(() => undefined);
+      throw error;
+    }
+  } catch (error) {
+    await runAll(stopChannels([channel])).catch(() => undefined);
+    throw error;
+  }
+}
+
 /** Stores the consent and then starts the capture. If it throws, the channel is off. */
 export function enableChannel(
   scope: DetectionScope,
   channel: BankAlertChannel,
   now: number = Date.now(),
 ): Promise<void> {
+  return serialized(() => enable(scope, channel, now));
+}
+
+/**
+ * Stores an accepted channel that still lacks its Android access. Nothing is
+ * captured until completeActivation, even if the app restarts meanwhile. Pass
+ * `acceptedAt` when the consent was given before.
+ */
+export function holdForAccess(
+  scope: DetectionScope,
+  channel: BankAlertChannel,
+  now: number = Date.now(),
+  acceptedAt: number = now,
+): Promise<void> {
   return serialized(async () => {
-    try {
-      const current = await read();
-      const { uid, spaceId, timezone } = scope;
-      const next: Detection = {
-        uid,
-        spaceId,
-        timezone,
-        channels: {
-          ...(current?.uid === uid ? current.channels : {}),
-          [channel]: { version: "v1", acceptedAt: now },
-        },
-      };
-      await write(next);
-      try {
-        await runAll(stopWithoutConsent(next));
-        setChannelEnabled(channel, true);
-      } catch (error) {
-        // If this fails too the consent stays, but the channel is off (see below).
-        await write(without(next, channel)).catch(() => undefined);
-        throw error;
-      }
-    } catch (error) {
-      await runAll(stopChannels([channel])).catch(() => undefined);
-      throw error;
-    }
+    await runAll(stopChannels([channel]));
+    const base = baseFor(scope, await read(), channel);
+    const next: Detection = {
+      ...base,
+      awaitingAccess: { ...base.awaitingAccess, [channel]: { version: "v1", acceptedAt, since: now } },
+    };
+    await write(next);
+    await runAll(stopWithoutConsent(next));
+  });
+}
+
+/**
+ * Starts a channel held for its access, keeping the date of the consent. Call it
+ * only once the access is there. Does nothing if `uid` has none held, or if it
+ * has been waiting for more than 24 hours: the person then turns it on again.
+ */
+export function completeActivation(
+  uid: string,
+  channel: BankAlertChannel,
+  now: number = Date.now(),
+): Promise<void> {
+  return serialized(async () => {
+    const current = await read();
+    const held = current?.uid === uid ? current.awaitingAccess?.[channel] : undefined;
+    if (!current || !held || now < held.since || now - held.since > AWAITING_ACCESS_MS) return;
+    await enable(current, channel, held.acceptedAt);
   });
 }
 

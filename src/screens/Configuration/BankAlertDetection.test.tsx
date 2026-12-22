@@ -1,6 +1,7 @@
 import React from "react";
-import { AppState, Platform, Switch, type AppStateStatus } from "react-native";
+import { AppState, Linking, Platform, Switch, type AppStateStatus } from "react-native";
 import { act } from "react-test-renderer";
+import { BottomSheet } from "@/src/components/BottomSheet";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { BankAlertNotificationHost } from "@/src/features/bank-alerts/BankAlertNotificationHost";
 import { CHANNEL_ACCESS } from "@/src/features/bank-alerts/detection/access";
@@ -27,6 +28,7 @@ jest.mock("expo-notifications", () => ({
   addNotificationResponseReceivedListener: () => ({ remove: () => undefined }),
 }));
 
+const mockWrites: string[] = [];
 const mockNative = {
   available: ["push"], enabled: new Set<string>(), access: true, stuck: false,
   openSettings: jest.fn(async () => undefined),
@@ -37,6 +39,7 @@ jest.mock("../../../modules/bank-alerts", () => ({
   hasNotificationAccess: () => mockNative.access,
   openNotificationAccessSettings: () => mockNative.openSettings(),
   setChannelEnabled: (channel: string, enabled: boolean) => {
+    mockWrites.push(`${channel}:${enabled}`);
     if (mockNative.stuck) throw new Error("disk");
     if (enabled) mockNative.enabled.add(channel);
     else mockNative.enabled.delete(channel);
@@ -50,23 +53,29 @@ jest.mock("firebase/functions", () => ({
 jest.mock("@/src/data/firebase/householdFunctions", () => ({ getHouseholdFunctions: () => ({}) }));
 
 const mockSession = { uid: "u1" };
+let mockUser = { uid: "u1" };
 jest.mock("@/src/database", () => ({ auth: { get currentUser() { return mockSession; } } }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
-  useAuth: () => ({ user: { uid: "u1" }, workspaceStatus: "ready" }),
+  useAuth: () => ({ user: mockUser, workspaceStatus: "ready" }),
 }));
 let mockSpace: Space | undefined;
 jest.mock("@/src/features/spaces", () => ({
   useActiveSpace: () => ({ activeSpace: mockSpace ? { space: mockSpace, role: "owner" } : null }),
 }));
 let mockPermission: string | undefined;
+let mockCanAskAgain = true;
+const mockRequestPermission = jest.fn();
 jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => ({
-  useNotificationPermission: () => ({ data: mockPermission ? { status: mockPermission } : undefined }),
+  useNotificationPermission: () => ({
+    data: mockPermission ? { status: mockPermission, canAskAgain: mockCanAskAgain } : undefined,
+    requestPermission: { mutateAsync: () => mockRequestPermission() },
+  }),
 }));
 jest.mock("@/src/utils", () => ({ Navigation: () => ({ goBack: jest.fn() }) }));
 jest.mock("@/src/features/bank-alerts/BankAlertReview", () => ({ BankAlertReview: () => null }));
 
 const PUSH_TEXT = "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.";
-const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.";
+const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.";
 const CONSENT_ERROR = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const NO_NOTICES = "Las alertas aparecerán en Por revisar, pero no recibirás avisos.";
 const MISSING = "Falta el permiso de Android";
@@ -98,6 +107,17 @@ const saveDraft = () => saveDetectedDraft({
   uid: "u1", spaceId: "space-1", draft: { amountMinor: 1_000, civilDate: "2026-12-21" } as never,
 });
 const consents = async () => Object.keys((await readDetection())?.channels ?? {});
+const startActivation = async () => {
+  let answer!: (value: unknown) => void;
+  mockRecord.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  await toggle(true);
+  act(() => { void button(tree, "Activar")!.props.onPress(); });
+  return async () => {
+    await act(async () => answer({ data: { kind: "bankAlertsPush", version: "v1" } }));
+    await flush();
+  };
+};
+const mountHost = async () => { tree = await render(<BankAlertNotificationHost introVisible />); };
 const capturing = () => [...mockNative.enabled];
 
 beforeEach(async () => {
@@ -106,10 +126,14 @@ beforeEach(async () => {
   await clearDetectedDrafts({ exceptUid: undefined });
   Object.assign(mockNative, { available: ["push"], access: true, stuck: false });
   mockNative.enabled.clear();
+  mockWrites.length = 0;
   mockNative.openSettings.mockReset().mockResolvedValue(undefined);
   mockDismiss.mockClear();
   mockRecord.mockReset().mockImplementation(async (_name, { kind, version }) => ({ data: { kind, version } }));
   mockSession.uid = "u1";
+  mockUser = { uid: "u1" };
+  mockCanAskAgain = true;
+  mockRequestPermission.mockReset();
   mockSpace = makeSpace();
   mockPermission = "granted";
   platform = jest.replaceProperty(Platform, "OS", "android");
@@ -175,6 +199,12 @@ describe("estado", () => {
     expect(capturing()).toEqual([]);
   });
 
+  it("sin acceso repite el apagado aunque el canal ya parezca apagado: el disco pudo no guardarlo", async () => {
+    mockNative.access = false;
+    await mountHost();
+    expect(mockWrites).toContain("push:false");
+  });
+
   it("solo muestra los canales de esta versión de la app", async () => {
     await mount();
     expect(hasText(tree, "SMS del banco")).toBe(false);
@@ -196,6 +226,55 @@ describe("estado", () => {
     await update();
     expect(hasText(tree, NO_NOTICES)).toBe(false);
   });
+});
+
+describe("«Permitir avisos»", () => {
+  let openSettings: jest.SpyInstance;
+  beforeEach(() => {
+    mockPermission = "denied";
+    activated();
+    openSettings = jest.spyOn(Linking, "openSettings").mockReset().mockResolvedValue(undefined);
+  });
+  // Time that the permission request takes: Android answers at once without a dialog.
+  const answerAfter = (ms: number, status: string) => {
+    const start = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(start);
+    mockRequestPermission.mockImplementation(async () => { now.mockReturnValue(start + ms); return { status, canAskAgain: false }; });
+  };
+
+  it.each([["granted", 3_000], ["denied", 3_000], ["granted", 5]])("pide el permiso y respeta la respuesta %s (%d ms)", async (status, ms) => {
+    await mount();
+    answerAfter(ms, status);
+    await press(tree, "Permitir avisos");
+    expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+    expect(openSettings).not.toHaveBeenCalled();
+  });
+
+  it("abre Ajustes si Android rechaza sin mostrar el diálogo", async () => {
+    await mount();
+    answerAfter(5, "denied");
+    await press(tree, "Permitir avisos");
+    expect(openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("abre Ajustes directamente si ya se sabe que no hay diálogo, y explica si no puede", async () => {
+    mockCanAskAgain = false;
+    openSettings.mockRejectedValue(new Error("no activity"));
+    await mount();
+    await press(tree, "Permitir avisos");
+    expect(mockRequestPermission).not.toHaveBeenCalled();
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(hasText(tree, "No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Easy Expenses.")).toBe(true);
+  });
+});
+
+it.each([
+  [["push"], "Cuando la activas, Easy Expenses detecta movimientos de Nu y Nequi y los deja en Por revisar. Tú decides cuáles registrar."],
+  [["push", "sms"], "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de Nu y Nequi y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."],
+])("la introducción describe los canales de la versión (%s)", async (available, intro) => {
+  mockNative.available = available;
+  await mount();
+  expect(hasText(tree, intro)).toBe(true);
 });
 
 describe("activar", () => {
@@ -280,7 +359,8 @@ describe("activar", () => {
     expect(mockNative.openSettings).toHaveBeenCalledTimes(1);
     expect(hasText(tree, MISSING)).toBe(true);
     expect(capturing()).toEqual([]);
-    const accepted = (await readDetection())!.channels.push;
+    const { since, ...accepted } = (await readDetection())!.awaitingAccess!.push!;
+    expect(since).toBe(accepted.acceptedAt);
 
     mockNative.access = true;
     await foreground();
@@ -307,6 +387,132 @@ describe("activar", () => {
     expect(capturing()).toEqual([]);
   });
 
+  describe("si sale antes de conceder el acceso", () => {
+    const acceptAndLeave = async () => {
+      mockNative.access = false;
+      await mount();
+      await toggle(true);
+      await press(tree, "Activar");
+      act(() => tree.unmount());
+      mockNative.access = true;
+      return (await readDetection())!.awaitingAccess!.push!;
+    };
+
+    it("se completa al abrir la app, sin pasar por la pantalla y con la misma fecha", async () => {
+      const { acceptedAt } = await acceptAndLeave();
+      await mountHost();
+      expect(capturing()).toEqual(["push"]);
+      expect((await readDetection())!.channels.push).toEqual({ version: "v1", acceptedAt });
+    });
+
+    it("se completa al volver a primer plano", async () => {
+      await acceptAndLeave();
+      mockNative.access = false;
+      await mountHost();
+      expect(capturing()).toEqual([]);
+      mockNative.access = true;
+      await foreground();
+      expect(capturing()).toEqual(["push"]);
+    });
+
+    it("no se completa para otra cuenta", async () => {
+      await acceptAndLeave();
+      mockUser = { uid: "u2" };
+      await mountHost();
+      expect(capturing()).toEqual([]);
+    });
+
+    it("no se completa pasadas 24 horas", async () => {
+      const { acceptedAt } = await acceptAndLeave();
+      jest.spyOn(Date, "now").mockReturnValue(acceptedAt + 24 * 60 * 60 * 1000 + 1);
+      await mountHost();
+      expect(capturing()).toEqual([]);
+    });
+
+    it("no se completa si la desactivó antes", async () => {
+      await acceptAndLeave();
+      mockNative.access = false;
+      await mount();
+      await press(tree, "Desactivar");
+      act(() => tree.unmount());
+      mockNative.access = true;
+      await mountHost();
+      expect(capturing()).toEqual([]);
+    });
+
+    it("«Abrir Ajustes» también deja la activación pendiente", async () => {
+      store();
+      mockNative.access = false;
+      await mount();
+      await press(tree, "Abrir Ajustes");
+      act(() => tree.unmount());
+      mockNative.access = true;
+      await mountHost();
+      expect(capturing()).toEqual(["push"]);
+      expect((await readDetection())!.channels.push!.acceptedAt).toBe(1_000);
+    });
+  });
+
+  it("dos toques seguidos en «Activar» registran una sola vez", async () => {
+    await mount();
+    await toggle(true);
+    const { onPress } = button(tree, "Activar")!.props;
+    await act(async () => { onPress(); onPress(); });
+    await flush();
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(hasText(tree, "Activada")).toBe(true);
+  });
+
+  it("si cambia la cuenta con la pantalla abierta, no hereda la divulgación, la respuesta ni el estado", async () => {
+    await mount();
+    const answer = await startActivation();
+    mockUser = { uid: "u2" };
+    mockSession.uid = "u2";
+    await update();
+    expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+    await answer();
+    expect(capturing()).toEqual([]);
+    expect(await readDetection()).toBeNull();
+    expect(hasText(tree, "Desactivada")).toBe(true);
+
+    mockUser = { uid: "u1" };
+    mockSession.uid = "u1";
+    activated();
+    await update();
+    expect(hasText(tree, "Activada")).toBe(true);
+  });
+
+  it.each([
+    ["«Ahora no»", () => press(tree, "Ahora no")],
+    ["cerrar o atrás", async () => { act(() => tree.root.findByType(BottomSheet).props.onClose()); await flush(); }],
+  ])("%s mientras responde el servidor cancela la activación", async (_case, cancel) => {
+    await mount();
+    const answer = await startActivation();
+    await cancel();
+    expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+    expect(tree.root.findByType(Switch).props.disabled).toBe(false);
+    await answer();
+    expect(capturing()).toEqual([]);
+    expect(await readDetection()).toBeNull();
+    expect(hasText(tree, "Desactivada")).toBe(true);
+
+    await toggle(true);
+    await press(tree, "Activar");
+    expect(hasText(tree, "Activada")).toBe(true);
+  });
+
+  it("el error de un intento no sigue visible al cerrar ni al volver a abrir la divulgación", async () => {
+    mockRecord.mockRejectedValueOnce(new Error("offline"));
+    await mount();
+    await toggle(true);
+    await press(tree, "Activar");
+    expect(hasText(tree, CONSENT_ERROR)).toBe(true);
+    await press(tree, "Ahora no");
+    expect(hasText(tree, CONSENT_ERROR)).toBe(false);
+    await toggle(true);
+    expect(hasText(tree, CONSENT_ERROR)).toBe(false);
+  });
+
   it("explica si no se pudo abrir Ajustes", async () => {
     store();
     mockNative.access = false;
@@ -325,6 +531,8 @@ describe("activar", () => {
       act(() => tree.unmount());
       activated();
       await mount();
+      expect(hasText(tree, "Sigue activa y guarda las alertas en tu espacio Personal.")).toBe(true);
+      expect(hasText(tree, "La detección solo funciona en el espacio Personal en pesos colombianos (COP). No puedes activarla desde el espacio actual.")).toBe(false);
       expect(tree.root.findByType(Switch).props.disabled).toBe(false);
       await toggle(false);
       expect(await consents()).toEqual([]);
@@ -378,6 +586,18 @@ describe("desactivar", () => {
     expect(capturing()).toEqual([]);
     expect(await listDetectedDrafts("u1", "space-1")).toEqual([]);
     expect(mockDismiss).toHaveBeenCalledWith("bank-alerts");
+  });
+
+  it.each([["sin", 0], ["con", 1]])("salir justo después de apagar la apaga igual, %s pendientes y sin borrarlos", async (_case, count) => {
+    activated();
+    if (count) await saveDraft();
+    await mount();
+    act(() => { tree.root.findByType(Switch).props.onValueChange(false); });
+    act(() => tree.unmount());
+    await flush();
+    expect(capturing()).toEqual([]);
+    expect(await consents()).toEqual([]);
+    expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(count);
   });
 
   it("si queda otro canal conserva los pendientes y no pregunta", async () => {

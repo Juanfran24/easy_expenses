@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
@@ -9,6 +9,7 @@ import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { StatusBadge, type StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { CHANNELS } from "@/src/features/bank-alerts/detection/access";
 import { useDetectionChannel, type ChannelStatus } from "@/src/features/bank-alerts/detection/useDetectionChannel";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
@@ -34,7 +35,7 @@ const CHANNEL_COPY: Record<BankAlertChannel, { title: string; summary: string; d
     title: "SMS del banco",
     summary: "Detecta los movimientos que tu banco avisa por SMS.",
     disclosure: [
-      "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.",
+      "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.",
     ],
   },
 };
@@ -46,27 +47,64 @@ const STATUS: Record<ChannelStatus, { label: string; tone: StatusBadgeTone; icon
   missingAccess: { label: "Falta el permiso de Android", tone: "warning", icon: "error-outline" },
 };
 
-function ChannelCard({ channel }: { channel: BankAlertChannel }) {
+// Nobody answers a dialog this fast: Android refused without showing it.
+const NO_DIALOG_MS = 500;
+
+function MissingNotices() {
+  const { data, requestPermission } = useNotificationPermission();
+  const [failed, setFailed] = useState(false);
+  if (!data || data.status === "granted") return null;
+
+  const allow = async () => {
+    setFailed(false);
+    try {
+      if (data.canAskAgain) {
+        const start = Date.now();
+        const { status } = await requestPermission.mutateAsync();
+        if (status === "granted" || Date.now() - start >= NO_DIALOG_MS) return;
+      }
+      await Linking.openSettings();
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  return <>
+    <Typography.BodyMedium styles={styles.warning}>
+      Las alertas aparecerán en Por revisar, pero no recibirás avisos.
+    </Typography.BodyMedium>
+    <AppButton title="Permitir avisos" variant="secondary" onPress={() => void allow()} />
+    {failed ? (
+      <Typography.BodyMedium accessibilityRole="alert">
+        No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Easy Expenses.
+      </Typography.BodyMedium>
+    ) : null}
+  </>;
+}
+
+function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel; unsupportedSpace: boolean }) {
   const { title, summary, disclosure } = CHANNEL_COPY[channel];
   const {
-    status, error, busy, canActivate, activate, openAccessSettings, wouldDeleteDrafts, deactivate,
+    status, error, busy, canActivate, activate, cancelActivation, openAccessSettings, deactivate,
   } = useDetectionChannel(channel);
-  const permission = useNotificationPermission();
   const [disclosing, setDisclosing] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const noNotices = (status === "on" || status === "missingAccess")
-    && !!permission.data && permission.data.status !== "granted";
   const sheetVisible = disclosing && canActivate;
 
   const turnOff = async () => {
-    if (await wouldDeleteDrafts()) setConfirming(true);
-    else await deactivate();
+    if (await deactivate()) setConfirming(true);
+  };
+  const openDisclosure = () => {
+    if (cancelActivation()) setDisclosing(true);
+  };
+  const closeDisclosure = () => {
+    if (cancelActivation()) setDisclosing(false);
   };
   const accept = async () => {
     if (await activate()) setDisclosing(false);
   };
   const confirmTurnOff = async () => {
-    await deactivate();
+    await deactivate({ confirmed: true });
     setConfirming(false);
   };
   const errorText = error ? (
@@ -81,7 +119,7 @@ function ChannelCard({ channel }: { channel: BankAlertChannel }) {
         <View style={styles.switchRow}>
           <AppSwitch label={title} value={status === "on"} accessibilityHint={summary}
             disabled={busy || status === "loading" || (status === "off" && !canActivate)}
-            onValueChange={(value) => { if (value) setDisclosing(true); else void turnOff(); }} />
+            onValueChange={(value) => { if (value) openDisclosure(); else void turnOff(); }} />
         </View>
       )}
       <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`${title}: ${STATUS[status].label}`}>
@@ -94,20 +132,23 @@ function ChannelCard({ channel }: { channel: BankAlertChannel }) {
           <AppButton title="Desactivar" variant="secondary" disabled={busy} onPress={() => void turnOff()} />
         </View>
       ) : null}
-      {noNotices ? (
-        <Typography.BodyMedium styles={styles.warning}>
-          Las alertas aparecerán en Por revisar, pero no recibirás avisos.
+      {unsupportedSpace && status !== "loading" ? (
+        <Typography.BodyMedium>
+          {status === "on"
+            ? "Sigue activa y guarda las alertas en tu espacio Personal."
+            : "La detección solo funciona en el espacio Personal en pesos colombianos (COP). No puedes activarla desde el espacio actual."}
         </Typography.BodyMedium>
       ) : null}
+      {status === "on" || status === "missingAccess" ? <MissingNotices /> : null}
       {sheetVisible ? null : errorText}
 
       {sheetVisible ? (
-        <BottomSheet visible title="Detecta tus movimientos" dismissible={!busy} onClose={() => setDisclosing(false)}>
+        <BottomSheet visible title="Detecta tus movimientos" onClose={closeDisclosure}>
           <ScrollView contentContainerStyle={styles.sheet}>
             {disclosure.map((paragraph) => <Typography.BodyMedium key={paragraph}>{paragraph}</Typography.BodyMedium>)}
             {errorText}
             <AppButton title="Activar" loading={busy} onPress={() => void accept()} />
-            <AppButton title="Ahora no" variant="secondary" disabled={busy} onPress={() => setDisclosing(false)} />
+            <AppButton title="Ahora no" variant="secondary" onPress={closeDisclosure} />
           </ScrollView>
         </BottomSheet>
       ) : null}
@@ -123,6 +164,7 @@ function ChannelCard({ channel }: { channel: BankAlertChannel }) {
 
 export default function BankAlertDetection() {
   const navigation = Navigation();
+  const { user } = useAuth();
   const { activeSpace } = useActiveSpace();
   const space = activeSpace?.space;
   const unsupportedSpace = !!space && (space.type !== "personal" || space.baseCurrency !== "COP");
@@ -142,14 +184,14 @@ export default function BankAlertDetection() {
         </Typography.BodyMedium>
       ) : <>
         <Typography.BodyMedium styles={styles.muted}>
-          Easy Expenses detecta las alertas de tu banco y las deja en Por revisar. Tú decides cuáles registrar.
+          {channels.includes("sms")
+            ? "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de Nu y Nequi y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."
+            : "Cuando la activas, Easy Expenses detecta movimientos de Nu y Nequi y los deja en Por revisar. Tú decides cuáles registrar."}
         </Typography.BodyMedium>
-        {unsupportedSpace ? (
-          <Typography.BodyMedium>
-            La detección solo funciona en el espacio Personal en pesos colombianos (COP). No puedes activarla desde el espacio actual.
-          </Typography.BodyMedium>
-        ) : null}
-        {channels.map((channel) => <ChannelCard key={channel} channel={channel} />)}
+        {/* The uid in the key: another account starts with no open disclosure, error or answer in flight. */}
+        {channels.map((channel) => (
+          <ChannelCard key={`${user?.uid}:${channel}`} channel={channel} unsupportedSpace={unsupportedSpace} />
+        ))}
       </>}
     </ScreenScaffold>
   );

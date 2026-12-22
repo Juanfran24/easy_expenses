@@ -141,7 +141,7 @@ Reglas:
 Reglas:
 - Activar: divulgación → «Activar» → registro en servidor → `enableChannel` → permiso del sistema. Si falla el servidor, no se activa y muestra «No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.»
 - Divulgación push, título «Detecta tus movimientos». Texto: «Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.» Segundo párrafo: «Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de otras apps.» Botones «Activar» y «Ahora no».
-- Divulgación SMS: «Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.»
+- Divulgación SMS: «Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.»
 - Estados por canal: «Activada», «Desactivada», «Falta el permiso de Android» (con acción para abrir Ajustes). Se recalcula al volver a primer plano.
 - Si falta el permiso de notificaciones de la app, avisar: «Las alertas aparecerán en Por revisar, pero no recibirás avisos.»
 - Desactivar un canal es inmediato. Si no queda ninguno, borra borradores y aviso, previa confirmación cuando hay pendientes.
