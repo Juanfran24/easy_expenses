@@ -13,6 +13,7 @@ jest.mock("../context/AuthContext/useAuth", () => ({
   useAuth: () => ({ user: { uid: "verified" }, workspaceStatus: "loading", handleLogout: jest.fn() }),
 }));
 jest.mock("../database", () => ({ auth: { currentUser: { uid: "verified" } } }));
+jest.mock("../features/account-deletion/device", () => ({ resumeAcceptedDeletions: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
 // Covered by its own tests; here it would need the full spaces module.
 jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
