@@ -510,3 +510,99 @@ describe("pie condicional y palabras con tilde", () => {
     expect(parseBankAlert(`Bancolombia: Compraste ${amount} en TIENDA QA`)).toEqual({ kind: "unrecognized" });
   });
 });
+
+describe("readBankAlertDraft aplica las mismas exclusiones a todas las formas", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const purchase = { ...movement, merchant: "TIENDA QA" };
+
+  it.each([
+    "Nequi\nPagaste $25.000. Código 123456",
+    "Nequi\nPagaste $25.000. Token 123456",
+    "Davivienda\nCompraste $25.000 en TIENDA QA. Clave 123456",
+    "Compra aprobada\nCompraste $25.000 en TIENDA QA. OTP 123456",
+    "Nequi: Pagaste $25.000. Tu clave es 123456",
+    "Nequi\nPagaste $25.000. Autoriza en tu app",
+    "Nequi\nPagaste $25.000, falló",
+    "Davivienda: Pagaste $25.000. No se pudo completar",
+    "Davivienda: Compraste $25.000 en TIENDA QA. Saldo insuficiente",
+    "Nequi: Transferiste $25.000, programada para mañana",
+    "Movimiento\nPagaste $25.000 antes del 5 de enero",
+    "Nequi\nRecibiste $25.000 de tu cupo preaprobado",
+    "Recibiste una transferencia de $25.000 programada",
+    "Pagaste $25.000. OTP 123456",
+    "Compraste $25.000 en TIENDA QA. Tu PIN es 1234",
+    "Compra aprobada por $25.000 en TIENDA QA. Token 123456",
+    "Pagaste $25.000. El banco no la aprobó",
+    "Pagaste $25.000. No lo aprobó el banco",
+    "Retiraste $25.000, el banco no autorizó la operación",
+    "Pagaste $25.000, el banco reversó la operación",
+    "Retiro de $25.000 sin tarjeta, usa 123456",
+    "Pasaste $25.000 de más este mes",
+    "Retiro de $25.000 sin costo este mes",
+    "Retiro de $25.000 listo para cobrar",
+    "Compra de $25.000 a 50.000 en TIENDA QA",
+    "Compra por $25.000 en TIENDA QA. G-482913",
+    "Pagaste $25.000. Escribe 7 3 9 1 para continuar",
+    "Compra por $25.000 en Tienda Qa no pasó",
+    "Transferencia enviada por $25.000. El destinatario la devolvió",
+    "Pago exitoso por $25.000. Luego fue reintegrado",
+    "Pagaste $25.000. ANA te pide confirmar",
+    "Transferencia enviada por $25.000. Falta tu firma",
+    "Recibiste $25.000 en puntos",
+    "Pagaste $25.000. Comisión 1.200",
+    "Transferiste $25.000 a ANA y 10.000 a LUZ",
+    "Compraste $25.000 en TIENDA QA, IVA 19%",
+    "Transferiste $25.000 a ANA. Llegará el martes",
+    "Compra por $25.000 en 3 pagos",
+  ])("devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    // Rejected, failed or reversed.
+    " negada", " fue negada", " no ha sido aprobada", ". El banco no autorizó la compra", " rechazó el banco",
+    ". La rechazamos por seguridad", " no se efectuó", " sin fondos", ". No tienes saldo suficiente",
+    ". Error en la operación", ". Bloqueamos esta operación", " reversó", ". Reversamos el cobro",
+    ". Te devolvimos el dinero", ". Anulamos esta compra", " anulación", " cancelación",
+    // Requested, asked about or still to come.
+    ". Apruébala en la app", ". Autorízala en la app", ". Confírmala en la app", ". Acéptala en la app",
+    " esperando aprobación", ". En espera de tu aprobación", ". ¿Fuiste tú?", ". ¿La reconoces?", " se cobrará mañana",
+    // A number nothing explains.
+    ". 123456", ". Usa 123456", ". Ingresa 123456 para continuar", ". Cod 123456", ". NIP 1234", ". CVV 123",
+    ". 123.456. No compartas tu clave", ". 12 34 56. No compartas tu clave", ". A1B2C3. No compartas tu clave",
+    ". *123456. No compartas tu clave", " y 30.000 en TIENDA QB", ". Saldo 100.000",
+    // Adverts.
+    " y participas por un viaje", " y recibes 20% de vuelta", " con 20% de dcto", " y paga en 3 cuotas", " y suma puntos",
+    " y acumulas puntos", " y te devolvemos el 10%", ". Aplican términos y condiciones", ". Solo hoy",
+  ])("devuelve null si la compra sigue con «%s»", (ending) => {
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA${ending}`, receivedAt)).toBeNull();
+    expect(readBankAlertDraft(`Compraste $25.000 en TIENDA QA${ending}`, receivedAt)).toBeNull();
+  });
+
+  it.each(["$25 millones", "$25 mill", "$25 M", "$25 mil", "$25.000 pesos mexicanos", "$25 dólar"])(
+    "no recorta el importe «%s»",
+    (amount) => {
+      expect(readBankAlertDraft(`Compra por ${amount} en TIENDA QA`, receivedAt)).toBeNull();
+      expect(readBankAlertDraft(`Compraste ${amount} en TIENDA QA`, receivedAt)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["Nequi\nNequi: Pagaste $25.000", movement],
+    ["Bancolombia\nBancolombia: Compraste $25.000 en TIENDA QA", purchase],
+    ["Notificación\nDavivienda: Compra por $25.000 en TIENDA QA", purchase],
+    ["Compra por $25.000 en TIENDA QA\nNunca compartas tu clave.", purchase],
+    ["Compra por $25.000 en TIENDA QA exitosa", purchase],
+    ["Compra por $25.000 en TIENDA QA fue exitosa", purchase],
+    ["Compra por $25.000 en TIENDA QA a ANA", purchase],
+    ["Compra por $25.000 en TIENDA QA\nSi no fuiste tú, llama", purchase],
+    ["Compra por $25.000 pesos en TIENDA QA", purchase],
+    ["Compra por $25.000 en TIENDA QA con tu tarjeta terminada en 1234", purchase],
+    ["Pagaste $25.000. Si no fuiste tú, llama al 601 555 0100", movement],
+    ["Pagaste $25.000. No respondas este mensaje. Dudas al 018000 555 010", movement],
+    ["Compraste $25.000 en TIENDA QA sin contacto", purchase],
+  ])("lee «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+  });
+});
