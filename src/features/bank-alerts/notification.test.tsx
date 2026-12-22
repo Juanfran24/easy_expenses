@@ -43,6 +43,7 @@ const mockReview = jest.fn<null, [ReviewProps]>(() => null);
 jest.mock("./BankAlertReview", () => ({ BankAlertReview: (props: ReviewProps) => mockReview(props) }));
 
 const UNAVAILABLE = "Esta alerta ya no está disponible";
+const STILL_STORED = "No pudimos abrir la alerta. Sigue guardada en Por revisar.";
 const IN_PERSONAL = "Esta alerta está en tu espacio Personal";
 const draft = { civilDate: "2026-12-03", civilTime: "10:15", amountMinor: 4_000, merchant: "TIENDA QA" };
 const personal = (): UserSpace => ({ space: makeSpace(), role: "owner" });
@@ -316,13 +317,86 @@ describe("BankAlertNotificationHost", () => {
     expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({ draft: detected.draft, attemptId: detected.id }));
   });
 
-  it("si no cargan los espacios descarta el aviso con el mensaje en vez de una pantalla vacía", async () => {
+  const refresh = async () => {
+    await act(async () => tree.update(withSafeArea(<BankAlertNotificationHost introVisible={false} />)));
+    await flush();
+  };
+  const hasMessage = () => [UNAVAILABLE, STILL_STORED, IN_PERSONAL].some((text) => hasText(tree, text));
+
+  it("si falla la preparación del espacio conserva el toque en silencio y abre la revisión al reintentar", async () => {
+    const older = await saveOther(9_000);
     const detected = await save();
-    mockSpaces = { activeSpace: null, isLoading: true, error: new Error("offline") };
+    mockAuth = { user: { uid: "u1" }, workspaceStatus: "error" };
+    mockSpaces = { activeSpace: null, isLoading: true, error: null };
+    tree = await render(<BankAlertNotificationHost introVisible={false} />);
+    await tap(responseFor({ bankAlertDraftId: older.id }));
+    // A newer tap replaces the queued one.
+    await tap(responseFor({ bankAlertDraftId: detected.id }));
+    expect(hasMessage()).toBe(false);
+    mockAuth = { user: { uid: "u1" }, workspaceStatus: "loading" };
+    await refresh();
+    expect(hasMessage()).toBe(false);
+    mockAuth = { user: { uid: "u1" }, workspaceStatus: "ready" };
+    mockSpaces = { activeSpace: personal(), isLoading: false, error: null };
+    await refresh();
+    expect(mockReview.mock.lastCall?.[0].attemptId).toBe(detected.id);
+    expect(mockReview.mock.calls.some(([{ attemptId }]) => attemptId === older.id)).toBe(false);
+    expect(hasMessage()).toBe(false);
+  });
+
+  it.each([
+    ["al cerrar sesión", null],
+    ["al cambiar de usuario", { uid: "u2" }],
+  ])("%s descarta sin avisar el toque en espera", async (_when, next) => {
+    const detected = await save();
+    mockAuth = { user: { uid: "u1" }, workspaceStatus: "error" };
+    tree = await render(<BankAlertNotificationHost introVisible={false} />);
+    await tap(responseFor({ bankAlertDraftId: detected.id }));
+    mockAuth = { user: next, workspaceStatus: next ? "ready" : "loading" };
+    await refresh();
+    expect(hasMessage()).toBe(false);
+    mockAuth = { user: { uid: "u1" }, workspaceStatus: "ready" };
+    await refresh();
+    expect(hasMessage()).toBe(false);
+    expect(mockReview).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sin sesión", null, "loading"],
+    ["con una cuenta de la versión anterior", { uid: "u1" }, "legacy"],
+  ])("%s el toque dice que la alerta ya no está disponible", async (_when, user, workspaceStatus) => {
+    const detected = await save();
+    mockAuth = { user, workspaceStatus };
     tree = await render(<BankAlertNotificationHost introVisible={false} />);
     await tap(responseFor({ bankAlertDraftId: detected.id }));
     expect(hasText(tree, UNAVAILABLE)).toBe(true);
+  });
+
+  it.each(["individual", "múltiple"])("si no cargan los espacios, el toque del aviso %s dice que sigue guardada y no la abre después", async (kind) => {
+    const detected = await save();
+    mockSpaces = { activeSpace: null, isLoading: true, error: new Error("offline") };
+    tree = await render(<BankAlertNotificationHost introVisible={false} />);
+    await tap(responseFor(kind === "individual" ? { bankAlertDraftId: detected.id } : { bankAlertTray: true }));
+    expect(hasText(tree, STILL_STORED)).toBe(true);
+    expect(hasText(tree, UNAVAILABLE)).toBe(false);
+    await press(tree, "Entendido");
+    mockSpaces = { activeSpace: personal(), isLoading: false, error: null };
+    await refresh();
+    expect(hasMessage()).toBe(false);
     expect(mockReview).not.toHaveBeenCalled();
+  });
+
+  it.each(["inexistente", "resuelto", "vencido", "de otra cuenta"])("si no cargan los espacios y el borrador es %s, ya no está disponible", async (kind) => {
+    const detected = await save(kind === "de otra cuenta" ? "u2" : "u1");
+    if (kind === "resuelto") await settleDetectedDraft(detected);
+    if (kind === "vencido") {
+      mockStore.set("bankAlertDrafts.v1", JSON.stringify([{ ...detected, expiresAt: Date.now() - 1 }]));
+    }
+    mockSpaces = { activeSpace: null, isLoading: true, error: new Error("offline") };
+    tree = await render(<BankAlertNotificationHost introVisible={false} />);
+    await tap(responseFor({ bankAlertDraftId: kind === "inexistente" ? "otroBorrador" : detected.id }));
+    expect(hasText(tree, UNAVAILABLE)).toBe(true);
+    expect(hasText(tree, STILL_STORED)).toBe(false);
   });
 
   it("ignora la respuesta de un recordatorio de obligación", async () => {

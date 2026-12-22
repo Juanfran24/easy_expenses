@@ -10,23 +10,34 @@ import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { spacing } from "@/src/shared/theme/spacing";
 import { BankAlertReview } from "./BankAlertReview";
 import { completeActivations, stopChannelsWithoutAccess } from "./detection/access";
-import { pruneDetectedDrafts, type DetectedDraft } from "./drafts/draftStore";
+import { pruneDetectedDrafts, readPendingDraftIds, type DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
-import { openDraftFromNotification, tappedBankAlert } from "./notification";
+import { openDraftFromNotification, tappedBankAlert, type BankAlertTarget } from "./notification";
 import { UNAVAILABLE_ALERT } from "./PendingAlertsSheet";
 
 const IN_PERSONAL_ALERT = "Esta alerta está en tu espacio Personal";
 
 type Shown = { kind: "review"; detected: DetectedDraft } | { kind: "message"; title: string };
 const UNAVAILABLE: Shown = { kind: "message", title: UNAVAILABLE_ALERT };
+const STILL_STORED: Shown = { kind: "message", title: "No pudimos abrir la alerta. Sigue guardada en Por revisar." };
 
 // Responses already taken in this JS process, so a remount or a duplicate
 // delivery (listener plus last response) never handles the same tap twice.
 const takenResponses = new Set<string>();
 // A taken tap waiting for the session; survives a remount of the host.
 let queuedResponse: Notifications.NotificationResponse | undefined;
+// The first session that saw that tap; it is dropped when the session changes.
+let queuedUid: string | undefined;
 const responseKey = ({ notification }: Notifications.NotificationResponse) =>
   `${notification.request.identifier}:${notification.date}`;
+
+// Without the spaces there is no Personal id to open a draft with, but its alert
+// may still be stored, and then it must not be reported as gone.
+async function messageWithoutSpaces(target: BankAlertTarget | null, uid: string): Promise<Shown> {
+  const pending = (await readPendingDraftIds(uid)).filter((id) => !isDraftSettled(id));
+  const stored = target?.kind === "draft" ? pending.includes(target.id) : pending.length > 0;
+  return stored ? STILL_STORED : UNAVAILABLE;
+}
 
 // `pop` returns to the existing tabs instead of stacking a second copy. Leaving
 // a screen this way goes through its unsaved-changes guard; the request travels
@@ -55,6 +66,7 @@ function Host({ introVisible }: { introVisible: boolean }) {
   const [pending, setPendingState] = useState(queuedResponse);
   const setPending = useCallback((response: Notifications.NotificationResponse | undefined) => {
     queuedResponse = response;
+    queuedUid = undefined;
     setPendingState(response);
   }, []);
   const [shown, setShown] = useState<Shown>();
@@ -107,7 +119,13 @@ function Host({ introVisible }: { introVisible: boolean }) {
   const personalId = space?.type === "personal" && space.baseCurrency === "COP" ? space.id : undefined;
 
   useEffect(() => {
-    if (!pending || introVisible || resolving.current) return;
+    if (!pending) return;
+    if (queuedUid !== undefined && queuedUid !== uid) {
+      setPending(undefined);
+      return;
+    }
+    queuedUid = uid;
+    if (introVisible || resolving.current) return;
     const target = tappedBankAlert(pending);
     if (shown?.kind === "review" && target?.kind === "draft" && shown.detected.id === target.id) {
       setPending(undefined);
@@ -115,13 +133,16 @@ function Host({ introVisible }: { introVisible: boolean }) {
     }
     // Wait for whatever is on screen to close before showing the next tap.
     if (shown) return;
-    let decision: "wait" | "unavailable" | "inPersonal" | "open";
+    let decision: "wait" | "unavailable" | "spacesFailed" | "inPersonal" | "open";
     if (!uid) decision = "unavailable";
-    else if (workspaceStatus === "loading") decision = "wait";
+    // After an error its screen explains the failure and offers a retry, which
+    // may still open this tap.
+    else if (workspaceStatus === "loading" || workspaceStatus === "error") decision = "wait";
     else if (workspaceStatus !== "ready") decision = "unavailable";
     else if (space?.type === "household") decision = "inPersonal";
     else if (space) decision = personalId ? "open" : "unavailable";
-    else if (error || !isLoading) decision = "unavailable";
+    else if (error) decision = "spacesFailed";
+    else if (!isLoading) decision = "unavailable";
     else decision = "wait";
     if (decision === "wait") return;
 
@@ -137,17 +158,19 @@ function Host({ introVisible }: { introVisible: boolean }) {
     }
 
     setPending(undefined);
-    if (decision !== "open") {
+    if (!uid || decision === "unavailable" || decision === "inPersonal") {
       setShown(decision === "inPersonal" ? { kind: "message", title: IN_PERSONAL_ALERT } : UNAVAILABLE);
       return;
     }
     resolving.current = true;
-    openDraftFromNotification(pending, uid, personalId)
-      .catch(() => null)
-      .then((detected) => {
-        resolving.current = false;
-        setShown(detected ? { kind: "review", detected } : UNAVAILABLE);
-      });
+    const resolved: Promise<Shown> = decision === "spacesFailed"
+      ? messageWithoutSpaces(target, uid)
+      : openDraftFromNotification(pending, uid, personalId)
+        .then((detected) => detected ? { kind: "review", detected } : UNAVAILABLE);
+    resolved.catch(() => UNAVAILABLE).then((next) => {
+      resolving.current = false;
+      setShown(next);
+    });
   }, [pending, introVisible, shown, uid, workspaceStatus, space, personalId, error, isLoading, setPending,
     navigation, navigationRevision]);
 
