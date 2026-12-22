@@ -14,7 +14,7 @@
 
 ## Tareas
 
-- [ ] **1. Base.** `src/domain/money/mask.ts` (`maskMoney`, `describeMaskedMoney`), `src/features/hidden-amounts/{store,persistence}.ts` y el texto accesible en `Typography`.
-- [ ] **2. Botón.** `HideAmountsButton` en `SpaceHeader`; lectura al arrancar en `src/app`.
-- [ ] **3. Pantallas.** Sustituir `formatMoney` por `useMoneyFormat()` donde se muestra un monto, salvo `AmountField`, `PendingAlertsSheet`, las confirmaciones y los recordatorios. Una prueba recorre `src` y falla si aparece otro uso directo.
-- [ ] **4. Verificación.** Jest, tipos, lint y pasada en el emulador, también con letra grande.
+- [x] **1. Base.** `src/domain/money/mask.ts` (`maskMoney`, `describeMaskedMoney`), `src/features/hidden-amounts/{store,persistence}.ts` y el texto accesible en `Typography`.
+- [x] **2. Botón.** `HideAmountsButton` en `SpaceHeader`; lectura al arrancar en `src/app`.
+- [x] **3. Pantallas.** Sustituir `formatMoney` por `useMoneyFormat()` donde se muestra un monto, salvo `AmountField`, `PendingAlertsSheet`, las confirmaciones y los recordatorios. Una prueba recorre `src` y falla si aparece otro uso directo.
+- [x] **4. Verificación.** Jest, tipos, lint y pasada en el emulador, también con letra grande.
