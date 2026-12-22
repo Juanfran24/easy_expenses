@@ -682,3 +682,81 @@ describe("referencias y pie de ayuda del banco", () => {
     expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${footer}`, receivedAt)).toBeNull();
   });
 });
+
+describe("comercios, llaves y pies que esconden o explican algo", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const purchase = { ...movement, merchant: "TIENDA QA" };
+
+  it.each(["rechazada", "fue rechazada", "cancelada", "no autorizada", "negada", "sin fondos", "y gana puntos"])(
+    "el nombre del comercio no disculpa «%s»",
+    (ending) => {
+      const upper = ending.toUpperCase();
+      for (const text of [
+        `Compra por $25.000 en Exito ${ending} con tu tarjeta *0123.`,
+        `Compraste $25.000 con tu tarjeta *0123 en Exito ${ending}.`,
+        `Compra por $25.000 en Exito ${ending} con tu tarjeta *0123, el 05/12/2026 a las 08:31.`,
+        `Bancolombia: Compraste $25.000 en TIENDA QA ${upper} con tu T.Deb *0123`,
+        `Bancolombia: Compraste $25.000 con tu T.Deb *0123 en TIENDA QA ${upper}`,
+        `Bancolombia: Compraste $25.000 en Tienda Qa ${ending} con tu T.Deb *0123`,
+      ]) expect([text, readBankAlertDraft(text, receivedAt)]).toEqual([text, null]);
+    },
+  );
+
+  it.each([
+    "Autorice en su app", "Autorícela", "Apruebe o rechace en la app", "Se deniega la operación", "Anúlala en la app", "Fue revertida",
+    "Desaprobada", "Contracargo aplicado",
+    "Si no fuiste tú, la compra fue rechazada", "Si no la reconoces, será reversada", "¿No fuiste tú? Llama, la compra fue rechazada",
+    "Si no fuiste tú, el banco la rechazó", "Cupo disponible para ti", "123456",
+  ])("devuelve null si después dice «%s»", (sentence) => {
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${sentence}`, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    ["Bancolombia: Compraste $48.900,00 en OXXO 1234 con tu T.Deb *0123, el 05/12/2026 a las 08:31.",
+      { amountMinor: 48_900, civilDate: "2026-12-05", civilTime: "08:31", accountHint: { suffix: "0123", role: "source" } }],
+    ["Bancolombia: Compraste $48.900,00 en ARA 0456 con tu T.Deb *0123, el 05/12/2026 a las 08:31.",
+      { amountMinor: 48_900, civilDate: "2026-12-05", civilTime: "08:31", accountHint: { suffix: "0123", role: "source" } }],
+    ["Bancolombia: Pagaste $4.000 a TIENDA 80 desde tu cuenta *0123 el 03/12/2026 a las 13:12.",
+      { amountMinor: 4_000, civilDate: "2026-12-03", civilTime: "13:12", accountHint: { suffix: "0123", role: "source" } }],
+    ["Bancolombia: Transferiste $50.000 desde tu cuenta *0123 a la llave 52123456 el 03/12/2026 a las 13:12.",
+      { amountMinor: 50_000, civilDate: "2026-12-03", civilTime: "13:12", accountHint: { suffix: "0123", role: "source" } }],
+    ["Te enviaron plata por Bre-B\nTe enviaron $4.000 a tu llave 3001234567. Entra a tu app y revisa tu saldo.",
+      { amountMinor: 4_000, ...receivedAt }],
+  ])("explica los números por su posición en «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+  });
+
+  it("explica el producto propio y la hora con segundos", () => {
+    expect(readBankAlertDraft("Bancolombia: Pagaste $50.000 a EPM desde tu producto *0123 el 03/12/2026 13:12:05.", receivedAt))
+      .toMatchObject({ amountMinor: 50_000, civilDate: "2026-12-03" });
+  });
+
+  it.each(["@ana01", "ana.01", "ana01@correo.example", "AB12CD"])("acepta la llave «%s» sin leerla como comercio", (key) => {
+    expect(readBankAlertDraft(`Transferiste $25.000 a la llave ${key}`, receivedAt)).toEqual(movement);
+    expect(readBankAlertDraft(`Recibiste $25.000 de la llave ${key}.`, receivedAt)).toEqual(movement);
+    expect(readBankAlertDraft(`Compra por $25.000 en la llave ${key}`, receivedAt) ?? {}).not.toHaveProperty("merchant");
+  });
+
+  it.each([
+    "Compra por $25.000 en TIENDA QA. Usa 123456 con tu tarjeta *0123",
+    "Compra por $25.000 en TIENDA QA y 30.000 en TIENDA QB con tu tarjeta *0123",
+    "Compra por $25.000 en 3 pagos con tu tarjeta *0123",
+    "Tienes $25.000 disponibles",
+    "Te enviaron $25.000. Tu saldo disponible es 100.000",
+    "Te enviaron $25.000. Consulta tu saldo disponible: $100.000",
+  ])("sigue en null: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each(["Ya está disponible en tu Nequi", "Consulta tu saldo disponible en la app"])("admite la frase de saldo «%s»", (sentence) => {
+    expect(readBankAlertDraft(`Te enviaron $25.000. ${sentence}`, receivedAt)).toEqual(movement);
+  });
+
+  it.each(["tarjeta que termina en 1234", "tarjeta con terminación 1234", "tarjeta (1234)", "Visa *1234"])(
+    "reconoce tu tarjeta escrita como «%s»",
+    (card) => {
+      expect(readBankAlertDraft(`Compraste $25.000 en TIENDA QA con tu ${card}`, receivedAt)).toMatchObject(purchase);
+    },
+  );
+});
