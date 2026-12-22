@@ -14,7 +14,7 @@ jest.mock("expo-secure-store", () => ({
   setItemAsync: async (key: string, value: string) => { mockStore.set(key, value); },
   deleteItemAsync: async (key: string) => { mockStore.delete(key); },
 }));
-jest.mock("../../../../modules/bank-alerts", () => ({ setChannelEnabled: jest.fn() }));
+jest.mock("../../../../modules/bank-alerts", () => ({ setChannelEnabled: jest.fn(), setPushSources: jest.fn() }));
 jest.mock("../notification", () => ({ notifyPendingDrafts: jest.fn(), syncPendingNotice: jest.fn() }));
 
 // Anonymised texts from docs/qa/2026-12-20-diagnostico-push-bancario-s23.md

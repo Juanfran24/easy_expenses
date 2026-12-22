@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -14,10 +15,12 @@ import { CHANNELS } from "@/src/features/bank-alerts/detection/access";
 import { useDetectionChannel, type ChannelStatus } from "@/src/features/bank-alerts/detection/useDetectionChannel";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { useActiveSpace } from "@/src/features/spaces";
+import type { RootStackParamList } from "@/src/navigation";
 import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
 import { isChannelAvailable, type BankAlertChannel } from "../../../modules/bank-alerts";
+import { BankList } from "./BankList";
 
 const { colors } = darkTheme;
 
@@ -25,10 +28,10 @@ const { colors } = darkTheme;
 const CHANNEL_COPY: Record<BankAlertChannel, { title: string; summary: string; disclosure: string[] }> = {
   push: {
     title: "Notificaciones de apps bancarias",
-    summary: "Detecta los movimientos que avisan Nu y Nequi.",
+    summary: "Detecta los movimientos que avisan las apps bancarias que elijas.",
     disclosure: [
-      "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
-      "Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de otras apps.",
+      "Easy Expenses leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
+      "Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de las apps que no elijas.",
     ],
   },
   sms: {
@@ -82,32 +85,63 @@ function MissingNotices() {
   </>;
 }
 
-function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel; unsupportedSpace: boolean }) {
+type ChannelCardProps = {
+  channel: BankAlertChannel;
+  unsupportedSpace: boolean;
+  /** Arrived to activate it: opens the disclosure if it can be, and reports it as handled either way. */
+  openRequested: boolean;
+  onOpenHandled: () => void;
+};
+
+function ChannelCard({ channel, unsupportedSpace, openRequested, onOpenHandled }: ChannelCardProps) {
   const { title, summary, disclosure } = CHANNEL_COPY[channel];
   const {
-    status, error, busy, canActivate, activate, declineActivation, clearError, openAccessSettings, deactivate,
+    status, banks, error, busy, canActivate, activate, declineActivation, clearError, openAccessSettings, deactivate,
+    changeBank,
   } = useDetectionChannel(channel);
   const [disclosing, setDisclosing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Marked in the disclosure; nothing is stored until it is accepted.
+  const [marked, setMarked] = useState<string[]>([]);
   const sheetVisible = disclosing && canActivate;
+  const isPush = channel === "push";
+  const installed = banks.installed.map(({ packageName }) => packageName);
+  // One may have been uninstalled with the disclosure open.
+  const accepted = marked.filter((packageName) => installed.includes(packageName));
 
   const turnOff = async () => {
     if (await deactivate()) setConfirming(true);
   };
   const openDisclosure = () => {
     clearError();
+    // Always the same defaults, whatever was chosen before.
+    setMarked(banks.installed.filter(({ trial }) => !trial).map(({ packageName }) => packageName));
     setDisclosing(true);
   };
   const closeDisclosure = () => {
     if (declineActivation()) setDisclosing(false);
   };
   const accept = async () => {
-    if (await activate()) setDisclosing(false);
+    if (await activate(isPush ? accepted : undefined)) setDisclosing(false);
   };
   const confirmTurnOff = async () => {
     await deactivate({ confirmed: true });
     setConfirming(false);
   };
+  const toggleBank = async (packageName: string, chosen: boolean) => {
+    if (await changeBank(packageName, chosen)) setConfirming(true);
+  };
+  const markBank = (packageName: string, chosen: boolean) =>
+    setMarked((current) => chosen ? [...current, packageName] : current.filter((name) => name !== packageName));
+
+  useEffect(() => {
+    // Without a space yet, it is not known whether it can be activated.
+    const undecided = status === "loading" || (status === "off" && !canActivate && !unsupportedSpace);
+    if (!openRequested || undecided) return;
+    onOpenHandled();
+    if (status === "off" && canActivate && installed.length > 0) openDisclosure();
+  });
+
   const errorText = error ? (
     <Typography.BodyMedium accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Typography.BodyMedium>
   ) : null;
@@ -127,6 +161,15 @@ function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel;
         <StatusBadge {...STATUS[status]} />
       </View>
       <Typography.BodyMedium styles={styles.muted}>{summary}</Typography.BodyMedium>
+      {isPush && status === "on" ? <>
+        <BankList banks={banks.installed} chosen={banks.chosen} disabled={busy}
+          onChange={(packageName, chosen) => void toggleBank(packageName, chosen)} />
+        {installed.length > 0 && !installed.some((packageName) => banks.chosen.includes(packageName)) ? (
+          <Typography.BodyMedium styles={styles.warning}>
+            Elige al menos un banco para detectar movimientos.
+          </Typography.BodyMedium>
+        ) : null}
+      </> : null}
       {status === "missingAccess" ? (
         <View style={styles.actions}>
           <AppButton title="Abrir Ajustes" loading={busy} disabled={!canActivate} onPress={() => void openAccessSettings()} />
@@ -147,8 +190,9 @@ function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel;
         <BottomSheet visible title="Detecta tus movimientos" onClose={closeDisclosure}>
           <ScrollView contentContainerStyle={styles.sheet}>
             {disclosure.map((paragraph) => <Typography.BodyMedium key={paragraph}>{paragraph}</Typography.BodyMedium>)}
+            {isPush ? <BankList banks={banks.installed} chosen={marked} disabled={busy} onChange={markBank} /> : null}
             {errorText}
-            <AppButton title="Activar" loading={busy} onPress={() => void accept()} />
+            <AppButton title="Activar" loading={busy} disabled={isPush && accepted.length === 0} onPress={() => void accept()} />
             <AppButton title="Ahora no" variant="secondary" onPress={closeDisclosure} />
           </ScrollView>
         </BottomSheet>
@@ -170,6 +214,9 @@ export default function BankAlertDetection() {
   const space = activeSpace?.space;
   const unsupportedSpace = !!space && (space.type !== "personal" || space.baseCurrency !== "COP");
   const channels = CHANNELS.filter(isChannelAvailable);
+  const { params } = useRoute<RouteProp<RootStackParamList, "BankAlertDetection">>();
+  // Here and not in the card, which starts over with another account.
+  const [openRequested, setOpenRequested] = useState(params?.openDisclosure === true);
 
   return (
     <ScreenScaffold
@@ -186,12 +233,13 @@ export default function BankAlertDetection() {
       ) : <>
         <Typography.BodyMedium styles={styles.muted}>
           {channels.includes("sms")
-            ? "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de Nu y Nequi y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."
-            : "Cuando la activas, Easy Expenses detecta movimientos de Nu y Nequi y los deja en Por revisar. Tú decides cuáles registrar."}
+            ? "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."
+            : "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y los deja en Por revisar. Tú decides cuáles registrar."}
         </Typography.BodyMedium>
         {/* The uid in the key: another account starts with no open disclosure, error or answer in flight. */}
         {channels.map((channel) => (
-          <ChannelCard key={`${user?.uid}:${channel}`} channel={channel} unsupportedSpace={unsupportedSpace} />
+          <ChannelCard key={`${user?.uid}:${channel}`} channel={channel} unsupportedSpace={unsupportedSpace}
+            openRequested={openRequested && channel === "push"} onOpenHandled={() => setOpenRequested(false)} />
         ))}
       </>}
     </ScreenScaffold>

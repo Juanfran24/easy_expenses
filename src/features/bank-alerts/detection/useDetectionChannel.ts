@@ -4,12 +4,15 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { auth } from "@/src/database";
 import { recordBankAlertConsent } from "@/src/features/privacy-consent/repository";
 import { useActiveSpace } from "@/src/features/spaces";
-import { isChannelEnabled, setChannelEnabled, type BankAlertChannel } from "../../../../modules/bank-alerts";
+import {
+  enabledPushSources, installedPushSources, isChannelEnabled, setChannelEnabled, type BankAlertChannel,
+} from "../../../../modules/bank-alerts";
 import { detectedDraftsChanged, isDraftSettled } from "../drafts/draftEvents";
 import { clearDetectedDrafts, readDetectedDrafts } from "../drafts/draftStore";
 import { syncPendingNotice } from "../notification";
 import { CHANNEL_ACCESS, CHANNELS, completeActivations, hasAccess, stopChannelsWithoutAccess } from "./access";
-import { disableChannel, enableChannel, holdForAccess, readDetection, type Detection } from "./settings";
+import { BANKS, type Bank } from "./banks";
+import { disableChannel, enableChannel, holdForAccess, readDetection, setBankChosen, type Detection } from "./settings";
 
 const CONSENT_FAILED = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const ENABLE_FAILED = "No pudimos activar la detección en este teléfono. Inténtalo de nuevo.";
@@ -18,11 +21,22 @@ const ACCESS_FAILED: Record<BankAlertChannel, string> = {
   sms: "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Easy Expenses.",
 };
 const DISABLE_FAILED = "No pudimos desactivar la detección. Inténtalo de nuevo.";
+const BANK_FAILED = "No pudimos guardar el cambio en tus bancos. Inténtalo de nuevo.";
 const WITHDRAW_FAILED = "La detección se detuvo, pero no pudimos borrar tu autorización de este teléfono.";
 const DRAFTS_FAILED = "La detección se detuvo, pero no pudimos borrar las alertas pendientes. Puedes descartarlas en Por revisar.";
 
 /** "on" only while it really captures: consent, native capture and Android access. */
 export type ChannelStatus = "loading" | "on" | "off" | "missingAccess";
+
+/** The installed banks, and the packages chosen, installed or not. */
+type Banks = { installed: Bank[]; chosen: string[] };
+const NO_BANKS: Banks = { installed: [], chosen: [] };
+
+function readBanks(channel: BankAlertChannel): Banks {
+  if (channel !== "push") return NO_BANKS;
+  const installed = installedPushSources();
+  return { installed: BANKS.filter(({ packageName }) => installed.includes(packageName)), chosen: enabledPushSources() };
+}
 
 type Scope = { uid: string; spaceId: string; timezone: string };
 
@@ -61,7 +75,7 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const spaceId = space?.type === "personal" && space.baseCurrency === "COP" ? space.id : undefined;
   const timezone = space?.timezone;
 
-  const [shown, setShown] = useState<{ uid: string; status: ChannelStatus }>();
+  const [shown, setShown] = useState<{ uid: string; status: ChannelStatus; banks: Banks }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -89,7 +103,7 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     await completeActivations(session, [channel]).catch(() => { failed = true; });
     const status = await readStatus(channel, session);
     if (turn !== reading.current || latest.current.uid !== session) return;
-    setShown({ uid: session, status });
+    setShown({ uid: session, status, banks: readBanks(channel) });
     // Solved. A failure to turn it off is kept: there it was on already.
     if (status === "on" && lastStatus.current !== "on") setError(undefined);
     lastStatus.current = status;
@@ -132,16 +146,24 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     }
   };
 
-  /** Call it only after the disclosure was accepted. Resolves to whether the consent was stored. */
-  const activate = async (): Promise<boolean> => {
+  /**
+   * Call it only after the disclosure was accepted, for push with the banks marked
+   * in it. Resolves to whether the consent was stored.
+   */
+  const activate = async (sources?: string[]): Promise<boolean> => {
     let accepted = false;
+    if (channel === "push" && !sources?.length) return accepted;
     await run(async () => {
       const scope = latest.current.scope;
       if (!scope || !isCurrent(scope)) return;
       if (!await recordConsent(scope.uid)) return;
       const granted = await hasAccess(channel);
       if (!isCurrent(scope)) return;
-      await (granted ? enableChannel : holdForAccess)(scope, channel).catch(failWith(ENABLE_FAILED));
+      const now = Date.now();
+      await (granted
+        ? enableChannel(scope, channel, now, sources)
+        : holdForAccess(scope, channel, now, now, sources)
+      ).catch(failWith(ENABLE_FAILED));
       accepted = true;
       if (!granted && isCurrent(scope)) await obtainAccess("request");
     });
@@ -219,6 +241,18 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     return false;
   };
 
+  /**
+   * Turning off the last installed one turns off the channel, and resolves as
+   * `deactivate` does. The settings queue checks that the consent is still there.
+   */
+  const changeBank = async (packageName: string, chosen: boolean): Promise<boolean> => {
+    const { installed, chosen: current } = readBanks(channel);
+    const othersLeft = installed.some((bank) => bank.packageName !== packageName && current.includes(bank.packageName));
+    if (!chosen && !othersLeft) return deactivate();
+    await run((session) => setBankChosen(session, packageName, chosen).catch(failWith(BANK_FAILED)));
+    return false;
+  };
+
   useEffect(() => {
     setError(undefined);
     void refresh();
@@ -228,9 +262,10 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     return () => subscription.remove();
   }, [uid, refresh]);
 
-  const status: ChannelStatus = shown && shown.uid === uid ? shown.status : "loading";
+  const { status, banks }: { status: ChannelStatus; banks: Banks } =
+    shown && shown.uid === uid ? shown : { status: "loading", banks: NO_BANKS };
   return {
-    status, error, busy, canActivate: !!uid && !!spaceId,
-    activate, declineActivation, clearError, openAccessSettings, deactivate,
+    status, banks, error, busy, canActivate: !!uid && !!spaceId,
+    activate, declineActivation, clearError, openAccessSettings, deactivate, changeBank,
   };
 }

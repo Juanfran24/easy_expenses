@@ -42,6 +42,15 @@ describe("AppSwitch", () => {
     act(() => tree.unmount());
   });
 
+  it("se anuncia con su etiqueta, o con un nombre más completo si lo recibe", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(<AppSwitch label="BBVA" />); });
+    expect(tree.root.findByType(Switch).props.accessibilityLabel).toBe("BBVA");
+    act(() => tree.update(<AppSwitch label="BBVA" accessibilityLabel="BBVA, En pruebas" />));
+    expect(tree.root.findByType(Switch).props.accessibilityLabel).toBe("BBVA, En pruebas");
+    act(() => tree.unmount());
+  });
+
   // Colores tal como llegan al Switch nativo, para que un cambio de token se note aquí.
   const rendered = (value: boolean) => {
     let tree!: ReturnType<typeof renderer.create>;
