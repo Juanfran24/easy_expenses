@@ -298,3 +298,100 @@ describe("readBankAlertDraft con receivedAt no sustituye fechas ambiguas ni avis
     expect(readBankAlertDraft(text, receivedAt)).toMatchObject({ amountMinor: 4_000, civilDate: "2026-12-20" });
   });
 });
+
+describe("readBankAlertDraft con formas habituales de otros bancos", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+
+  it.each([
+    "Compra por $25.000 en TIENDA QA",
+    "Realizaste una compra por $25.000 en TIENDA QA",
+    "Hiciste una compra de $25.000 en TIENDA QA",
+    "Compra aprobada por $25.000 en TIENDA QA",
+    "Notificación\nCompra por $25.000 en TIENDA QA",
+    "Compra aprobada\nCompra por $25.000 en TIENDA QA",
+    "DaviPlata\nCompra por $25.000 en TIENDA QA",
+    "Alerta de transacción\nCompraste $25.000 en TIENDA QA",
+    "Compra por $25.000 en TIENDA QA. Si no realizaste esta compra, llámanos.",
+  ])("lee la compra y su comercio en «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual({ ...movement, merchant: "TIENDA QA" });
+  });
+
+  it.each([
+    "Retiraste $25.000",
+    "Retiro por $25.000 en cajero",
+    "Pago exitoso por $25.000",
+    "Transferencia recibida por $25.000",
+    "Transferencia enviada por $25.000",
+    "Transferencia enviada por $25.000 a ANA",
+    "Recibiste una transferencia de $25.000",
+    "Pasaste $25.000 a ANA",
+    "Consignación recibida por $25.000",
+    "Movimiento en tu cuenta\nPagaste $25.000",
+    "Compra por $25.000 por código QR",
+    // The amount may follow the title directly: the title is then the movement.
+    "Compra aprobada\n$25.000",
+  ])("lee «%s» sin prellenar comercio ni cuenta", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(movement);
+  });
+
+  it("reconoce tu cuenta como destino de una transferencia recibida", () => {
+    expect(readBankAlertDraft("Transferencia recibida por $25.000 en tu cuenta *0123", receivedAt))
+      .toEqual({ ...movement, accountHint: { suffix: "0123", role: "destination" } });
+  });
+
+  it.each([
+    "Compra rechazada\nCompra por $25.000 en TIENDA QA",
+    "Oferta\nCompra por $25.000 en TIENDA QA",
+    "Compra por $25.000 y gana un bono",
+    "Compra desde $25.000 en TIENDA QA",
+    "Compra por $25.000 en TIENDA QA pendiente",
+    "Retiro por $25.000 rechazado",
+    "Transferencia programada por $25.000",
+    "Pago por $25.000 vence mañana",
+    "Paga $25.000 antes del 5 de enero",
+    "Solicitud de pago por $25.000",
+    "Tu código para compra por $25.000 es 123456",
+    "Compra por USD 25",
+    "Compra por $25.000. Saldo $100.000",
+    "Movimiento en tu cuenta por $25.000",
+    "Te prestamos $25.000",
+    "Realizaste una compra por $25.000\nCompra por $30.000",
+  ])("devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    // The title or header signals something other than a movement.
+    "Compra rechazada: Compra por COP $25.000 en TIENDA QA",
+    "Oferta: Compra por COP $25.000 en TIENDA QA",
+    "Solicitud de pago\nPagaste $25.000",
+    "Tu código\nCompra por $25.000 en TIENDA QA",
+    "Solo por hoy\nCompra por $25.000 en TIENDA QA",
+    "Compra no exitosa\nCompra por $25.000 en TIENDA QA",
+    // Codes, requests, adverts and movements that have not happened.
+    "Compra por $25.000 en TIENDA QA. Clave 123456",
+    "Compra por $25.000 en TIENDA QA, tu código es 123456",
+    "Compra por $25.000 en TIENDA QA. Autoriza en tu app",
+    "Compra por $25.000 en TIENDA QA y llévate otro",
+    "Compra por $25.000 o más en TIENDA QA",
+    "Compra por $25.000 en TIENDA QA antes del 5 de enero",
+    "Compra por $25.000 en TIENDA QA no exitosa",
+    "Compra por $25.000 en TIENDA QA falló",
+    "Compra por $25.000 en TIENDA QA sin intereses",
+    "Compra por $25.000 en TIENDA QA: el banco no la aprobó",
+    "Transferencia enviada por $25.000, programada para mañana",
+    "Pasaste $25.000 de tu presupuesto",
+    "Compra por $25.000 en TIENDA QA. Compra por 30.000 en TIENDA QB",
+    // Without «exitoso» or similar it may be a bill or an unknown direction.
+    "Pago por $25.000",
+    "Transferencia por $25.000",
+  ])("ante la duda devuelve null para «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it("no cambia la lectura del texto pegado", () => {
+    expect(parseBankAlert("Compra por COP $25.000 en TIENDA QA")).toEqual({ kind: "unrecognized" });
+    expect(parseBankAlert("Retiraste $25.000")).toEqual({ kind: "notPurchase", movement: "withdrawal" });
+  });
+});

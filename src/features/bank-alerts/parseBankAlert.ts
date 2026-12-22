@@ -43,7 +43,37 @@ const pushTitle = /^te enviaron plata por bre-?b\s+/i;
 // Marketing wording: a promo that merely contains an amount is not a movement.
 // Whole words only: open prefixes also matched merchants («PROMOTORA», «GANADERIA»).
 const promotional = /\b(?:regalo|regalamos|descuentos?|promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?|aprovecha\w*|gana(?:s|n|r|ste|dor(?:a|es|as)?)?|has ganado|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
-const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b)?)\s*:?\s*(?:por\s+)?/i;
+const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b(?:\s+de\b)?)?)\s*:?\s*(?:por\s+)?/i;
+// Wordings shared by several banks. A bare «Pago por» may be a bill and a bare
+// «Transferencia por» has no direction, so those need a verb or «exitoso» and the like.
+const outcome = "(?:exitos|aprobad|realizad|recibid|enviad)[ao]s?";
+const commonMovementStart = new RegExp(
+  "^(?:(?:retiraste|pasaste)|(?:" +
+  "(?:realizaste|hiciste)\\s+una?\\s+(?:compra|retiro|pago|transferencia|consignaci[óo]n)" +
+  `|(?:compra|retiro)(?:\\s+${outcome})?` +
+  `|(?:pago|transferencia|consignaci[óo]n)\\s+${outcome}` +
+  ")\\s+(?:por|de))\\s+", "i");
+// Only titles known to say nothing against the movement: any other wording may be
+// an advert, a rejection or a request that no list of exclusions foresaw.
+const movementNoun = "(?:movimiento|transacci[óo]n|operaci[óo]n|compra|retiro|pago|transferencia|consignaci[óo]n)(?:e?s)?";
+const neutralTitle = new RegExp(
+  `^¡?(?:(?:nuev[ao]s?\\s+)?(?:(?:notificaci[óo]n(?:es)?|avisos?|alertas?)(?:\\s+de\\s+${movementNoun})?|${movementNoun})` +
+  `(?:\\s+${outcome})?(?:\\s+(?:en|de|desde|con)\\s+tu\\s+(?:cuenta|tarjeta))?` +
+  "|nequi|nu|bancolombia|davivienda|daviplata|dale|bbva|banco de bogot[áa]|lulo(?: bank)?|banco w)[!.:]?$", "i");
+// The common wordings also appear in codes, requests, adverts and movements that
+// have not happened, so they are dropped at any of these signs.
+const doubtful = new RegExp("(?<!\\p{L})(?:" + [
+  "c[óo]digo(?!\\s+QR)", "claves?", "token", "OTP", "PIN",
+  "solicit\\p{L}*", "confirm(?:a|ar|e)", "autori(?:za|zar|ce)", "aprueb[ae]", "aprobar", "responde", "verifica(?:r|ci[óo]n)?",
+  "pendientes?", "en\\s+(?:proceso|revisi[óo]n|validaci[óo]n)", "programad[ao]s?", "agendad[ao]s?", "ser[áa]", "intento",
+  "vence", "vencid[ao]", "vencimiento", "recuerda", "recordatorio", "antes\\s+del?", "hasta",
+  "no\\s+(?:(?:se|la|lo|fue)\\s+)?(?:pud\\p{L}*|aprob[óo]|exitos[ao]|(?:realiz|proces|complet)(?:ad[ao]|[óo]))", "insuficientes?",
+  "fall[óo]", "(?:bloquead|retenid|devuelt|suspendid|expirad)[ao]",
+  "pr[ée]stamos?", "preaprobad[ao]", "cupo", "disponible", "l[íi]mite", "tope", "presupuesto",
+  "recibe", "ll[ée]vate", "obt[ée]n", "acumula", "participa", "gratis", "sin\\s+intereses", "o\\s+m[áa]s", "m[íi]nim[ao]",
+  // A second movement whose amount carries no currency sign.
+  "(?:compra|retiro|pago|transferencia|consignaci[óo]n)\\s+(?:por|de)\\s+\\d",
+].join("|") + ")(?!\\p{L})", "iu");
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
 const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
 const reversed = /\b(?:reversi[óo]n|reverso|reversad[ao]s?|anulad[ao]s?|cancelad[ao]s?|reembolso|reembolsad[ao]s?|devoluci[óo]n)\b/i;
@@ -200,20 +230,30 @@ function readDraftAmount(value: string): PurchaseAmount {
   return readCopAmount(normalized);
 }
 
+/** Drops a neutral first line only when a movement starts right after it. */
+function withoutNeutralTitle(text: string): string {
+  const [, title, body] = /^([^\n]*)\n([^]*)$/.exec(text.trim()) ?? [];
+  if (!body || !neutralTitle.test(title.replace(/\s+/g, " ").trim())) return text;
+  const start = body.replace(/\s+/g, " ").trim();
+  return [purchaseStart, commonMovementStart, flexibleMovementStart].some((pattern) => pattern.test(start)) ? start : text;
+}
+
 export function readBankAlertDraft(
   text: string,
   receivedAt?: { civilDate: string; civilTime: string },
 ): BankAlertDraft | null {
   if (!text.trim() || text.length > 2_000) return null;
-  const alert = text.normalize("NFC").replace(/\s+/g, " ").trim().replace(pushTitle, "");
-  const hasDirectMovement = purchaseStart.test(alert) || flexibleMovementStart.test(alert);
+  const alert = withoutNeutralTitle(text.normalize("NFC")).replace(/\s+/g, " ").trim().replace(pushTitle, "");
+  const hasDirectMovement = [purchaseStart, commonMovementStart, flexibleMovementStart].some((pattern) => pattern.test(alert));
   const header = hasDirectMovement ? null : alertHeader.exec(alert);
   const body = header ? alert.slice(header[0].length) : alert;
-  const purchase = purchaseStart.exec(body);
-  const movement = purchase ?? flexibleMovementStart.exec(body);
-  if (!movement || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
+  const knownMovement = purchaseStart.exec(body) ?? flexibleMovementStart.exec(body);
+  const movement = knownMovement ?? commonMovementStart.exec(body);
+  // The header is checked too: «Compra rechazada: Compra por…» is not a movement.
+  if (!movement || rejected.test(alert) || reversed.test(alert) || foreignCurrency.test(alert)) return null;
 
   const tail = body.slice(movement[0].length);
+  if (!knownMovement && (doubtful.test(tail) || (header && doubtful.test(header[1])))) return null;
   if (ambiguousMovement.test(tail)) return null;
   const amount = draftAmountStart.exec(tail);
   const knownHeader = header?.[1].trim().toLowerCase() === "bancolombia";
@@ -235,7 +275,7 @@ export function readBankAlertDraft(
 
   const accounts = [...details.matchAll(ownAccount)];
   const account = accounts.length === 1 ? accounts[0] : undefined;
-  const receiving = /^recibiste\b/i.test(body);
+  const receiving = /\brecib(?:iste|id[ao])\b/i.test(movement[0]);
   const role = receiving ? "destination" : "source";
   const compatibleAccount = receiving
     ? /^(?:en|a)\s+tu\b/i
@@ -244,10 +284,11 @@ export function readBankAlertDraft(
     ? { suffix: account[1], role } as const
     : undefined;
   const merchantText = account?.index === 0 ? details.slice(account[0].length).trim() : details;
-  const merchant = purchase ? readMerchant(merchantText) : undefined;
+  // Only a purchase names a merchant: elsewhere the name may be a person's.
+  const merchant = /\bcompra(?:ste)?\b/i.test(movement[0]) ? readMerchant(merchantText) : undefined;
   // A purchase that names your own card is a real one: its merchant may be called
   // «LA REBAJA». The rest of the text is still checked.
-  if (promotional.test(merchant && account ? body.replace(merchant, "") : body)) return null;
+  if (promotional.test(merchant && account ? alert.replace(merchant, "") : alert)) return null;
 
   return {
     civilDate,
