@@ -66,6 +66,7 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const reading = useRef(0);
+  const lastStatus = useRef<ChannelStatus>("loading");
   // Set only while the server is answering: later it is too late to cancel.
   const cancelRequest = useRef<() => void>(undefined);
 
@@ -89,6 +90,9 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     const status = await readStatus(channel, session);
     if (turn !== reading.current || latest.current.uid !== session) return;
     setShown({ uid: session, status });
+    // Solved. A failure to turn it off is kept: there it was on already.
+    if (status === "on" && lastStatus.current !== "on") setError(undefined);
+    lastStatus.current = status;
     if (failed) setError(ENABLE_FAILED);
   }, [channel]);
 
@@ -144,11 +148,16 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     return accepted;
   };
 
+  const clearError = () => setError(undefined);
+
   /** Whether the disclosure can close: false once an accepted activation is under way. */
-  const cancelActivation = (): boolean => {
+  const declineActivation = (): boolean => {
     if (working.current && !cancelRequest.current) return false;
     cancelRequest.current?.();
-    setError(undefined);
+    clearError();
+    // An earlier activation may still be waiting for its access. If this fails,
+    // the channel is not completed in this process anyway.
+    void disableChannel(channel).catch(() => undefined);
     return true;
   };
 
@@ -194,17 +203,20 @@ export function useDetectionChannel(channel: BankAlertChannel) {
 
   /**
    * Resolves to true if it did nothing because the person must first confirm
-   * deleting the pending alerts. If they already left the screen nobody can
+   * deleting the pending alerts. If they left the screen meanwhile nobody can
    * answer: it turns off all the same and keeps those alerts.
    */
   const deactivate = async ({ confirmed = false } = {}): Promise<boolean> => {
+    const session = latest.current.uid;
     let needsConfirmation = false;
-    await run(async (session) => {
-      const pending = !confirmed && await wouldDeleteDrafts();
-      needsConfirmation = pending && isSession(session);
-      if (!needsConfirmation) await turnOff(session, pending);
+    await run(async (current) => {
+      needsConfirmation = !confirmed && await wouldDeleteDrafts();
+      if (!needsConfirmation) await turnOff(current, false);
     });
-    return needsConfirmation;
+    // Checked after the refresh that ends the action: they may leave during it.
+    if (!session || !needsConfirmation || isSession(session)) return needsConfirmation;
+    await turnOff(session, true).catch(() => undefined);
+    return false;
   };
 
   useEffect(() => {
@@ -219,6 +231,6 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const status: ChannelStatus = shown && shown.uid === uid ? shown.status : "loading";
   return {
     status, error, busy, canActivate: !!uid && !!spaceId,
-    activate, cancelActivation, openAccessSettings, deactivate,
+    activate, declineActivation, clearError, openAccessSettings, deactivate,
   };
 }

@@ -85,7 +85,7 @@ function MissingNotices() {
 function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel; unsupportedSpace: boolean }) {
   const { title, summary, disclosure } = CHANNEL_COPY[channel];
   const {
-    status, error, busy, canActivate, activate, cancelActivation, openAccessSettings, deactivate,
+    status, error, busy, canActivate, activate, declineActivation, clearError, openAccessSettings, deactivate,
   } = useDetectionChannel(channel);
   const [disclosing, setDisclosing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -95,10 +95,11 @@ function ChannelCard({ channel, unsupportedSpace }: { channel: BankAlertChannel;
     if (await deactivate()) setConfirming(true);
   };
   const openDisclosure = () => {
-    if (cancelActivation()) setDisclosing(true);
+    clearError();
+    setDisclosing(true);
   };
   const closeDisclosure = () => {
-    if (cancelActivation()) setDisclosing(false);
+    if (declineActivation()) setDisclosing(false);
   };
   const accept = async () => {
     if (await activate()) setDisclosing(false);

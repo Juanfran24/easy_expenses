@@ -144,6 +144,59 @@ describe("activación a la espera del acceso de Android", () => {
     expect((await readDetection())?.awaitingAccess?.push).toBeUndefined();
   });
 
+  it.each([["caducada", 1_001 + DAY], ["con fecha futura", 999]])("borra la marca %s, así que no revive si cambia el reloj", async (_case, now) => {
+    await holdForAccess(scope, "push", 1_000);
+    await completeActivation("u1", "push", now);
+    expect((await readDetection())?.awaitingAccess).toBeUndefined();
+    await completeActivation("u1", "push", 2_000);
+    expect(isChannelEnabled("push")).toBe(false);
+  });
+
+  it("si al desactivar no se puede escribir, borra el registro entero", async () => {
+    await holdForAccess(scope, "push", 1_000);
+    jest.spyOn(SecureStore, "setItemAsync").mockRejectedValue(new Error("keystore"));
+    await disableChannel("push");
+    expect(await readDetection()).toBeNull();
+  });
+
+  it.each([
+    ["aceptado", () => enableChannel(scope, "sms", 1_000)],
+    ["a la espera", () => holdForAccess(scope, "sms", 1_000)],
+  ])("si al desactivar no se puede escribir y queda otro canal %s, no borra el registro", async (_case, prepare) => {
+    await prepare();
+    await holdForAccess(scope, "push", 1_000);
+    const write = jest.spyOn(SecureStore, "setItemAsync").mockRejectedValue(new Error("keystore"));
+    await expect(disableChannel("push")).rejects.toThrow("keystore");
+    expect((await readDetection())?.awaitingAccess?.push).toBeDefined();
+    await completeActivation("u1", "push", 2_000);
+    expect(isChannelEnabled("push")).toBe(false);
+
+    // Once it can write, the leftover mark goes away.
+    write.mockRestore();
+    await completeActivation("u1", "push", 2_000);
+    expect((await readDetection())?.awaitingAccess?.push).toBeUndefined();
+  });
+
+  it.each([
+    ["desactivar", () => disableChannel("push")],
+    ["cerrar sesión", () => clearDetection({ exceptUid: undefined })],
+    ["cambiar de cuenta", () => clearDetection({ exceptUid: "u2" })],
+  ])("si falla todo al %s, la marca no enciende el canal hasta aceptar de nuevo", async (_case, withdraw) => {
+    await holdForAccess(scope, "push", 1_000);
+    const write = jest.spyOn(SecureStore, "setItemAsync").mockRejectedValue(new Error("keystore"));
+    const remove = jest.spyOn(SecureStore, "deleteItemAsync").mockRejectedValue(new Error("keystore"));
+    await expect(withdraw()).rejects.toThrow("keystore");
+    expect((await readDetection())?.awaitingAccess?.push).toBeDefined();
+    write.mockRestore();
+    remove.mockRestore();
+    await completeActivation("u1", "push", 2_000);
+    expect(isChannelEnabled("push")).toBe(false);
+
+    await holdForAccess(scope, "push", 3_000);
+    await completeActivation("u1", "push", 4_000);
+    expect(isChannelEnabled("push")).toBe(true);
+  });
+
   it("activar un canal conserva la espera del otro", async () => {
     await holdForAccess(scope, "sms", 1_000);
     await enableChannel(scope, "push", 1_000);

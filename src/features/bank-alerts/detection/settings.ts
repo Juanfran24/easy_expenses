@@ -107,11 +107,31 @@ export function readDetection(): Promise<Detection | null> {
   return serialized(read);
 }
 
+// Channels turned off or declined in this process. The record on disk may still
+// hold their mark if it could not be written, so they are not completed until the
+// person accepts again.
+const withdrawn = new Set<BankAlertChannel>();
+
+async function withdraw(channel: BankAlertChannel): Promise<void> {
+  withdrawn.add(channel);
+  const current = await read();
+  if (!current) return;
+  const rest = without(current, channel);
+  try {
+    await write(rest);
+  } catch (error) {
+    if (Object.keys({ ...rest.channels, ...rest.awaitingAccess }).length > 0) throw error;
+    // Nothing else to keep, and deleting may work where writing did not.
+    await SecureStore.deleteItemAsync(STORAGE_KEY);
+  }
+}
+
 async function enable(scope: DetectionScope, channel: BankAlertChannel, acceptedAt: number): Promise<void> {
   try {
     const base = baseFor(scope, await read(), channel);
     const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: "v1", acceptedAt } } };
     await write(next);
+    withdrawn.delete(channel);
     try {
       await runAll(stopWithoutConsent(next));
       setChannelEnabled(channel, true);
@@ -154,14 +174,15 @@ export function holdForAccess(
       awaitingAccess: { ...base.awaitingAccess, [channel]: { version: "v1", acceptedAt, since: now } },
     };
     await write(next);
+    withdrawn.delete(channel);
     await runAll(stopWithoutConsent(next));
   });
 }
 
 /**
  * Starts a channel held for its access, keeping the date of the consent. Call it
- * only once the access is there. Does nothing if `uid` has none held, or if it
- * has been waiting for more than 24 hours: the person then turns it on again.
+ * only once the access is there. A mark that may not start it (withdrawn, dated
+ * in the future or more than 24 hours old) is erased: the person turns it on again.
  */
 export function completeActivation(
   uid: string,
@@ -171,7 +192,12 @@ export function completeActivation(
   return serialized(async () => {
     const current = await read();
     const held = current?.uid === uid ? current.awaitingAccess?.[channel] : undefined;
-    if (!current || !held || now < held.since || now - held.since > AWAITING_ACCESS_MS) return;
+    if (!current || !held) return;
+    if (withdrawn.has(channel) || now < held.since || now - held.since > AWAITING_ACCESS_MS) {
+      // If it stays on disk, this process still remembers not to use it.
+      await withdraw(channel).catch(() => undefined);
+      return;
+    }
     await enable(current, channel, held.acceptedAt);
   });
 }
@@ -180,10 +206,7 @@ export function completeActivation(
 export function disableChannel(channel: BankAlertChannel): Promise<void> {
   return serialized(() => runAll([
     ...stopChannels([channel]),
-    async () => {
-      const current = await read();
-      if (current) await write(without(current, channel));
-    },
+    () => withdraw(channel),
   ]));
 }
 
@@ -225,6 +248,7 @@ export function clearDetection({ exceptUid }: { exceptUid: string | undefined })
       }
     }
     const kept = current?.uid === exceptUid ? current : null;
+    if (!kept) CHANNELS.forEach((channel) => withdrawn.add(channel));
     await runAll([
       ...stopWithoutConsent(kept),
       async () => {

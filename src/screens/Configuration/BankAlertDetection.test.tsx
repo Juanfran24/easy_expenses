@@ -5,7 +5,7 @@ import { BottomSheet } from "@/src/components/BottomSheet";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { BankAlertNotificationHost } from "@/src/features/bank-alerts/BankAlertNotificationHost";
 import { CHANNEL_ACCESS } from "@/src/features/bank-alerts/detection/access";
-import { readDetection } from "@/src/features/bank-alerts/detection/settings";
+import { holdForAccess, readDetection } from "@/src/features/bank-alerts/detection/settings";
 import { clearDetectedDrafts, listDetectedDrafts, saveDetectedDraft } from "@/src/features/bank-alerts/drafts/draftStore";
 import { button, flush, hasText, makeSpace, press, render, withSafeArea, type Tree } from "@/src/features/bank-alerts/test/bankAlertTestHelpers";
 import type { Space } from "@/src/models/Space";
@@ -453,6 +453,30 @@ describe("activar", () => {
     });
   });
 
+  it("«Ahora no» borra la activación pendiente de ese canal", async () => {
+    await mount();
+    await toggle(true);
+    await holdForAccess({ uid: "u1", spaceId: "space-1", timezone: "America/Bogota" }, "push");
+    await press(tree, "Ahora no");
+    expect((await readDetection())?.awaitingAccess).toBeUndefined();
+    await foreground();
+    expect(capturing()).toEqual([]);
+  });
+
+  it("al volver de Ajustes con el permiso desaparece el error anterior", async () => {
+    store();
+    mockNative.access = false;
+    mockNative.openSettings.mockRejectedValue(new Error("no activity"));
+    await mount();
+    await press(tree, "Abrir Ajustes");
+    const message = "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.";
+    expect(hasText(tree, message)).toBe(true);
+    mockNative.access = true;
+    await foreground();
+    expect(hasText(tree, "Activada")).toBe(true);
+    expect(hasText(tree, message)).toBe(false);
+  });
+
   it("dos toques seguidos en «Activar» registran una sola vez", async () => {
     await mount();
     await toggle(true);
@@ -598,6 +622,25 @@ describe("desactivar", () => {
     expect(capturing()).toEqual([]);
     expect(await consents()).toEqual([]);
     expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(count);
+  });
+
+  it("salir mientras se prepara la confirmación también la apaga y conserva los pendientes", async () => {
+    activated();
+    await saveDraft();
+    await mount();
+    // The access is checked again only in the refresh that ends the action.
+    let resume!: (granted: boolean) => void;
+    const has = jest.spyOn(CHANNEL_ACCESS.push, "has").mockReturnValueOnce(new Promise((resolve) => { resume = resolve; }));
+    act(() => { tree.root.findByType(Switch).props.onValueChange(false); });
+    await flush();
+    expect(has).toHaveBeenCalled();
+    expect(capturing()).toEqual(["push"]);
+    act(() => tree.unmount());
+    await act(async () => resume(true));
+    await flush();
+    expect(capturing()).toEqual([]);
+    expect(await consents()).toEqual([]);
+    expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(1);
   });
 
   it("si queda otro canal conserva los pendientes y no pregunta", async () => {
