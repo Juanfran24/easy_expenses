@@ -4,11 +4,13 @@ import expo.modules.bankalerts.BankAlertChannel.PUSH
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val NU = "com.nu.production"
 private const val NEQUI = "com.nequi.MobileApp"
+private const val BANCOLOMBIA = "co.com.bancolombia.personas.superapp"
 private const val SHELL = "com.android.shell"
 
 class PushCaptureTest {
@@ -18,7 +20,10 @@ class PushCaptureTest {
   private var failuresLeft = 0
   private var textReads = 0
 
-  private val settings = newSettings().apply { setEnabled(PUSH, true) }
+  private val settings = newSettings().apply {
+    setEnabled(PUSH, true)
+    setPushSources(setOf(NU, NEQUI))
+  }
   private val capture = newCapture()
 
   private fun newSettings() = ChannelSettings(store) { now }
@@ -73,9 +78,87 @@ class PushCaptureTest {
 
   @Test
   fun shellIsAcceptedOnlyInQaBuilds() {
+    settings.setPushSources(emptySet())
+
     newCapture(acceptShell = true).onPosted(posted(2_000, packageName = SHELL))
 
     assertEquals(1, delivered.size)
+  }
+
+  @Test
+  fun withoutAChoiceNoBankIsRead() {
+    settings.setPushSources(emptySet())
+
+    capture.onPosted(posted(2_000))
+    capture.onConnected { listOf(posted(3_000, packageName = NEQUI)) }
+
+    assertEquals(0, textReads)
+    assertTrue(delivered.isEmpty())
+  }
+
+  @Test
+  fun aBankThatWasNotChosenIsNotRead() {
+    capture.onPosted(posted(2_000, packageName = BANCOLOMBIA))
+    assertEquals(0, textReads)
+    assertTrue(delivered.isEmpty())
+
+    settings.setPushSources(setOf(BANCOLOMBIA))
+    capture.onPosted(posted(2_000, packageName = BANCOLOMBIA))
+
+    assertEquals(1, delivered.size)
+  }
+
+  @Test
+  fun aLiveNotificationPostedBeforeItsBankWasChosenIsNotRead() {
+    now = 5_000
+    settings.setPushSources(setOf(NU, BANCOLOMBIA))
+
+    capture.onPosted(posted(4_999, packageName = BANCOLOMBIA))
+    capture.onPosted(posted(5_000, packageName = BANCOLOMBIA))
+
+    assertEquals(0, textReads)
+  }
+
+  @Test
+  fun reconnectingDoesNotReadWhatABankPostedBeforeItWasChosen() {
+    now = 5_000
+    settings.setPushSources(setOf(NU, BANCOLOMBIA))
+
+    capture.onConnected {
+      listOf(
+        posted(3_000, packageName = BANCOLOMBIA),
+        posted(4_000),
+        posted(6_000, packageName = BANCOLOMBIA)
+      )
+    }
+
+    assertEquals(listOf(4_000L, 6_000L), deliveredTimes())
+    assertEquals(2, textReads)
+  }
+
+  @Test
+  fun skippedNotificationsDoNotMoveTheWatermark() {
+    now = 5_000
+    settings.setPushSources(setOf(NU, BANCOLOMBIA))
+
+    capture.onConnected {
+      listOf(posted(3_000, packageName = BANCOLOMBIA), posted(4_000, packageName = NEQUI))
+    }
+
+    assertEquals(1_000L, settings.watermark(PUSH))
+    assertTrue(delivered.isEmpty())
+  }
+
+  @Test
+  fun aChoiceThatCouldNotBeStoredIsNotRead() {
+    store.failWrites = true
+    assertThrows(IllegalStateException::class.java) {
+      settings.setPushSources(setOf(NU, BANCOLOMBIA))
+    }
+
+    capture.onPosted(posted(2_000, packageName = BANCOLOMBIA))
+
+    assertEquals(0, textReads)
   }
 
   @Test

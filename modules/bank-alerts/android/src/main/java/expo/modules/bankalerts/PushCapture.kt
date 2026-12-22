@@ -29,11 +29,9 @@ internal class PostedNotification(
 /** Decides which notifications become alerts. [deliver] returns false if the task did not start. */
 internal class PushCapture(
   private val settings: ChannelSettings,
-  acceptShell: Boolean,
+  private val acceptShell: Boolean,
   private val deliver: (BankAlert) -> Boolean
 ) {
-  private val allowedPackages = if (acceptShell) BANK_PACKAGES + SHELL_PACKAGE else BANK_PACKAGES
-
   /**
    * A live notification is never compared with the watermark: the system
    * delivers it once, and it may arrive after a newer one.
@@ -72,7 +70,7 @@ internal class PushCapture(
   /** Returns false only when an accepted alert could not be delivered. */
   private fun process(notification: PostedNotification): Boolean {
     if (!settings.isEnabled(BankAlertChannel.PUSH)) return true
-    if (notification.packageName !in allowedPackages) return true
+    if (!mayRead(notification)) return true
     if (notification.isGroupSummary || notification.isOngoing) return true
     val text = notification.readText()?.compose() ?: return true
 
@@ -91,8 +89,19 @@ internal class PushCapture(
     return delivered
   }
 
+  /**
+   * The bank has to be listed and chosen, and the notice newer than the choice.
+   * Live ones are checked too: one posted just before the choice can still be
+   * waiting for the main thread. The QA origin needs no choice.
+   */
+  private fun mayRead(notification: PostedNotification): Boolean {
+    if (acceptShell && notification.packageName == SHELL_PACKAGE) return true
+    if (notification.packageName !in BANK_PACKAGES) return false
+    val since = settings.pushSourceSince(notification.packageName) ?: return false
+    return notification.postTime > since
+  }
+
   private companion object {
-    val BANK_PACKAGES = setOf("com.nu.production", "com.nequi.MobileApp")
     const val SHELL_PACKAGE = "com.android.shell"
   }
 }

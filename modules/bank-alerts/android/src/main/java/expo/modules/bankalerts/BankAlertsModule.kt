@@ -33,6 +33,18 @@ class BankAlertsModule : Module() {
       PrivateStore.settings(context).setEnabled(channel, enabled)
     }
 
+    Function("installedPushSources") {
+      BANK_PACKAGES.filter(::isInstalled)
+    }
+
+    Function("enabledPushSources") {
+      PrivateStore.settings(context).pushSources().toList()
+    }
+
+    Function("setPushSources") { packages: List<String> ->
+      PrivateStore.settings(context).setPushSources(packages.toSet())
+    }
+
     Function("hasNotificationAccess") {
       hasNotificationAccess(context)
     }
@@ -45,6 +57,14 @@ class BankAlertsModule : Module() {
   private fun isAvailable(channel: BankAlertChannel) = when (channel) {
     BankAlertChannel.PUSH -> true
     BankAlertChannel.SMS -> declaresSmsCapture()
+  }
+
+  // Package visibility hides the apps the manifest does not list in <queries>.
+  private fun isInstalled(packageName: String) = try {
+    context.packageManager.getPackageInfo(packageName, 0)
+    true
+  } catch (_: PackageManager.NameNotFoundException) {
+    false
   }
 
   // Only builds made with EXPO_PUBLIC_BANK_ALERTS_SMS=true declare both; see

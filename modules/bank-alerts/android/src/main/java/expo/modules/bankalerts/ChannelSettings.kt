@@ -12,9 +12,10 @@ internal interface LocalStore {
 }
 
 /**
- * Which channels are on, the salt, and one watermark per channel: the newest
- * post time already handed to the task. After a restart only newer
- * notifications are read, so nothing is processed twice.
+ * Which channels are on, the salt, the chosen banks with the date each one was
+ * chosen, and one watermark per channel: the newest post time already handed to
+ * the task. After a restart only newer notifications are read, so nothing is
+ * processed twice.
  *
  * The JS thread and the listener share it, so every read-modify-write is locked.
  */
@@ -60,6 +61,41 @@ internal class ChannelSettings(
   @Synchronized
   fun salt(): String = store.read(SALT_KEY) ?: newSalt().also { store.write(mapOf(SALT_KEY to it)) }
 
+  @Synchronized
+  fun pushSources(): Set<String> = storedSources().keys
+
+  /** When the bank was chosen, or null if it is not. Older notices are not its to read. */
+  @Synchronized
+  fun pushSourceSince(packageName: String): Long? = storedSources()[packageName]
+
+  /**
+   * Replaces the choice. A bank that stays keeps its date; a new one gets now, so
+   * what it posted before is never read. It always writes, so that retrying after
+   * a failure reaches the disk.
+   */
+  @Synchronized
+  fun setPushSources(packages: Set<String>) {
+    require(BANK_PACKAGES.containsAll(packages)) { "Unknown bank package" }
+    val previous = storedSources()
+    val time = now()
+    if (writeSources(packages.associateWith { previous[it] ?: time })) return
+    // As with the channels: the removals stand for this process, the additions do not.
+    writeSources(previous.filterKeys { it in packages })
+    error("Could not store the chosen banks")
+  }
+
+  // "package:since" pairs in one value, so a choice never lands without its date.
+  private fun storedSources(): Map<String, Long> =
+    store.read(SOURCES_KEY).orEmpty().split(',').mapNotNull { entry ->
+      val packageName = entry.substringBefore(':')
+      val since = entry.substringAfter(':', "").toLongOrNull()
+      if (packageName in BANK_PACKAGES && since != null) packageName to since else null
+    }.toMap()
+
+  private fun writeSources(sources: Map<String, Long>): Boolean = store.write(
+    mapOf(SOURCES_KEY to sources.entries.joinToString(",") { "${it.key}:${it.value}" })
+  )
+
   private fun newSalt(): String {
     val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
     return bytes.joinToString("") { "%02x".format(it) }
@@ -70,5 +106,6 @@ internal class ChannelSettings(
 
   private companion object {
     const val SALT_KEY = "salt"
+    const val SOURCES_KEY = "push.sources"
   }
 }

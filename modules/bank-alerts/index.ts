@@ -20,6 +20,9 @@ type BankAlertsNativeModule = {
   openNotificationAccessSettings(): Promise<void>;
   setChannelEnabled(channel: BankAlertChannel, enabled: boolean): void;
   isChannelEnabled(channel: BankAlertChannel): boolean;
+  installedPushSources(): string[];
+  enabledPushSources(): string[];
+  setPushSources(packages: string[]): void;
 };
 
 // Null on iOS, web, Jest and Android builds without the module: every function
@@ -49,4 +52,22 @@ export function setChannelEnabled(channel: BankAlertChannel, enabled: boolean): 
 
 export function isChannelEnabled(channel: BankAlertChannel): boolean {
   return native?.isChannelEnabled(channel) ?? false;
+}
+
+/** Packages of the bank list that are installed on this phone. */
+export function installedPushSources(): string[] {
+  return native?.installedPushSources() ?? [];
+}
+
+/** Banks the person chose for notification detection, installed or not. */
+export function enabledPushSources(): string[] {
+  return native?.enabledPushSources() ?? [];
+}
+
+/**
+ * Replaces the chosen banks; a newly added one ignores whatever arrived before.
+ * Throws if a package is not in the list or the choice cannot be stored.
+ */
+export function setPushSources(packages: string[]): void {
+  native?.setPushSources(packages);
 }
