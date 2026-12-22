@@ -74,8 +74,8 @@ jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => 
 jest.mock("@/src/utils", () => ({ Navigation: () => ({ goBack: jest.fn() }) }));
 jest.mock("@/src/features/bank-alerts/BankAlertReview", () => ({ BankAlertReview: () => null }));
 
-const PUSH_TEXT = "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.";
-const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Solo se registra lo que tú confirmes.";
+const PUSH_TEXT = "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.";
+const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.";
 const CONSENT_ERROR = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const NO_NOTICES = "Las alertas aparecerán en Por revisar, pero no recibirás avisos.";
 const MISSING = "Falta el permiso de Android";
