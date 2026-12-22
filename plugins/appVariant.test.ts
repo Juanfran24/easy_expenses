@@ -5,6 +5,8 @@ const STAGING = {
   EXPO_PUBLIC_PROJECT_ID: "easy-expenses-staging",
   EXPO_PUBLIC_AUTH_DOMAIN: "easy-expenses-staging.firebaseapp.com",
   EXPO_PUBLIC_API_KEY: "staging-key",
+  EAS_BUILD_PROFILE: undefined,
+  EXPO_PUBLIC_BANK_ALERTS_SMS: undefined,
 };
 type Env = Partial<Record<keyof typeof STAGING, string>>;
 const NAMES = Object.keys(STAGING) as (keyof typeof STAGING)[];
@@ -83,5 +85,20 @@ describe("APP_VARIANT", () => {
   it.each(["false", "TRUE", "1"])("EXPO_PUBLIC_USE_FIREBASE_EMULATOR=%s no exime de staging", (value) => {
     const env = { ...STAGING, EXPO_PUBLIC_USE_FIREBASE_EMULATOR: value, EXPO_PUBLIC_PROJECT_ID: PRODUCTION_ID };
     expect(errorOf(env)).toContain("EXPO_PUBLIC_PROJECT_ID");
+  });
+
+  it("el perfil production rechaza el canal SMS", () => {
+    const message = errorOf({ EAS_BUILD_PROFILE: "production", EXPO_PUBLIC_BANK_ALERTS_SMS: "true" });
+    expect(message).toContain("EXPO_PUBLIC_BANK_ALERTS_SMS");
+    expect(message).toContain("EAS_BUILD_PROFILE");
+  });
+
+  // Same parsing as the plugin switch: only the exact "true" declares the channel.
+  it.each([undefined, "", "false", "TRUE", "1"])("el perfil production acepta EXPO_PUBLIC_BANK_ALERTS_SMS=%p", (value) => {
+    expect(resolveApp({ EAS_BUILD_PROFILE: "production", EXPO_PUBLIC_BANK_ALERTS_SMS: value })).toEqual(NORMAL_APP);
+  });
+
+  it.each([undefined, "development", "preview"])("con el perfil %p se puede compilar el canal SMS", (value) => {
+    expect(resolveApp({ EAS_BUILD_PROFILE: value, EXPO_PUBLIC_BANK_ALERTS_SMS: "true" })).toEqual(NORMAL_APP);
   });
 });

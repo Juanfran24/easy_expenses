@@ -20,6 +20,12 @@ if (isAlertsQa && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR !== "true") {
   }
 }
 
+// Google Play has not approved RECEIVE_SMS, and production builds go there.
+const bankAlertsSms = process.env.EXPO_PUBLIC_BANK_ALERTS_SMS === "true";
+if (process.env.EAS_BUILD_PROFILE === "production" && bankAlertsSms) {
+  throw new Error("EXPO_PUBLIC_BANK_ALERTS_SMS must not be on when EAS_BUILD_PROFILE is production; see docs/ENTORNOS.md");
+}
+
 export default {
   expo: {
     owner: "easy_expenses",
@@ -65,7 +71,7 @@ export default {
       // Keeps the secure store out of Android backups.
       "expo-secure-store",
       // Always listed: without the switch it removes what an earlier prebuild added.
-      ["./plugins/withBankAlertSms", { enabled: process.env.EXPO_PUBLIC_BANK_ALERTS_SMS === "true" }],
+      ["./plugins/withBankAlertSms", { enabled: bankAlertsSms }],
       // Sin objeto de opciones a propósito: esa variante del plugin exige
       // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS
       // ni cliente OAuth de iOS configurado (S-INS.1). Sin opciones, el

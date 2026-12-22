@@ -65,7 +65,8 @@ carpeta `android/` existente conserva la elección anterior.
 Si el manifiesto contiene `RECEIVE_SMS`, no subir el artefacto a ninguna pista de
 Play. No definir tampoco esta variable en el entorno de producción de EAS: la
 documentación de Expo consultada el 21 de diciembre de 2026 no aclara si gana ese
-valor o el de `eas.json`.
+valor o el de `eas.json`. Si llega con `true` al perfil `production` de EAS,
+`app.config.ts` detiene el build. Un `APP_VARIANT` mal escrito también lo detiene.
 
 **Hallazgo menor, documentado y no corregido en esta sesión** (aparece también en
 `ADR-0001`, consecuencias): [`src/config/config.ts`](../src/config/config.ts)
