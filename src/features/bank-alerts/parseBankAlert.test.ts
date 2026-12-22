@@ -458,3 +458,55 @@ describe("rechazos con tilde, encabezado del banco y pie de seguridad", () => {
     expect(readBankAlertDraft(text, receivedAt)).toBeNull();
   });
 });
+
+describe("pie condicional y palabras con tilde", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+
+  it.each([
+    "Pagaste $25.000. Si usted no aprobó esta operación, llame",
+    "Pagaste $25.000. Si Ud. no aprobó esta operación, llame",
+    "Pagaste $25.000. Si no aprobó esta operación, llame",
+    "Pagaste $25.000. Si tú no aprobaste esta operación, llama",
+    "Retiraste $25.000. Si usted no aprobó esta operación, llame",
+    "Pago exitoso por $25.000. Si no aprobó esta operación, llame",
+  ])("no toma por rechazo el pie condicional de «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(movement);
+  });
+
+  it("lee la compra pegada aunque lleve el pie condicional", () => {
+    expect(parseBankAlert("Bancolombia: compraste $25.000 en TIENDA QA. Si usted no aprobó esta operación, llame"))
+      .toEqual({ kind: "purchase", amountMinor: 25_000, merchant: "TIENDA QA" });
+  });
+
+  it.each([
+    "Pagaste $25.000, el banco no aprobó la operación",
+    "Pagaste $25.000, el banco no aprobó la operación. Si usted no aprobó este pago, llame",
+    "Pagaste $25.000. Si usted no aprobó este pago, llame. Operación rechazada",
+    "Retiraste $25.000. Si no aprobó este retiro, llame. El banco no aprobó la operación",
+    "Retiraste $25.000. Casi no aprobó la operación",
+  ])("conserva el rechazo real de «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "EL PARAÍSO", "PENÍNSULA", "EURÓPOLIS", "CALLE 80 COPÉRNICO",
+  ])("no corta ni descarta el comercio «%s» por su tilde", (merchant) => {
+    const text = `Bancolombia: Compraste $25.000 en ${merchant}`;
+    expect(readBankAlertDraft(text, receivedAt)).toEqual({ ...movement, merchant });
+    expect(parseBankAlert(text)).toEqual({ kind: "purchase", amountMinor: 25_000, merchant });
+  });
+
+  it("no confunde con una moneda o una fecha el comienzo de una palabra con tilde", () => {
+    expect(readBankAlertDraft("Pagaste $25.000 según factura", receivedAt)).toEqual(movement);
+    expect(parseBankAlert("Bancolombia: compraste $25.000 según factura")).toEqual({ kind: "purchase", amountMinor: 25_000 });
+    expect(readBankAlertDraft("Pagaste $25.000 en EL 5 MARÍAS", receivedAt)).toEqual(movement);
+  });
+
+  it.each([
+    "PEN 25", "25.000 PEN", "$25.000 PEN", "$25.000 (PEN 25)", "EUR 25", "25 USD", "$25.000 seg", "$25.000 y 30.000 COP",
+  ])("sigue sin aceptar «%s»", (amount) => {
+    expect(readBankAlertDraft(`Bancolombia: Compraste ${amount} en TIENDA QA`, receivedAt)).toBeNull();
+    expect(parseBankAlert(`Bancolombia: Compraste ${amount} en TIENDA QA`)).toEqual({ kind: "unrecognized" });
+  });
+});

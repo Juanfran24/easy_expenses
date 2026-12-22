@@ -44,6 +44,8 @@ const pushTitle = /^te enviaron plata por bre-?b\s+/i;
 // Whole words only: open prefixes also matched merchants («PROMOTORA», «GANADERIA»).
 const promotional = /\b(?:regalo|regalamos|descuentos?|promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?|aprovecha\w*|gana(?:s|n|r|ste|dor(?:a|es|as)?)?|has ganado|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
 const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b(?:\s+de\b)?)?)\s*:?\s*(?:por\s+)?/i;
+// «Si usted no aprobó esta operación, llame» is a footer, not a rejection.
+const notConditional = String.raw`(?<!(?<![\p{L}\d_])si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?)`;
 // Wordings shared by several banks. A bare «Pago por» may be a bill and a bare
 // «Transferencia por» has no direction, so those need a verb or «exitoso» and the like.
 const outcome = "(?:exitos|aprobad|realizad|recibid|enviad)[ao]s?";
@@ -69,7 +71,8 @@ const doubtful = new RegExp("(?<!\\p{L})(?:" + [
   "solicit\\p{L}*", "confirm(?:a|ar|e)", "autori(?:za|zar|ce)", "aprueb[ae]", "aprobar", "responde", "verifica(?:r|ci[óo]n)?",
   "pendientes?", "en\\s+(?:proceso|revisi[óo]n|validaci[óo]n)", "programad[ao]s?", "agendad[ao]s?", "ser[áa]", "intento",
   "vence", "vencid[ao]", "vencimiento", "recuerda", "recordatorio", "antes\\s+del?", "hasta",
-  "no\\s+(?:(?:se|la|lo|fue)\\s+)?(?:pud\\p{L}*|aprob[óo]|exitos[ao]|(?:realiz|proces|complet)(?:ad[ao]|[óo]))", "insuficientes?",
+  `${notConditional}no\\s+aprob[óo]`, "no\\s+(?:se|la|lo|fue)\\s+aprob[óo]",
+  "no\\s+(?:(?:se|la|lo|fue)\\s+)?(?:pud\\p{L}*|exitos[ao]|(?:realiz|proces|complet)(?:ad[ao]|[óo]))", "insuficientes?",
   "fall[óo]", "(?:bloquead|retenid|devuelt|suspendid|expirad)[ao]",
   "pr[ée]stamos?", "preaprobad[ao]", "cupo", "disponible", "l[íi]mite", "tope", "presupuesto",
   "recibe", "ll[ée]vate", "obt[ée]n", "acumula", "participa", "gratis", "sin\\s+intereses", "o\\s+m[áa]s", "m[íi]nim[ao]",
@@ -81,22 +84,24 @@ const doubtful = new RegExp("(?<!\\p{L})(?:" + [
 const passwordWarning = /[.!]\s*(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?[.!]?$/iu;
 const bareCode = /(?<![\d*•xX/$]|\d[.,-])(?!(?<=\bde )20\d{2}\b)(?:\d{3}[ -]\d{3}|\d{4,8})(?![\d/])/;
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
-// `\b` only knows ASCII letters and never matches after «aprobó».
-const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))(?![\p{L}\d_])/iu;
+// `\b` only knows ASCII letters: it fails after «aprobó» and cuts «PARAÍSO» at «PARA».
+// Where that changes a result, `(?![\p{L}\d_])` closes the word instead.
+const rejected = new RegExp(String.raw`\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|${notConditional}no\s+aprob[óo]|no\s+(?:se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))(?![\p{L}\d_])`, "iu");
 const reversed = /\b(?:reversi[óo]n|reverso|reversad[ao]s?|anulad[ao]s?|cancelad[ao]s?|reembolso|reembolsad[ao]s?|devoluci[óo]n)\b/i;
 const ambiguousMovement = /\b(?:compraste|compra aprobada|transferiste|recibiste|pagaste|retiraste|pendiente|en proceso)\b|\b(?:transferencia|retiro|pago)\s*(?::|(?:enviad[ao]|recibid[ao]|exitos[ao]|aprobad[ao]|realizad[ao])\b)/i;
-const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)\b|\b(?:US|MX|R)\s*\$/i;
+const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)(?![\p{L}\d_])|\b(?:US|MX|R)\s*\$/iu;
 const amountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
 const formattedAmount = /^(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d{2}))?$/;
 const draftAmountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{2,4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
 const englishAmount = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{2}))?$/;
-const otherAmount = /\$\s*\d|\bCOP\s*\d|\d\s*COP\b/i;
+const otherAmount = /\$\s*\d|\bCOP\s*\d|\d\s*COP(?![\p{L}\d_])/iu;
+const currencyLike = /^[a-z]{3}(?![\p{L}\d_])/iu;
 const amountConnectors = new Set(["con", "del", "las", "los", "por", "sin", "una", "via"]);
 
 const cardOrAccount = /(?:^|[,·]\s*|\b(?:con|desde|y)\s+)(?:tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?)|(?:tu\s+)?tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
 const ownAccount = /(?:^|\b(?:desde|con|en|a)\s+)tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?|tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
 const merchantStart = /^(?:en\s+|·\s*)/i;
-const merchantEnd = /[,·]|\.\s|\s+(?:el\s+\d|para\b|a nombre de\b|(?:con|desde)\s+tu\b|(?:por|mediante)\s+(?:c[óo]digo QR|bot[óo]n Bancolombia))/i;
+const merchantEnd = /[,·]|\.\s|\s+(?:el\s+\d|(?:para|a nombre de|(?:con|desde)\s+tu)(?![\p{L}\d_])|(?:por|mediante)\s+(?:c[óo]digo QR|bot[óo]n Bancolombia))/iu;
 const nonMerchant = /\b(?:cuenta|tarjeta|llave|destinatario|beneficiario|referencia|c[óo]digo|QR|bot[óo]n bancolombia)\b/i;
 const merchantName = /^[\p{L}\d '&().-]+(?:\*\p{L}[\p{L}\d '&().-]*)?$/u;
 
@@ -106,7 +111,7 @@ const months = [
 ];
 const civilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
 const draftCivilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4}|\d{2})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
-const monthPattern = "(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t(?:iembre)?)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\\b\\.?";
+const monthPattern = "(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t(?:iembre)?)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)(?![\\p{L}\\d_])\\.?";
 // Anything written like a date, in any order. Without a year it needs a leading
 // «el», because merchants use such names too («EXITO 20 DE JULIO»).
 const dateLike = new RegExp([
@@ -114,7 +119,7 @@ const dateLike = new RegExp([
   `\\b\\d{1,2}[ /-](?:de )?${monthPattern}[ /-](?:del? )?(?:\\d{4}|\\d{2})\\b`,
   `\\b${monthPattern} \\d{1,2},? (?:del? )?\\d{4}\\b`,
   `\\bel \\d{1,2}(?:[/-]\\d{1,2}\\b| (?:de )?${monthPattern})`,
-].join("|"), "i");
+].join("|"), "iu");
 
 function readCopAmount(value: string): PurchaseAmount {
   const match = formattedAmount.exec(value);
@@ -209,7 +214,7 @@ function parsePurchase(body: string, isBancolombia: boolean): BankAlertResult {
   }
   const details = detailsStart.slice(amount[0].length).trim();
   // Una sigla de tres letras justo después del importe puede cambiar su moneda.
-  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
+  const currencyLikeSuffix = currencyLike.exec(details)?.[0].toLowerCase();
   if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return { kind: "unrecognized" };
   if (otherAmount.test(details)) return { kind: "unrecognized" };
 
@@ -271,7 +276,7 @@ export function readBankAlertDraft(
     if (!bareCode.test(withoutWarning)) details = withoutWarning;
     if (doubtful.test(details) || (header && doubtful.test(header[1]))) return null;
   }
-  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
+  const currencyLikeSuffix = currencyLike.exec(details)?.[0].toLowerCase();
   if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return null;
   if (otherAmount.test(details)) return null;
 
