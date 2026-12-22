@@ -797,3 +797,59 @@ describe("número de la tienda sin tu tarjeta detrás", () => {
     expect(readBankAlertDraft("Compraste $25.000 en MINIMARKET LA 80", receivedAt)).toEqual({ ...movement, merchant: "MINIMARKET LA 80" });
   });
 });
+
+describe("saltos de línea, teléfonos y cuentas de destino", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const accountHint = { suffix: "0123", role: "source" };
+  const notice = "Bancolombia: Compraste $58.700,00 en MERCADO PALMA con tu T.Deb *0123, el 05/08/2026 a las 08:31.";
+  const purchase = { amountMinor: 58_700, civilDate: "2026-08-05", civilTime: "08:31", merchant: "MERCADO PALMA", accountHint };
+
+  it.each([
+    "Compra por $25.000 en TIENDA QA\nIngresa 4821. Nunca compartas tu clave.",
+    "Compraste $25.000 en TIENDA QA\nUsa 1234",
+    "Compra por $25.000 en TIENDA QA\nUsa 123456 con tu tarjeta *0123",
+    "Compraste $25.000 en TIENDA QA. Digita en App 1234",
+    "Compraste $25.000 en TIENDA QA digita en App 1234",
+    "Compraste $25.000 en TIENDA QA. Digita en App 1234 con tu tarjeta *0123",
+    "Compraste $25.000. Ingresa en Nequi 1234",
+  ])("no toma por número de tienda el de «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Si tienes dudas, encuentranos aqui: 6045109095 o 018000931987. Estamos cerca.",
+    "Si tienes dudas, llámanos al 6045109095 o 018000931987.",
+    "¿Dudas? Llámanos al 018000931987. Estamos cerca.",
+    "¿Dudas? 018000931987",
+    "¿Dudas? Llámanos al 01 8000 931 987",
+    "¿No fuiste tú? Llama al +57 300 555 0100",
+  ])("acepta el teléfono de «%s»", (footer) => {
+    expect(readBankAlertDraft(`${notice} ${footer}`, receivedAt)).toEqual(purchase);
+    expect(readBankAlertDraft(`${notice}\n${footer}`, receivedAt)).toEqual(purchase);
+  });
+
+  it.each(["Enviaste $4.000 a 3001234567", "Te enviaron $4.000 desde 3001234567"])("acepta el celular de «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual({ amountMinor: 4_000, ...receivedAt });
+  });
+
+  it.each([
+    "¿Dudas? Llámanos al 018000931987. Usa 1234",
+    "¿Dudas? Llámanos al 018000931987. Aprueba la compra.",
+    "¿Dudas? Llámanos al 018000931987. La compra fue rechazada.",
+    "¿Dudas? 1234",
+    "¿Dudas? Ingresa",
+    "Llama al 60451090",
+    "018000931987 1234",
+    "Código 6045109095",
+    "Rechazada. Llama al 6045109095",
+  ])("el teléfono no disculpa «%s»", (ending) => {
+    expect(readBankAlertDraft(`${notice} ${ending}`, receivedAt)).toBeNull();
+  });
+
+  it.each(["*04500000011", "*45678901", "45678901234"])("explica la cuenta de destino «%s»", (destination) => {
+    expect(readBankAlertDraft(
+      `Bancolombia: Transferiste $50.000 desde tu cuenta *0123 a la cuenta ${destination} el 03/12/2026 a las 13:12.`,
+      receivedAt,
+    )).toEqual({ amountMinor: 50_000, civilDate: "2026-12-03", civilTime: "13:12", accountHint });
+  });
+});

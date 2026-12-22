@@ -102,8 +102,13 @@ const labelInPlace = new RegExp(`\\s${referenceLabel}`, "iu");
 const numberSign = "(?:n[úu]mero|n\\.?\\s?[º°o]\\.?|#)";
 const reference = new RegExp(
   `(?<=(?:^|[.,;·\\n])\\s*)(?:${numberSign}\\s*(?:de\\s+)?)?${referenceLabel}\\.?\\s*:?\\s*${numberSign}?\\s*:?\\s*\\d{3,20}(?=\\s*(?:$|[;·\\n]|[.,](?!\\d)))`, "giu");
-// Fixed closings of real notices, dropped with any phone they carry. After the
-// opening phrase only a sentence to call or write to the bank fits, not a reply or a code.
+// A phone is known by its shape: toll-free 018000, landline 60 and mobile 3.
+const gap = "[ ()-]{0,2}";
+const phone = new RegExp(
+  `(?<![\\d*•$]|\\d[ .,-])(?:\\+57${gap})?\\(?(?:0${gap}1${gap}8${gap}0${gap}0${gap}0(?:${gap}\\d){5,6}|6${gap}0(?:${gap}\\d){8}|3(?:${gap}\\d){9})(?!${gap}\\d|[.,]\\d)`, "g");
+// Fixed closings of real notices. After the opening phrase only a sentence to call or
+// write to the bank fits, not a reply or a code. One more short sentence may follow:
+// it stays in the text, so everything else is still checked in it.
 const unknownMovement = "reconoces\\s+est[ae]\\s+(?:compra|movimiento|transacci[óo]n|operaci[óo]n)";
 const closingFooters = [
   /(?<=[.!\n]\s*)no\s+respondas?\s+(?:a\s+)?este\s+(?:mensaje|correo|sms)(?!\p{L})/giu,
@@ -113,7 +118,7 @@ const closingFooters = [
     `|(?<=[.!\\n]\\s*)si\\s+no\\s+(?:fuiste\\s+t[úu]|${unknownMovement})(?!\\p{L}))[,\\s]*` +
     "(?:(?![^.!?¿\\n]*(?<!\\p{L})(?:c[óo]d|clave|contraseñ|token|OTP|PIN|NIP|CVV|conf[íi]rm|autor|apr[ou]|ac[ée]pt|respond|escrib[ea]\\s+(?:s[íi]|no)(?!\\p{L})))" +
     "(?:ll[áa]m[ae]|escr[íi]b[ea]|cont[áa]ct[ae]|comun[íi](?:cate|quese))(?:nos)?(?!\\p{L})" +
-    "(?:[^\\d.!?¿\\n]|\\d(?:[ ()-]{0,2}\\d){9,11}(?![ ()-]{0,2}\\d))*)?[.!\\s]*$", "iu"),
+    "[^\\d.!?¿\\n]*)?(?=[.!\\s]*$|\\s*[.!]\\s*[^\\d.!?¿\\n]{1,60}[.!]?\\s*$)", "iu"),
 ];
 // Other ways to say «if it was not you»; their numbers are still checked.
 const conditionalFooter = /(?<=[.!\n]\s*)si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?no\s+(?:l[ao]\s+)?(?:fuiste|fue\s+usted|hiciste|hizo|realizaste|realiz[óo]|reconoces?|aprobaste|aprob[óo]|autorizaste|autoriz[óo])(?!\p{L})[^.!\n]*/giu;
@@ -122,23 +127,27 @@ const settledOutcome = /(?<!\p{L})(?:(?:rechaz|deneg|neg|declin|anul|cancel|reve
 const withoutFooter = (text: string, footer: RegExp) =>
   text.replace(footer, (found) => settledOutcome.test(found) ? found : "");
 const ownProduct = "(?:cuenta|tarjeta|producto|visa|master(?:card)?|t\\.?\\s*(?:d[ée]b|cr[ée]d)\\.?)";
+// Shop numbers count only in the clause of the movement itself: right after the amount
+// or after your card, and on the same line.
+const ownClause = "(?<=^\\s?(?:(?:con|desde) tu [^\\n,]{1,40}?[*•xX]+ ?\\d{4},? )?)";
 const nameWord = "[\\p{Lu}\\d](?:[\\p{L}\\d'&*()-]|\\.(?=\\p{L}))*";
-// Numbers that say what they are: a time, a masked account, a transfer key or a phone.
+// Numbers that say what they are: a time, an account or a transfer key.
 const explainedNumbers = [
   /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])/g,
   // Whatever stands between «en» or «a» and your own card is a name, even «OXXO 1234».
   // It goes before the card, which it needs to find.
-  new RegExp(`(?<!\\p{L})(?:en|a)\\s+${nameWord}(?:\\s+(?:${nameWord}|del?|el|l[ao]s?|y)){0,9}(?=\\s+(?:con|desde)\\s+tu\\s+(?:cuenta|tarjeta|producto|Visa|VISA|Master|T[.\\s]))`, "gu"),
+  new RegExp(`${ownClause}(?:en|a) ${nameWord}(?: (?:${nameWord}|del?|el|l[ao]s?|y)){0,9}(?=\\s+(?:con|desde)\\s+tu\\s+(?:cuenta|tarjeta|producto|Visa|VISA|Master|T[.\\s]))`, "gu"),
   new RegExp(
     `(?<!\\p{L})${ownProduct}(?:\\s+(?!termina)\\p{L}+){0,3}\\s*` +
     "(?:[*•xX]+\\s*|(?:termina(?:d[ao])?\\s+en|terminaci[óo]n)\\s+[*•xX]*|\\([*•xX]*(?=\\d{4}\\)))\\d{4}(?![\\p{L}\\d])", "giu"),
   /(?<!\p{L})(?:a|desde|de)\s+(?:la|tu)\s+llave\s+[@\p{L}\d](?:[\p{L}\d@_+-]|\.(?=[\p{L}\d]))*/giu,
-  /(?<!\p{L})(?:soporte|dudas|l[íi]nea|tel[ée]fono|ll[áa]m\p{L}*)[^\d\n]{0,30}\d(?:[ -]?\d){9,11}(?![ -]?\d)/giu,
+  // Someone else's account comes in any length.
+  /(?<!\p{L})a\s+la\s+cuenta\s+[*•xX]*\d{4,20}(?!\d|[.,]\d)/giu,
 ];
 // The number of a shop, «OXXO 1234», when it closes the clause of the merchant.
 const shopNumber = new RegExp(
-  `(?<!\\p{L})en\\s+(?=\\p{Lu})${nameWord}(?:\\s+(?:(?=\\p{Lu})${nameWord}|del?|el|l[ao]s?|y)){0,9}\\s+\\d{1,4}` +
-  "(?=\\s*(?:$|,|\\.(?!\\d))|\\s+(?:el\\s+)?\\d{1,2}(?:/|\\s+de\\s))", "u");
+  `${ownClause}en (?=\\p{Lu})${nameWord}(?: (?:(?=\\p{Lu})${nameWord}|del?|el|l[ao]s?|y)){0,9} \\d{1,4}` +
+  "(?=\\s*(?:$|[,\\n]|\\.(?!\\d))|\\s+(?:el\\s+)?\\d{1,2}(?:/|\\s+de\\s))", "u");
 // After the amount, any other word may change it («millones», «pesos mexicanos»)
 // or say more than a movement («negada», «y gana»). The same holds for a
 // lowercase word after a merchant in capitals.
@@ -324,7 +333,8 @@ function hasUnexplainedNumber(details: string, isPurchase: boolean, place?: stri
   // Merchant names carry short numbers («CALLE 80»), not amounts, codes or «3 cuotas».
   const isName = place && /^[\d\s]*\p{Lu}/u.test(place) && !/\d(?:\p{L}+|[.,])\d/u.test(place);
   // Before the dates, which may close the clause.
-  const known = [...(isPurchase ? [shopNumber] : []), draftCivilDates, ...explainedNumbers];
+  const dates = new RegExp(draftCivilDates.source.replace(/ /g, "\\s"), "gi");
+  const known = [...(isPurchase ? [shopNumber] : []), dates, ...explainedNumbers];
   return /\d/.test(known.reduce((rest, pattern) => rest.replace(pattern, " "), isName ? details.replace(place, " ") : details));
 }
 
@@ -376,7 +386,8 @@ export function readBankAlertDraft(
     ? { suffix: account[1], role } as const
     : undefined;
   // Twice, because the closings come in any order.
-  const stated = [...closingFooters, ...closingFooters].reduce(withoutFooter, linesAfterAmount).replace(reference, "");
+  const stated = [...closingFooters, ...closingFooters]
+    .reduce(withoutFooter, linesAfterAmount.replace(reference, "").replace(phone, ""));
   if (/[¿?]/.test(stated)) return null;
 
   const placeText = stated.trim().slice(account?.index === 0 ? account[0].length : 0).trim();
@@ -385,7 +396,7 @@ export function readBankAlertDraft(
   if (wordAfterPlace && !connectors.has(wordAfterPlace)) return null;
   if (place && labelInPlace.test(place)) return null;
   const isPurchase = /\bcompra(?:ste)?\b/i.test(movement[0]);
-  if (hasUnexplainedNumber(`${header?.[1] ?? ""} ${stated.replace(/\n/g, " ")}`, isPurchase, place)) return null;
+  if (/\d/.test(header?.[1] ?? "") || hasUnexplainedNumber(stated, isPurchase, place)) return null;
 
   // Only a purchase names a merchant: elsewhere the name may be a person's.
   const merchant = isPurchase ? place : undefined;
