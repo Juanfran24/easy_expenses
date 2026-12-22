@@ -30,20 +30,31 @@ test("sin kind guarda y responde lo mismo que antes", async () => {
   assert.deepEqual(Object.keys(db.docs.get("users/u1/privacyConsents/v1")).sort(), ["acceptedAt", "version"]);
 });
 
-for (const kind of ["bankAlertsPush", "bankAlertsSms"]) {
-  test(`${kind} crea su propio comprobante una sola vez`, async () => {
+// Push v1 stays accepted: installed versions of the app still send it.
+for (const [kind, version] of [["bankAlertsPush", "v1"], ["bankAlertsPush", "v2"], ["bankAlertsSms", "v1"]]) {
+  test(`${kind} ${version} crea su propio comprobante una sola vez`, async () => {
     const db = fakeDb();
-    const data = { ...base, kind };
-    const path = `users/u1/privacyConsents/${kind}-v1`;
-    assert.deepEqual(await recordPrivacyConsent(db, { auth, data }), { kind, version: "v1" });
+    const data = { ...base, kind, version };
+    const path = `users/u1/privacyConsents/${kind}-${version}`;
+    assert.deepEqual(await recordPrivacyConsent(db, { auth, data }), { kind, version });
     const first = db.docs.get(path);
     assert.deepEqual(Object.keys(first).sort(), ["acceptedAt", "kind", "version"]);
     assert.equal(first.kind, kind);
-    assert.deepEqual(await recordPrivacyConsent(db, { auth, data }), { kind, version: "v1" });
+    assert.deepEqual(await recordPrivacyConsent(db, { auth, data }), { kind, version });
     assert.equal(db.docs.get(path), first);
     assert.deepEqual([...db.docs.keys()], [path]);
   });
 }
+
+test("aceptar push v2 no toca el comprobante v1", async () => {
+  const db = fakeDb();
+  const kind = "bankAlertsPush";
+  await recordPrivacyConsent(db, { auth, data: { ...base, kind } });
+  const first = db.docs.get("users/u1/privacyConsents/bankAlertsPush-v1");
+  await recordPrivacyConsent(db, { auth, data: { ...base, kind, version: "v2" } });
+  assert.equal(db.docs.get("users/u1/privacyConsents/bankAlertsPush-v1"), first);
+  assert.equal(db.docs.size, 2);
+});
 
 test("rechaza tipos desconocidos, campos de más, otra versión u otra cuenta sin escribir", async () => {
   const db = fakeDb();
@@ -55,7 +66,10 @@ test("rechaza tipos desconocidos, campos de más, otra versión u otra cuenta si
     [{ ...base, kind: [kind] }, "invalid-argument"],
     [{ ...base, extra: kind }, "invalid-argument"],
     [{ ...base, kind, extra: 1 }, "invalid-argument"],
-    [{ ...base, kind, version: "v2" }, "invalid-argument"],
+    [{ ...base, version: "v2" }, "invalid-argument"],
+    [{ ...base, kind: "bankAlertsSms", version: "v2" }, "invalid-argument"],
+    [{ ...base, kind, version: "v3" }, "invalid-argument"],
+    [{ ...base, kind, version: ["v2"] }, "invalid-argument"],
     [{ version: "v1", kind }, "invalid-argument"],
     [{ ...base, kind, expectedUid: "u2" }, "permission-denied"],
   ]) {

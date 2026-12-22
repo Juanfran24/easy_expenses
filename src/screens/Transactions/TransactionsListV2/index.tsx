@@ -39,6 +39,7 @@ import { spacing } from "@/src/shared/theme/spacing";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { DetectionInvite } from "@/src/features/bank-alerts/DetectionInvite";
 import { PendingAlertsEntry } from "@/src/features/bank-alerts/PendingAlertsEntry";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
@@ -438,6 +439,7 @@ const TransactionsListV2 = () => {
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [period, setPeriod] = useState<ListPeriod>(
     routeMonth ? "budgetMonth" : listParams?.period ?? "all",
   );
@@ -722,6 +724,8 @@ const TransactionsListV2 = () => {
           placeholderTextColor={theme.colors.textSecondary}
           value={searchText}
           onChangeText={setSearchText}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           style={[styles.searchInput, { color: theme.colors.textPrimary }]}
           returnKeyType="search"
         />
@@ -925,6 +929,8 @@ const TransactionsListV2 = () => {
       </View> : null}
 
       {offline && <OfflineBanner />}
+      {/* It scrolls away with the movements. Hidden, not removed, so it comes back without reading again. */}
+      {isDrillDown ? null : <DetectionInvite traySpaceId={bankAlertTray} hidden={searchFocused || hasActiveFilter} />}
     </View>
   );
 

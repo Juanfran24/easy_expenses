@@ -5,9 +5,13 @@ import expo.modules.bankalerts.BankAlertChannel.SMS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private const val NU = "com.nu.production"
+private const val NEQUI = "com.nequi.MobileApp"
 
 class ChannelSettingsTest {
   private val store = FakeStore()
@@ -92,6 +96,83 @@ class ChannelSettingsTest {
     settings.setEnabled(PUSH, false)
 
     assertFalse(ChannelSettings(store.reopened()).isEnabled(PUSH))
+  }
+
+  @Test
+  fun noBankIsChosenAtFirst() {
+    assertEquals(emptySet<String>(), settings.pushSources())
+    assertNull(settings.pushSourceSince(NU))
+  }
+
+  @Test
+  fun theChoiceAndItsDatesAreStoredInOneWrite() {
+    settings.setPushSources(setOf(NU, NEQUI))
+
+    assertEquals(1, store.writes)
+    val restarted = ChannelSettings(store.reopened())
+    assertEquals(setOf(NU, NEQUI), restarted.pushSources())
+    assertEquals(1_000L, restarted.pushSourceSince(NU))
+    assertEquals(1_000L, restarted.pushSourceSince(NEQUI))
+  }
+
+  @Test
+  fun addingABankKeepsTheDatesOfTheOthers() {
+    settings.setPushSources(setOf(NU))
+    now = 5_000
+
+    settings.setPushSources(setOf(NU, NEQUI))
+
+    assertEquals(1_000L, settings.pushSourceSince(NU))
+    assertEquals(5_000L, settings.pushSourceSince(NEQUI))
+  }
+
+  @Test
+  fun choosingABankAgainRenewsItsDate() {
+    settings.setPushSources(setOf(NU))
+    settings.setPushSources(emptySet())
+    assertEquals(emptySet<String>(), settings.pushSources())
+    now = 5_000
+
+    settings.setPushSources(setOf(NU))
+
+    assertEquals(5_000L, settings.pushSourceSince(NU))
+  }
+
+  @Test
+  fun aPackageOutsideTheListIsRejectedAndNothingIsStored() {
+    assertThrows(IllegalArgumentException::class.java) {
+      settings.setPushSources(setOf(NU, "com.whatsapp"))
+    }
+
+    assertEquals(0, store.writes)
+    assertEquals(emptySet<String>(), settings.pushSources())
+  }
+
+  @Test
+  fun aFailedChoiceIsReportedAndAddsNoBank() {
+    settings.setPushSources(setOf(NU))
+    now = 5_000
+    store.failWrites = true
+
+    assertThrows(IllegalStateException::class.java) { settings.setPushSources(setOf(NU, NEQUI)) }
+
+    assertEquals(setOf(NU), settings.pushSources())
+    assertEquals(1_000L, settings.pushSourceSince(NU))
+    assertEquals(setOf(NU), ChannelSettings(store.reopened()).pushSources())
+  }
+
+  @Test
+  fun aFailedRemovalStopsTheCaptureAndCanBeRetried() {
+    settings.setPushSources(setOf(NU, NEQUI))
+    store.failWrites = true
+
+    assertThrows(IllegalStateException::class.java) { settings.setPushSources(setOf(NU)) }
+    assertEquals(setOf(NU), settings.pushSources())
+
+    store.failWrites = false
+    settings.setPushSources(setOf(NU))
+
+    assertEquals(setOf(NU), ChannelSettings(store.reopened()).pushSources())
   }
 
   @Test

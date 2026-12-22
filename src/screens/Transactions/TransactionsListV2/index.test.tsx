@@ -67,6 +67,18 @@ const loadLogPrefix = "[Movimientos v2] Error de carga ";
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useRoute: () => ({ key: "route-1", name: mockRouteName, params: mockRouteParams }),
+  // No navigator here: focused for as long as it is mounted.
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual("react").useEffect(effect, [effect]),
+}));
+// The invitation to detect bank movements: off here except in its own test.
+let mockInviteAvailable = false;
+jest.mock("../../../../modules/bank-alerts", () => ({
+  isChannelAvailable: () => mockInviteAvailable,
+  isChannelEnabled: () => false,
+  installedPushSources: () => ["com.nu.production"],
+}));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true, default: { getItem: async () => null },
 }));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
@@ -974,6 +986,83 @@ describe("TransactionsListV2 — aviso de alertas bancarias", () => {
     ]]);
     act(() => tree.unmount());
     platform.restore();
+  });
+
+  it("invita a detectar movimientos en la pestaña, no en la lista abierta desde otra pantalla", async () => {
+    const platform = jest.replaceProperty(Platform, "OS", "android");
+    mockInviteAvailable = true;
+    const invited = async () => {
+      const tree = await renderScreen();
+      for (let i = 0; i < 6; i++) await settle();
+      const found = tree.root.findAllByType(Text)
+        .some((node) => node.props.children === "Detecta tus movimientos automáticamente");
+      // Beside the list: its own empty state stays as it was.
+      expect(tree.root.findAllByType(EmptyState)).toHaveLength(1);
+      act(() => tree.unmount());
+      return found;
+    };
+    try {
+      expect(await invited()).toBe(true);
+      mockRouteName = "TransactionsListV2";
+      expect(await invited()).toBe(false);
+    } finally {
+      mockInviteAvailable = false;
+      platform.restore();
+    }
+  });
+});
+
+describe("TransactionsListV2 — invitación a la detección", () => {
+  let platform: jest.ReplaceProperty<typeof Platform.OS>;
+  let tree: Awaited<ReturnType<typeof renderScreen>>;
+  beforeEach(() => {
+    platform = jest.replaceProperty(Platform, "OS", "android");
+    mockInviteAvailable = true;
+    mockedListTransactionsPage.mockResolvedValue({ items: [makeTransaction()], nextCursor: null });
+  });
+  afterEach(() => {
+    act(() => tree.unmount());
+    mockInviteAvailable = false;
+    platform.restore();
+  });
+  const open = async () => {
+    tree = await renderScreen();
+    for (let i = 0; i < 6; i++) await settle();
+  };
+  const isTitle = (node: { props: Record<string, unknown> }) => node.props.children === "Detecta tus movimientos automáticamente";
+  const invited = () => tree.root.findAllByType(Text).some(isTitle);
+  const search = () => tree.root.findAllByType(TextInput).find(({ props }) => props.accessibilityLabel === "Buscar")!.props;
+
+  it("aparece dentro de la lista, para que se desplace con los movimientos", async () => {
+    await open();
+    expect(tree.root.findAllByType(Text).filter(isTitle)).toHaveLength(1);
+    expect(tree.root.findByType(SectionList).findAllByType(Text).filter(isTitle)).toHaveLength(1);
+  });
+
+  it("no aparece mientras piden abrir la bandeja", async () => {
+    mockRouteParams = { bankAlertTray: "space-1" };
+    await open();
+    expect(invited()).toBe(false);
+  });
+
+  it("se oculta con el foco en la búsqueda y con texto, y vuelve al terminar", async () => {
+    await open();
+    act(() => search().onFocus());
+    expect(invited()).toBe(false);
+    act(() => search().onChangeText("Mercado"));
+    act(() => search().onBlur());
+    expect(invited()).toBe(false);
+    // At once: it was not mounted again.
+    act(() => search().onChangeText(""));
+    expect(invited()).toBe(true);
+  });
+
+  it("se oculta con un filtro y vuelve al quitarlo", async () => {
+    await open();
+    await pressChip(tree, "filter-chip-type-expense");
+    expect(invited()).toBe(false);
+    await pressChip(tree, "filter-chip-type-all");
+    expect(invited()).toBe(true);
   });
 });
 

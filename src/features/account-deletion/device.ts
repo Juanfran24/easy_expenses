@@ -5,6 +5,7 @@ import { signOut } from "firebase/auth";
 import { Platform } from "react-native";
 import { z } from "zod";
 import { auth } from "@/src/database";
+import { clearInviteDismissal } from "@/src/features/bank-alerts/inviteDismissal";
 import { clearPendingHouseholdBillCreations } from "@/src/features/bills/pendingHouseholdBillCreation";
 import { clearPendingConsent } from "@/src/features/privacy-consent/pending";
 import { deletionToken, getDeletionStatus } from "./repository";
@@ -39,7 +40,9 @@ async function cleanUpDevice(uid: string) {
   const user = auth.currentUser;
   if (user?.uid === uid) await signOut(auth);
 
-  const tasks: Promise<unknown>[] = [clearPendingHouseholdBillCreations(uid), clearPendingConsent(uid)];
+  const tasks: Promise<unknown>[] = [
+    clearPendingHouseholdBillCreations(uid), clearPendingConsent(uid), clearInviteDismissal(uid),
+  ];
   if (Platform.OS !== "web") {
     const spaces = new Set(pending.personalIds);
     const identifiers = new Set(pending.notificationIds);

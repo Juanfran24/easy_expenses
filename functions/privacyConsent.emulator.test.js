@@ -74,18 +74,22 @@ if (!isLocal) {
     assert.equal((await record({ ...base, kind: "bankAlertsPush", expectedUid: "otro" }, token)).error.status, "PERMISSION_DENIED");
     assert.equal((await consents.get()).size, 0);
 
-    for (const kind of ["bankAlertsPush", "bankAlertsSms"]) {
-      const result = { result: { kind, version: "v1" } };
-      const input = { ...base, kind };
+    assert.equal((await record({ ...base, kind: "bankAlertsSms", version: "v2" }, token)).error.status, "INVALID_ARGUMENT");
+    assert.equal((await record({ ...base, version: "v2" }, token)).error.status, "INVALID_ARGUMENT");
+    assert.equal((await consents.get()).size, 0);
+
+    for (const [kind, version] of [["bankAlertsPush", "v1"], ["bankAlertsPush", "v2"], ["bankAlertsSms", "v1"]]) {
+      const result = { result: { kind, version } };
+      const input = { ...base, kind, version };
       assert.deepEqual(await Promise.all([record(input, token), record(input, token)]), [result, result]);
-      const first = (await consents.doc(`${kind}-v1`).get()).data();
+      const first = (await consents.doc(`${kind}-${version}`).get()).data();
       assert.deepEqual(Object.keys(first).sort(), ["acceptedAt", "kind", "version"]);
       assert.deepEqual(await record(input, token), result);
-      assert.deepEqual((await consents.doc(`${kind}-v1`).get()).data(), first);
+      assert.deepEqual((await consents.doc(`${kind}-${version}`).get()).data(), first);
     }
     assert.equal((await consents.doc("v1").get()).exists, false);
     assert.deepEqual(await record(base, token), { result: { version: "v1" } });
-    assert.deepEqual((await consents.get()).docs.map(({ id }) => id).sort(), ["bankAlertsPush-v1", "bankAlertsSms-v1", "v1"]);
+    assert.deepEqual((await consents.get()).docs.map(({ id }) => id).sort(), ["bankAlertsPush-v1", "bankAlertsPush-v2", "bankAlertsSms-v1", "v1"]);
   });
 
   test("una solicitud de eliminación bloquea un comprobante nuevo", async () => {

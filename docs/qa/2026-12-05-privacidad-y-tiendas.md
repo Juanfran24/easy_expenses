@@ -19,7 +19,7 @@ Referencias del inventario: `src/database/index.ts`, `src/hooks/useGoogleAuth.ts
 
 ## Detección de alertas bancarias (Android)
 
-Descripción interna de lo que hace el código de la rama `feat/alertas-bancarias-captura` al 21 de diciembre de 2026. Está desactivada hasta que la persona acepta la divulgación de cada canal en **Configuración → Detección de movimientos**. Solo funciona en el espacio Personal en COP. El canal SMS existe únicamente en builds con `EXPO_PUBLIC_BANK_ALERTS_SMS=true`.
+Descripción interna de lo que hace el código de la rama `feat/alertas-bancos` al 22 de diciembre de 2026. Está desactivada hasta que la persona acepta la divulgación de cada canal en **Configuración → Detección de movimientos**. Solo funciona en el espacio Personal en COP. El canal SMS existe únicamente en builds con `EXPO_PUBLIC_BANK_ALERTS_SMS=true`.
 
 ### Qué se lee y cuándo
 
@@ -27,10 +27,10 @@ Descripción interna de lo que hace el código de la rama `feat/alertas-bancaria
 | --- | --- | --- |
 | Permiso de Android | Acceso a notificaciones, concedido en Ajustes. Abarca las de **todas** las apps. | `RECEIVE_SMS`. |
 | Qué entrega Android | Cada notificación nueva. Al reconectar el servicio, la app también consulta las que siguen visibles, para recuperar las que llegaron con el proceso cerrado. | **Cada SMS nuevo, sea o no del banco.** No da acceso a los mensajes anteriores. |
-| Qué lee la app | De todas: qué app envió el aviso, la hora y datos técnicos. De Nu y Nequi, además, el título y el texto, **también cuando no son un movimiento**, como la publicidad. | El remitente y el texto completo de cada SMS nuevo. No hay lista de remitentes. |
-| Qué descarta | Las de otras apps, sin leer su contenido. Las de Nu y Nequi que no son un movimiento, después de analizarlas. | Los que no parecen un movimiento, después de analizarlos. Un SMS personal que describa un movimiento podría generar un borrador. |
+| Qué lee la app | De todas: qué app envió el aviso, la hora y datos técnicos. De los bancos que la persona elige, dentro de una [lista cerrada de 10](../superpowers/specs/2026-12-22-seleccion-bancos-e-invitacion-design.md), además, el título y el texto, **también cuando no son un movimiento**, como la publicidad. | El remitente y el texto completo de cada SMS nuevo. No hay lista de remitentes. |
+| Qué descarta | Las de otras apps y las de bancos no elegidos, sin leer su contenido. Las de los bancos elegidos que no son un movimiento, después de analizarlas. | Los que no parecen un movimiento, después de analizarlos. Un SMS personal que describa un movimiento podría generar un borrador. |
 
-Con el canal apagado, el código descarta el aviso sin leer su contenido. Funciona también con la app cerrada. Las notificaciones anteriores a la activación no se leen.
+Con el canal apagado, el código descarta el aviso sin leer su contenido. Funciona también con la app cerrada. Las notificaciones anteriores a la activación no se leen; tampoco las de un banco anteriores a elegirlo. Para mostrar la lista, la app consulta a Android cuáles de esos 10 bancos están instalados, y ninguna otra app.
 
 ### Tratamiento y conservación
 
@@ -43,7 +43,8 @@ El texto se analiza en el teléfono, en memoria. La tarea en segundo plano no us
 | Borrador ya guardado o descartado, oculto y cifrado, para que la misma operación no reaparezca | Unos **10 minutos** desde que se detectó. |
 | Consentimiento cifrado: UID, espacio, zona horaria, canal, versión y fecha | Hasta apagar el canal o cerrar sesión. Al apagar los canales suele quedar el registro sin consentimientos. |
 | Activación aceptada que espera el permiso de Android, en el mismo registro cifrado | Si el permiso llega en **24 horas**, el canal se activa al abrir la app. Pasado ese plazo ya no lo activa. |
-| Estado de cada canal, hora del último aviso leído y la sal de los hashes, en almacenamiento privado sin cifrado propio; no contiene texto ni importes | Mientras la app esté instalada. Puede entrar en la copia de seguridad de Android; al restaurarla en otra instalación, la app lo descarta. |
+| Estado de cada canal, bancos elegidos y cuándo se eligió cada uno, hora del último aviso leído y la sal de los hashes, en almacenamiento privado sin cifrado propio; no contiene texto ni importes | Mientras la app esté instalada; los bancos elegidos, hasta apagar las notificaciones o cerrar sesión. Puede entrar en la copia de seguridad de Android; al restaurarla en otra instalación, la app lo descarta. |
+| «Ahora no» en la invitación de Movimientos, en almacenamiento privado sin cifrado propio, con el UID en la clave | Sigue tras cerrar sesión, para no repetir la invitación. Se borra al eliminar la cuenta desde ese teléfono o al desinstalar. |
 
 Un dato vencido deja de mostrarse o de usarse, pero **se borra físicamente la próxima vez que se abre la app** o llega otra alerta que se guarda. No hay un temporizador: si nada de eso ocurre, permanece cifrado en el teléfono.
 
@@ -51,7 +52,9 @@ El aviso propio no lleva importe, comercio ni banco. Los dígitos de la cuenta s
 
 ### Comprobante en el servidor
 
-Al aceptar, la app llama a `recordPrivacyConsent`. Se crea `users/{uid}/privacyConsents/bankAlertsPush-v1` o `bankAlertsSms-v1` con el canal (`kind`), la versión y la fecha del servidor. No incluye datos del banco ni de los mensajes.
+Al aceptar, la app llama a `recordPrivacyConsent`. Se crea `users/{uid}/privacyConsents/bankAlertsPush-v2` o `bankAlertsSms-v1` con el canal (`kind`), la versión y la fecha del servidor. No incluye los bancos elegidos, que solo se guardan en el teléfono, ni datos de los mensajes.
+
+Notificaciones pasó a `v2` porque el texto ya no se limita a Nu y Nequi. Una aceptación `v1` deja de valer en la app nueva: no se lee ningún aviso hasta aceptar el texto nuevo y elegir bancos. La Function sigue admitiendo `v1` para versiones anteriores y **debe desplegarse antes que la app**.
 
 - Prueba que la persona pulsó «Activar», **no que el canal llegara a funcionar**. Queda aunque cierre la explicación mientras responde el servidor o no conceda el permiso de Android.
 - Conserva la **primera** aceptación de esa versión; aceptar de nuevo no la cambia.
@@ -60,7 +63,7 @@ Al aceptar, la app llama a `recordPrivacyConsent`. Se crea `users/{uid}/privacyC
 
 ### Cómo se apaga
 
-- **Desde la app:** Configuración → Detección de movimientos → apagar el interruptor. Al apagar el último canal, la app pide confirmación si hay alertas por revisar y las borra. Si otro canal sigue activo, se conservan.
+- **Desde la app:** Configuración → Detección de movimientos → apagar el interruptor, o el del último banco elegido. Al apagar el último canal, la app pide confirmación si hay alertas por revisar y las borra. Si otro canal sigue activo, se conservan.
 - **Cerrar sesión** en la app detiene los canales y borra borradores y consentimiento local.
 - **Desde Ajustes de Android:** retirar el permiso detiene la lectura. Los borradores ya creados siguen hasta vencer o borrarse. Si se devuelve el permiso de SMS sin haber abierto la app, la lectura se reanuda con los SMS nuevos. Con las notificaciones hay que volver a activar el canal en la app, salvo en el caso descrito en los límites.
 - **Desinstalar** la app elimina lo guardado en el teléfono.
@@ -70,7 +73,8 @@ Los movimientos ya confirmados no cambian en ningún caso.
 ### Límites conocidos
 
 - **Sesión terminada a distancia.** Si Firebase cierra la sesión, o la cuenta se elimina desde la web u otro teléfono, este teléfono no lo sabe hasta que se abre la app. Mientras tanto, la captura sigue y puede crear borradores locales. Al abrir la app y confirmarse que no hay sesión, se detiene y se borran.
-- **Acceso a notificaciones retirado y devuelto con el proceso cerrado.** Android no avisa de ese cambio. Si no se abrió la app entretanto, al reconectar pueden leerse notificaciones de Nu o Nequi llegadas sin acceso que sigan visibles. Con el proceso activo, retirar el acceso apaga el canal.
+- **Acceso a notificaciones retirado y devuelto con el proceso cerrado.** Android no avisa de ese cambio. Si no se abrió la app entretanto, al reconectar pueden leerse notificaciones de los bancos elegidos llegadas sin acceso que sigan visibles. Con el proceso activo, retirar el acceso apaga el canal.
+- **Avisos que Android oculta.** Desde Android 15, el sistema marca como sensibles los avisos que parecen llevar un código de seguridad y no entrega su texto a otras apps. Un movimiento real con un número así, como «Referencia 123456», no se detecta. Es una protección del sistema y no se intenta evitar.
 - **Fallo al guardar o borrar.** Si el teléfono no puede escribir en su almacén, la app muestra el error al apagar un canal y reintenta en algunos casos; un dato puede quedar cifrado más tiempo.
 
 ### Decisiones pendientes
@@ -98,7 +102,7 @@ Los movimientos ya confirmados no cambian en ningún caso.
 
 Firebase gestiona el inicio de sesión y almacena los registros. Si eliges iniciar sesión con Google, Google participa en la autenticación. Tu dispositivo programa los recordatorios cuando concedes permiso. Puedes gestionar ese permiso en los ajustes del sistema.
 
-**Detección de movimientos en Android (opcional).** Si la activas, Easy Expenses lee las notificaciones de Nu y Nequi para proponerte movimientos, incluso con la app cerrada. Leemos todas las de esas dos apps y descartamos las que no son un movimiento. Android pide acceso a todas las notificaciones: de las demás solo comprobamos qué app envió el aviso, la hora y datos técnicos, sin leer su contenido. *[Solo si se publica el canal SMS:]* Si activas los SMS, Android entrega a la app todos los SMS nuevos. Los analizamos en tu teléfono y descartamos los que no parecen un movimiento. No leemos tus mensajes anteriores.
+**Detección de movimientos en Android (opcional).** Si la activas, Easy Expenses lee las notificaciones de las apps bancarias que elijas para proponerte movimientos, incluso con la app cerrada. Para mostrarte la lista comprobamos cuáles de los bancos compatibles tienes instalados. Leemos todas las notificaciones de las apps que elijas y descartamos las que no son un movimiento. Android pide acceso a todas las notificaciones: de las que no elijas solo comprobamos qué app envió el aviso, la hora y datos técnicos, sin leer su contenido. *[Solo si se publica el canal SMS:]* Si activas los SMS, Android entrega a la app todos los SMS nuevos. Los analizamos en tu teléfono y descartamos los que no parecen un movimiento. No leemos tus mensajes anteriores.
 
 El análisis se hace en tu teléfono y no conservamos ni enviamos el texto. Si reconocemos un movimiento, guardamos en tu teléfono un borrador cifrado con el importe, la fecha y la hora del movimiento (si el mensaje no trae fecha, las de recepción) y, si aparecen, el comercio y los últimos dígitos de la cuenta. Puedes revisarlo durante 72 horas; después caduca y se borra la próxima vez que abras la app. Solo se guarda en tu cuenta lo que confirmas. Para demostrar tu autorización, cuando pulsas «Activar» registramos en nuestro servidor el canal, la versión del aviso y la fecha, hasta que elimines la cuenta.
 

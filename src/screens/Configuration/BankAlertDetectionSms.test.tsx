@@ -25,7 +25,11 @@ jest.mock("../../../modules/bank-alerts", () => ({
     if (enabled) mockCapturing.add(channel);
     else mockCapturing.delete(channel);
   },
+  installedPushSources: () => [],
+  enabledPushSources: () => [],
+  setPushSources: () => undefined,
 }));
+jest.mock("@react-navigation/native", () => ({ useRoute: () => ({ params: undefined }) }));
 
 const mockSteps: string[] = [];
 jest.mock("@/src/features/privacy-consent/repository", () => ({

@@ -38,6 +38,8 @@ it("reanuda la limpieza sin cerrar otra sesión ni cancelar avisos ajenos o sin 
   await AsyncStorage.multiSet([
     [`easy-expenses:privacy-consent:${uid}`, consent],
     ["easy-expenses:privacy-consent:another-account", consent],
+    [`easy-expenses:bank-alert-invite:${uid}`, "dismissed"],
+    ["easy-expenses:bank-alert-invite:another-account", "dismissed"],
   ]);
   await savePendingReceipt(uid, { receipt, personalIds: ["own-space"], notificationIds: ["own-historical"] });
   jest.mocked(getDeletionStatus).mockResolvedValue("completed");
@@ -62,4 +64,6 @@ it("reanuda la limpieza sin cerrar otra sesión ni cancelar avisos ajenos o sin 
   expect(await AsyncStorage.getItem("@easy-expenses/deletion-receipt")).toBe(receipt);
   expect(await AsyncStorage.getItem(`easy-expenses:privacy-consent:${uid}`)).toBeNull();
   expect(await AsyncStorage.getItem("easy-expenses:privacy-consent:another-account")).toBe(consent);
+  expect(await AsyncStorage.getItem(`easy-expenses:bank-alert-invite:${uid}`)).toBeNull();
+  expect(await AsyncStorage.getItem("easy-expenses:bank-alert-invite:another-account")).toBe("dismissed");
 });

@@ -19,6 +19,7 @@ const AppSwitch: React.FC<AppSwitchProps> = ({
   label,
   labelPosition = "left",
   value,
+  accessibilityLabel = label,
   ...props
 }) => {
   return (
@@ -30,7 +31,7 @@ const AppSwitch: React.FC<AppSwitchProps> = ({
       <Switch
         {...props}
         value={value}
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
         trackColor={{
           false: darkTheme.colors.borderDefault,
           true: darkTheme.colors.brandPrimary,

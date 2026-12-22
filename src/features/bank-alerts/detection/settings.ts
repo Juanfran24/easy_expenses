@@ -1,11 +1,15 @@
 import * as SecureStore from "expo-secure-store";
 
-import { setChannelEnabled, type BankAlertChannel } from "../../../../modules/bank-alerts";
+import { enabledPushSources, setChannelEnabled, setPushSources, type BankAlertChannel } from "../../../../modules/bank-alerts";
 
 // Who the background task saves drafts for, and which channels that person
 // accepted. No React or app store: the headless task reads it with no UI.
 
-export type DetectionConsent = { version: "v1"; acceptedAt: number };
+// The disclosure each channel was accepted under. Push is at v2 since it covers the
+// bank apps the person chooses; v1 named two banks.
+export const DETECTION_CONSENT_VERSION: Record<BankAlertChannel, "v1" | "v2"> = { push: "v2", sms: "v1" };
+
+export type DetectionConsent = { version: "v1" | "v2"; acceptedAt: number };
 
 type DetectionScope = { uid: string; spaceId: string; timezone: string };
 export type Detection = DetectionScope & {
@@ -15,17 +19,21 @@ export type Detection = DetectionScope & {
   awaitingAccess?: Partial<Record<BankAlertChannel, DetectionConsent & { since: number }>>;
 };
 
-const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
+export const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a mark can no longer start its channel. One dated in the future cannot be trusted. */
+export const isAwaitingExpired = (since: number, now: number = Date.now()) =>
+  now < since || now - since > AWAITING_ACCESS_MS;
 
 // Default SecureStore options, as in draftStore: on Android the key asks for no
 // authentication, so it can also be read while the phone is locked.
 const STORAGE_KEY = "bankAlertDetection.v1";
 const CHANNELS: BankAlertChannel[] = ["push", "sms"];
 
-function isConsent(value: unknown): value is DetectionConsent {
+function isConsent(value: unknown, channel: BankAlertChannel): value is DetectionConsent {
   if (!value || typeof value !== "object") return false;
   const { version, acceptedAt } = value as Record<string, unknown>;
-  return version === "v1" && typeof acceptedAt === "number";
+  return version === DETECTION_CONSENT_VERSION[channel] && typeof acceptedAt === "number";
 }
 
 // Keeps only valid consents, so a channel accepted under another version of the
@@ -44,13 +52,13 @@ function parse(raw: string): Detection | null {
   const accepted: Detection["channels"] = {};
   for (const channel of CHANNELS) {
     const consent = stored[channel];
-    if (isConsent(consent)) accepted[channel] = consent;
+    if (isConsent(consent, channel)) accepted[channel] = consent;
   }
   const waiting = (awaitingAccess ?? {}) as Record<string, unknown>;
   const awaiting: Detection["awaitingAccess"] = {};
   for (const channel of CHANNELS) {
     const consent = waiting[channel];
-    if (!isConsent(consent)) continue;
+    if (!isConsent(consent, channel)) continue;
     const { since } = consent as DetectionConsent & { since?: unknown };
     if (typeof since === "number") awaiting[channel] = { ...consent, since };
   }
@@ -98,6 +106,10 @@ async function runAll(steps: (() => unknown)[]): Promise<void> {
 const stopChannels = (channels: BankAlertChannel[]) =>
   channels.map((channel) => () => setChannelEnabled(channel, false));
 
+// The chosen banks are part of the push consent and leave with it. Losing only the
+// Android access keeps both.
+const forgetBanks = (channel: BankAlertChannel) => channel === "push" ? [() => setPushSources([])] : [];
+
 /**
  * Null means there is no session to save drafts for. A session with every
  * channel turned off keeps its record, with no channels. Throws if the keystore
@@ -112,8 +124,12 @@ export function readDetection(): Promise<Detection | null> {
 // person accepts again.
 const withdrawn = new Set<BankAlertChannel>();
 
-async function withdraw(channel: BankAlertChannel): Promise<void> {
+function withdraw(channel: BankAlertChannel): Promise<void> {
   withdrawn.add(channel);
+  return runAll([() => removeConsent(channel), ...forgetBanks(channel)]);
+}
+
+async function removeConsent(channel: BankAlertChannel): Promise<void> {
   const current = await read();
   if (!current) return;
   const rest = without(current, channel);
@@ -126,56 +142,90 @@ async function withdraw(channel: BankAlertChannel): Promise<void> {
   }
 }
 
-async function enable(scope: DetectionScope, channel: BankAlertChannel, acceptedAt: number): Promise<void> {
+async function enable(
+  scope: DetectionScope, channel: BankAlertChannel, acceptedAt: number, banks?: string[],
+): Promise<void> {
+  // A failed activation is not accepted: neither its consent nor its banks stay. But
+  // a held one that could not be written yet keeps its mark for the next try.
+  let revoke = banks !== undefined;
   try {
+    if (banks) setPushSources(banks);
     const base = baseFor(scope, await read(), channel);
-    const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: "v1", acceptedAt } } };
+    const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: DETECTION_CONSENT_VERSION[channel], acceptedAt } } };
     await write(next);
+    revoke = true;
     withdrawn.delete(channel);
-    try {
-      await runAll(stopWithoutConsent(next));
-      setChannelEnabled(channel, true);
-    } catch (error) {
-      // If this fails too the consent stays, but the channel is off (see below).
-      await write(base).catch(() => undefined);
-      throw error;
-    }
+    await runAll(stopWithoutConsent(next));
+    setChannelEnabled(channel, true);
   } catch (error) {
-    await runAll(stopChannels([channel])).catch(() => undefined);
+    // If withdrawing fails too the consent may stay, but the channel is off.
+    await runAll([...stopChannels([channel]), ...(revoke ? [() => withdraw(channel)] : [])]).catch(() => undefined);
     throw error;
   }
 }
 
-/** Stores the consent and then starts the capture. If it throws, the channel is off. */
+/**
+ * Stores the chosen banks (push only) and the consent, and then starts the
+ * capture. If it throws, the channel is off.
+ */
 export function enableChannel(
   scope: DetectionScope,
   channel: BankAlertChannel,
   now: number = Date.now(),
+  banks?: string[],
 ): Promise<void> {
-  return serialized(() => enable(scope, channel, now));
+  return serialized(() => enable(scope, channel, now, banks));
 }
 
 /**
  * Stores an accepted channel that still lacks its Android access. Nothing is
  * captured until completeActivation, even if the app restarts meanwhile. Pass
- * `acceptedAt` when the consent was given before.
+ * `acceptedAt` when the consent was given before; without `banks`, the ones
+ * chosen then stay.
  */
 export function holdForAccess(
   scope: DetectionScope,
   channel: BankAlertChannel,
   now: number = Date.now(),
   acceptedAt: number = now,
+  banks?: string[],
 ): Promise<void> {
   return serialized(async () => {
     await runAll(stopChannels([channel]));
-    const base = baseFor(scope, await read(), channel);
-    const next: Detection = {
-      ...base,
-      awaitingAccess: { ...base.awaitingAccess, [channel]: { version: "v1", acceptedAt, since: now } },
-    };
-    await write(next);
-    withdrawn.delete(channel);
-    await runAll(stopWithoutConsent(next));
+    try {
+      if (banks) setPushSources(banks);
+      await hold(scope, channel, now, acceptedAt);
+    } catch (error) {
+      if (banks) await withdraw(channel).catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
+async function hold(scope: DetectionScope, channel: BankAlertChannel, since: number, acceptedAt: number): Promise<void> {
+  const base = baseFor(scope, await read(), channel);
+  const next: Detection = {
+    ...base,
+    awaitingAccess: {
+      ...base.awaitingAccess,
+      [channel]: { version: DETECTION_CONSENT_VERSION[channel], acceptedAt, since },
+    },
+  };
+  await write(next);
+  withdrawn.delete(channel);
+  await runAll(stopWithoutConsent(next));
+}
+
+/**
+ * Adds or removes one bank, keeping the others, installed or not. Does nothing if
+ * `uid` no longer has push on: its choice left with the consent.
+ */
+export function setBankChosen(uid: string, packageName: string, chosen: boolean): Promise<void> {
+  return serialized(async () => {
+    const current = await read();
+    if (current?.uid !== uid || !current.channels.push) return;
+    const others = enabledPushSources().filter((name) => name !== packageName);
+    setPushSources(chosen ? [...others, packageName] : others);
   });
 }
 
@@ -193,7 +243,7 @@ export function completeActivation(
     const current = await read();
     const held = current?.uid === uid ? current.awaitingAccess?.[channel] : undefined;
     if (!current || !held) return;
-    if (withdrawn.has(channel) || now < held.since || now - held.since > AWAITING_ACCESS_MS) {
+    if (withdrawn.has(channel) || isAwaitingExpired(held.since, now)) {
       // If it stays on disk, this process still remembers not to use it.
       await withdraw(channel).catch(() => undefined);
       return;
@@ -220,8 +270,9 @@ export function stopUnconsentedChannels(): Promise<void> {
 
 /**
  * Keeps only the record of `exceptUid`; with undefined (no session) it removes
- * any. Every channel without a consent in the kept record stops capturing. If
- * the record cannot be read, all of them stop and it stays for the next try.
+ * any. Every channel without a consent in the kept record stops capturing, and
+ * the chosen banks go unless push is accepted or waiting for its access. If the
+ * record cannot be read, all channels stop and it stays for the next try.
  */
 export function clearDetection({ exceptUid }: { exceptUid: string | undefined }): Promise<void> {
   if (exceptUid === undefined) {
@@ -254,6 +305,7 @@ export function clearDetection({ exceptUid }: { exceptUid: string | undefined })
       async () => {
         if (!kept) await SecureStore.deleteItemAsync(STORAGE_KEY);
       },
+      ...(kept?.channels.push || kept?.awaitingAccess?.push ? [] : forgetBanks("push")),
     ]);
   });
 }

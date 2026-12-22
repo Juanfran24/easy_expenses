@@ -39,7 +39,8 @@ export type RootStackParamList = {
   Configuration: undefined;
   Spaces: undefined;
   HouseholdDetail: { spaceId: string };
-  BankAlertDetection: undefined;
+  // `openDisclosure`: opens the notifications disclosure on arrival, once.
+  BankAlertDetection: { openDisclosure?: boolean } | undefined;
   CreateHousehold: undefined;
   CategoryManagement: undefined;
   CreateCategory: {

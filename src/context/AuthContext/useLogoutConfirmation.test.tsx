@@ -31,7 +31,7 @@ const saveDraft = async (uid: string, spaceId = "s1") =>
 const storeDetection = (channels: object) => mockStore.set("bankAlertDetection.v1", JSON.stringify({
   uid: "u1", spaceId: "s1", timezone: "America/Bogota", channels,
 }));
-const consent = { version: "v1", acceptedAt: 1_000 };
+const consent = { version: "v2", acceptedAt: 1_000 };
 
 const handleLogout = jest.fn();
 const hook = {} as { logout: ReturnType<typeof useLogoutConfirmation> };
@@ -98,7 +98,7 @@ it("una lectura rápida sin nada que perder abre directamente con el texto corto
 });
 
 it.each([["push"], ["sms"]])("una lectura rápida con el canal %s activo abre con el aviso", async (channel) => {
-  storeDetection({ [channel]: consent });
+  storeDetection({ [channel]: channel === "sms" ? { ...consent, version: "v1" } : consent });
   await request();
   expect(dialog()).toMatchObject({ visible: true, message: LOST });
   expect(new Set(shown)).toEqual(new Set([LOST]));

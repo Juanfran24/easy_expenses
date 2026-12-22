@@ -40,26 +40,146 @@ export type BankAlertResult =
 const purchaseStart = /^(?:compraste\b|compra aprobada\b)\s*:?\s*(?:por\s+)?/i;
 // Push titles such as "Te enviaron plata por Bre-B" precede the real body.
 const pushTitle = /^te enviaron plata por bre-?b\s+/i;
-// Marketing wording: a promo that merely contains an amount is not a movement.
-// Whole words only: open prefixes also matched merchants («PROMOTORA», «GANADERIA»).
-const promotional = /\b(?:regalo|regalamos|descuentos?|promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?|aprovecha\w*|gana(?:s|n|r|ste|dor(?:a|es|as)?)?|has ganado|cashback|bonos?|ofertas?|premios?|sorteos?|cupon(?:es)?|cup[óo]n(?:es)?|beneficios?|obsequio|rebaja\w*)\b/i;
-const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b)?)\s*:?\s*(?:por\s+)?/i;
+const flexibleMovementStart = /^(?:transferiste\b|pagaste\b|enviaste\b|te enviaron\b|recibiste\b(?:\s+(?:una\s+)?transferencia\b(?:\s+de\b)?)?)\s*:?\s*(?:por\s+)?/i;
+// Wordings shared by several banks. A bare «Pago por» may be a bill and a bare
+// «Transferencia por» has no direction, so those need a verb or «exitoso» and the like.
+const outcome = "(?:exitos|aprobad|realizad|recibid|enviad)[ao]s?";
+const commonMovementStart = new RegExp(
+  "^(?:(?:retiraste|pasaste)|(?:" +
+  "(?:realizaste|hiciste)\\s+una?\\s+(?:compra|retiro|pago|transferencia|consignaci[óo]n)" +
+  `|(?:compra|retiro)(?:\\s+${outcome})?` +
+  `|(?:pago|transferencia|consignaci[óo]n)\\s+${outcome}` +
+  ")\\s+(?:por|de))\\s+", "i");
+// Only titles known to say nothing against the movement: any other wording may be
+// an advert, a rejection or a request that no list of exclusions foresaw.
+const movementNoun = "(?:movimiento|transacci[óo]n|operaci[óo]n|compra|retiro|pago|transferencia|consignaci[óo]n)(?:e?s)?";
+const bankNames = "nequi|nu|bancolombia|davivienda|daviplata|dale!?|bbva|banco de bogot[áa]|lulo(?: bank)?|banco w";
+const bankHeader = new RegExp(`^(${bankNames})\\s*:\\s*`, "i");
+const neutralTitle = new RegExp(
+  `^¡?(?:(?:nuev[ao]s?\\s+)?(?:(?:notificaci[óo]n(?:es)?|avisos?|alertas?)(?:\\s+de\\s+${movementNoun})?|${movementNoun})` +
+  `(?:\\s+${outcome})?(?:\\s+(?:en|de|desde|con)\\s+tu\\s+(?:cuenta|tarjeta))?` +
+  `|${bankNames})[!.:]?$`, "i");
+// Advert and credit words. A merchant may be called that («DROGAS LA REBAJA»).
+const advert = "(?:(?:" + [
+  // Stems, so that plurals, tenses and clitics do not escape.
+  "pr[ée]st(?:am|ar|ad)", "pre-?aprob", "presupuest", "cuotas?", "aprov[ée]ch", "rebaja", "ll[ée]vat", "obt[ée]n",
+  "acumul", "particip", "gratis", "gratuit", "disfrut", "ahorra(?:s|r)?(?!\\p{L})", "exclusiv", "oportunidad", "inscr[íi]b", "descubr",
+  // A balance may be mentioned, but not offered.
+  "(?<!consulta\\s+tu\\s+saldo\\s+)(?<![.!\\n]\\s*ya\\s+est[áa]n?\\s+(?=disponibles?\\s+en\\s+tu\\s))disponib",
+].join("|") + ")\\p{L}*|(?:" + [
+  // Whole words: as stems they would also match merchants («PROMOTORA», «GANADERIA»).
+  "cupos?", "l[íi]mite", "tope", "m[íi]nim[ao]s?", "inter[ée]s(?:es)?", "(?:de|o|y)\\s+m[áa]s", "(?:al|por|cada|este)\\s+(?:mes|año|d[íi]a|semana|persona)",
+  "regalo", "regalamos", "descuentos?", "dcto", "dto", "promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?", "gana(?:s|n|r|ste|dor(?:a|es|as)?)?",
+  "has\\s+ganado", "cashback", "bonos?", "ofertas?", "premios?", "sorteos?", "cup[óo]n(?:es)?", "beneficios?", "obsequio",
+  "recib(?:e|es|ir|imos)", "sum(?:a|as|e)", "paga", "puntos", "millas", "aplican?", "t[ée]rminos", "condiciones", "s[óo]lo\\s+(?:por\\s+)?hoy",
+].join("|") + "))";
+const advertising = new RegExp(`(?<!\\p{L})${advert}(?!\\p{L})`, "iu");
+// Signs that nothing moved: never excused, not even inside a merchant. One set for
+// every wording; a false draft is worse than a missed one.
+const notMoved = new RegExp("(?<!\\p{L})(?:(?:" + [
+  // Rejected, failed or reversed.
+  "rech[áa][zc]", "den(?:eg|ieg)", "declin", "negad", "fallid", "insuficien", "suficien", "bloque(?:ad|am|[óo]|ar)", "suspen", "reten(?:id|ci)",
+  "expir", "caduc", "rever[st]", "an[úu]l", "cancel", "reembols", "dev(?:ol|uel)v", "devuelt", "devoluci", "desaprob", "contracargo",
+  "intent(?:o|a|ó)", "sospech", "fraud", "reintegr", "inconvenien", "incomplet", "interrump", "abort", "regres", "duplic",
+  // Requested, or a code to complete it.
+  "solicit", "conf[íi]rm(?!ad)", "autor[íi][zc](?!ad)", "apru[ée]b", "aproba(?:r|ci)", "ac[ée]pt(?!ad)", "respond", "verif[íi](?!cad)",
+  "v[áa]l[íi]d(?!ad)", "contraseñ", "secret", "requier", "necesit", "permit",
+  // Still to come.
+  "pendient", "program", "agend", "venc(?!edor)", "recu[ée]rd", "recordator", "esper(?!anz)", "cobr(?:ar|o)",
+].join("|") + ")\\p{L}*|(?:" + [
+  // Whatever the text denies or lacks. The known footers are removed first.
+  "no", "nunca", "sin(?!\\s+contacto)", "neg[óo]", "negamos", "fall[óoa]", "error(?:es)?", "problemas?", "faltan?", "quieren?",
+  "c[óo]digo(?!\\s+QR)", "c[óo]d", "claves?", "token", "OTP", "PIN", "NIP", "CVV", "CVC",
+  "en\\s+(?:proceso|revisi[óo]n|curso|estudio|adelante)", "antes\\s+del?", "hasta", "mañana", "pronto", "va[ns]?\\s+a", "list[ao]s?\\s+para",
+  // Future tense; «CHIQUINQUIRÁ» and the like are towns.
+  "\\p{L}+(?:ar|er|(?<!qu)ir)(?:á[ns]?|emos)",
+  // «TIENDA QA y gana puntos» goes on after the merchant.
+  "y\\s+" + advert,
+].join("|") + "))(?!\\p{L})", "iu");
+// A reference is a clause of its own: «Ingresa la referencia 123456» asks for a code.
+const referenceLabel = "(?:ref(?:erencia)?|autorizaci[óo]n|comprobante|aprobaci[óo]n)(?!\\p{L})";
+const labelInPlace = new RegExp(`\\s${referenceLabel}`, "iu");
+const numberSign = "(?:n[úu]mero|n\\.?\\s?[º°o]\\.?|#)";
+const reference = new RegExp(
+  `(?<=(?:^|[.,;·\\n])\\s*)(?:${numberSign}\\s*(?:de\\s+)?)?${referenceLabel}\\.?\\s*:?\\s*${numberSign}?\\s*:?\\s*\\d{3,20}(?=\\s*(?:$|[;·\\n]|[.,](?!\\d)))`, "giu");
+// A phone is known by its shape: toll-free 018000, landline 60 and mobile 3.
+const gap = "[ ()-]{0,2}";
+const phone = new RegExp(
+  `(?<![\\d*•$]|\\d[ .,-])(?:\\+57${gap})?\\(?(?:0${gap}1${gap}8${gap}0${gap}0${gap}0(?:${gap}\\d){5,6}|6${gap}0(?:${gap}\\d){8}|3(?:${gap}\\d){9})(?!${gap}\\d|[.,]\\d)`, "g");
+// Fixed closings of real notices. After the opening phrase only a sentence to call or
+// write to the bank fits, not a reply or a code. One more short sentence may follow:
+// it stays in the text, so everything else is still checked in it.
+const unknownMovement = "reconoces\\s+est[ae]\\s+(?:compra|movimiento|transacci[óo]n|operaci[óo]n)";
+const closingFooters = [
+  /(?<=[.!\n]\s*)no\s+respondas?\s+(?:a\s+)?este\s+(?:mensaje|correo|sms)(?!\p{L})/giu,
+  // A whole sentence, wherever it is: with anything else in it, it may carry the code.
+  /(?<=[.!\n]\s*)(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?(?=\s*(?:[.!\n]|$))/giu,
+  new RegExp(
+    `(?:¿\\s*(?:no\\s+(?:fuiste\\s+t[úu]|l[ao]\\s+reconoces|${unknownMovement})|(?:tienes\\s+)?dudas)\\s*\\?` +
+    `|(?<=[.!\\n]\\s*)si\\s+no\\s+(?:fuiste\\s+t[úu]|${unknownMovement})(?!\\p{L}))[,\\s]*` +
+    "(?:(?![^.!?¿\\n]*(?<!\\p{L})(?:c[óo]d|clave|contraseñ|token|OTP|PIN|NIP|CVV|conf[íi]rm|autor|apr[ou]|ac[ée]pt|respond|escrib[ea]\\s+(?:s[íi]|no)(?!\\p{L})))" +
+    "(?:ll[áa]m[ae]|escr[íi]b[ea]|cont[áa]ct[ae]|comun[íi](?:cate|quese))(?:nos)?(?!\\p{L})" +
+    "[^\\d.!?¿\\n]*)?(?=[.!\\s]*$|\\s*[.!]\\s*[^\\d.!?¿\\n]{1,60}[.!]?\\s*$)", "iu"),
+];
+// Other ways to say «if it was not you»; their numbers are still checked.
+const conditionalFooter = /(?<=[.!\n]\s*)si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?no\s+(?:l[ao]\s+)?(?:fuiste|fue\s+usted|hiciste|hizo|realizaste|realiz[óo]|reconoces?|aprobaste|aprob[óo]|autorizaste|autoriz[óo])(?!\p{L})[^.!\n]*/giu;
+// What became of the movement: a footer that tells it is not just a footer.
+const settledOutcome = /(?<!\p{L})(?:(?:rechaz|deneg|neg|declin|anul|cancel|revers|bloque|reembols|reintegr|desaprob)(?:ad[ao]|[óo](?!\p{L})|amos|aron)|(?:revert|suspend|reten|fall)id[ao]|devuelt[ao])/iu;
+const withoutFooter = (text: string, footer: RegExp) =>
+  text.replace(footer, (found) => settledOutcome.test(found) ? found : "");
+const ownProduct = "(?:cuenta|tarjeta|producto|visa|master(?:card)?|t\\.?\\s*(?:d[ée]b|cr[ée]d)\\.?)";
+const ownCard = new RegExp(
+  `(?<!\\p{L})(${ownProduct})(?:\\s+(?!termina)\\p{L}+){0,3}\\s*` +
+  "(?:[*•xX]+\\s*|(?:termina(?:d[ao])?\\s+en|terminaci[óo]n)\\s+[*•xX]*|\\([*•xX]*(?=\\d{4}\\)))(\\d{4})(?![\\p{L}\\d])\\)?", "giu");
+// Shop numbers count only in the clause of the movement itself: right after the amount,
+// your card or the date, and on the same line.
+const ownClause = "(?<=^\\s?(?:(?:(?:con|desde) tu [^\\n,]{1,40}?[*•xX]+ ?\\d{4}|el \\d{2}/\\d{2}/(?:\\d{4}|\\d{2})),? )?)";
+const nameWord = "[\\p{Lu}\\d](?:[\\p{L}\\d'&*()-]|\\.(?=\\p{L}))*";
+// Numbers that say what they are: a time, an account or a transfer key.
+const explainedNumbers = [
+  /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])/g,
+  // Whatever stands between «en» or «a» and your own card is a name, even «OXXO 1234».
+  // It goes before the card, which it needs to find.
+  new RegExp(`${ownClause}(?:en|a) ${nameWord}(?: (?:${nameWord}|del?|el|l[ao]s?|y)){0,9}(?=\\s+(?:con|desde)\\s+tu\\s+(?:cuenta|tarjeta|producto|Visa|VISA|Master|T[.\\s]))`, "gu"),
+  ownCard,
+  /(?<!\p{L})(?:a|desde|de)\s+(?:la|tu)\s+llave\s+[@\p{L}\d](?:[\p{L}\d@_+-]|\.(?=[\p{L}\d]))*/giu,
+  // Someone else's account comes in any length.
+  /(?<!\p{L})a\s+la\s+cuenta\s+[*•xX]*\d{4,20}(?!\d|[.,]\d)/giu,
+];
+// The number of a shop, «OXXO 1234», when it closes the clause of the merchant.
+const shopNumber = new RegExp(
+  `${ownClause}en (?=\\p{Lu})${nameWord}(?: (?:(?=\\p{Lu})${nameWord}|del?|el|l[ao]s?|y)){0,9} \\d{1,4}` +
+  "(?=\\s*(?:$|[,\\n]|\\.(?!\\d))|\\s+(?:el\\s+)?\\d{1,2}(?:/|\\s+de\\s))", "u");
+// After the amount, any other word may change it («millones», «pesos mexicanos»)
+// or say more than a movement («negada», «y gana»). The same holds for a
+// lowercase word after a merchant in capitals.
+const connectors = new Set([
+  "a", "al", "con", "de", "del", "desde", "el", "en", "hacia", "hoy", "la", "las", "le", "los", "mediante", "para", "por", "según", "una", "via", "vía",
+  "exitosa", "exitoso", "exitosamente",
+]);
+const wordAfterCapitals = /^(?=\P{Ll}*\p{Lu})\P{Ll}*\s(\p{Ll}+)/u;
+const placeEnd = /\n|\s+sin\s+contacto(?!\p{L})|\sa\s+(?=\p{L})|\s+(?:fue\s+|ha\s+sido\s+)?(?:exitos|aprobad|realizad|autorizad|confirmad)[ao](?!\p{L})/u;
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
-const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
+// «Si usted no aprobó esta operación, llame» is a footer, not a rejection.
+const notConditional = String.raw`(?<!(?<![\p{L}\d_])si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?)`;
+// `\b` only knows ASCII letters: it fails after «aprobó» and cuts «PARAÍSO» at «PARA».
+// Where that changes a result, `(?![\p{L}\d_])` closes the word instead.
+const rejected = new RegExp(String.raw`\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|${notConditional}no\s+aprob[óo]|no\s+(?:se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))(?![\p{L}\d_])`, "iu");
 const reversed = /\b(?:reversi[óo]n|reverso|reversad[ao]s?|anulad[ao]s?|cancelad[ao]s?|reembolso|reembolsad[ao]s?|devoluci[óo]n)\b/i;
 const ambiguousMovement = /\b(?:compraste|compra aprobada|transferiste|recibiste|pagaste|retiraste|pendiente|en proceso)\b|\b(?:transferencia|retiro|pago)\s*(?::|(?:enviad[ao]|recibid[ao]|exitos[ao]|aprobad[ao]|realizad[ao])\b)/i;
-const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)\b|\b(?:US|MX|R)\s*\$/i;
+const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)(?![\p{L}\d_])|\b(?:US|MX|R)\s*\$/iu;
 const amountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
 const formattedAmount = /^(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d{2}))?$/;
 const draftAmountStart = /^(COP\s*)?(\$\s*)?(\d+(?:(?:[.,/]+| (?!\d{2}\/\d{2}\/\d{2,4}\b))\d+)*)(?:\s*(COP)\b)?(?![\p{L}\d]|[.,/]+\d)/iu;
 const englishAmount = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{2}))?$/;
-const otherAmount = /\$\s*\d|\bCOP\s*\d|\d\s*COP\b/i;
+const otherAmount = /\$\s*\d|\bCOP\s*\d|\d\s*COP(?![\p{L}\d_])/iu;
+const currencyLike = /^[a-z]{3}(?![\p{L}\d_])/iu;
 const amountConnectors = new Set(["con", "del", "las", "los", "por", "sin", "una", "via"]);
 
 const cardOrAccount = /(?:^|[,·]\s*|\b(?:con|desde|y)\s+)(?:tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?)|(?:tu\s+)?tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
 const ownAccount = /(?:^|\b(?:desde|con|en|a)\s+)tu\s+(?:cuenta|t\.?\s*(?:d[ée]b|cr[ée]d)\.?|tarjeta(?:\s+de\s+(?:d[ée]bito|cr[ée]dito))?)\s*[*•xX]+\s*(\d{4})(?![\p{L}\d*•-]|\s+\d)/giu;
 const merchantStart = /^(?:en\s+|·\s*)/i;
-const merchantEnd = /[,·]|\.\s|\s+(?:el\s+\d|para\b|a nombre de\b|(?:con|desde)\s+tu\b|(?:por|mediante)\s+(?:c[óo]digo QR|bot[óo]n Bancolombia))/i;
+const merchantEnd = /[,·]|\.\s|\s+(?:el\s+\d|(?:para|a nombre de|(?:con|desde)\s+tu)(?![\p{L}\d_])|(?:por|mediante)\s+(?:c[óo]digo QR|bot[óo]n Bancolombia))/iu;
 const nonMerchant = /\b(?:cuenta|tarjeta|llave|destinatario|beneficiario|referencia|c[óo]digo|QR|bot[óo]n bancolombia)\b/i;
 const merchantName = /^[\p{L}\d '&().-]+(?:\*\p{L}[\p{L}\d '&().-]*)?$/u;
 
@@ -69,7 +189,7 @@ const months = [
 ];
 const civilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
 const draftCivilDates = /\b(?:(\d{2})\/(\d{2})\/(\d{4}|\d{2})|(\d{1,2}) de ([a-z]+) de (\d{4}))\b/gi;
-const monthPattern = "(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t(?:iembre)?)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\\b\\.?";
+const monthPattern = "(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|mayo?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t(?:iembre)?)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)(?![\\p{L}\\d_])\\.?";
 // Anything written like a date, in any order. Without a year it needs a leading
 // «el», because merchants use such names too («EXITO 20 DE JULIO»).
 const dateLike = new RegExp([
@@ -77,7 +197,7 @@ const dateLike = new RegExp([
   `\\b\\d{1,2}[ /-](?:de )?${monthPattern}[ /-](?:del? )?(?:\\d{4}|\\d{2})\\b`,
   `\\b${monthPattern} \\d{1,2},? (?:del? )?\\d{4}\\b`,
   `\\bel \\d{1,2}(?:[/-]\\d{1,2}\\b| (?:de )?${monthPattern})`,
-].join("|"), "i");
+].join("|"), "iu");
 
 function readCopAmount(value: string): PurchaseAmount {
   const match = formattedAmount.exec(value);
@@ -172,7 +292,7 @@ function parsePurchase(body: string, isBancolombia: boolean): BankAlertResult {
   }
   const details = detailsStart.slice(amount[0].length).trim();
   // Una sigla de tres letras justo después del importe puede cambiar su moneda.
-  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
+  const currencyLikeSuffix = currencyLike.exec(details)?.[0].toLowerCase();
   if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return { kind: "unrecognized" };
   if (otherAmount.test(details)) return { kind: "unrecognized" };
 
@@ -200,28 +320,55 @@ function readDraftAmount(value: string): PurchaseAmount {
   return readCopAmount(normalized);
 }
 
+const startsMovement = (text: string) =>
+  [purchaseStart, commonMovementStart, flexibleMovementStart].some((pattern) => pattern.test(text));
+
+/** Drops a neutral first line only when a movement starts right after it. */
+function withoutNeutralTitle(text: string): string {
+  const [title, ...rest] = text.split("\n");
+  const body = rest.join("\n");
+  return neutralTitle.test(title) && startsMovement(body.replace(bankHeader, "")) ? body : text;
+}
+
+/** A code, a second amount, a percentage or instalments: a number nothing explains. */
+function hasUnexplainedNumber(details: string, isPurchase: boolean, place?: string): boolean {
+  // Merchant names carry short numbers («CALLE 80»), not amounts, codes or «3 cuotas».
+  const isName = place && /^[\d\s]*\p{Lu}/u.test(place) && !/\d(?:\p{L}+|[.,])\d/u.test(place);
+  // Before the dates, which may close the clause.
+  const dates = new RegExp(draftCivilDates.source.replace(/ /g, "\\s"), "gi");
+  const known = [...(isPurchase ? [shopNumber] : []), dates, ...explainedNumbers];
+  // Every way to write your card becomes the one the clause of the shop looks for.
+  const text = (isName ? details.replace(place, " ") : details).replace(ownCard, (card, product, digits) =>
+    card.includes("\n") ? card : `${product} *${digits}`);
+  return /\d/.test(known.reduce((rest, pattern) => rest.replace(pattern, " "), text));
+}
+
 export function readBankAlertDraft(
   text: string,
   receivedAt?: { civilDate: string; civilTime: string },
 ): BankAlertDraft | null {
   if (!text.trim() || text.length > 2_000) return null;
-  const alert = text.normalize("NFC").replace(/\s+/g, " ").trim().replace(pushTitle, "");
-  const hasDirectMovement = purchaseStart.test(alert) || flexibleMovementStart.test(alert);
-  const header = hasDirectMovement ? null : alertHeader.exec(alert);
+  // Line breaks end a merchant or a footer; everywhere else they are just spaces.
+  // One character replaces the other, so positions in `lines` and `alert` match.
+  const spaced = text.normalize("NFC").trim().replace(/\s+/g, (space) => space.includes("\n") ? "\n" : " ");
+  const lines = withoutNeutralTitle(spaced).replace(pushTitle, "");
+  const alert = lines.replace(/\n/g, " ");
+  const knownHeader = startsMovement(alert) ? null : bankHeader.exec(alert);
+  const header = startsMovement(alert) ? null : knownHeader ?? alertHeader.exec(alert);
   const body = header ? alert.slice(header[0].length) : alert;
-  const purchase = purchaseStart.exec(body);
-  const movement = purchase ?? flexibleMovementStart.exec(body);
-  if (!movement || rejected.test(body) || reversed.test(body) || foreignCurrency.test(body)) return null;
+  const movement = purchaseStart.exec(body) ?? flexibleMovementStart.exec(body) ?? commonMovementStart.exec(body);
+  if (!movement || foreignCurrency.test(alert)) return null;
 
   const tail = body.slice(movement[0].length);
   if (ambiguousMovement.test(tail)) return null;
   const amount = draftAmountStart.exec(tail);
-  const knownHeader = header?.[1].trim().toLowerCase() === "bancolombia";
   if (!amount || !(amount[1] || amount[4] || (amount[2] && (!header || knownHeader)))) return null;
 
-  const details = tail.slice(amount[0].length).trim();
-  const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
-  if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return null;
+  const afterAmount = tail.slice(amount[0].length).replace(/^ pesos(?: colombianos)?(?!\p{L})/iu, "");
+  const linesAfterAmount = lines.slice(lines.length - afterAmount.length);
+  const nextWord = /^ ?(\p{L}+)/u.exec(linesAfterAmount)?.[1].toLowerCase();
+  if (nextWord && !connectors.has(nextWord)) return null;
+  const details = afterAmount.trim();
   if (otherAmount.test(details)) return null;
 
   const parsedAmount = readDraftAmount(amount[3]);
@@ -235,7 +382,7 @@ export function readBankAlertDraft(
 
   const accounts = [...details.matchAll(ownAccount)];
   const account = accounts.length === 1 ? accounts[0] : undefined;
-  const receiving = /^recibiste\b/i.test(body);
+  const receiving = /\brecib(?:iste|id[ao])\b/i.test(movement[0]);
   const role = receiving ? "destination" : "source";
   const compatibleAccount = receiving
     ? /^(?:en|a)\s+tu\b/i
@@ -243,11 +390,26 @@ export function readBankAlertDraft(
   const accountHint = account && compatibleAccount.test(account[0])
     ? { suffix: account[1], role } as const
     : undefined;
-  const merchantText = account?.index === 0 ? details.slice(account[0].length).trim() : details;
-  const merchant = purchase ? readMerchant(merchantText) : undefined;
+  // Twice, because the closings come in any order.
+  const stated = [...closingFooters, ...closingFooters]
+    .reduce(withoutFooter, linesAfterAmount.replace(reference, "").replace(phone, ""));
+  if (/[¿?]/.test(stated)) return null;
+
+  const placeText = stated.trim().slice(account?.index === 0 ? account[0].length : 0).trim();
+  const place = readMerchant(placeText.split(placeEnd, 1)[0]);
+  const wordAfterPlace = place && wordAfterCapitals.exec(place)?.[1];
+  if (wordAfterPlace && !connectors.has(wordAfterPlace)) return null;
+  if (place && labelInPlace.test(place)) return null;
+  const isPurchase = /\bcompra(?:ste)?\b/i.test(movement[0]);
+  if (/\d/.test(header?.[1] ?? "") || hasUnexplainedNumber(stated, isPurchase, place)) return null;
+
+  // Only a purchase names a merchant: elsewhere the name may be a person's.
+  const merchant = isPurchase ? place : undefined;
+  const claims = `${header?.[1] ?? ""} ${withoutFooter(stated, conditionalFooter)}`;
+  if (notMoved.test(claims)) return null;
   // A purchase that names your own card is a real one: its merchant may be called
   // «LA REBAJA». The rest of the text is still checked.
-  if (promotional.test(merchant && account ? body.replace(merchant, "") : body)) return null;
+  if (advertising.test(merchant && account ? claims.replace(merchant, "") : claims)) return null;
 
   return {
     civilDate,
