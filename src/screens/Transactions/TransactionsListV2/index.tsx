@@ -39,6 +39,7 @@ import { spacing } from "@/src/shared/theme/spacing";
 import { formatMoney } from "@/src/domain/money";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { DetectionInvite } from "@/src/features/bank-alerts/DetectionInvite";
 import { PendingAlertsEntry } from "@/src/features/bank-alerts/PendingAlertsEntry";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
@@ -969,6 +970,7 @@ const TransactionsListV2 = () => {
         </View>
         {searchField}
         {isDrillDown ? null : <PendingAlertsEntry traySpaceId={bankAlertTray} onTrayHandled={clearBankAlertTray} />}
+        {isDrillDown ? null : <DetectionInvite traySpaceId={bankAlertTray} />}
         </View>
         <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (

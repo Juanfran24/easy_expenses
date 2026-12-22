@@ -67,6 +67,18 @@ const loadLogPrefix = "[Movimientos v2] Error de carga ";
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useRoute: () => ({ key: "route-1", name: mockRouteName, params: mockRouteParams }),
+  // No navigator here: focused for as long as it is mounted.
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual("react").useEffect(effect, [effect]),
+}));
+// The invitation to detect bank movements: off here except in its own test.
+let mockInviteAvailable = false;
+jest.mock("../../../../modules/bank-alerts", () => ({
+  isChannelAvailable: () => mockInviteAvailable,
+  isChannelEnabled: () => false,
+  installedPushSources: () => ["com.nu.production"],
+}));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true, default: { getItem: async () => null },
 }));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
@@ -974,6 +986,29 @@ describe("TransactionsListV2 — aviso de alertas bancarias", () => {
     ]]);
     act(() => tree.unmount());
     platform.restore();
+  });
+
+  it("invita a detectar movimientos en la pestaña, no en la lista abierta desde otra pantalla", async () => {
+    const platform = jest.replaceProperty(Platform, "OS", "android");
+    mockInviteAvailable = true;
+    const invited = async () => {
+      const tree = await renderScreen();
+      for (let i = 0; i < 6; i++) await settle();
+      const found = tree.root.findAllByType(Text)
+        .some((node) => node.props.children === "Detecta tus movimientos automáticamente");
+      // Beside the list: its own empty state stays as it was.
+      expect(tree.root.findAllByType(EmptyState)).toHaveLength(1);
+      act(() => tree.unmount());
+      return found;
+    };
+    try {
+      expect(await invited()).toBe(true);
+      mockRouteName = "TransactionsListV2";
+      expect(await invited()).toBe(false);
+    } finally {
+      mockInviteAvailable = false;
+      platform.restore();
+    }
   });
 });
 
