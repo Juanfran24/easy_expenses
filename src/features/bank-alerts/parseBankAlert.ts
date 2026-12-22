@@ -56,14 +56,16 @@ const commonMovementStart = new RegExp(
 // Only titles known to say nothing against the movement: any other wording may be
 // an advert, a rejection or a request that no list of exclusions foresaw.
 const movementNoun = "(?:movimiento|transacci[óo]n|operaci[óo]n|compra|retiro|pago|transferencia|consignaci[óo]n)(?:e?s)?";
+const bankNames = "nequi|nu|bancolombia|davivienda|daviplata|dale!?|bbva|banco de bogot[áa]|lulo(?: bank)?|banco w";
+const bankHeader = new RegExp(`^(${bankNames})\\s*:\\s*`, "i");
 const neutralTitle = new RegExp(
   `^¡?(?:(?:nuev[ao]s?\\s+)?(?:(?:notificaci[óo]n(?:es)?|avisos?|alertas?)(?:\\s+de\\s+${movementNoun})?|${movementNoun})` +
   `(?:\\s+${outcome})?(?:\\s+(?:en|de|desde|con)\\s+tu\\s+(?:cuenta|tarjeta))?` +
-  "|nequi|nu|bancolombia|davivienda|daviplata|dale|bbva|banco de bogot[áa]|lulo(?: bank)?|banco w)[!.:]?$", "i");
+  `|${bankNames})[!.:]?$`, "i");
 // The common wordings also appear in codes, requests, adverts and movements that
 // have not happened, so they are dropped at any of these signs.
 const doubtful = new RegExp("(?<!\\p{L})(?:" + [
-  "c[óo]digo(?!\\s+QR)", "claves?", "token", "OTP", "PIN",
+  "c[óo]digo(?!\\s+QR)", "claves?", "contraseñas?", "token", "OTP", "PIN",
   "solicit\\p{L}*", "confirm(?:a|ar|e)", "autori(?:za|zar|ce)", "aprueb[ae]", "aprobar", "responde", "verifica(?:r|ci[óo]n)?",
   "pendientes?", "en\\s+(?:proceso|revisi[óo]n|validaci[óo]n)", "programad[ao]s?", "agendad[ao]s?", "ser[áa]", "intento",
   "vence", "vencid[ao]", "vencimiento", "recuerda", "recordatorio", "antes\\s+del?", "hasta",
@@ -74,8 +76,13 @@ const doubtful = new RegExp("(?<!\\p{L})(?:" + [
   // A second movement whose amount carries no currency sign.
   "(?:compra|retiro|pago|transferencia|consignaci[óo]n)\\s+(?:por|de)\\s+\\d",
 ].join("|") + ")(?!\\p{L})", "iu");
+// Banks close real notices with this warning. Only its plain form at the very end
+// is ignored, and never next to a bare number, which is most likely a code.
+const passwordWarning = /[.!]\s*(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?[.!]?$/iu;
+const bareCode = /(?<![\d*•xX/$]|\d[.,-])(?!(?<=\bde )20\d{2}\b)(?:\d{3}[ -]\d{3}|\d{4,8})(?![\d/])/;
 const alertHeader = /^([\p{L}][\p{L}\d .-]{0,47}):\s*/u;
-const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))\b/i;
+// `\b` only knows ASCII letters and never matches after «aprobó».
+const rejected = /\b(?:rechazad[ao]s?|denegad[ao]s?|declinad[ao]s?|fallid[ao]s?|no\s+(?:aprob[óo]|se aprob[óo]|(?:fue\s+)?(?:aprobad[ao]s?|autorizad[ao]s?)))(?![\p{L}\d_])/iu;
 const reversed = /\b(?:reversi[óo]n|reverso|reversad[ao]s?|anulad[ao]s?|cancelad[ao]s?|reembolso|reembolsad[ao]s?|devoluci[óo]n)\b/i;
 const ambiguousMovement = /\b(?:compraste|compra aprobada|transferiste|recibiste|pagaste|retiraste|pendiente|en proceso)\b|\b(?:transferencia|retiro|pago)\s*(?::|(?:enviad[ao]|recibid[ao]|exitos[ao]|aprobad[ao]|realizad[ao])\b)/i;
 const foreignCurrency = /[€£¥]|\b(?:USD|EUR|MXN|CLP|ARS|BRL|PEN|GBP|CAD|JPY|AUD|CHF|CNY|d[óo]lares|euros)\b|\b(?:US|MX|R)\s*\$/i;
@@ -245,7 +252,8 @@ export function readBankAlertDraft(
   if (!text.trim() || text.length > 2_000) return null;
   const alert = withoutNeutralTitle(text.normalize("NFC")).replace(/\s+/g, " ").trim().replace(pushTitle, "");
   const hasDirectMovement = [purchaseStart, commonMovementStart, flexibleMovementStart].some((pattern) => pattern.test(alert));
-  const header = hasDirectMovement ? null : alertHeader.exec(alert);
+  const knownHeader = hasDirectMovement ? null : bankHeader.exec(alert);
+  const header = hasDirectMovement ? null : knownHeader ?? alertHeader.exec(alert);
   const body = header ? alert.slice(header[0].length) : alert;
   const knownMovement = purchaseStart.exec(body) ?? flexibleMovementStart.exec(body);
   const movement = knownMovement ?? commonMovementStart.exec(body);
@@ -253,13 +261,16 @@ export function readBankAlertDraft(
   if (!movement || rejected.test(alert) || reversed.test(alert) || foreignCurrency.test(alert)) return null;
 
   const tail = body.slice(movement[0].length);
-  if (!knownMovement && (doubtful.test(tail) || (header && doubtful.test(header[1])))) return null;
   if (ambiguousMovement.test(tail)) return null;
   const amount = draftAmountStart.exec(tail);
-  const knownHeader = header?.[1].trim().toLowerCase() === "bancolombia";
   if (!amount || !(amount[1] || amount[4] || (amount[2] && (!header || knownHeader)))) return null;
 
-  const details = tail.slice(amount[0].length).trim();
+  let details = tail.slice(amount[0].length).trim();
+  if (!knownMovement) {
+    const withoutWarning = details.replace(passwordWarning, "");
+    if (!bareCode.test(withoutWarning)) details = withoutWarning;
+    if (doubtful.test(details) || (header && doubtful.test(header[1]))) return null;
+  }
   const currencyLikeSuffix = /^[a-z]{3}\b/i.exec(details)?.[0].toLowerCase();
   if (currencyLikeSuffix && !amountConnectors.has(currencyLikeSuffix)) return null;
   if (otherAmount.test(details)) return null;

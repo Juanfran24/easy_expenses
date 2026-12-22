@@ -395,3 +395,66 @@ describe("readBankAlertDraft con formas habituales de otros bancos", () => {
     expect(parseBankAlert("Retiraste $25.000")).toEqual({ kind: "notPurchase", movement: "withdrawal" });
   });
 });
+
+describe("rechazos con tilde, encabezado del banco y pie de seguridad", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const purchase = { ...movement, merchant: "TIENDA QA" };
+
+  it.each([
+    "Pagaste $4.000, el banco no aprobó la operación",
+    "Compraste $4.000 en TIENDA QA, no se aprobó",
+  ])("no crea borrador de un rechazo: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "Bancolombia: compraste $25.000, el banco no aprobó la operación",
+    "Bancolombia: compraste $25.000 en TIENDA QA, no se aprobó.",
+    "Compra por $25.000: el banco no aprobó la operación",
+  ])("clasifica como rechazada «%s»", (text) => {
+    expect(parseBankAlert(text)).toEqual({ kind: "notPurchase", movement: "rejected" });
+  });
+
+  it.each([
+    ["DaviPlata: Compra por $25.000 en TIENDA QA", purchase],
+    ["dale!: Compra por $25.000 en TIENDA QA", purchase],
+    ["Banco de Bogotá: Pagaste $25.000", movement],
+  ])("acepta «$» sin COP con el encabezado de un banco conocido: «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+    expect(parseBankAlert(text)).not.toHaveProperty("amountMinor");
+  });
+
+  it.each([
+    "Oferta: Compra por $25.000",
+    "Banco Ficticio: Compra por $25.000",
+    "DaviPlata ofertas: Compra por $25.000",
+  ])("sigue exigiendo COP con otro encabezado: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    ["Compra por $25.000 en TIENDA QA. Nunca compartas tu clave.", purchase],
+    ["Compra por $25.000 en TIENDA QA. No compartas tus claves con nadie.", purchase],
+    ["Compra por $25.000 en TIENDA QA el 05/12/2026. No compartas tu contraseña.", { ...purchase, civilDate: "2026-12-05", civilTime: undefined }],
+    ["Retiraste $25.000. Nunca compartas tu clave", movement],
+  ])("ignora el aviso final de no compartir claves en «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+  });
+
+  it.each([
+    "Compra por $25.000. Tu clave es 123456",
+    "Compra por $25.000. No compartas este código 123456",
+    "Compra por $25.000. Tu clave es 123456. No compartas tu clave.",
+    // A bare number next to the warning is most likely the code itself.
+    "Compra por $25.000 en TIENDA QA: 123456. No compartas tu clave.",
+    "Compra por $25.000. 123 456. No compartas tu clave.",
+    "Compra por $25.000 en TIENDA QA,123456. No compartas tu clave.",
+    "Compra por $25.000. Token 123456. Nunca compartas tu clave.",
+    "Compra por $25.000. No compartas tu clave 123456",
+    "Compra por $25.000. No compartas tu clave ni tu PIN.",
+    "Compra por $25.000. Contraseña 123456",
+  ])("no toma por pie de seguridad un aviso con código: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+});
