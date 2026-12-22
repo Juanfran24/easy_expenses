@@ -13,7 +13,7 @@ import ErrorState from "@/src/components/ErrorState";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
 import { RootStackParamList } from "@/src/navigation";
-import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import {
   ACCOUNT_TYPE_LABELS,
   calculateAccountBalance,
@@ -45,6 +45,7 @@ const formatOccurredAt = (date: Date): string =>
 // alcance explícito de U-05.2 "Lista de Movimientos"). Aquí solo se
 // necesita mostrar el historial filtrado por cuenta que pide §8.3.
 const HistoryRow = ({ transaction, accountId }: { transaction: FinanceTransaction; accountId: string }) => {
+  const money = useMoneyFormat();
   const isTransferOut = transaction.type === "transfer" && transaction.sourceAccountId === accountId;
   const isIncoming = transaction.type === "income" || (transaction.type === "transfer" && !isTransferOut);
   const sign = isIncoming ? "+" : "-";
@@ -67,7 +68,7 @@ const HistoryRow = ({ transaction, accountId }: { transaction: FinanceTransactio
       </View>
       <Typography.BodyMedium styles={{ color: amountColor }}>
         {sign}
-        {formatMoney(transaction.amountMinor, transaction.currency)}
+        {money(transaction.amountMinor, transaction.currency)}
       </Typography.BodyMedium>
     </View>
   );
@@ -77,6 +78,7 @@ const HistoryRow = ({ transaction, accountId }: { transaction: FinanceTransactio
 // "Transferir", historial filtrado por cuenta, editar/archivar en menú
 // secundario.
 const AccountDetail = () => {
+  const money = useMoneyFormat();
   const navigation = Navigation();
   const route = useRoute<AccountDetailRouteProp>();
   const { accountId } = route.params;
@@ -184,7 +186,7 @@ const AccountDetail = () => {
             {ACCOUNT_TYPE_LABELS[account.type]}
             {archived ? " · Archivada" : ""}
           </Typography.Caption>
-          <Typography.Display styles={detailStyles.amount}>{formatMoney(balanceMinor, account.currency)}</Typography.Display>
+          <Typography.Display styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Display>
           {canWrite ? (
             <View style={detailStyles.actions}>
               <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} />

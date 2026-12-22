@@ -6,7 +6,8 @@ import { FlexBetween } from "../FlexBox/FlexBetween";
 import { IconButton } from "../IconButton";
 import StatusBadge, { StatusBadgeTone } from "../StatusBadge";
 import { color } from "@/src/shared/theme/colors";
-import { CurrencyCode, formatMoney } from "@/src/domain/money";
+import { CurrencyCode } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { BudgetHealthStatus, BudgetProgress } from "@/src/features/budgets";
 
 interface BudgetCardProps {
@@ -50,6 +51,7 @@ export const BudgetCard = ({
   onPress,
   onEditPress,
 }: BudgetCardProps) => {
+  const money = useMoneyFormat();
   const status = STATUS_PRESENTATION[progress.status];
   const progressPercent = Math.round(progress.progressRatio * 100);
   const expectedPacePercent = Math.round(progress.expectedPaceRatio * 100);
@@ -73,7 +75,7 @@ export const BudgetCard = ({
 
       <FlexBetween style={styles.amountRow}>
         <Typography.P4.Regular>
-          {`Gastado: ${formatMoney(progress.spentMinor, currency)}`}
+          {`Gastado: ${money(progress.spentMinor, currency)}`}
         </Typography.P4.Regular>
         <StatusBadge label={status.label} tone={status.tone} icon={status.icon} />
       </FlexBetween>
@@ -92,10 +94,10 @@ export const BudgetCard = ({
 
       <FlexBox style={styles.details}>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Límite: ${formatMoney(limitMinor, currency)} - Restante: ${formatMoney(progress.remainingMinor, currency)}`}
+          {`Límite: ${money(limitMinor, currency)} - Restante: ${money(progress.remainingMinor, currency)}`}
         </Typography.P4.Regular>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${formatMoney(progress.projectedSpentMinor, currency)}`}
+          {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`}
         </Typography.P4.Regular>
       </FlexBox>
     </>

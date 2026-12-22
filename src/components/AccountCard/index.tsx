@@ -8,7 +8,8 @@ import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { AccountType } from "@/src/models/Account";
-import { CurrencyCode, formatMoney } from "@/src/domain/money";
+import { CurrencyCode } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 
 type MaterialIconName = keyof typeof MaterialIcons.glyphMap;
 
@@ -58,6 +59,7 @@ export const AccountCard = ({
   onPress,
   testID,
 }: AccountCardProps) => {
+  const money = useMoneyFormat();
   const iconBackground = accountColor ?? darkTheme.colors.brandSubtle;
   const iconTint = resolveIconTint(iconBackground);
 
@@ -79,7 +81,7 @@ export const AccountCard = ({
             {name}
           </Typography.BodyLarge>
           <Typography.BodyLarge styles={{ color: color.textPrimary }}>
-            {formatMoney(balanceMinor, currency)}
+            {money(balanceMinor, currency)}
           </Typography.BodyLarge>
         </View>
         <View style={styles.row}>

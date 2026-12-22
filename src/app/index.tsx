@@ -19,6 +19,7 @@ import { QueryProvider } from "../data/react-query/QueryProvider";
 import { ThemeProvider } from "../shared/theme/ThemeProvider";
 import { darkTheme } from "../shared/theme/semantic";
 import { configureNotificationHandler } from "../features/notifications/notificationSetup";
+import { startHiddenAmounts } from "../features/hidden-amounts/persistence";
 import { LaunchSplash } from "../components/LaunchSplash";
 import { SuccessNoticeHost, SuccessNoticeProvider } from "../components/SuccessNotice";
 
@@ -48,6 +49,8 @@ export default function App() {
   useEffect(() => {
     configureNotificationHandler();
   }, []);
+
+  useEffect(startHiddenAmounts, []);
 
   if (!loaded && !error) {
     return null;

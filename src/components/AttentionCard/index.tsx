@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
+import { describeMaskedMoney } from "@/src/domain/money";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
 import { color } from "@/src/shared/theme/colors";
@@ -32,9 +33,9 @@ const TONE_PRESENTATION: Record<
 // llama (cada `Insight` de S-09.3 no trae tono propio, es presentación).
 export const AttentionCard = ({ tone, title, description, ctaLabel, onPress }: AttentionCardProps) => {
   const presentation = TONE_PRESENTATION[tone];
-  const accessibilityLabel = [title, description, ctaLabel]
+  const accessibilityLabel = describeMaskedMoney([title, description, ctaLabel]
     .filter((part): part is string => !!part)
-    .join(". ");
+    .join(". "));
 
   const content = (
     <FlexBox style={styles.row}>

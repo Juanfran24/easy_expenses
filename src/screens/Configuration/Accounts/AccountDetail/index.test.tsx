@@ -1,3 +1,4 @@
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // U-04.5: detalle de cuenta nuevo — saldo real (openingBalance + historial
 // v2), acciones "Registrar movimiento"/"Transferir", historial filtrado por
 // periodo y menú secundario (editar/archivar) que reemplaza los controles
@@ -297,4 +298,13 @@ describe("AccountDetail", () => {
     expect(texts).toContain("No encontramos esta cuenta.");
     act(() => tree.unmount());
   });
+});
+
+it("con los montos ocultos no enseña el saldo ni los movimientos", async () => {
+  mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 20000 })]);
+  const tree = await renderScreen();
+  expect(JSON.stringify(tree.toJSON())).toMatch(/\$\s\d/);
+  act(() => useHiddenAmounts.setState({ hidden: true }));
+  expect(JSON.stringify(tree.toJSON())).not.toMatch(/\$\s\d/);
+  act(() => tree.unmount());
 });

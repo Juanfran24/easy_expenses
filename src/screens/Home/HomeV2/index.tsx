@@ -18,7 +18,8 @@ import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
-import { formatMoney } from "@/src/domain/money";
+import { describeMaskedMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
 import {
   BillOccurrenceWithBill,
@@ -73,6 +74,7 @@ const RecentTransactionRow = ({
 }: RecentTransactionRowProps) => {
   const theme = useTheme();
   const navigation = Navigation();
+  const money = useMoneyFormat();
   const isIncome = transaction.type === "income";
   const isExpense = transaction.type === "expense";
   const title =
@@ -87,7 +89,7 @@ const RecentTransactionRow = ({
   const amountColor = isIncome && theme.mode === "dark"
     ? theme.colors.brandText
     : theme.colors.textPrimary;
-  const amountLabel = `${amountPrefix}${formatMoney(transaction.amountMinor, transaction.currency)}`;
+  const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
 
   return (
     <Pressable
@@ -102,7 +104,7 @@ const RecentTransactionRow = ({
         },
       ]}
       accessible
-      accessibilityLabel={[title, subtitle, dateLabel, amountLabel].filter(Boolean).join(", ")}
+      accessibilityLabel={describeMaskedMoney([title, subtitle, dateLabel, amountLabel].filter(Boolean).join(", "))}
     >
       <View style={[styles.transactionIcon, { backgroundColor: theme.colors.surfaceSubtle }]} importantForAccessibility="no-hide-descendants">
         <MaterialIcons name={isIncome ? "south-west" : isExpense ? "north-east" : "swap-horiz"} size={20} color={isIncome ? theme.colors.brandText : theme.colors.textSecondary} />
@@ -128,6 +130,7 @@ const RecentTransactionRow = ({
 const HomeV2 = () => {
   const theme = useTheme();
   const navigation = Navigation();
+  const money = useMoneyFormat();
   const { activeSpace } = useActiveSpace();
   const canManageBills = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
   const accountsQuery = useAccounts();
@@ -191,6 +194,7 @@ const HomeV2 = () => {
     [categories]
   );
   const insights = buildInsights({
+    money,
     dashboard,
     transactions,
     timezone,
@@ -305,7 +309,7 @@ const HomeV2 = () => {
     [navigation]
   );
 
-  const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${formatMoney(
+  const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${money(
     dashboard.flow.netDeltaMinor,
     currency
   )} en el balance frente al mes anterior`;

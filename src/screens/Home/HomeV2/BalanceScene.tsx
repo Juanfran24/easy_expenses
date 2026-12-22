@@ -2,7 +2,8 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { CurrencyCode, formatMoney } from "@/src/domain/money";
+import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { darkTheme, immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 
 const { colors } = darkTheme;
@@ -29,6 +30,7 @@ interface BalanceSceneProps {
 
 /** One focal value, with labelled native actions rather than decorative banking controls. */
 export function BalanceScene({ balance, currency, accountCount, readOnly, onAccounts, onExpense, onIncome, onTransfer }: BalanceSceneProps) {
+  const money = useMoneyFormat();
   const actions = [
     ...(!readOnly ? [
       { label: "Gasto", name: "north-east" as const, onPress: onExpense, primary: true },
@@ -40,7 +42,7 @@ export function BalanceScene({ balance, currency, accountCount, readOnly, onAcco
   return <View style={styles.scene}>
     <View style={styles.balanceBlock}>
       <Typography.BodyMedium styles={styles.caption}>Saldo en cuentas</Typography.BodyMedium>
-      <Typography.Display accessibilityLabel={`Saldo actual en cuentas, ${formatMoney(balance, currency)}`} styles={styles.balance}>{formatMoney(balance, currency)}</Typography.Display>
+      <Typography.Display accessibilityLabel={describeMaskedMoney(`Saldo actual en cuentas, ${money(balance, currency)}`)} styles={styles.balance}>{money(balance, currency)}</Typography.Display>
       <Pressable onPress={onAccounts} accessibilityRole="button" accessibilityLabel="Ver todas las cuentas y sus saldos" style={({ pressed }) => [styles.accounts, pressed && styles.pressed]}>
         <Typography.Caption styles={styles.caption}>{accountCount} {accountCount === 1 ? "cuenta" : "cuentas"} · {currency}</Typography.Caption>
         <MaterialIcons name="chevron-right" size={16} color={homeArt.secondary} importantForAccessibility="no" />

@@ -2,7 +2,8 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { formatMoney } from "@/src/domain/money";
+import { describeMaskedMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 
 interface FlowOverviewProps {
@@ -24,6 +25,7 @@ export function FlowOverview({
   deltaLabel, currency, periodSelector, onRegister,
 }: FlowOverviewProps) {
   const { colors } = useTheme();
+  const money = useMoneyFormat();
   const hasFlow = income !== 0 || expense !== 0;
   const hasComparison = previousIncome !== 0 || previousExpense !== 0;
   const scale = Math.max(1, income, expense, previousIncome, previousExpense);
@@ -54,17 +56,17 @@ export function FlowOverview({
         </View>
       ) : (
         <View style={panelStyle}>
-          <View style={styles.balance} accessible accessibilityLabel={`Balance del mes, ingresos menos gastos: ${formatMoney(net, currency)}`}>
+          <View style={styles.balance} accessible accessibilityLabel={describeMaskedMoney(`Balance del mes, ingresos menos gastos: ${money(net, currency)}`)}>
             <Typography.LabelMedium styles={{ color: colors.textSecondary }}>Balance del mes</Typography.LabelMedium>
-            <Typography.Display styles={[styles.amount, { color: colors.textPrimary }]}>{formatMoney(net, currency)}</Typography.Display>
+            <Typography.Display styles={[styles.amount, { color: colors.textPrimary }]}>{money(net, currency)}</Typography.Display>
             <Typography.Caption styles={{ color: colors.textMuted }}>Ingresos menos gastos</Typography.Caption>
           </View>
           <View style={styles.chart}>
             {entries.map(({ label, amount, previous, tint }) => (
-              <View key={label} style={styles.metric} accessible accessibilityLabel={`${label}: ${formatMoney(amount, currency)}${hasComparison ? `; mes anterior: ${formatMoney(previous, currency)}` : ""}`}>
+              <View key={label} style={styles.metric} accessible accessibilityLabel={describeMaskedMoney(`${label}: ${money(amount, currency)}${hasComparison ? `; mes anterior: ${money(previous, currency)}` : ""}`)}>
                 <View style={styles.line}>
                   <Typography.BodyMedium styles={{ color: colors.textSecondary }}>{label}</Typography.BodyMedium>
-                  <Typography.LabelLarge styles={[styles.amount, { color: colors.textPrimary }]}>{formatMoney(amount, currency)}</Typography.LabelLarge>
+                  <Typography.LabelLarge styles={[styles.amount, { color: colors.textPrimary }]}>{money(amount, currency)}</Typography.LabelLarge>
                 </View>
                 <View style={[styles.track, { backgroundColor: colors.surfaceSubtle }]}>
                   <View style={[styles.fill, { backgroundColor: tint, width: `${amount / scale * 100}%` }]} />

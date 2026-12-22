@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { CurrencyCode, formatMoney } from "@/src/domain/money";
+import { CurrencyCode } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { ReportBudgetComparisonEntry, ReportSummary } from "@/src/features/reports/buildReportSummary";
 import { darkTheme } from "@/src/shared/theme/semantic";
 
@@ -27,6 +28,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
   currency: CurrencyCode;
   onDrillDown?: (filters: Filters) => void;
 }) {
+  const money = useMoneyFormat();
   const [expanded, setExpanded] = useState(false);
   const { categoryBreakdown, costNature } = report;
   const total = report.flow.current.expenseMinor;
@@ -56,7 +58,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
               <Row key={entry.categoryId} onPress={open} hint="Ver movimientos de esta categoría">
                 <View style={styles.line}>
                   <Typography.BodyMedium styles={styles.name}>{entry.categoryName}</Typography.BodyMedium>
-                  <Typography.LabelLarge styles={styles.amount}>{formatMoney(entry.amountMinor, currency)}</Typography.LabelLarge>
+                  <Typography.LabelLarge styles={styles.amount}>{money(entry.amountMinor, currency)}</Typography.LabelLarge>
                   {open ? <Chevron /> : null}
                 </View>
                 <View style={styles.shareLine}>
@@ -92,7 +94,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
                 <View style={styles.line}>
                   <View style={[styles.dot, { backgroundColor: item.color }]} importantForAccessibility="no" />
                   <Typography.BodyMedium styles={styles.name}>{item.label}</Typography.BodyMedium>
-                  <Typography.LabelLarge styles={styles.amount}>{formatMoney(item.amount, currency)}</Typography.LabelLarge>
+                  <Typography.LabelLarge styles={styles.amount}>{money(item.amount, currency)}</Typography.LabelLarge>
                   {open ? <Chevron /> : null}
                 </View>
               </Row>
@@ -109,6 +111,7 @@ export function BudgetCheck({ entries, onPlan, onDrillDown }: {
   onPlan: () => void;
   onDrillDown?: (filters: Filters) => void;
 }) {
+  const money = useMoneyFormat();
   return (
     <View style={styles.section}>
       <Typography.TitleMedium accessibilityRole="header">Frente al presupuesto</Typography.TitleMedium>
@@ -118,7 +121,7 @@ export function BudgetCheck({ entries, onPlan, onDrillDown }: {
             const open = onDrillDown && (budget.scope === "total" || budget.categoryId)
               ? () => onDrillDown(budget.scope === "category" ? { categoryId: budget.categoryId } : {})
               : undefined;
-            const amount = (value: number) => formatMoney(value, budget.currency);
+            const amount = (value: number) => money(value, budget.currency);
             const isOver = progress.status === "exceeded";
             const atRisk = progress.status === "atRisk";
             return (

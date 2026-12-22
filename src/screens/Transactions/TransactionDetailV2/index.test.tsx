@@ -1,9 +1,10 @@
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // S-05.7: detalle de transacción v2. Mismo patrón de pruebas que
 // CreateTransactionV2/TransactionsListV2 — repositorios mockeados, no los
 // hooks; store/QueryClient reales de prueba.
 
 import React from "react";
-import { Animated } from "react-native";
+import { Animated, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
@@ -499,4 +500,18 @@ describe("TransactionDetailV2 - acciones", () => {
     expect(titles).not.toContain("Confirmar");
     act(() => tree.unmount());
   });
+});
+
+it("con los montos ocultos no enseña el del movimiento, pero sí al confirmar que se anula", async () => {
+  mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+  const tree = await renderScreen();
+  await settle();
+  const detail = () => tree.root.findAllByType(Text).map(({ props }) => props.children).filter((text) => typeof text === "string").join("|");
+  expect(detail()).toContain("12.000");
+  act(() => useHiddenAmounts.setState({ hidden: true }));
+  expect(detail()).not.toContain("12.000");
+  expect(detail()).toContain("••••••");
+  act(() => buttonByTitle(tree, "Anular").props.onPress());
+  expect(tree.root.findByType(ConfirmDialog).props.message).toContain("12.000");
+  act(() => tree.unmount());
 });

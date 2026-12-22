@@ -5,7 +5,7 @@ import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
 import { FlexBetween } from "../FlexBox/FlexBetween";
 import StatusBadge from "../StatusBadge";
-import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { BillOccurrenceWithBill } from "@/src/features/bills";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { color } from "@/src/shared/theme/colors";
@@ -39,6 +39,7 @@ export const BillCard = ({
   isMutating = false,
 }: BillCardProps) => {
   const theme = useTheme();
+  const money = useMoneyFormat();
   const expenseText = theme.mode === "dark" ? color.negative : theme.colors.expense;
   const subtitle = [accountName, categoryName].filter(Boolean).join(" · ") || "Sin cuenta predeterminada";
 
@@ -66,7 +67,7 @@ export const BillCard = ({
           </Typography.Caption>
         </FlexBox>
         <Typography.BodyMedium styles={{ color: expenseText, fontWeight: "600" }}>
-          -{formatMoney(occurrence.amountMinor, occurrence.currency)}
+          -{money(occurrence.amountMinor, occurrence.currency)}
         </Typography.BodyMedium>
       </CardRow>
 

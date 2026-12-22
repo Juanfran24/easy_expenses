@@ -2,7 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Feather, MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { GoalProgress } from "@/src/features/goals";
 import type { SavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
@@ -14,10 +14,11 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
   onEdit?: () => void;
 }) {
   const { colors, mode } = useTheme();
+  const money = useMoneyFormat();
   const percentage = Math.min(Math.max(progress.progressRatio, 0), 1) * 100;
   const percentageLabel = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 }).format(percentage);
-  const contributed = formatMoney(progress.contributedMinor, goal.currency);
-  const target = formatMoney(goal.targetAmountMinor, goal.currency);
+  const contributed = money(progress.contributedMinor, goal.currency);
+  const target = money(goal.targetAmountMinor, goal.currency);
   const date = goal.targetDate?.toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" });
 
   return (

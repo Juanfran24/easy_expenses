@@ -66,7 +66,7 @@ module.exports = {
       // este proyecto (ver src/test/jestSetupReactQuery.ts). Sin esto, un
       // `setTimeout` real de query-core puede sobrevivir al cierre de un
       // archivo de prueba y bloquear el cierre limpio del worker de Jest.
-      setupFilesAfterEnv: ["<rootDir>/src/test/jestSetupReactQuery.ts"],
+      setupFilesAfterEnv: ["<rootDir>/src/test/jestSetupReactQuery.ts", "<rootDir>/src/test/jestSetupHiddenAmounts.ts"],
     },
   ],
 };
