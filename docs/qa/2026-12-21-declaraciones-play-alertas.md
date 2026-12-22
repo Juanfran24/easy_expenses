@@ -75,7 +75,7 @@ Se aplica cuando el uso de datos puede no esperarse, por ejemplo en segundo plan
 | Mostrarse en el uso normal, sin obligar a entrar en un menú o en ajustes | Una tarjeta en **Movimientos** invita a activarla y abre directamente la divulgación. Se puede descartar con «Ahora no» y sigue en **Configuración**. Nada se lee antes de aceptar | Cumple a nuestro juicio |
 | Inmediatamente antes de pedir el permiso | Se cumple al activar. Si después falta el permiso, «Abrir Ajustes» lleva a Android **sin repetir la divulgación** | **Riesgo.** Valorar repetirla |
 
-Comparado con el texto de la app en `8900d90`. Repetir la comparación si cambia.
+Comparado con el texto de la app en `a237412`. Repetir la comparación si cambia.
 
 ## 4. Data Safety
 

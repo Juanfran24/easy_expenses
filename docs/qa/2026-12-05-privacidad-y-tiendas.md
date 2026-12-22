@@ -74,6 +74,7 @@ Los movimientos ya confirmados no cambian en ningún caso.
 
 - **Sesión terminada a distancia.** Si Firebase cierra la sesión, o la cuenta se elimina desde la web u otro teléfono, este teléfono no lo sabe hasta que se abre la app. Mientras tanto, la captura sigue y puede crear borradores locales. Al abrir la app y confirmarse que no hay sesión, se detiene y se borran.
 - **Acceso a notificaciones retirado y devuelto con el proceso cerrado.** Android no avisa de ese cambio. Si no se abrió la app entretanto, al reconectar pueden leerse notificaciones de los bancos elegidos llegadas sin acceso que sigan visibles. Con el proceso activo, retirar el acceso apaga el canal.
+- **Avisos que Android oculta.** Desde Android 15, el sistema marca como sensibles los avisos que parecen llevar un código de seguridad y no entrega su texto a otras apps. Un movimiento real con un número así, como «Referencia 123456», no se detecta. Es una protección del sistema y no se intenta evitar.
 - **Fallo al guardar o borrar.** Si el teléfono no puede escribir en su almacén, la app muestra el error al apagar un canal y reintenta en algunos casos; un dato puede quedar cifrado más tiempo.
 
 ### Decisiones pendientes
