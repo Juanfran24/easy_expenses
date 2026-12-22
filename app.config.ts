@@ -1,6 +1,25 @@
 // Isolated QA app that installs next to the normal one; see docs/ENTORNOS.md §7.
 const isAlertsQa = process.env.APP_VARIANT === "alertsqa";
 
+// A mistyped variant would build the normal app, and .env points to production.
+// The messages name the variables, never their values.
+if (process.env.APP_VARIANT && !isAlertsQa) {
+  throw new Error('APP_VARIANT must be unset, empty or exactly "alertsqa"');
+}
+// Same check as src/config/config.ts: with the emulators no real project is used.
+if (isAlertsQa && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR !== "true") {
+  const invalid = [
+    process.env.EXPO_PUBLIC_PROJECT_ID !== "easy-expenses-staging" && "EXPO_PUBLIC_PROJECT_ID",
+    process.env.EXPO_PUBLIC_AUTH_DOMAIN !== "easy-expenses-staging.firebaseapp.com" && "EXPO_PUBLIC_AUTH_DOMAIN",
+    !process.env.EXPO_PUBLIC_API_KEY?.trim() && "EXPO_PUBLIC_API_KEY",
+    // Otherwise a forgotten variable would silently come from .env.
+    !["1", "true"].includes(process.env.EXPO_NO_DOTENV ?? "") && "EXPO_NO_DOTENV",
+  ].filter(Boolean);
+  if (invalid.length > 0) {
+    throw new Error(`APP_VARIANT=alertsqa only builds against staging. Check ${invalid.join(", ")}; see docs/ENTORNOS.md §7`);
+  }
+}
+
 export default {
   expo: {
     owner: "easy_expenses",

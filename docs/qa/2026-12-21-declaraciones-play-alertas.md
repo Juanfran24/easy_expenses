@@ -55,7 +55,7 @@ El responsable debe valorarlo antes de invertir en este canal:
 | Caso de uso | Gestión de dinero mediante SMS. |
 | Función principal | «Easy Expenses ayuda a llevar el control de gastos e ingresos. Con permiso de la persona, detecta en los SMS nuevos las alertas de movimientos bancarios y propone un registro que ella revisa y confirma.» |
 | Por qué hace falta | «Parte de las alertas llega solo por SMS y con la app cerrada. `RECEIVE_SMS` permite analizarlas al llegar, sin acceder a los mensajes anteriores.» *(Confirmar con evidencia.)* |
-| Tratamiento | «Android entrega a la app todos los SMS nuevos. El texto se analiza en el teléfono y se descarta; no se envía ni se guarda. Si se reconoce un movimiento, queda un borrador cifrado en el teléfono hasta 72 horas. Solo se guarda en la cuenta lo que la persona confirma.» |
+| Tratamiento | «Android entrega a la app todos los SMS nuevos. El texto se analiza en el teléfono y se descarta; no se envía ni se guarda. Si se reconoce un movimiento, queda un borrador cifrado en el teléfono, que caduca a las 72 horas y se borra al abrir la app. Solo se guarda en la cuenta lo que la persona confirma.» |
 | Control | «El canal está apagado por defecto. Se activa después de una explicación y se apaga desde la app o los ajustes de Android.» |
 
 **Instrucciones para la revisión:** iniciar sesión con la cuenta de prueba → Configuración → Detección de movimientos → «SMS del banco» → leer la explicación → Activar → conceder el permiso → cerrar la app → enviar al teléfono el SMS de ejemplo → tocar el aviso → revisar y guardar.
@@ -71,11 +71,11 @@ Se aplica cuando el uso de datos puede no esperarse, por ejemplo en segundo plan
 | Dentro de la app y separada de otros avisos | Hoja propia por canal | Cumple a nuestro juicio |
 | Acción afirmativa; salir no equivale a aceptar | Botón «Activar»; «Ahora no» o cerrar no activan | Cumple a nuestro juicio |
 | Sin acceso a los datos antes de aceptar | El canal nativo empieza apagado | Cumple a nuestro juicio |
-| Describir los datos y su uso | Explica la lectura, el segundo plano y el tratamiento local. **No menciona el borrador de 72 horas ni los últimos dígitos de la cuenta** | **Por corregir** |
+| Describir los datos y su uso | Explica la lectura, el segundo plano y el tratamiento local; los datos que se guardan cifrados, incluidos los últimos dígitos de la cuenta; las 72 horas y el borrado al abrir la app. En SMS, que Android entrega todos los mensajes nuevos | Cumple a nuestro juicio |
 | Mostrarse en el uso normal, sin obligar a entrar en un menú o en ajustes | Está en **Configuración**. La persona entra ahí para activar la función y nada se lee antes | **Riesgo.** Valorar ofrecerla también desde Movimientos o Inicio |
 | Inmediatamente antes de pedir el permiso | Se cumple al activar. Si después falta el permiso, «Abrir Ajustes» lleva a Android **sin repetir la divulgación** | **Riesgo.** Valorar repetirla |
 
-El texto de SMS debe decir que Android entrega **todos** los SMS nuevos. Hay cambios en curso en esta pantalla: repetir la comparación con el texto final.
+Comparado con el texto de la app en `d8577cb`. Repetir la comparación si cambia.
 
 ## 4. Data Safety
 
@@ -111,7 +111,7 @@ La [declaración][financieras] es obligatoria para todas las apps publicadas, ta
 
 **Responsable:**
 
-- [ ] Decidir los tres puntos abiertos de la divulgación (sección 3).
+- [ ] Decidir los dos puntos abiertos de la divulgación (sección 3).
 - [ ] Comprobar en Play Console si el acceso a notificaciones pide una declaración.
 - [ ] Publicar la política de privacidad revisada y enlazarla en Play y en la app.
 - [ ] Autorizar el despliegue de `recordPrivacyConsent` antes de publicar la app.
