@@ -83,6 +83,12 @@ jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
 jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => ({
   reconcileSpaceBillNotifications: jest.fn().mockResolvedValue(undefined),
 }));
+const mockSecureStore = new Map<string, string>();
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => mockSecureStore.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { mockSecureStore.set(key, value); },
+  deleteItemAsync: async (key: string) => { mockSecureStore.delete(key); },
+}));
 jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
   clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
 }));
@@ -934,6 +940,33 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     await act(async () => { await notifyAuth(makeUser()); });
     expect(kept()).toEqual(["u1"]);
     act(() => tree.unmount());
+  });
+
+  it.each([
+    ["con la sesión restaurada quita del disco solo los caducados", "u1", ["vigente"]],
+    ["sin sesión no queda ninguno en el disco", undefined, undefined],
+  ])("al abrir la app %s, sin abrir la bandeja", async (_case, uid, ids) => {
+    const key = "bankAlertDrafts.v1";
+    const now = Date.now();
+    const entry = (id: string, expiresAt: number) => ({
+      id, uid: "u1", spaceId: "s1", draft: { civilDate: "2026-12-21" }, createdAt: expiresAt - 72 * 3600_000, expiresAt,
+    });
+    mockSecureStore.set(key, JSON.stringify([entry("caducado", now - 1), entry("vigente", now + 3600_000)]));
+    jest.mocked(clearDetectedDrafts).mockImplementation(
+      jest.requireActual("../../features/bank-alerts/drafts/draftStore").clearDetectedDrafts,
+    );
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => { void cb(uid ? makeUser({ uid }) : null); return jest.fn(); });
+    let tree!: ReturnType<typeof renderer.create>;
+    try {
+      await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+      await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      const saved = mockSecureStore.get(key);
+      expect(saved && JSON.parse(saved).map(({ id }: { id: string }) => id)).toEqual(ids);
+    } finally {
+      act(() => tree.unmount());
+      jest.mocked(clearDetectedDrafts).mockReset().mockResolvedValue(undefined);
+      mockSecureStore.clear();
+    }
   });
 
   it("cerrar sesión retira el aviso después de borrar los borradores, aunque el borrado falle", async () => {

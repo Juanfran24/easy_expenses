@@ -10,7 +10,7 @@ import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { spacing } from "@/src/shared/theme/spacing";
 import { BankAlertReview } from "./BankAlertReview";
 import { completeActivations, stopChannelsWithoutAccess } from "./detection/access";
-import type { DetectedDraft } from "./drafts/draftStore";
+import { pruneDetectedDrafts, type DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
 import { openDraftFromNotification, tappedBankAlert } from "./notification";
 import { UNAVAILABLE_ALERT } from "./PendingAlertsSheet";
@@ -73,6 +73,15 @@ function Host({ introVisible }: { introVisible: boolean }) {
     const subscription = Notifications.addNotificationResponseReceivedListener(take);
     return () => subscription.remove();
   }, [setPending]);
+
+  // Expired drafts leave the disk on each opening, as the disclosure says. A cold
+  // start is covered by AuthProvider; this one covers returning to a live process.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void pruneDetectedDrafts();
+    });
+    return () => subscription.remove();
+  }, []);
 
   // On any screen: if Android withdrew an access while the app was away, stop that
   // capture now, so what arrives until it is granted again is never read. And if

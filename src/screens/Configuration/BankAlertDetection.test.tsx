@@ -53,7 +53,7 @@ jest.mock("firebase/functions", () => ({
 jest.mock("@/src/data/firebase/householdFunctions", () => ({ getHouseholdFunctions: () => ({}) }));
 
 const mockSession = { uid: "u1" };
-let mockUser = { uid: "u1" };
+let mockUser: { uid: string } | null = { uid: "u1" };
 jest.mock("@/src/database", () => ({ auth: { get currentUser() { return mockSession; } } }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({ user: mockUser, workspaceStatus: "ready" }),
@@ -74,8 +74,8 @@ jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => 
 jest.mock("@/src/utils", () => ({ Navigation: () => ({ goBack: jest.fn() }) }));
 jest.mock("@/src/features/bank-alerts/BankAlertReview", () => ({ BankAlertReview: () => null }));
 
-const PUSH_TEXT = "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.";
-const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.";
+const PUSH_TEXT = "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
+const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
 const CONSENT_ERROR = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const NO_NOTICES = "Las alertas aparecerán en Por revisar, pero no recibirás avisos.";
 const MISSING = "Falta el permiso de Android";
@@ -203,6 +203,16 @@ describe("estado", () => {
     mockNative.access = false;
     await mountHost();
     expect(mockWrites).toContain("push:false");
+  });
+
+  it.each(["u1", undefined])("volver a la app borra del disco los borradores caducados, sin abrir la bandeja (sesión %s)", async (uid) => {
+    await saveDraft();
+    mockUser = uid ? { uid } : null;
+    await mountHost();
+    expect(mockStore.get("bankAlertDrafts.v1")).toContain("2026-12-21");
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 72 * 60 * 60 * 1000 + 1);
+    await foreground();
+    expect(mockStore.has("bankAlertDrafts.v1")).toBe(false);
   });
 
   it("solo muestra los canales de esta versión de la app", async () => {

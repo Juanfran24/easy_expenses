@@ -27,7 +27,7 @@ const CHANNEL_COPY: Record<BankAlertChannel, { title: string; summary: string; d
     title: "Notificaciones de apps bancarias",
     summary: "Detecta los movimientos que avisan Nu y Nequi.",
     disclosure: [
-      "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.",
+      "Easy Expenses leerá las notificaciones de Nu y Nequi para detectar compras y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
       "Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de otras apps.",
     ],
   },
@@ -35,7 +35,7 @@ const CHANNEL_COPY: Record<BankAlertChannel, { title: string; summary: string; d
     title: "SMS del banco",
     summary: "Detecta los movimientos que tu banco avisa por SMS.",
     disclosure: [
-      "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono hasta 72 horas para que los revises. Solo se registra lo que tú confirmes.",
+      "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
     ],
   },
 };

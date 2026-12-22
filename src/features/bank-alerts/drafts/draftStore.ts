@@ -123,6 +123,11 @@ async function pruneOnRead(all: StoredDraft[], now: number): Promise<void> {
   }
 }
 
+/** Erases expired drafts from disk. For each opening of the app: reads only do it when a view lists them. */
+export async function pruneDetectedDrafts(): Promise<void> {
+  await pruneOnRead(await readAllSafe(), Date.now());
+}
+
 const isCloser = (a: MovementMatch, b: MovementMatch) =>
   a.minutes !== b.minutes ? a.minutes < b.minutes : a.sharesDetail && !b.sharesDetail;
 
