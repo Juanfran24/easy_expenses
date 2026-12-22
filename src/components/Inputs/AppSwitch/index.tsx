@@ -26,17 +26,17 @@ const AppSwitch: React.FC<AppSwitchProps> = ({
       {label && labelPosition === "left" && (
         <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>
       )}
-      {/* OFF: el token con más diferencia frente a ON entre los que dan 3:1 sobre todos los fondos (WCAG 1.4.11). */}
+      {/* El pulgar identifica el control (3:1, WCAG 1.4.11); la pista apagada va atenuada para que no parezca encendida. */}
       <Switch
         {...props}
         value={value}
         accessibilityLabel={label}
         trackColor={{
-          false: darkTheme.colors.textPrimary,
+          false: darkTheme.colors.borderDefault,
           true: darkTheme.colors.brandPrimary,
         }}
-        ios_backgroundColor={darkTheme.colors.textPrimary}
-        thumbColor={darkTheme.colors.textInverse}
+        ios_backgroundColor={darkTheme.colors.borderDefault}
+        thumbColor={value ? darkTheme.colors.textInverse : darkTheme.colors.textPrimary}
       />
       {label && labelPosition === "right" && (
         <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>

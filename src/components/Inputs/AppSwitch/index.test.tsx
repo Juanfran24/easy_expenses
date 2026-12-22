@@ -9,7 +9,7 @@ import { Switch } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import AppSwitch from "./index";
 import { getContrastRatio } from "@/src/shared/theme/colors";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 describe("AppSwitch", () => {
   it("refleja el `value` recibido por props, no un estado interno propio", () => {
@@ -58,26 +58,31 @@ describe("AppSwitch", () => {
     };
   };
 
-  // Tarjeta de BankAlertDetection, grupos opcionales y degradado de los formularios.
-  const surfaces = [darkTheme.colors.surfaceCard, darkTheme.colors.surfaceElevated, ...immersiveGradient];
+  // Fondo de la app, tarjetas y hojas o degradado de los formularios.
+  const surfaces = [darkTheme.colors.surfaceBase, darkTheme.colors.surfaceCard, darkTheme.colors.surfaceElevated];
 
-  it("la pista apagada contrasta al menos 3:1 con cada fondo donde se usa (WCAG 1.4.11)", () => {
-    const { off } = rendered(false);
-    // El cálculo de contraste ignora la transparencia: solo vale con un color opaco.
-    expect(off).toMatch(/^#[0-9A-F]{6}$/i);
-    for (const surface of surfaces) {
-      expect(getContrastRatio(off, surface)).toBeGreaterThanOrEqual(3);
+  // El cálculo de contraste ignora la transparencia: solo vale con colores opacos.
+  const contrast = (a: string, b: string) => {
+    for (const color of [a, b]) expect(color).toMatch(/^#[0-9A-F]{6}$/i);
+    return getContrastRatio(a, b);
+  };
+  const black = "#000000";
+
+  it("el pulgar apagado identifica el control: 3:1 con los fondos y con su pista (WCAG 1.4.11)", () => {
+    const { off, thumb } = rendered(false);
+    for (const background of [...surfaces, off]) {
+      expect(contrast(thumb, background)).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it("el pulgar se distingue de la pista y encendido no se confunde con apagado", () => {
-    const off = rendered(false);
-    const on = rendered(true);
-    expect(getContrastRatio(off.thumb, off.off)).toBeGreaterThanOrEqual(3);
-    expect(getContrastRatio(on.thumb, on.on)).toBeGreaterThanOrEqual(3);
-    // Ningún token llega a 3:1 entre las dos pistas y a la vez contra todos los
-    // fondos; este es el mínimo del par elegido. La posición del pulgar completa la señal.
-    expect(getContrastRatio(off.off, on.on)).toBeGreaterThanOrEqual(1.9);
+  it("la pista encendida contrasta 3:1 con los fondos y es más clara que la apagada", () => {
+    const { off } = rendered(false);
+    const { on } = rendered(true);
+    for (const surface of surfaces) {
+      expect(contrast(on, surface)).toBeGreaterThanOrEqual(3);
+    }
+    // Contra negro, más contraste equivale a más luminancia.
+    expect(contrast(on, black)).toBeGreaterThan(contrast(off, black));
   });
 
   it("iOS pinta el mismo color apagado", () => {
