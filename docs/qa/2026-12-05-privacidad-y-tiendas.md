@@ -11,18 +11,95 @@
 | Membresías, roles, invitaciones y auditoría | Firestore (`members`, `spaceRefs`, `spaceInvites`, `membershipAudit`). El servidor guarda el hash de las invitaciones. | Dar y revocar acceso a Hogar y mantener coherente su historial. |
 | Fechas, títulos y otros datos de avisos locales | Expo Notifications y el sistema del dispositivo. La app solicita permiso cuando corresponde; el código revisado no solicita token de notificaciones remotas. | Mostrar recordatorios de vencimientos. Pueden aparecer en la pantalla bloqueada según la configuración del sistema. |
 | Solicitudes de eliminación | Firestore conserva UID, pasos pendientes y hash del comprobante hasta la limpieza operativa. El endpoint público devuelve solo el estado. El cliente conserva el comprobante opaco para recuperar una respuesta perdida y la app conserva una tarea de limpieza hasta que termine. | Completar el borrado, reintentar y permitir seguimiento sin sesión. |
-| Autorización de tratamiento | Firestore conserva la versión del aviso y la fecha del servidor bajo `users/{uid}/privacyConsents/{version}`. La app guarda el intento pendiente en el dispositivo para reanudarlo, junto con el nombre elegido si aún está completando el alta por correo. Al eliminar la cuenta, el backend retira el comprobante. | Acreditar la autorización y reintentar su registro sin crear otra cuenta. |
+| Autorización de tratamiento | Firestore conserva la versión del aviso y la fecha del servidor bajo `users/{uid}/privacyConsents/{version}`. La detección de alertas añade un comprobante por canal (ver [su sección](#detección-de-alertas-bancarias-android)). La app guarda el intento pendiente en el dispositivo para reanudarlo, junto con el nombre elegido si aún está completando el alta por correo. Al eliminar la cuenta, el backend retira el comprobante. | Acreditar la autorización y reintentar su registro sin crear otra cuenta. |
+| Alertas bancarias detectadas (Android, opcional) | Solo en el teléfono. El texto se procesa en memoria; se guarda cifrado un borrador con los datos del movimiento. Al confirmarlo, pasa a Firestore como cualquier otro movimiento. | Proponer movimientos para que la persona los revise. Detalle en [su sección](#detección-de-alertas-bancarias-android). |
 | Operación y migración | Cloud Logging de Functions; `migrationRuns` contiene conteos de operación. `scripts/migration/exportBackup.ts` puede producir copias JSON externas. | Diagnóstico, auditoría y restauración. Inventariar las copias existentes y confirmar acceso, eliminación y caducidad antes de publicar. |
 
 Referencias del inventario: `src/database/index.ts`, `src/hooks/useGoogleAuth.tsx`, `src/models/`, `firestore.rules`, `functions/`, `src/features/notifications/`, `web/account-deletion/` y `app.config.ts`. El código revisado no integra SDK de publicidad, Firebase Analytics, Crashlytics ni tokens push. La página web carga el SDK de Firebase desde `www.gstatic.com`. Confirmar en la configuración de Firebase, SDK de Google y binarios firmados qué diagnósticos y datos de servicio recoge cada proveedor antes de cerrar las declaraciones.
 
+## Detección de alertas bancarias (Android)
+
+Descripción interna de lo que hace el código de la rama `feat/alertas-bancarias-captura` al 21 de diciembre de 2026. Está desactivada hasta que la persona acepta la divulgación de cada canal en **Configuración → Detección de movimientos**. Solo funciona en el espacio Personal en COP. El canal SMS existe únicamente en builds con `EXPO_PUBLIC_BANK_ALERTS_SMS=true`.
+
+### Qué se lee y cuándo
+
+| | Notificaciones | SMS |
+| --- | --- | --- |
+| Permiso de Android | Acceso a notificaciones, concedido en Ajustes. Abarca las de **todas** las apps. | `RECEIVE_SMS`. |
+| Qué entrega Android | Cada notificación nueva. Al reconectar el servicio, la app también consulta las que siguen visibles, para recuperar las que llegaron con el proceso cerrado. | **Cada SMS nuevo, sea o no del banco.** No da acceso a los mensajes anteriores. |
+| Qué lee la app | De todas: la app de origen, la hora y datos técnicos. El título y el texto, solo si son de Nu o Nequi. | El remitente y el texto completo de cada SMS nuevo. No hay lista de remitentes. |
+| Qué descarta | Las de otras apps, sin leer su contenido. | Los que no parecen un movimiento, después de analizarlos. Un SMS personal que describa un movimiento podría generar un borrador. |
+
+Con el canal apagado, el código descarta el aviso sin leer su contenido. Funciona también con la app cerrada. Las notificaciones anteriores a la activación no se leen.
+
+### Tratamiento y conservación
+
+El texto se analiza en el teléfono, en memoria. La tarea en segundo plano no usa la red ni escribe en Firestore, y no guarda ni registra el texto, el remitente o la app de origen.
+
+| Dato en el teléfono | Conservación |
+| --- | --- |
+| Borrador cifrado (SecureStore): importe, fecha, hora, comercio y **últimos dígitos de la cuenta** y si es de origen o destino, si constan; además, UID y espacio | Vence a las **72 horas**. Máximo 20 por persona. |
+| Hashes con sal local de la recepción y del origen, junto al borrador cifrado; sirven para no repetir alertas | Unos **10 minutos**. |
+| Borrador ya guardado o descartado, oculto y cifrado, para que la misma operación no reaparezca | Unos **10 minutos** desde que se detectó. |
+| Consentimiento cifrado: UID, espacio, zona horaria, canal, versión y fecha | Hasta apagar el canal o cerrar sesión. Al apagar los canales queda el registro sin consentimientos. |
+| Estado de cada canal, hora del último aviso leído y sal, en almacenamiento privado sin cifrado propio; no contiene texto ni importes | Mientras la app esté instalada. Puede entrar en la copia de seguridad de Android; al restaurarla en otra instalación, la app lo descarta. |
+
+Un dato vencido deja de mostrarse o de usarse, pero **se borra físicamente en la siguiente operación del almacén** (otra alerta, abrir la bandeja o guardar). No hay un temporizador: si no hay más operaciones, permanece cifrado en el teléfono.
+
+El aviso propio no lleva importe, comercio ni banco. Los dígitos de la cuenta solo sirven para sugerir una cuenta en el formulario. Al confirmar se guardan en Firestore el tipo, el importe, la fecha, las cuentas, la categoría y el concepto que la persona ve en pantalla, y puede corregirlos antes.
+
+### Comprobante en el servidor
+
+Al aceptar, la app llama a `recordPrivacyConsent`. Se crea `users/{uid}/privacyConsents/bankAlertsPush-v1` o `bankAlertsSms-v1` con el canal (`kind`), la versión y la fecha del servidor. No incluye datos del banco ni de los mensajes.
+
+- Conserva la **primera** aceptación de esa versión; aceptar de nuevo no la cambia.
+- Apagar el canal retira el consentimiento del teléfono, pero **no borra el comprobante ni registra la revocación** en el servidor.
+- Se elimina con la cuenta.
+
+### Cómo se apaga
+
+- **Desde la app:** Configuración → Detección de movimientos → apagar el interruptor. Al apagar el último canal se borran las alertas por revisar. Si otro canal sigue activo, se conservan.
+- **Cerrar sesión** en la app detiene los canales y borra borradores y consentimiento local.
+- **Desde Ajustes de Android:** retirar el permiso detiene la lectura. Los borradores ya creados siguen hasta vencer o borrarse. Si se devuelve el permiso de SMS sin haber abierto la app, la lectura se reanuda con los SMS nuevos. Con las notificaciones hay que volver a activar el canal en la app, salvo en el caso descrito en los límites.
+- **Desinstalar** la app elimina lo guardado en el teléfono.
+
+Los movimientos ya confirmados no cambian en ningún caso.
+
+### Límites conocidos
+
+- **Sesión terminada a distancia.** Si Firebase cierra la sesión, o la cuenta se elimina desde la web u otro teléfono, este teléfono no lo sabe hasta que se abre la app. Mientras tanto, la captura sigue y puede crear borradores locales. Al abrir la app y confirmarse que no hay sesión, se detiene y se borran.
+- **Acceso a notificaciones retirado y devuelto con el proceso cerrado.** Android no avisa de ese cambio. Si no se abrió la app entretanto, al reconectar pueden leerse notificaciones de Nu o Nequi llegadas sin acceso que sigan visibles. Con el proceso activo, retirar el acceso apaga el canal.
+- **Fallo al guardar o borrar.** Si el teléfono no puede escribir en su almacén, la app muestra el error al apagar un canal y reintenta en algunos casos; un dato puede quedar cifrado más tiempo.
+
+### Decisiones pendientes
+
+**Del responsable:**
+
+- La divulgación dice que solo se registra lo que la persona confirma, pero **no menciona el borrador local de 72 horas ni los últimos dígitos de la cuenta**. Recomendación: añadirlo antes de publicar. Una vez publicada, cambiarla exige otra versión del consentimiento.
+- La divulgación de SMS debe decir que se reciben todos los SMS nuevos. Volver a comparar este documento con el texto final de la app.
+- Si apagar un canal debe registrar la revocación en el servidor.
+
+**De un abogado:**
+
+- Si el consentimiento y su prueba cumplen la Ley 1581 de 2012, incluida la revocación.
+- Cómo tratar los datos de **terceros** que aparezcan en una alerta o en un SMS personal, como el nombre de quien envía dinero.
+- Si los límites conocidos deben figurar en la política pública y con qué redacción.
+
 ## Borrador de política de privacidad
+
+> Borrador de trabajo. No es un texto legal aprobado: requiere la revisión de un abogado y del responsable antes de publicarse.
 
 **Responsable del tratamiento de datos:** Juan Esteban Franco Estacio, operador de Easy Expenses desde Colombia.
 
-**Easy Expenses** usa los datos de tu cuenta para darte acceso a tus registros financieros. Tú introduces los movimientos y puedes usar Easy Expenses en Personal o compartir un espacio Hogar con otras personas. Los integrantes de un Hogar pueden consultar los datos compartidos; sus roles determinan quién puede editarlos.
+**Easy Expenses** usa los datos de tu cuenta para darte acceso a tus registros financieros. Tú introduces o confirmas los movimientos y puedes usar Easy Expenses en Personal o compartir un espacio Hogar con otras personas. Los integrantes de un Hogar pueden consultar los datos compartidos; sus roles determinan quién puede editarlos.
 
 Firebase gestiona el inicio de sesión y almacena los registros. Si eliges iniciar sesión con Google, Google participa en la autenticación. Tu dispositivo programa los recordatorios cuando concedes permiso. Puedes gestionar ese permiso en los ajustes del sistema.
+
+**Detección de movimientos en Android (opcional).** Si la activas, Easy Expenses lee las notificaciones de Nu y Nequi para proponerte movimientos, incluso con la app cerrada. Android pide acceso a todas las notificaciones; no leemos el contenido de las de otras apps. *[Solo si se publica el canal SMS:]* Si activas los SMS, Android entrega a la app todos los SMS nuevos. Los analizamos en tu teléfono y descartamos los que no parecen un movimiento. No leemos tus mensajes anteriores.
+
+El análisis se hace en tu teléfono y no conservamos ni enviamos el texto. Si reconocemos un movimiento, guardamos en tu teléfono un borrador cifrado con el importe, la fecha y, si aparecen, la hora, el comercio y los últimos dígitos de la cuenta. Puedes revisarlo durante 72 horas; después vence y se borra la próxima vez que la app usa ese almacén. Solo se guarda en tu cuenta lo que confirmas. Para demostrar tu autorización, registramos en nuestro servidor el canal, la versión del aviso y la fecha, hasta que elimines la cuenta.
+
+Puedes apagarla en **Configuración → Detección de movimientos** o retirar el permiso en los ajustes de Android. Si tu sesión termina desde otro lugar, abre la app en este teléfono para que la detección se detenga.
 
 Desde **Configuración → Acceso y datos → Eliminar cuenta**, o desde la página web de eliminación, puedes consultar qué datos se borrarían y confirmar la solicitud con tu cuenta. Cuando termine el proceso, eliminaremos la cuenta, los espacios Personales propios y los registros de la versión anterior que correspondan a tu cuenta. Si quedan integrantes activos en un Hogar, conservaremos su historial financiero y retiraremos tus datos de identificación de los campos conocidos. Las notas que tú u otras personas escribieron pueden seguir conteniendo referencias personales; puedes pedir que revisemos una referencia concreta.
 
@@ -60,17 +137,18 @@ Las siguientes son categorías candidatas. Revisar la versión firmada y la conf
 | Notas y nombres libres sincronizados | Otro contenido generado por usuarios. | Contenido del usuario: otro contenido del usuario. Vinculado a la persona, para funcionalidad. |
 | Invitaciones y datos que comparten integrantes de Hogar | Revisar la excepción de transferencia iniciada por el usuario y la relación con Firebase como proveedor; no marcar «sin compartir» basándose solo en que no hay publicidad. | Revisar el acceso voluntario de otros miembros y las prácticas de cada proveedor. |
 | Notificaciones locales | Confirmar que permiso y contenido local no implican recogida adicional de tokens. Los datos fuente sincronizados ya figuran arriba. | Confirmar que no hay recogida adicional por notificaciones locales. |
+| Alertas bancarias detectadas (Android) | El texto y el borrador no salen del teléfono. Respuestas propuestas y dudas en [declaraciones de Play para alertas](2026-12-21-declaraciones-play-alertas.md). | No aplica: la función no existe en iOS. |
 | Diagnósticos, logs y SDK de terceros | Verificar recogida real, cifrado en tránsito, propósitos y transferencia de datos según el entorno. | Verificar diagnósticos, datos de uso y prácticas de terceros. Marcar seguimiento solo si las prácticas encajan en la definición de Apple. |
 
 Referencias de tienda: [Google Play: eliminación](https://support.google.com/googleplay/android-developer/answer/13327111?hl=es), [Google Play: Data Safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=es), [Apple: eliminación](https://developer.apple.com/support/offering-account-deletion-in-your-app/), [Apple: detalles de privacidad](https://developer.apple.com/app-store/app-privacy-details/).
 
-La [declaración de funciones financieras de Play](https://support.google.com/googleplay/android-developer/answer/13849271?hl=es) se completa también para pruebas cerradas. Describir el registro manual y la planificación: «transferencia» mueve el importe entre cuentas dentro del registro de Easy Expenses; no ordena una transferencia real. Confirmar la categoría aplicable del formulario con la versión firmada; no declarar servicios bancarios, carteras ni asesoría basándose en nombres de pantallas.
+La [declaración de funciones financieras de Play](https://support.google.com/googleplay/android-developer/answer/13849271?hl=es) se completa también para pruebas cerradas. Describir el registro manual y la planificación: «transferencia» mueve el importe entre cuentas dentro del registro de Easy Expenses; no ordena una transferencia real. Confirmar la categoría aplicable del formulario con la versión firmada; no declarar servicios bancarios, carteras ni asesoría basándose en nombres de pantallas. La detección de alertas tampoco mueve dinero ni se conecta al banco.
 
 ## Publicación y operación
 
 1. **Retención acordada el 19 de diciembre de 2026:** copias de Firestore durante **30 días**. El comprobante completado se puede consultar **90 días**. El trabajo completado `accountDeletions/{uid}` se conserva **37 días** (30 + 7 de margen) y sirve como registro de restauración. Para restaurar, primero se exportan los UID de `accountDeletions` en estado `completed` de la base viva. Después se restaura en una base nueva y se vuelve a ejecutar la eliminación de cada UID con fecha posterior a la copia. Solo entonces se reabre el acceso. Las tres caducidades usan `expiresAt` con políticas TTL de Firestore; el servidor trata como inexistente un comprobante vencido aunque el TTL aún no lo haya retirado. Comprobar el buzón de soporte: puede recibir solicitudes y orientar la recuperación, pero sin un procedimiento aprobado de verificación no debe autorizar el borrado en nombre de otra persona. Las referencias en textos libres se revisan por caso.
 2. Confirmar un origen HTTPS público. Servir `web/account-deletion/` con `config.json` que contenga configuración web pública de Firebase, `privacyPolicyUrl`, `supportEmail` (`easyexpenses.soporte@gmail.com`) y `googleClientId`; excluir `config.example.json` y `privacidad.html` del sitio de producción. Añadir el origen a los dominios autorizados de Firebase Auth y a los orígenes JavaScript del cliente web de Google. Configurar `DELETION_GOOGLE_CLIENT_ID` con esa misma audiencia y `DELETION_GOOGLE_NONCE_SECRET` como secreto de servidor (al menos 32 bytes); no copiar el secreto al sitio ni a Git. Verificar OAuth primero en un entorno autorizado de prueba. Usar `EXPO_PUBLIC_PRIVACY_POLICY_URL` para el enlace de la app.
-3. Aplicar primero las reglas Firestore que congelan escrituras; después habilitar Functions y, por último, publicar la app y la página. El saneamiento de Hogares guarda `lastScrubbedHouseholdId` después de terminar cada Hogar y conserva el alias por Hogar ante reintentos. El inventario inicial y la comprobación de alcance siguen leyendo las membresías; medir cargas reales antes de afirmar capacidad de producción.
+3. Aplicar primero las reglas Firestore que congelan escrituras; después habilitar Functions y, por último, publicar la app y la página. En particular, `recordPrivacyConsent` debe desplegarse antes que cualquier app con detección de alertas: la versión anterior rechaza ese consentimiento y el canal no se activa. El saneamiento de Hogares guarda `lastScrubbedHouseholdId` después de terminar cada Hogar y conserva el alias por Hogar ante reintentos. El inventario inicial y la comprobación de alcance siguen leyendo las membresías; medir cargas reales antes de afirmar capacidad de producción.
 4. Configurar TTL sobre `expiresAt` en `accountDeletions` (37 días; incluye el bloqueo de 24 horas para tokens antiguos) y `accountDeletionReceipts` (90 días tras completarse). Tras resolver una inconsistencia conservando el alcance aprobado, una persona autorizada puede crear un documento en `accountDeletionRetries` con el `uid` del trabajo. El procesamiento vuelve a validar las raíces y membresías; si el efecto aprobado cambió, conservar el bloqueo y pedir revisión y reconfirmación al titular antes de proceder. No vaciar el bloqueo para forzar una nueva solicitud.
 5. Probar el flujo web sin instalación y el recorrido físico en Android e iOS con cuentas sintéticas. Si iOS ofrece Google para la cuenta principal, verificar la alternativa de inicio de sesión que permite mantener el correo privado según la [regla 4.8 de Apple](https://developer.apple.com/app-store/review/guidelines/#login-services). Confirmar contacto, enlaces, binarios firmados y declaraciones antes de enviar a Google Play y App Store.
 6. Configurar el TTL de `accountDeletionGooglePreviews.expiresAt`: las vistas vencen a los 15 minutos y los desafíos firmados a los 5 minutos. Firestore puede retirar físicamente los registros después de la caducidad; el servidor rechaza su uso desde el vencimiento. Emitir un desafío anónimo no escribe en Firestore. Límites implementados: `manageAccountDeletion` y `manageGoogleAccountDeletion` tienen `maxInstances` mediante `DELETION_MAX_INSTANCES` (3 por defecto) y concurrencia 20. El endpoint de Google, exclusivo de la web, puede exigir App Check con `DELETION_ENFORCE_APP_CHECK`; la página activa reCAPTCHA v3 si `config.json` incluye `appCheckSiteKey`. No se exige en `manageAccountDeletion` porque también lo llama la app Android. Los topes contienen el costo pero no son una cuota por origen. Las alertas de Cloud Monitoring y el procedimiento de staging están en [certificación OAuth en staging](2026-12-19-certificacion-oauth-staging.md).

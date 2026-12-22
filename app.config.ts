@@ -1,12 +1,16 @@
+// Isolated QA app that installs next to the normal one; see docs/ENTORNOS.md §7.
+const isAlertsQa = process.env.APP_VARIANT === "alertsqa";
+
 export default {
   expo: {
     owner: "easy_expenses",
-    name: "Easy expenses",
+    name: isAlertsQa ? "Easy Expenses Alertas QA" : "Easy expenses",
     slug: "easy-expenses-app",
     version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/images/icon-midnight.png",
-    scheme: "myapp",
+    // Two installed apps with the same scheme would compete for its links.
+    scheme: isAlertsQa ? "easyexpensesalertsqa" : "myapp",
     // Fijo en dark: la app solo tiene paleta dark (anexo §5.1, decisión de
     // U-04.1). "automatic" heredaría el light mode del sistema sin que
     // exista ningún token light — no publicar con "automatic" hasta que
@@ -20,7 +24,7 @@ export default {
         foregroundImage: "./assets/images/adaptive-midnight.png",
         backgroundColor: "#071D16",
       },
-      package: "com.easyexpenses.app",
+      package: isAlertsQa ? "com.easyexpenses.app.alertsqa" : "com.easyexpenses.app",
     },
     web: {
       bundler: "metro",

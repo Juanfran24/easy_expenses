@@ -81,4 +81,23 @@ describe("app.config", () => {
       jest.isolateModules(() => { plugins = jest.requireActual("../app.config").default.expo.plugins; });
       expect(plugins).toContainEqual(["./plugins/withBankAlertSms", { enabled }]);
     });
+
+  it.each([
+    [undefined, "Easy expenses", "myapp", "com.easyexpenses.app"],
+    ["", "Easy expenses", "myapp", "com.easyexpenses.app"],
+    ["alertsqa", "Easy Expenses Alertas QA", "easyexpensesalertsqa", "com.easyexpenses.app.alertsqa"],
+  ])("APP_VARIANT=%s da la app «%s»", (value, name, scheme, androidPackage) => {
+    const previous = process.env.APP_VARIANT;
+    try {
+      if (value === undefined) delete process.env.APP_VARIANT;
+      else process.env.APP_VARIANT = value;
+      jest.isolateModules(() => {
+        const { expo } = jest.requireActual("../app.config").default;
+        expect([expo.name, expo.scheme, expo.android.package]).toEqual([name, scheme, androidPackage]);
+      });
+    } finally {
+      if (previous === undefined) delete process.env.APP_VARIANT;
+      else process.env.APP_VARIANT = previous;
+    }
+  });
 });
