@@ -16,7 +16,9 @@ jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(),
   deleteItemAsync: jest.fn(),
 }));
-jest.mock("./useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
+type Session = { user: { uid: string } | null; privacyConsent?: { user: { uid: string } } };
+let mockSession: Session;
+jest.mock("./useAuth", () => ({ useAuth: () => mockSession }));
 jest.mock("@/src/components/ConfirmDialog", () => ({ ConfirmDialog: () => null }));
 
 const KEPT = "Tus datos guardados no se eliminarán. ¿Quieres salir de tu cuenta?";
@@ -69,6 +71,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   platform = jest.replaceProperty(Platform, "OS", "android");
   shown = [];
+  mockSession = { user: { uid: "u1" } };
   mockStore.clear();
   jest.mocked(SecureStore.getItemAsync).mockReset().mockImplementation(async (key) => mockStore.get(key) ?? null);
   jest.mocked(SecureStore.setItemAsync).mockReset().mockImplementation(async (key, value) => { mockStore.set(key, value); });
@@ -103,6 +106,17 @@ it.each([["push"], ["sms"]])("una lectura rápida con el canal %s activo abre co
 
 it("avisa si hay una alerta pendiente, aunque la detección esté apagada y sea de otro espacio", async () => {
   await saveDraft("u1", "otro");
+  await request();
+  expect(dialog().message).toBe(LOST);
+});
+
+it("con la autorización pendiente mira las alertas de esa cuenta", async () => {
+  mockSession = { user: null, privacyConsent: { user: { uid: "u1" } } };
+  act(() => tree.update(<Harness />));
+  await request();
+  expect(dialog().message).toBe(KEPT);
+  act(() => dialog().onCancel());
+  await saveDraft("u1");
   await request();
   expect(dialog().message).toBe(LOST);
 });

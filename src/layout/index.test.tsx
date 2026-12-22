@@ -8,6 +8,7 @@ import { useAuth } from "../context/AuthContext/useAuth";
 import { auth as firebaseAuth } from "../database";
 import { useUserSpaces } from "../features/spaces";
 import { AppButton } from "../components/AppButton";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AccountDeletionScreen } from "../features/account-deletion/AccountDeletionScreen";
 import { launchBrand } from "../components/LaunchSplash/brand";
 import RootStack from "../navigation";
@@ -28,6 +29,9 @@ jest.mock("react", () => ({
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
 // Covered by its own tests; here it would need the full spaces module.
 jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
+// What the sign-out dialog reads on Android.
+jest.mock("../features/bank-alerts/detection/settings", () => ({ readDetection: jest.fn().mockResolvedValue(null) }));
+jest.mock("../features/bank-alerts/drafts/draftStore", () => ({ readPendingDraftIds: jest.fn().mockResolvedValue(["draft-1"]) }));
 jest.mock("../features/spaces/hooks/useActiveHouseholdAccess", () => ({
   useActiveHouseholdAccess: () => ({ blocked: false, navigationRevision: 0 }),
 }));
@@ -57,6 +61,13 @@ const retry = () => tree.root.findAllByType(AppButton).find((node) => node.props
 const isLogout = (node: renderer.ReactTestInstance) =>
   node.props.accessibilityLabel === "Cerrar sesión" && typeof node.props.onPress === "function";
 const logout = () => tree.root.find(isLogout);
+const logoutDialog = () => tree.root.findByType(ConfirmDialog).props;
+const confirmLogout = async () => {
+  await act(async () => logout().props.onPress());
+  expect(logoutDialog().visible).toBe(true);
+  await act(async () => logoutDialog().onConfirm());
+  expect(logoutDialog().visible).toBe(false);
+};
 const message = () => tree.root.findAllByType(Text).find((node) => node.props.accessibilityLiveRegion)!;
 const views = () => tree.root.findAllByType(View);
 const scene = () => views().find((node) => StyleSheet.flatten(node.props.style)?.backgroundColor === launchBrand.background)!;
@@ -146,7 +157,7 @@ it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar
   expect(retry()).toBeUndefined();
   expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(1);
   expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
-  act(() => logout().props.onPress());
+  await confirmLogout();
 
   auth.mockReturnValue({ user, workspaceStatus: "ready", handleLogout });
   spaces.mockReturnValue({ isFetching: true });
@@ -157,7 +168,7 @@ it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar
   expect(message().props.children).toBe("Cargando tu espacio…");
   expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(1);
   expect(tree.root.findByType(LottieView).props.onAnimationFinish).toBeUndefined();
-  act(() => logout().props.onPress());
+  await confirmLogout();
   expect(handleLogout).toHaveBeenCalledTimes(2);
 
   spaces.mockReturnValue({ data: [{ space: { id: "personal" } }], isFetching: true });
@@ -171,7 +182,7 @@ it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar
 it.each([
   ["error", "No pudimos preparar tu espacio. Revisa tu conexión e inténtalo de nuevo."],
   ["legacy", "Esta cuenta está marcada para la versión anterior. Contacta con soporte para confirmar cómo continuar; aquí no se migran datos."],
-])("conserva el aviso y los callbacks de bootstrap (%s) con el logo estático", (workspaceStatus, copy) => {
+])("conserva el aviso y los callbacks de bootstrap (%s) con el logo estático", async (workspaceStatus, copy) => {
   const retryWorkspace = jest.fn();
   const nativeCheck = jest.spyOn(UIManager, "hasViewManagerConfig");
   auth.mockReturnValue({ user, workspaceStatus, retryWorkspace, handleLogout });
@@ -184,8 +195,29 @@ it.each([
   expect(spaces).not.toHaveBeenCalled();
   expect(retry()?.props.variant).toBe("primary");
   act(() => retry()?.props.onPress());
-  act(() => logout().props.onPress());
+  await confirmLogout();
   expect(retryWorkspace).toHaveBeenCalledTimes(1);
+  expect(handleLogout).toHaveBeenCalledTimes(1);
+});
+
+it.each(["preparación del espacio", "autorización pendiente"])("en %s, «Cerrar sesión» avisa de lo que se pierde antes de salir", async (screen) => {
+  jest.replaceProperty(Platform, "OS", "android");
+  auth.mockReturnValue(screen === "autorización pendiente"
+    ? { user: null, privacyConsent: { user, busy: false }, handleLogout }
+    : { user, workspaceStatus: "error", handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  const button = tree.root.findAll(({ props }) =>
+    (props.title === "Cerrar sesión" || props.accessibilityLabel === "Cerrar sesión") && typeof props.onPress === "function")[0];
+  await act(async () => button.props.onPress());
+  expect(handleLogout).not.toHaveBeenCalled();
+  expect(logoutDialog()).toMatchObject({
+    visible: true,
+    message: expect.stringContaining("se borrarán las alertas pendientes en Por revisar y se apagará la detección de movimientos"),
+  });
+  act(() => logoutDialog().onCancel());
+  expect(handleLogout).not.toHaveBeenCalled();
+  await act(async () => button.props.onPress());
+  await act(async () => logoutDialog().onConfirm());
   expect(handleLogout).toHaveBeenCalledTimes(1);
 });
 

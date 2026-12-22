@@ -8,6 +8,7 @@ import { launchBrand } from "../components/LaunchSplash/brand";
 import Typography from "../components/Typography";
 import RootStack from "../navigation";
 import { useAuth } from "../context/AuthContext/useAuth";
+import { useLogoutConfirmation } from "../context/AuthContext/useLogoutConfirmation";
 import { useUserSpaces } from "../features/spaces";
 import { useActiveHouseholdAccess } from "../features/spaces/hooks/useActiveHouseholdAccess";
 import AuthStack from "../navigation/auth";
@@ -30,6 +31,7 @@ function WorkspaceProgress({ message, onRetry, introVisible, allowDeletion }: {
   message: string; onRetry?: () => void; introVisible: boolean; allowDeletion?: boolean;
 }) {
   const { handleLogout } = useAuth();
+  const { requestLogout, loggingOut, dialog } = useLogoutConfirmation(handleLogout);
   const openAccountDeletion = useOpenAccountDeletion();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -108,12 +110,14 @@ function WorkspaceProgress({ message, onRetry, introVisible, allowDeletion }: {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
-          onPress={() => void handleLogout()}
+          onPress={requestLogout}
+          disabled={loggingOut}
           style={({ pressed }) => [styles.logout, pressed ? styles.pressed : null]}
         >
           <Typography.LabelLarge styles={styles.logoutText}>Cerrar sesión</Typography.LabelLarge>
         </Pressable>
       </View>
+      {dialog}
     </View>
   );
 }
@@ -134,6 +138,15 @@ const styles = StyleSheet.create({
   privacyRecovery: { padding: 24, gap: 16 },
 });
 
+function ConsentLogout({ disabled }: { disabled: boolean }) {
+  const { handleLogout } = useAuth();
+  const { requestLogout, loggingOut, dialog } = useLogoutConfirmation(handleLogout);
+  return <>
+    <AppButton title="Cerrar sesión" variant="text" disabled={disabled || loggingOut} onPress={requestLogout} />
+    {dialog}
+  </>;
+}
+
 // Montar la consulta después de completar el bootstrap: una cuenta nueva
 // no debe quedarse con una lista vacía cacheada antes de crear spaceRefs.
 function PreparedWorkspace({ user, introVisible }: { user: User; introVisible: boolean }) {
@@ -147,7 +160,7 @@ function PreparedWorkspace({ user, introVisible }: { user: User; introVisible: b
 }
 
 const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
-  const { user, unverifiedEmail, isLoading, workspaceStatus, retryWorkspace, privacyConsent, handleLogout } = useAuth();
+  const { user, unverifiedEmail, isLoading, workspaceStatus, retryWorkspace, privacyConsent } = useAuth();
   const openAccountDeletion = useOpenAccountDeletion();
   const insets = useSafeAreaInsets();
   const [policyLinkError, setPolicyLinkError] = useState(false);
@@ -165,7 +178,7 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
         <AppButton title={needsAuthorization ? "Autorizar y continuar" : "Reintentar"}
           loading={busy} disabled={needsAuthorization && (!privacyPolicyUrl() || policyLinkError)}
           onPress={() => void retry()} />
-        <AppButton title="Cerrar sesión" variant="text" disabled={busy} onPress={() => void handleLogout()} />
+        <ConsentLogout disabled={busy} />
         <AppButton title="Eliminar cuenta" variant="text" disabled={busy} onPress={() => openAccountDeletion()} />
       </ScrollView>
     );

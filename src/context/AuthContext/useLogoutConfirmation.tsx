@@ -23,7 +23,9 @@ export function useLogoutConfirmation(handleLogout: () => Promise<void>) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const [nothingToLose, setNothingToLose] = useState(false);
-  const uid = useAuth().user?.uid;
+  const { user, privacyConsent } = useAuth();
+  // While the authorization is pending, `user` is empty but the session is open.
+  const uid = user?.uid ?? privacyConsent?.user.uid;
   // Set while a request waits for the read; it also identifies that request.
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
