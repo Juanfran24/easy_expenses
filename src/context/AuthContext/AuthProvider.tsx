@@ -347,6 +347,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setUnverifiedEmail(null);
     } catch (error) {
       setError(getErrorMessage(error));
+      // The confirmation dialog shows the failure and lets the person retry.
+      throw error;
     }
   };
 

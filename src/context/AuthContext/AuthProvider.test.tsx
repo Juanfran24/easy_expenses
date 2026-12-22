@@ -1017,6 +1017,27 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     consoleError.mockRestore();
   });
 
+  it("si signOut falla, handleLogout entrega el error, lo registra y conserva la sesión", async () => {
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    let logout!: () => Promise<void>;
+    const LogoutProbe = () => {
+      const { user, error, handleLogout } = useAuth();
+      logout = handleLogout;
+      return <Text>{`user:${user?.uid ?? "null"} error:${error ?? "none"}`}</Text>;
+    };
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><LogoutProbe /></AuthProvider>); });
+    await act(async () => { await notifyAuth(makeUser()); });
+    jest.mocked(signOut).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await expect(logout()).rejects.toThrow("offline"); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:u1 error:offline");
+    act(() => tree.unmount());
+  });
+
   it("cerrar sesión borra los borradores del uid", async () => {
     let authCallback!: (user: User | null) => void;
     mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
