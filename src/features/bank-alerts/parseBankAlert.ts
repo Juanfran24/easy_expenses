@@ -91,12 +91,27 @@ const excluded = new RegExp("(?<!\\p{L})(?:" + [
     "recib(?:e|es|ir|imos)", "sum(?:a|as|e)", "paga", "puntos", "millas", "aplican?", "t[ée]rminos", "condiciones", "s[óo]lo\\s+(?:por\\s+)?hoy",
   ].join("|") + ")",
 ].join("|") + ")(?!\\p{L})", "iu");
-// Footers of real notices that would otherwise read as a denial, a request or a code.
-const footers = [
-  /(?<=[.!\n]\s*)si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?no\s+(?:l[ao]\s+)?(?:fuiste|fue\s+usted|hiciste|hizo|realizaste|realiz[óo]|reconoces?|aprobaste|aprob[óo]|autorizaste|autoriz[óo])(?!\p{L})[^.!\n]*/giu,
+// A reference is a clause of its own: «Ingresa la referencia 123456» asks for a code.
+const referenceLabel = "(?:ref(?:erencia)?|autorizaci[óo]n|comprobante|aprobaci[óo]n)(?!\\p{L})";
+const labelInPlace = new RegExp(`\\s${referenceLabel}`, "iu");
+const numberSign = "(?:n[úu]mero|n\\.?\\s?[º°o]\\.?|#)";
+const reference = new RegExp(
+  `(?<=(?:^|[.,;·\\n])\\s*)(?:${numberSign}\\s*(?:de\\s+)?)?${referenceLabel}\\.?\\s*:?\\s*${numberSign}?\\s*:?\\s*\\d{3,20}(?=\\s*(?:$|[;·\\n]|[.,](?!\\d)))`, "giu");
+// Fixed closings of real notices, dropped with any phone they carry. After the
+// opening phrase only a sentence to call or write to the bank fits, not a reply or a code.
+const unknownMovement = "reconoces\\s+est[ae]\\s+(?:compra|movimiento|transacci[óo]n|operaci[óo]n)";
+const closingFooters = [
   /(?<=[.!\n]\s*)no\s+respondas?\s+(?:a\s+)?este\s+(?:mensaje|correo|sms)(?!\p{L})/giu,
   /(?<=[.!\n]\s*)(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?[.!\s]*$/iu,
+  new RegExp(
+    `(?:¿\\s*(?:no\\s+(?:fuiste\\s+t[úu]|l[ao]\\s+reconoces|${unknownMovement})|(?:tienes\\s+)?dudas)\\s*\\?` +
+    `|(?<=[.!\\n]\\s*)si\\s+no\\s+(?:fuiste\\s+t[úu]|${unknownMovement})(?!\\p{L}))[,\\s]*` +
+    "(?:(?![^.!?¿\\n]*(?<!\\p{L})(?:c[óo]d|clave|contraseñ|token|OTP|PIN|NIP|CVV|conf[íi]rm|autor|apr[ou]|ac[ée]pt|respond|escrib[ea]\\s+(?:s[íi]|no)(?!\\p{L})))" +
+    "(?:ll[áa]m[ae]|escr[íi]b[ea]|cont[áa]ct[ae]|comun[íi](?:cate|quese))(?:nos)?(?!\\p{L})" +
+    "(?:[^\\d.!?¿\\n]|\\d(?:[ ()-]{0,2}\\d){9,11}(?![ ()-]{0,2}\\d))*)?[.!\\s]*$", "iu"),
 ];
+// Other ways to say «if it was not you»; their numbers are still checked.
+const conditionalFooter = /(?<=[.!\n]\s*)si\s+(?:(?:usted|t[úu]|ud\.?)\s+)?no\s+(?:l[ao]\s+)?(?:fuiste|fue\s+usted|hiciste|hizo|realizaste|realiz[óo]|reconoces?|aprobaste|aprob[óo]|autorizaste|autoriz[óo])(?!\p{L})[^.!\n]*/giu;
 // Numbers that say what they are: a time, a masked account, a transfer key or a phone.
 const explainedNumbers = [
   /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])/g,
@@ -296,7 +311,7 @@ export function readBankAlertDraft(
   text: string,
   receivedAt?: { civilDate: string; civilTime: string },
 ): BankAlertDraft | null {
-  if (!text.trim() || text.length > 2_000 || /[¿?]/.test(text)) return null;
+  if (!text.trim() || text.length > 2_000) return null;
   // Line breaks end a merchant or a footer; everywhere else they are just spaces.
   // One character replaces the other, so positions in `lines` and `alert` match.
   const spaced = text.normalize("NFC").trim().replace(/\s+/g, (space) => space.includes("\n") ? "\n" : " ");
@@ -339,15 +354,21 @@ export function readBankAlertDraft(
   const accountHint = account && compatibleAccount.test(account[0])
     ? { suffix: account[1], role } as const
     : undefined;
-  const placeText = linesAfterAmount.trim().slice(account?.index === 0 ? account[0].length : 0).trim();
+  // Twice, because the closings come in any order.
+  const stated = [...closingFooters, ...closingFooters, reference]
+    .reduce((rest, pattern) => rest.replace(pattern, ""), linesAfterAmount);
+  if (/[¿?]/.test(stated)) return null;
+
+  const placeText = stated.trim().slice(account?.index === 0 ? account[0].length : 0).trim();
   const place = readMerchant(placeText.split(placeEnd, 1)[0]);
   const wordAfterPlace = place && wordAfterCapitals.exec(place)?.[1];
   if (wordAfterPlace && !connectors.has(wordAfterPlace)) return null;
-  if (hasUnexplainedNumber(`${header?.[1] ?? ""} ${details}`, place)) return null;
+  if (place && labelInPlace.test(place)) return null;
+  if (hasUnexplainedNumber(`${header?.[1] ?? ""} ${stated.replace(/\n/g, " ")}`, place)) return null;
 
   // Only a purchase names a merchant: elsewhere the name may be a person's.
   const merchant = /\bcompra(?:ste)?\b/i.test(movement[0]) ? place : undefined;
-  const claims = footers.reduce((rest, footer) => rest.replace(footer, ""), linesAfterAmount);
+  const claims = stated.replace(conditionalFooter, "");
   // A purchase that names your own card is a real one: its merchant may be called
   // «LA REBAJA». The rest of the text is still checked.
   if (excluded.test(`${header?.[1] ?? ""} ${merchant && account ? claims.replace(merchant, "") : claims}`)) return null;

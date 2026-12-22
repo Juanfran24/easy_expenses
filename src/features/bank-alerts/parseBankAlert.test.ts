@@ -606,3 +606,79 @@ describe("readBankAlertDraft aplica las mismas exclusiones a todas las formas", 
     expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
   });
 });
+
+describe("referencias y pie de ayuda del banco", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const purchase = { ...movement, merchant: "TIENDA QA" };
+
+  it.each([
+    "Referencia 123456", "Ref. 123456", "Ref: 123456", "Ref. n.º 123456", "Referencia No. 123456", "Referencia #123456",
+    "Número de autorización 123456", "Autorización 123456", "Autorización: 123456", "Comprobante 0001",
+    "No. de aprobación 123456", "N.º de comprobante: 0001",
+  ])("admite el número con etiqueta «%s»", (reference) => {
+    expect(readBankAlertDraft(`Pagaste $25.000. ${reference}`, receivedAt)).toEqual(movement);
+    expect(readBankAlertDraft(`Compraste $25.000 en TIENDA QA. ${reference}.`, receivedAt)).toEqual(purchase);
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA\n${reference}`, receivedAt)).toEqual(purchase);
+  });
+
+  it.each([
+    ". Referencia 123456. Saldo 100.000",
+    ". Código de autorización 123456",
+    ". Cód. de autorización: 123456",
+    ". Código 123456",
+    ". Clave 123456",
+    ". Clave de referencia 123456",
+    ". 123456",
+    ". Referencia 123456, 7890",
+    ". Referencia 100.000",
+    ". Ingresa la referencia 123456 para continuar",
+    ". Autorización 123456 para completar el pago",
+    ". Autorización pendiente",
+    " Ref 12",
+  ])("no toma por referencia «%s»", (ending) => {
+    expect(readBankAlertDraft(`Compraste $25.000 en TIENDA QA${ending}`, receivedAt)).toBeNull();
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA${ending}`, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    "¿No fuiste tú?",
+    "¿No fuiste tú? Llama al 018000 912345",
+    "¿No fuiste tú?\nLlámanos al (601) 555 0100.",
+    "¿No la reconoces? Comunícate con nosotros.",
+    "¿No lo reconoces? Escríbenos",
+    "¿No reconoces esta compra? Llama al 018000 912345 para bloquear tu tarjeta.",
+    "¿No reconoces este movimiento? Contáctanos",
+    "¿Dudas? Llama al 601 555 0100",
+    "¿Tienes dudas? Escríbenos",
+    "Si no fuiste tú, llama al 018000 912345",
+    "Si no reconoces esta transacción, comunícate con nosotros",
+    "¿No fuiste tú? Llama al 018000 912345. Nunca compartas tu clave.",
+    "Nunca compartas tu clave. ¿No fuiste tú? Llama al 018000 912345",
+    "Referencia 123456. ¿No fuiste tú? Llama al 018000 912345",
+  ])("ignora el pie de ayuda «%s»", (footer) => {
+    expect(readBankAlertDraft(`Pagaste $25.000. ${footer}`, receivedAt)).toEqual(movement);
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${footer}`, receivedAt)).toEqual(purchase);
+  });
+
+  it.each([
+    "¿Fuiste tú?",
+    "¿Fuiste tú? Llama al 018000 912345",
+    "¿La reconoces?",
+    "¿No fuiste tú? Ingresa el código 123456",
+    "¿No fuiste tú? Responde NO",
+    "¿No fuiste tú? Escribe NO al 3005550100",
+    "¿No fuiste tú? Llama y dicta la clave",
+    "¿No fuiste tú? Escríbenos el 123456",
+    "¿No fuiste tú? Llama al 018000 912345. Usa 123456",
+    "¿No fuiste tú? Llama al 018000 912345. Aprueba la compra",
+    "Si no fuiste tú, usa 123456",
+    "Compra rechazada. ¿No fuiste tú? Llama al 018000 912345",
+    "Token 123456. ¿No fuiste tú? Llama al 018000 912345",
+    "123456. ¿No fuiste tú? Llama al 018000 912345",
+    "El banco no aprobó la operación. ¿Dudas? Escríbenos",
+  ])("sigue en null con «%s»", (footer) => {
+    expect(readBankAlertDraft(`Pagaste $25.000. ${footer}`, receivedAt)).toBeNull();
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${footer}`, receivedAt)).toBeNull();
+  });
+});
