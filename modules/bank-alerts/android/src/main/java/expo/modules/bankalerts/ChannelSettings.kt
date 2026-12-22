@@ -29,10 +29,13 @@ internal class ChannelSettings(
    * Turning a channel on moves its watermark to now, in the same write, so
    * alerts from before the activation are never read. If it was already on
    * nothing changes: moving the watermark would lose alerts not read yet.
+   *
+   * Turning it off always writes: after a failed write it is off in memory, but
+   * the disk still says on and the next process would capture again.
    */
   @Synchronized
   fun setEnabled(channel: BankAlertChannel, enabled: Boolean) {
-    if (isEnabled(channel) == enabled) return
+    if (enabled && isEnabled(channel)) return
     val values = mutableMapOf(enabledKey(channel) to enabled.toString())
     if (enabled) values[watermarkKey(channel)] = now().toString()
     if (store.write(values)) return

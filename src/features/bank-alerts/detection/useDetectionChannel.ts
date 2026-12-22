@@ -13,7 +13,10 @@ import { disableChannel, enableChannel, readDetection } from "./settings";
 
 const CONSENT_FAILED = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const ENABLE_FAILED = "No pudimos activar la detección en este teléfono. Inténtalo de nuevo.";
-const SETTINGS_FAILED = "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.";
+const ACCESS_FAILED: Record<BankAlertChannel, string> = {
+  push: "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.",
+  sms: "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Easy Expenses.",
+};
 const DISABLE_FAILED = "No pudimos desactivar la detección. Inténtalo de nuevo.";
 const WITHDRAW_FAILED = "La detección se detuvo, pero no pudimos borrar tu autorización de este teléfono.";
 const DRAFTS_FAILED = "La detección se detuvo, pero no pudimos borrar las alertas pendientes. Puedes descartarlas en Por revisar.";
@@ -113,9 +116,9 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     if (consent) await enableChannel(scope, channel, consent.acceptedAt).catch(failWith(ENABLE_FAILED));
   };
 
-  const requestAccess = async () => {
+  const obtainAccess = async (how: "request" | "openSettings") => {
     awaitingAccess.current = true;
-    await CHANNEL_ACCESS[channel].request().catch(failWith(SETTINGS_FAILED));
+    await CHANNEL_ACCESS[channel][how]().catch(failWith(ACCESS_FAILED[channel]));
     await finishActivation();
   };
 
@@ -131,14 +134,14 @@ export function useDetectionChannel(channel: BankAlertChannel) {
       accepted = true;
       // Off again until the access is granted, before anything can arrive.
       await stopChannelsWithoutAccess();
-      if (!await hasAccess(channel) && isCurrent(scope)) await requestAccess();
+      if (!await hasAccess(channel) && isCurrent(scope)) await obtainAccess("request");
     });
     return accepted;
   };
 
   /** From "missingAccess": the consent is already given. */
   const openAccessSettings = () => run(async () => {
-    if (latest.current.scope) await requestAccess();
+    if (latest.current.scope) await obtainAccess("openSettings");
   });
 
   /** Whether turning it off deletes alerts nobody reviewed. True if they cannot be read. */

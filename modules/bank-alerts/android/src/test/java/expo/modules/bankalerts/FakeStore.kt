@@ -1,17 +1,23 @@
 package expo.modules.bankalerts
 
 /**
- * Survives across [ChannelSettings] instances, like the disk across processes.
- * Like SharedPreferences, a failed write still changes what is read.
+ * Like SharedPreferences: a failed write still changes what this process reads,
+ * but not the disk. Survives across [ChannelSettings] instances; [reopened] is
+ * what a new process would read.
  */
-internal class FakeStore : LocalStore {
-  val values = mutableMapOf<String, String>()
+internal class FakeStore(private val disk: MutableMap<String, String> = mutableMapOf()) : LocalStore {
+  private val memory = disk.toMutableMap()
   var failWrites = false
 
-  override fun read(key: String): String? = values[key]
+  override fun read(key: String): String? = memory[key]
 
   override fun write(values: Map<String, String>): Boolean {
-    this.values.putAll(values)
-    return !failWrites
+    memory.putAll(values)
+    if (failWrites) return false
+    disk.clear()
+    disk.putAll(memory)
+    return true
   }
+
+  fun reopened() = FakeStore(disk)
 }

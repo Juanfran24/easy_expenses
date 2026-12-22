@@ -34,9 +34,11 @@ class BankAlertTaskService : HeadlessJsTaskService() {
     // false, the callback has not run yet and cannot be missed.
     override fun startWaiting() {
       handler.postDelayed(onTimeout, STARTUP_TIMEOUT_MS)
-      val reactHost = checkNotNull(reactHost)
-      reactHost.addReactInstanceEventListener(this)
-      reactHost.start()
+      checkNotNull(reactHost).addReactInstanceEventListener(this)
+    }
+
+    override fun startReact() {
+      checkNotNull(reactHost).start()
     }
 
     override fun stopWaiting() {
@@ -70,7 +72,8 @@ class BankAlertTaskService : HeadlessJsTaskService() {
     if (task == null) {
       queue.stopIfIdle()
     } else {
-      // Released by the base class in onDestroy.
+      // Again, in case a previous instance released it when it was destroyed
+      // after start(). The base class releases it in onDestroy.
       acquireWakeLockNow(this)
       queue.submit(task)
     }
@@ -98,7 +101,11 @@ class BankAlertTaskService : HeadlessJsTaskService() {
     // A cold start took 11 s on an emulator that was still booting.
     private const val STARTUP_TIMEOUT_MS = 60_000L
 
-    /** Returns false if Android did not allow the service to start. */
+    /**
+     * Returns false if Android did not allow the service to start. Otherwise the
+     * phone is kept awake from here on, because the caller's own wake lock ends
+     * when it returns and the service starts later. onDestroy releases it.
+     */
     fun start(context: Context, alert: BankAlert): Boolean {
       val extras = Bundle().apply {
         putString("channel", alert.channel.value)
@@ -107,11 +114,13 @@ class BankAlertTaskService : HeadlessJsTaskService() {
         putString("receptionKey", alert.receptionKey)
         putString("sourceKey", alert.sourceKey)
       }
-      return try {
+      val started = try {
         context.startService(Intent(context, BankAlertTaskService::class.java).putExtras(extras)) != null
       } catch (_: RuntimeException) {
         false
       }
+      if (started) acquireWakeLockNow(context)
+      return started
     }
   }
 }

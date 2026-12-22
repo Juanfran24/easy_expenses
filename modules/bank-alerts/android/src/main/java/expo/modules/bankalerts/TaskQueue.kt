@@ -5,8 +5,11 @@ internal interface TaskHost<T> {
   /** Whether a task started now would reach JS. */
   fun isReady(): Boolean
 
-  /** Start React Native; report back with [TaskQueue.onReady] or [TaskQueue.onStartupTimeout]. */
+  /** Report back with [TaskQueue.onReady] or [TaskQueue.onStartupTimeout]. */
   fun startWaiting()
+
+  /** Starts React Native, or joins a start in progress. */
+  fun startReact()
   fun stopWaiting()
 
   /** Returns the id that will be passed to [TaskQueue.onFinished]. */
@@ -29,6 +32,8 @@ internal class TaskQueue<T>(private val host: TaskHost<T>) {
     }
     waiting.add(task)
     if (waiting.size == 1) host.startWaiting()
+    // For every alert: the start that the first one asked for may have failed.
+    host.startReact()
   }
 
   fun onReady() {

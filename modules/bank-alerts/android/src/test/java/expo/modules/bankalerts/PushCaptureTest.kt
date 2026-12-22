@@ -2,6 +2,7 @@ package expo.modules.bankalerts
 
 import expo.modules.bankalerts.BankAlertChannel.PUSH
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -182,6 +183,36 @@ class PushCaptureTest {
     newCapture().onConnected { active }
 
     assertEquals(listOf(2_000L, 3_000L), deliveredTimes())
+  }
+
+  @Test
+  fun notificationsReceivedWithoutAccessAreNotReadAfterItReturns() {
+    now = 2_000
+    capture.onDisconnected(hasAccess = false)
+
+    newCapture().onConnected { listOf(posted(3_000)) }
+
+    assertEquals(0, textReads)
+    assertFalse(settings.isEnabled(PUSH))
+  }
+
+  @Test
+  fun anUnbindThatKeepsTheAccessDoesNotLoseMissedNotifications() {
+    capture.onDisconnected(hasAccess = true)
+
+    newCapture().onConnected { listOf(posted(3_000)) }
+
+    assertEquals(listOf(3_000L), deliveredTimes())
+  }
+
+  @Test
+  fun losingTheAccessWithAFailingDiskStillStopsThisProcess() {
+    store.failWrites = true
+    capture.onDisconnected(hasAccess = false)
+
+    newCapture().onConnected { listOf(posted(3_000)) }
+
+    assertEquals(0, textReads)
   }
 
   @Test

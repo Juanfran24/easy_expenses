@@ -28,6 +28,14 @@ class BankNotificationListener : NotificationListenerService() {
     }
   }
 
+  /**
+   * The system calls it when it unbinds the listener, as when the access is
+   * withdrawn, but not when the process dies or the phone restarts.
+   */
+  override fun onListenerDisconnected() {
+    capture.onDisconnected(hasAccess = hasNotificationAccess(this))
+  }
+
   private fun StatusBarNotification.toPosted() = PostedNotification(
     key = key,
     packageName = packageName,

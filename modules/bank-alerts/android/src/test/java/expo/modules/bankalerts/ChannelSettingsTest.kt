@@ -82,6 +82,19 @@ class ChannelSettingsTest {
   }
 
   @Test
+  fun disablingAgainAfterAFailedWriteReachesTheDisk() {
+    settings.setEnabled(PUSH, true)
+    store.failWrites = true
+    assertThrows(IllegalStateException::class.java) { settings.setEnabled(PUSH, false) }
+    assertTrue(ChannelSettings(store.reopened()).isEnabled(PUSH))
+
+    store.failWrites = false
+    settings.setEnabled(PUSH, false)
+
+    assertFalse(ChannelSettings(store.reopened()).isEnabled(PUSH))
+  }
+
+  @Test
   fun saltIsCreatedOnceAndIsRandom() {
     val salt = settings.salt()
 

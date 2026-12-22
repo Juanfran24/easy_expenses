@@ -30,6 +30,17 @@ class AlertKeysTest {
   }
 
   @Test
+  fun smsReceptionKeyIsStableAndDependsOnEveryPart() {
+    val key = keys.smsReception("sender", 1_000, "text")
+
+    assertEquals(key, AlertKeys("salt").smsReception("sender", 1_000, "text"))
+    assertNotEquals(key, keys.smsReception("sender", 2_000, "text"))
+    assertNotEquals(key, keys.smsReception("other", 1_000, "text"))
+    assertNotEquals(key, keys.smsReception("sender", 1_000, "other"))
+    assertNotEquals(key, AlertKeys("other").smsReception("sender", 1_000, "text"))
+  }
+
+  @Test
   fun partsCannotBeConfusedWithEachOther() {
     assertNotEquals(keys.pushReception("id1", 23, "4x"), keys.pushReception("id", 123, "4x"))
     assertNotEquals(keys.pushReception("id", 12, "34x"), keys.pushReception("id", 123, "4x"))

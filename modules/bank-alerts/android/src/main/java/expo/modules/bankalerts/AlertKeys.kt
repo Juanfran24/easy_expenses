@@ -14,6 +14,10 @@ internal class AlertKeys(private val salt: String) {
   fun pushReception(notificationKey: String, instant: Long, text: String): String =
     hash(notificationKey, instant.toString(), text)
 
+  /** [sentAt] comes from the network, so a redelivered message gives the same key. */
+  fun smsReception(sender: String, sentAt: Long, text: String): String =
+    hash(sender, sentAt.toString(), text)
+
   // Each part is length-prefixed so that different parts never hash the same bytes.
   private fun hash(vararg parts: String): String {
     val digest = MessageDigest.getInstance("SHA-256")

@@ -10,6 +10,7 @@ class TaskQueueTest {
     var ready = false
     var waiting = false
     var startups = 0
+    var reactStarts = 0
     var stops = 0
     val started = mutableListOf<String>()
 
@@ -17,6 +18,9 @@ class TaskQueueTest {
     override fun startWaiting() {
       waiting = true
       startups++
+    }
+    override fun startReact() {
+      reactStarts++
     }
     override fun stopWaiting() {
       waiting = false
@@ -44,6 +48,7 @@ class TaskQueueTest {
 
     assertEquals(listOf("a"), host.started)
     assertEquals(0, host.startups)
+    assertEquals(0, host.reactStarts)
   }
 
   @Test
@@ -56,6 +61,14 @@ class TaskQueueTest {
     assertEquals(listOf("a", "b", "c"), host.started)
     assertEquals(1, host.startups)
     assertFalse(host.waiting)
+  }
+
+  @Test
+  fun everyWaitingAlertStartsReactButWaitsOnlyOnce() {
+    listOf("a", "b", "c").forEach(queue::submit)
+
+    assertEquals(3, host.reactStarts)
+    assertEquals(1, host.startups)
   }
 
   @Test

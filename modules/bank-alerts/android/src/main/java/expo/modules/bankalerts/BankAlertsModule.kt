@@ -1,12 +1,13 @@
 package expo.modules.bankalerts
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -33,7 +34,7 @@ class BankAlertsModule : Module() {
     }
 
     Function("hasNotificationAccess") {
-      context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+      hasNotificationAccess(context)
     }
 
     AsyncFunction<Unit>("openNotificationAccessSettings") {
@@ -41,8 +42,21 @@ class BankAlertsModule : Module() {
     }
   }
 
-  // This build only captures notifications.
-  private fun isAvailable(channel: BankAlertChannel) = channel == BankAlertChannel.PUSH
+  private fun isAvailable(channel: BankAlertChannel) = when (channel) {
+    BankAlertChannel.PUSH -> true
+    BankAlertChannel.SMS -> declaresSmsCapture()
+  }
+
+  // Only builds made with EXPO_PUBLIC_BANK_ALERTS_SMS=true declare both; see
+  // plugins/withBankAlertSms.js.
+  private fun declaresSmsCapture(): Boolean {
+    val declared = context.packageManager.getPackageInfo(
+      context.packageName,
+      PackageManager.GET_PERMISSIONS or PackageManager.GET_RECEIVERS
+    )
+    return declared.requestedPermissions.orEmpty().contains(Manifest.permission.RECEIVE_SMS) &&
+      declared.receivers.orEmpty().any { it.name == BankSmsReceiver::class.java.name }
+  }
 
   private fun openNotificationAccessSettings() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -1,3 +1,4 @@
+import { Linking, PermissionsAndroid } from "react-native";
 import {
   hasNotificationAccess,
   isChannelEnabled,
@@ -12,13 +13,24 @@ type ChannelAccess = {
   has(): Promise<boolean>;
   /** Asks for it. May resolve before the person answers, as when it opens Settings. */
   request(): Promise<void>;
+  /** Opens where it can always be granted, even if Android no longer shows its dialog. */
+  openSettings(): Promise<void>;
 };
 
 /** What Android asks for before a channel can receive anything. */
 export const CHANNEL_ACCESS: Record<BankAlertChannel, ChannelAccess> = {
-  push: { has: async () => hasNotificationAccess(), request: openNotificationAccessSettings },
-  // No build offers this channel yet: its runtime permission goes here.
-  sms: { has: async () => false, request: async () => undefined },
+  push: {
+    has: async () => hasNotificationAccess(),
+    request: openNotificationAccessSettings,
+    openSettings: openNotificationAccessSettings,
+  },
+  sms: {
+    has: async () => PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS),
+    // The answer is not needed: the caller checks the access again. After a
+    // permanent denial there is no dialog and the channel shows that it is missing.
+    request: async () => { await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS); },
+    openSettings: async () => Linking.openSettings(),
+  },
 };
 
 /** False if it cannot be checked: a channel is never on without a confirmed access. */

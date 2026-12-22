@@ -54,6 +54,21 @@ internal class PushCapture(
     }
   }
 
+  /**
+   * Turns the channel off if the person withdrew the access. If it is granted
+   * again outside the app, what arrived meanwhile is not read: the person has to
+   * turn the channel on in the app, which moves the watermark. Android also
+   * unbinds listeners that keep the access; those catch up in [onConnected].
+   */
+  fun onDisconnected(hasAccess: Boolean) {
+    if (hasAccess) return
+    try {
+      settings.setEnabled(BankAlertChannel.PUSH, false)
+    } catch (_: IllegalStateException) {
+      // Off for this process; the app tries again when it is opened.
+    }
+  }
+
   /** Returns false only when an accepted alert could not be delivered. */
   private fun process(notification: PostedNotification): Boolean {
     if (!settings.isEnabled(BankAlertChannel.PUSH)) return true
