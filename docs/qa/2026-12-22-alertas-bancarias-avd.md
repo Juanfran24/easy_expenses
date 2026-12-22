@@ -35,6 +35,17 @@ Plan: `docs/superpowers/plans/2026-12-21-alertas-bancarias-fase-3-5.md`, Task 8.
 | Reinicio del dispositivo | Notificación y SMS detectados sin abrir la app |
 | Tocar el aviso desde un Hogar | «Esta alerta está en tu espacio Personal», sin mostrar datos |
 | Cerrar sesión | Borra pendientes, retira el aviso y apaga ambos canales; el SMS siguiente se ignora |
+| Servidor inaccesible, app cerrada | La alerta se detecta y se guarda; al tocar el aviso se ve la pantalla de error, sin decir que la alerta se perdió |
+| Reintentar con el servidor de vuelta | Abre «Por revisar» con las alertas intactas. Hicieron falta dos reintentos: en el primero Firestore aún daba la conexión por caída |
+| Cerrar sesión desde la pantalla de error | Avisa de que se borran las alertas pendientes y se apaga la detección |
+
+Los tres últimos casos se probaron con el APK compilado en `a0d9929`, y los anteriores con el de `0e0343f`. «Servidor inaccesible» se simuló retirando `adb reverse`; no se probó el modo avión.
+
+## Suites automáticas
+
+En `a0d9929`: app 1913/1913. En `94a74c3`: reglas de Firestore 216/216, Functions 60/60 y web 6/6; los cambios posteriores no tocan esas partes.
+
+Las pruebas de Functions necesitan los emuladores `auth,firestore,functions`, `--test-concurrency=1` y un proyecto por grupo: `demo-easy-expenses-household` para `household*` y `demo-easy-expenses-privacy-http` para `accountDeletion*` y `privacyConsent*`. En paralelo o sin el emulador de Functions dan fallos falsos.
 
 ## Hallazgos
 
