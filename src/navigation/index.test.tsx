@@ -28,6 +28,7 @@ jest.mock("../screens/Configuration/Spaces", () => ({
   Spaces: () => null,
   HouseholdDetail: () => null,
 }));
+jest.mock("../screens/Configuration/BankAlertDetection", () => () => null);
 jest.mock("../screens/Configuration/CreateHousehold", () => () => null);
 jest.mock("../screens/Configuration/CreateCategory", () => () => null);
 jest.mock("../screens/Configuration/CategoryManagement", () => () => null);
@@ -73,7 +74,7 @@ it("no registra rutas v1 en el stack autenticado", () => {
   expect(stack[0]).toMatchObject({ name: "Home", component: BottomTabStack });
   expect(stack.map(({ name }) => name)).toEqual([
     "Home", "Configuration", "CategoryManagement", "CreateCategory", "Accounts", "Spaces", "HouseholdDetail",
-    "CreateHousehold", "CreateAccount", "AccountDetail", "AccountTransfer", "CreateTransactionV2",
+    "BankAlertDetection", "CreateHousehold", "CreateAccount", "AccountDetail", "AccountTransfer", "CreateTransactionV2",
     "TransactionsListV2", "TransactionDetailV2", "CreateBillV2", "CreateBudget",
     "CreateGoal", "GoalContributions",
   ]);
@@ -86,7 +87,7 @@ it("delega la cabecera de Movimientos del stack a la pantalla v2", () => {
 
 it("Inicio y Configuración usan solo sus propias cabeceras", () => {
   const stack = routes(RootStack());
-  for (const name of ["Home", "Configuration", "Spaces", "HouseholdDetail", "CreateHousehold"]) {
+  for (const name of ["Home", "Configuration", "BankAlertDetection", "Spaces", "HouseholdDetail", "CreateHousehold"]) {
     expect(stack.find((route) => route.name === name)?.options?.headerShown).toBe(false);
   }
 });

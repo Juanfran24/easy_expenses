@@ -66,6 +66,28 @@ if (!isLocal) {
     assert.deepEqual((await ref.get()).data(), first);
   });
 
+  test("cada canal de detección tiene su comprobante, independiente del aviso de privacidad", async () => {
+    const { uid, token } = await account();
+    const consents = db.collection(`users/${uid}/privacyConsents`);
+    const base = { version: "v1", expectedUid: uid };
+    assert.equal((await record({ ...base, kind: "otro" }, token)).error.status, "INVALID_ARGUMENT");
+    assert.equal((await record({ ...base, kind: "bankAlertsPush", expectedUid: "otro" }, token)).error.status, "PERMISSION_DENIED");
+    assert.equal((await consents.get()).size, 0);
+
+    for (const kind of ["bankAlertsPush", "bankAlertsSms"]) {
+      const result = { result: { kind, version: "v1" } };
+      const input = { ...base, kind };
+      assert.deepEqual(await Promise.all([record(input, token), record(input, token)]), [result, result]);
+      const first = (await consents.doc(`${kind}-v1`).get()).data();
+      assert.deepEqual(Object.keys(first).sort(), ["acceptedAt", "kind", "version"]);
+      assert.deepEqual(await record(input, token), result);
+      assert.deepEqual((await consents.doc(`${kind}-v1`).get()).data(), first);
+    }
+    assert.equal((await consents.doc("v1").get()).exists, false);
+    assert.deepEqual(await record(base, token), { result: { version: "v1" } });
+    assert.deepEqual((await consents.get()).docs.map(({ id }) => id).sort(), ["bankAlertsPush-v1", "bankAlertsSms-v1", "v1"]);
+  });
+
   test("una solicitud de eliminación bloquea un comprobante nuevo", async () => {
     const { uid, token } = await account();
     await db.doc(`accountDeletions/${uid}`).set({ stage: "review" });
@@ -75,20 +97,26 @@ if (!isLocal) {
 
   test("el cliente no puede escribir un comprobante directamente", async () => {
     const { uid, token } = await account();
-    const endpoint = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/users/${uid}/privacyConsents/v1`;
-    const response = await fetch(endpoint, {
-      method: "PATCH",
-      headers: { ...headers, authorization: `Bearer ${token}` },
-      body: JSON.stringify({ fields: { version: { stringValue: "v1" } } }),
-    });
-    assert.equal(response.status, 403, await response.text());
+    for (const id of ["v1", "bankAlertsPush-v1"]) {
+      const endpoint = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/users/${uid}/privacyConsents/${id}`;
+      const response = await fetch(endpoint, {
+        method: "PATCH",
+        headers: { ...headers, authorization: `Bearer ${token}` },
+        body: JSON.stringify({ fields: { version: { stringValue: "v1" } } }),
+      });
+      assert.equal(response.status, 403, await response.text());
+    }
   });
 
   for (const overlapping of [false, true]) {
     test(overlapping ? "un comprobante solapado con el borrado no reaparece" : "la eliminación de cuenta retira el comprobante", async () => {
       const { uid, token } = await account();
       const consent = () => record({ version: "v1", expectedUid: uid }, token);
-      if (!overlapping) assert.deepEqual(await consent(), { result: { version: "v1" } });
+      if (!overlapping) {
+        const kind = "bankAlertsPush";
+        assert.deepEqual(await consent(), { result: { version: "v1" } });
+        assert.deepEqual(await record({ kind, version: "v1", expectedUid: uid }, token), { result: { kind, version: "v1" } });
+      }
       const deletion = (data) => call("manageAccountDeletion", data, token);
       const preview = await deletion({ action: "preview" });
       assert.ok(preview.result?.confirmation, JSON.stringify(preview));
@@ -104,7 +132,7 @@ if (!isLocal) {
       const deadline = Date.now() + 20_000;
       while ((await job.get()).get("stage") !== "completed" && Date.now() < deadline) await delay(150);
       assert.equal((await job.get()).get("stage"), "completed");
-      assert.equal((await db.doc(`users/${uid}/privacyConsents/v1`).get()).exists, false);
+      assert.equal((await db.collection(`users/${uid}/privacyConsents`).get()).size, 0);
     });
   }
 }

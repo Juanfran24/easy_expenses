@@ -2,6 +2,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
 import Configuration from "../screens/Configuration";
 import { Spaces, HouseholdDetail } from "../screens/Configuration/Spaces";
+import BankAlertDetection from "../screens/Configuration/BankAlertDetection";
 import CreateHousehold from "../screens/Configuration/CreateHousehold";
 import BottomTabStack, { BottomTabParamList } from "./bottomTab";
 import CreateCategory from "../screens/Configuration/CreateCategory";
@@ -38,6 +39,7 @@ export type RootStackParamList = {
   Configuration: undefined;
   Spaces: undefined;
   HouseholdDetail: { spaceId: string };
+  BankAlertDetection: undefined;
   CreateHousehold: undefined;
   CategoryManagement: undefined;
   CreateCategory: {
@@ -131,6 +133,7 @@ const RootStack = () => {
       <Stack.Screen name="Accounts" component={Accounts} options={{ headerShown: false }} />
       <Stack.Screen name="Spaces" component={Spaces} options={{ headerShown: false }} />
       <Stack.Screen name="HouseholdDetail" component={HouseholdDetail} options={{ headerShown: false }} />
+      <Stack.Screen name="BankAlertDetection" component={BankAlertDetection} options={{ headerShown: false }} />
       <Stack.Screen name="CreateHousehold" component={CreateHousehold} options={{ headerShown: false }} />
       <Stack.Screen name="CreateAccount" component={CreateAccount} options={{ headerShown: false }} />
       <Stack.Screen name="AccountDetail" component={AccountDetail} options={{ headerShown: false }} />

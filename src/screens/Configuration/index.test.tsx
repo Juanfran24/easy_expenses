@@ -116,6 +116,21 @@ it.each([["Categorías", "CategoryManagement"], ["Cuentas", "Accounts"], ["Espac
   },
 );
 
+it.each(["android", "ios"] as const)("ofrece la detección de movimientos solo en Android (%s)", (os) => {
+  const platform = jest.replaceProperty(Platform, "OS", os);
+  try {
+    mount();
+    if (os === "ios") {
+      expect(text("Detección de movimientos")).toBeUndefined();
+      return;
+    }
+    act(() => row("Detección de movimientos").props.onPress());
+    expect(mockNavigate.mock.calls).toEqual([["BankAlertDetection"]]);
+  } finally {
+    platform.restore();
+  }
+});
+
 it("permite volver desde Configuración", () => {
   mount();
   const back = tree.root.findAllByType(PressableType)

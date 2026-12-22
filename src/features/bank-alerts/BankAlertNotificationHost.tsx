@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 import * as Notifications from "expo-notifications";
 import { CommonActions, NavigationContainerRefContext, type NavigatorScreenParams } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
@@ -9,6 +9,7 @@ import { useActiveSpace } from "@/src/features/spaces";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
 import { spacing } from "@/src/shared/theme/spacing";
 import { BankAlertReview } from "./BankAlertReview";
+import { stopChannelsWithoutAccess } from "./detection/access";
 import type { DetectedDraft } from "./drafts/draftStore";
 import { isDraftSettled, settleDetectedDraft, subscribeDetectedDrafts } from "./drafts/draftEvents";
 import { openDraftFromNotification, tappedBankAlert } from "./notification";
@@ -71,6 +72,16 @@ function Host({ introVisible }: { introVisible: boolean }) {
     const subscription = Notifications.addNotificationResponseReceivedListener(take);
     return () => subscription.remove();
   }, [setPending]);
+
+  // On any screen: if Android withdrew an access while the app was away, stop that
+  // capture now, so what arrives until it is granted again is never read.
+  useEffect(() => {
+    void stopChannelsWithoutAccess();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void stopChannelsWithoutAccess();
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Saved elsewhere (the tray): close this copy of the form.
   useEffect(() => subscribeDetectedDrafts(() => {
