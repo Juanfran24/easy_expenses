@@ -41,6 +41,14 @@ Plan: `docs/superpowers/plans/2026-12-21-alertas-bancarias-fase-3-5.md`, Task 8.
 
 Los tres últimos casos se probaron con el APK compilado en `a0d9929`, y los anteriores con el de `0e0343f`. «Servidor inaccesible» se simuló retirando `adb reverse`; no se probó el modo avión.
 
+## Prueba en el S23 con avisos reales
+
+Variante `alertsqa` contra staging, Android 17, con `recordPrivacyConsent` desplegada antes. Resultado comunicado por el responsable:
+
+- Una transferencia de Nu a Nequi, y otra al revés, generaron avisos de las dos apps y **un solo movimiento** cada una. Es la unión entre orígenes del diseño. El coste es que dos movimientos distintos con el mismo monto y casi la misma hora también se unirían.
+- El canal SMS no se probó en el teléfono.
+- Sonido y vibración no se pudieron valorar: el teléfono estaba en silencio.
+
 ## Suites automáticas
 
 En `a0d9929`: app 1913/1913. En `94a74c3`: reglas de Firestore 216/216, Functions 60/60 y web 6/6; los cambios posteriores no tocan esas partes.
@@ -55,7 +63,8 @@ Las pruebas de Functions necesitan los emuladores `auth,firestore,functions`, `-
 
 ## Sin verificar
 
-- Avisos reales de Nu y Nequi en la app final, y SMS reales, en un teléfono físico.
+- SMS reales en un teléfono físico.
+- Avisos reales que el banco actualiza después de publicarlos.
 - Sonido y vibración percibidos. Aquí solo se comprobó el contenido del aviso.
 - Ahorro de batería de Samsung con la app en reposo durante horas.
 - Interruptor deshabilitado: con los colores nuevos puede parecer activo. No se vio en pantalla.
