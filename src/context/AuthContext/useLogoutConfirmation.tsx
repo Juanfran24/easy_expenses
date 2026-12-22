@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { readDetection } from "@/src/features/bank-alerts/detection/settings";
 import { readPendingDraftIds } from "@/src/features/bank-alerts/drafts/draftStore";
@@ -7,6 +7,9 @@ import { useAuth } from "./useAuth";
 
 const KEPT_MESSAGE = "Tus datos guardados no se eliminarán. ¿Quieres salir de tu cuenta?";
 const LOST_MESSAGE = "Tus movimientos registrados no se eliminarán. En este teléfono se borrarán las alertas pendientes en Por revisar y se apagará la detección de movimientos. ¿Quieres salir de tu cuenta?";
+
+// How long the dialog waits for the local read before it opens with the warning.
+const READ_LIMIT_MS = 300;
 
 // Signing out drops the pending alerts and turns detection off on this phone.
 async function hasSomethingToLose(uid: string): Promise<boolean> {
@@ -20,20 +23,34 @@ export function useLogoutConfirmation(handleLogout: () => Promise<void>) {
   const [failed, setFailed] = useState(false);
   const [nothingToLose, setNothingToLose] = useState(false);
   const uid = useAuth().user?.uid;
-  const request = useRef(0);
+  // Set while a request waits for the read; it also identifies that request.
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Opens at once with the warning, so a slow or failing read never blocks
-  // signing out. The short text shows only once it is known to be true.
+  useEffect(() => () => {
+    clearTimeout(waiting.current);
+    waiting.current = undefined;
+  }, []);
+
+  // The text is decided before the dialog opens and never changes while it is
+  // open. A slow or failing read opens it with the warning.
   const requestLogout = () => {
-    const turn = ++request.current;
-    setFailed(false);
-    setNothingToLose(false);
-    setVisible(true);
-    if (!uid) return;
-    hasSomethingToLose(uid).then(
-      (something) => { if (turn === request.current) setNothingToLose(!something); },
-      () => undefined,
-    );
+    if (visible || waiting.current !== undefined) return;
+    const open = (nothing: boolean) => {
+      setFailed(false);
+      setNothingToLose(nothing);
+      setVisible(true);
+    };
+    if (!uid) return open(false);
+    const settle = (nothing: boolean) => {
+      // Too late: already opened, or the screen is gone.
+      if (waiting.current !== timer) return;
+      clearTimeout(timer);
+      waiting.current = undefined;
+      open(nothing);
+    };
+    const timer = setTimeout(() => settle(false), READ_LIMIT_MS);
+    waiting.current = timer;
+    hasSomethingToLose(uid).then((something) => settle(!something), () => settle(false));
   };
 
   const logout = async () => {

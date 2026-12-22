@@ -37,13 +37,35 @@ let tree: renderer.ReactTestRenderer;
 function Harness() {
   const logout = useLogoutConfirmation(handleLogout);
   Object.assign(hook, { logout });
+  const { visible, message } = logout.dialog.props;
+  if (visible) shown.push(message);
   return logout.dialog;
 }
 
 const dialog = () => tree.root.findByType(ConfirmDialog).props;
-const request = () => act(async () => { hook.logout.requestLogout(); });
+const tap = () => act(() => { hook.logout.requestLogout(); });
+const elapse = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+// A read that answers only when the test says so.
+const holdReads = () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => {
+    await gate;
+    return mockStore.get(key) ?? null;
+  });
+  return () => act(async () => { release(); await jest.advanceTimersByTimeAsync(0); });
+};
+// Every message the dialog showed while open.
+let shown: string[];
+// Lets the reads finish without reaching the 300 ms limit.
+const request = async () => {
+  await tap();
+  await elapse(0);
+};
 
 beforeEach(() => {
+  jest.useFakeTimers();
+  shown = [];
   mockStore.clear();
   jest.mocked(SecureStore.getItemAsync).mockReset().mockImplementation(async (key) => mockStore.get(key) ?? null);
   jest.mocked(SecureStore.setItemAsync).mockReset().mockImplementation(async (key, value) => { mockStore.set(key, value); });
@@ -52,18 +74,27 @@ beforeEach(() => {
   act(() => { tree = renderer.create(<Harness />); });
 });
 
-afterEach(() => act(() => tree.unmount()));
-
-it("sin alertas pendientes ni detección activa conserva el texto corto", async () => {
-  storeDetection({});
-  await request();
-  expect(dialog()).toMatchObject({ visible: true, message: KEPT });
+afterEach(() => {
+  act(() => tree.unmount());
+  jest.useRealTimers();
 });
 
-it.each([["push"], ["sms"]])("avisa de lo que se pierde con el canal %s activo", async (channel) => {
+it("una lectura rápida sin nada que perder abre directamente con el texto corto", async () => {
+  storeDetection({});
+  // Not awaited: awaiting would already let the read finish.
+  void tap();
+  expect(dialog().visible).toBe(false);
+  await elapse(0);
+  expect(dialog()).toMatchObject({ visible: true, message: KEPT });
+  await elapse(300);
+  expect(shown).toEqual([KEPT]);
+});
+
+it.each([["push"], ["sms"]])("una lectura rápida con el canal %s activo abre con el aviso", async (channel) => {
   storeDetection({ [channel]: consent });
   await request();
-  expect(dialog().message).toBe(LOST);
+  expect(dialog()).toMatchObject({ visible: true, message: LOST });
+  expect(new Set(shown)).toEqual(new Set([LOST]));
 });
 
 it("avisa si hay una alerta pendiente, aunque la detección esté apagada y sea de otro espacio", async () => {
@@ -85,24 +116,51 @@ it("vuelve a leer el estado cada vez que se pide el diálogo", async () => {
   act(() => dialog().onCancel());
   storeDetection({ push: consent });
   await request();
-  expect(dialog().message).toBe(LOST);
+  expect(dialog()).toMatchObject({ visible: true, message: LOST });
 });
 
-it("si no puede leer muestra el texto largo y deja salir", async () => {
+it("si la lectura tarda, abre a los 300 ms con el aviso y no lo cambia después", async () => {
+  const release = holdReads();
+  await tap();
+  await elapse(299);
+  expect(dialog().visible).toBe(false);
+  await elapse(1);
+  expect(dialog()).toMatchObject({ visible: true, message: LOST, loading: false });
+  await release();
+  expect(shown).toEqual([LOST]);
+  await act(async () => dialog().onConfirm());
+  expect(handleLogout).toHaveBeenCalledTimes(1);
+});
+
+it("si no puede leer abre con el aviso y deja salir", async () => {
   jest.mocked(SecureStore.getItemAsync).mockRejectedValue(new Error("keystore"));
   await request();
-  expect(dialog().message).toBe(LOST);
+  expect(dialog()).toMatchObject({ visible: true, message: LOST });
   await act(async () => dialog().onConfirm());
   expect(handleLogout).toHaveBeenCalledTimes(1);
   expect(dialog().visible).toBe(false);
 });
 
-it("una lectura que no responde no bloquea la salida", async () => {
-  jest.mocked(SecureStore.getItemAsync).mockReturnValue(new Promise(() => {}));
-  await request();
-  expect(dialog()).toMatchObject({ visible: true, message: LOST, loading: false });
-  await act(async () => dialog().onConfirm());
-  expect(handleLogout).toHaveBeenCalledTimes(1);
+it("dos toques mientras lee abren un solo diálogo", async () => {
+  const release = holdReads();
+  await tap();
+  await elapse(100);
+  await tap();
+  expect(jest.getTimerCount()).toBe(1);
+  await release();
+  expect(dialog()).toMatchObject({ visible: true, message: KEPT });
+  act(() => dialog().onCancel());
+  await elapse(300);
+  expect(dialog().visible).toBe(false);
+  expect(shown).toEqual([KEPT]);
+});
+
+it("al desmontar limpia la espera", async () => {
+  const release = holdReads();
+  await tap();
+  act(() => tree.unmount());
+  expect(jest.getTimerCount()).toBe(0);
+  await release();
 });
 
 it("conserva el mensaje de fallo", async () => {

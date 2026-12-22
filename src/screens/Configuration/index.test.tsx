@@ -517,22 +517,23 @@ it.each([
   const dialog = () => tree.root.findAllByType(ConfirmDialog)
     .find((node) => node.props.title === "Cerrar sesión" && node.props.visible);
 
-  const requestLogout = () => {
+  // The dialog opens once the local state has been read.
+  const requestLogout = async () => {
     openMenu();
-    act(() => row("Cerrar sesión").props.onPress());
+    await act(async () => row("Cerrar sesión").props.onPress());
     if (Platform.OS === "ios" && content.type === AppBarMenu) {
       expect(dialog()).toBeUndefined();
-      act(() => tree.root.findByType(BottomSheet).props.onDismiss());
+      await act(async () => tree.root.findByType(BottomSheet).props.onDismiss());
     }
   };
 
-  requestLogout();
+  await requestLogout();
   expect(dialog()).toBeDefined();
   act(() => dialog()!.props.onCancel());
   expect(dialog()).toBeUndefined();
   expect(mockHandleLogout).not.toHaveBeenCalled();
 
-  requestLogout();
+  await requestLogout();
   await act(async () => dialog()!.props.onConfirm());
   expect(mockHandleLogout).toHaveBeenCalledTimes(1);
 });
