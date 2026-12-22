@@ -846,10 +846,69 @@ describe("saltos de línea, teléfonos y cuentas de destino", () => {
     expect(readBankAlertDraft(`${notice} ${ending}`, receivedAt)).toBeNull();
   });
 
-  it.each(["*04500000011", "*45678901", "45678901234"])("explica la cuenta de destino «%s»", (destination) => {
+  it.each(["*00000000011", "*45678901", "45678901234"])("explica la cuenta de destino «%s»", (destination) => {
     expect(readBankAlertDraft(
       `Bancolombia: Transferiste $50.000 desde tu cuenta *0123 a la cuenta ${destination} el 03/12/2026 a las 13:12.`,
       receivedAt,
     )).toEqual({ amountMinor: 50_000, civilDate: "2026-12-03", civilTime: "13:12", accountHint });
+  });
+});
+
+describe("aviso de claves en medio del texto y número de tienda tras otras formas", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const purchase = { ...movement, merchant: "TIENDA QA" };
+
+  it.each([
+    "Nunca compartas tu clave. Estamos cerca.",
+    "Nunca compartas tu clave. Si tienes dudas, llámanos al 6045109095",
+    "No compartas tus contraseñas. Estamos cerca.",
+    "Nunca compartas tu clave\nEstamos cerca",
+    "Estamos cerca. Nunca compartas tu clave. Gracias por tu visita",
+  ])("ignora el aviso de claves aunque el texto siga: «%s»", (ending) => {
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${ending}`, receivedAt)).toEqual(purchase);
+  });
+
+  it.each([
+    "Nunca compartas tu clave. Usa 1234",
+    "Nunca compartas tu clave 1234. Estamos cerca.",
+    "Nunca compartas tu clave, usa 1234. Estamos cerca.",
+    "Tu clave es 123456. Nunca compartas tu clave",
+    "Tu clave es 123456. Nunca compartas tu clave. Estamos cerca.",
+    "Nunca compartas tu clave. Tu clave es 123456",
+    "Nunca compartas tu clave ni tu PIN. Estamos cerca.",
+    "Nunca compartas tu clave. La compra fue rechazada",
+    "Nunca compartas tu clave. El banco no aprobó la operación. Estamos cerca.",
+    "La compra fue rechazada. Nunca compartas tu clave. Estamos cerca.",
+    "Nunca compartas tu clave. Aprueba la compra",
+  ])("el aviso de claves no disculpa «%s»", (ending) => {
+    expect(readBankAlertDraft(`Compra por $25.000 en TIENDA QA. ${ending}`, receivedAt)).toBeNull();
+  });
+
+  it.each([
+    ["Compraste $25.000 con tu tarjeta terminada en 0123 en CALLE 80", movement],
+    ["Compraste $25.000 con tu tarjeta (*0123) en OXXO 1234", movement],
+    ["Compraste $25.000 con tu tarjeta que termina en 0123 en OXXO 1234", movement],
+    ["Compraste $25.000 con tu T.Deb terminada en 0123, en OXXO 1234", movement],
+    ["Compraste $25.000 el 05/12/2026 en CALLE 80", { amountMinor: 25_000, civilDate: "2026-12-05" }],
+  ])("explica el número de la tienda en «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+  });
+
+  it.each([
+    "Compraste $25.000 con tu tarjeta terminada en 0123 usa 1234",
+    "Compraste $25.000 con tu tarjeta terminada en 0123. Digita en App 1234",
+    "Compraste $25.000 con tu tarjeta (*0123)\nUsa 1234",
+    "Compraste $25.000 con tu tarjeta\nIngresa (0123) en App 1234",
+    "Compraste $25.000 con tu tarjeta (*0123) en OXXO 123456",
+    "Compraste $25.000 con tu tarjeta (*0123) en 3 pagos",
+    "Compraste $25.000 con tu clave 123456 en OXXO 1234",
+    "Compraste $25.000 el 05/12/2026 usa 1234",
+    "Compraste $25.000 el 05/12/2026. Digita en App 1234",
+    "Compraste $25.000 el 05/12/2026 en 3 pagos",
+    "Compraste $25.000 el 05/12/2026 en CALLE 80 rechazada",
+    "Retiro de $25.000 el 05/12/2026 en CAJERO 1234",
+  ])("sigue en null: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
   });
 });

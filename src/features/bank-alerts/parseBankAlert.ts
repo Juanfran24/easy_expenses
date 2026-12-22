@@ -112,7 +112,8 @@ const phone = new RegExp(
 const unknownMovement = "reconoces\\s+est[ae]\\s+(?:compra|movimiento|transacci[óo]n|operaci[óo]n)";
 const closingFooters = [
   /(?<=[.!\n]\s*)no\s+respondas?\s+(?:a\s+)?este\s+(?:mensaje|correo|sms)(?!\p{L})/giu,
-  /(?<=[.!\n]\s*)(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?[.!\s]*$/iu,
+  // A whole sentence, wherever it is: with anything else in it, it may carry the code.
+  /(?<=[.!\n]\s*)(?:nunca|no)\s+comparta(?:s\s+tus?|\s+sus?)\s+(?:claves?|contraseñas?)(?:\s+con\s+nadie)?(?=\s*(?:[.!\n]|$))/giu,
   new RegExp(
     `(?:¿\\s*(?:no\\s+(?:fuiste\\s+t[úu]|l[ao]\\s+reconoces|${unknownMovement})|(?:tienes\\s+)?dudas)\\s*\\?` +
     `|(?<=[.!\\n]\\s*)si\\s+no\\s+(?:fuiste\\s+t[úu]|${unknownMovement})(?!\\p{L}))[,\\s]*` +
@@ -127,9 +128,12 @@ const settledOutcome = /(?<!\p{L})(?:(?:rechaz|deneg|neg|declin|anul|cancel|reve
 const withoutFooter = (text: string, footer: RegExp) =>
   text.replace(footer, (found) => settledOutcome.test(found) ? found : "");
 const ownProduct = "(?:cuenta|tarjeta|producto|visa|master(?:card)?|t\\.?\\s*(?:d[ée]b|cr[ée]d)\\.?)";
-// Shop numbers count only in the clause of the movement itself: right after the amount
-// or after your card, and on the same line.
-const ownClause = "(?<=^\\s?(?:(?:con|desde) tu [^\\n,]{1,40}?[*•xX]+ ?\\d{4},? )?)";
+const ownCard = new RegExp(
+  `(?<!\\p{L})(${ownProduct})(?:\\s+(?!termina)\\p{L}+){0,3}\\s*` +
+  "(?:[*•xX]+\\s*|(?:termina(?:d[ao])?\\s+en|terminaci[óo]n)\\s+[*•xX]*|\\([*•xX]*(?=\\d{4}\\)))(\\d{4})(?![\\p{L}\\d])\\)?", "giu");
+// Shop numbers count only in the clause of the movement itself: right after the amount,
+// your card or the date, and on the same line.
+const ownClause = "(?<=^\\s?(?:(?:(?:con|desde) tu [^\\n,]{1,40}?[*•xX]+ ?\\d{4}|el \\d{2}/\\d{2}/(?:\\d{4}|\\d{2})),? )?)";
 const nameWord = "[\\p{Lu}\\d](?:[\\p{L}\\d'&*()-]|\\.(?=\\p{L}))*";
 // Numbers that say what they are: a time, an account or a transfer key.
 const explainedNumbers = [
@@ -137,9 +141,7 @@ const explainedNumbers = [
   // Whatever stands between «en» or «a» and your own card is a name, even «OXXO 1234».
   // It goes before the card, which it needs to find.
   new RegExp(`${ownClause}(?:en|a) ${nameWord}(?: (?:${nameWord}|del?|el|l[ao]s?|y)){0,9}(?=\\s+(?:con|desde)\\s+tu\\s+(?:cuenta|tarjeta|producto|Visa|VISA|Master|T[.\\s]))`, "gu"),
-  new RegExp(
-    `(?<!\\p{L})${ownProduct}(?:\\s+(?!termina)\\p{L}+){0,3}\\s*` +
-    "(?:[*•xX]+\\s*|(?:termina(?:d[ao])?\\s+en|terminaci[óo]n)\\s+[*•xX]*|\\([*•xX]*(?=\\d{4}\\)))\\d{4}(?![\\p{L}\\d])", "giu"),
+  ownCard,
   /(?<!\p{L})(?:a|desde|de)\s+(?:la|tu)\s+llave\s+[@\p{L}\d](?:[\p{L}\d@_+-]|\.(?=[\p{L}\d]))*/giu,
   // Someone else's account comes in any length.
   /(?<!\p{L})a\s+la\s+cuenta\s+[*•xX]*\d{4,20}(?!\d|[.,]\d)/giu,
@@ -335,7 +337,10 @@ function hasUnexplainedNumber(details: string, isPurchase: boolean, place?: stri
   // Before the dates, which may close the clause.
   const dates = new RegExp(draftCivilDates.source.replace(/ /g, "\\s"), "gi");
   const known = [...(isPurchase ? [shopNumber] : []), dates, ...explainedNumbers];
-  return /\d/.test(known.reduce((rest, pattern) => rest.replace(pattern, " "), isName ? details.replace(place, " ") : details));
+  // Every way to write your card becomes the one the clause of the shop looks for.
+  const text = (isName ? details.replace(place, " ") : details).replace(ownCard, (card, product, digits) =>
+    card.includes("\n") ? card : `${product} *${digits}`);
+  return /\d/.test(known.reduce((rest, pattern) => rest.replace(pattern, " "), text));
 }
 
 export function readBankAlertDraft(
