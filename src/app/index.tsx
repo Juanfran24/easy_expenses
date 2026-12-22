@@ -22,8 +22,7 @@ import { configureNotificationHandler } from "../features/notifications/notifica
 import { LaunchSplash } from "../components/LaunchSplash";
 import { SuccessNoticeHost, SuccessNoticeProvider } from "../components/SuccessNotice";
 
-// Run before React mounts so a fast native launch cannot auto-hide between frames.
-void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+// SplashScreen.preventAutoHideAsync is called in index.js, before this file loads.
 
 const navigationTheme = {
   ...DarkTheme,

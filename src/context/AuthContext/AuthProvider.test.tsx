@@ -26,6 +26,8 @@ import { materializeSpaceRecurrences } from "../../features/recurrence/materiali
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { queryClient } from "../../data/react-query/queryClient";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
+import { clearDetection } from "../../features/bank-alerts/detection/settings";
+import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
@@ -81,8 +83,20 @@ jest.mock("../../features/recurrence/materializeSpaceRecurrences", () => ({
 jest.mock("../../features/notifications/reconcileSpaceBillNotifications", () => ({
   reconcileSpaceBillNotifications: jest.fn().mockResolvedValue(undefined),
 }));
+const mockSecureStore = new Map<string, string>();
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => mockSecureStore.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { mockSecureStore.set(key, value); },
+  deleteItemAsync: async (key: string) => { mockSecureStore.delete(key); },
+}));
 jest.mock("../../features/bank-alerts/drafts/draftStore", () => ({
   clearDetectedDrafts: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/detection/settings", () => ({
+  clearDetection: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/bank-alerts/notification", () => ({
+  syncPendingNotice: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
@@ -925,6 +939,100 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     expect(kept()).toEqual([]);
     await act(async () => { await notifyAuth(makeUser()); });
     expect(kept()).toEqual(["u1"]);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["con la sesión restaurada quita del disco solo los caducados", "u1", ["vigente"]],
+    ["sin sesión no queda ninguno en el disco", undefined, undefined],
+  ])("al abrir la app %s, sin abrir la bandeja", async (_case, uid, ids) => {
+    const key = "bankAlertDrafts.v1";
+    const now = Date.now();
+    const entry = (id: string, expiresAt: number) => ({
+      id, uid: "u1", spaceId: "s1", draft: { civilDate: "2026-12-21" }, createdAt: expiresAt - 72 * 3600_000, expiresAt,
+    });
+    mockSecureStore.set(key, JSON.stringify([entry("caducado", now - 1), entry("vigente", now + 3600_000)]));
+    jest.mocked(clearDetectedDrafts).mockImplementation(
+      jest.requireActual("../../features/bank-alerts/drafts/draftStore").clearDetectedDrafts,
+    );
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => { void cb(uid ? makeUser({ uid }) : null); return jest.fn(); });
+    let tree!: ReturnType<typeof renderer.create>;
+    try {
+      await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+      await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+      const saved = mockSecureStore.get(key);
+      expect(saved && JSON.parse(saved).map(({ id }: { id: string }) => id)).toEqual(ids);
+    } finally {
+      act(() => tree.unmount());
+      jest.mocked(clearDetectedDrafts).mockReset().mockResolvedValue(undefined);
+      mockSecureStore.clear();
+    }
+  });
+
+  it("cerrar sesión retira el aviso después de borrar los borradores, aunque el borrado falle", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const clear = jest.mocked(clearDetectedDrafts);
+    const sync = jest.mocked(syncPendingNotice);
+    sync.mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    await act(async () => { authCallback(makeUser()); });
+    // Someone still signed in keeps their notice.
+    expect(sync).not.toHaveBeenCalled();
+
+    let fail!: (error: Error) => void;
+    clear.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
+    await act(async () => { authCallback(null); });
+    expect(sync).not.toHaveBeenCalled();
+    await act(async () => { fail(new Error("keystore")); });
+    expect(sync.mock.calls).toEqual([[undefined, undefined]]);
+    act(() => tree.unmount());
+    consoleError.mockRestore();
+  });
+
+  it("detiene la captura con la misma cuenta que los borradores, y un fallo no impide borrarlos", async () => {
+    let authCallback!: (user: User | null) => void;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      authCallback = cb;
+      return jest.fn();
+    });
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const stop = jest.mocked(clearDetection);
+    stop.mockClear();
+    jest.mocked(clearDetectedDrafts).mockClear();
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    expect(stop).not.toHaveBeenCalled();
+    await act(async () => { authCallback(makeUser()); });
+    stop.mockRejectedValueOnce(new Error("keystore"));
+    await act(async () => { authCallback(null); });
+    expect(stop.mock.calls).toEqual([[{ exceptUid: "u1" }], [{ exceptUid: undefined }]]);
+    expect(kept()).toEqual(["u1", undefined]);
+    act(() => tree.unmount());
+    consoleError.mockRestore();
+  });
+
+  it("si signOut falla, handleLogout entrega el error, lo registra y conserva la sesión", async () => {
+    let notifyAuth!: (user: User | null) => Promise<void>;
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+    const LogoutProbe = () => {
+      const { user, error, handleLogout } = useAuth();
+      return <Text onPress={() => handleLogout()}>{`user:${user?.uid ?? "null"} error:${error ?? "none"}`}</Text>;
+    };
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><LogoutProbe /></AuthProvider>); });
+    await act(async () => { await notifyAuth(makeUser()); });
+    jest.mocked(signOut).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await expect(tree.root.findByType(Text).props.onPress()).rejects.toThrow("offline"); });
+    expect(tree.root.findByType(Text).props.children).toBe("user:u1 error:offline");
     act(() => tree.unmount());
   });
 

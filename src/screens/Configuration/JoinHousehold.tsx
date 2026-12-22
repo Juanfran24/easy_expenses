@@ -6,7 +6,7 @@ import type { User } from "firebase/auth";
 import { z } from "zod";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
-import { useDiscardConfirmation } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useDiscardOnLeave } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { KeyboardFormScroll } from "@/src/components/KeyboardForm";
 import { TextField } from "@/src/components/TextField";
@@ -14,6 +14,7 @@ import Typography from "@/src/components/Typography";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { manageHouseholdMembership } from "@/src/data/firebase/repositories/householdMembershipRepository";
 import { auth } from "@/src/database";
+import { Navigation } from "@/src/utils";
 import { rememberHouseholdRejoin } from "@/src/features/spaces/hooks/useUserSpaces";
 
 const codeSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{32}$/);
@@ -26,7 +27,7 @@ export function JoinHousehold({ user }: { user: User }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
-  const discard = useDiscardConfirmation(code !== "");
+  const discard = useDiscardOnLeave(Navigation(), code !== "");
   const notifySuccess = useSuccessNotice();
 
   async function accept() {

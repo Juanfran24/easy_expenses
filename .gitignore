@@ -48,7 +48,8 @@ migration-reports/
 *service-account*.json
 
 app-example
-android
+/android
+modules/*/android/build/
 
 # Claude Code skill cache (installed via `npx skills add`): vendored third-party
 # skill content (scripts/data/rules), reproducible from skills-lock.json — not
@@ -56,6 +57,9 @@ android
 .agents/
 .claude/skills/
 .claude/settings.local.json
+
+# Notas locales de trabajo de los agentes
+.superpowers/
 # Valores de parámetros que guarda el emulador de Functions
 .env*.local
 

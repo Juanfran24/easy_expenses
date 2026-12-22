@@ -1,0 +1,35 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.bankalerts'
+version = '1.0.0'
+
+// QA builds also accept notifications posted with `adb shell cmd notification`.
+// Off unless the build environment says exactly "true"; Gradle does not read
+// .env files, and the EAS production profile refuses to build with it on.
+def bankAlertQa = providers.environmentVariable('EXPO_PUBLIC_BANK_ALERT_QA').getOrElse('') == 'true'
+def easProfile = providers.environmentVariable('EAS_BUILD_PROFILE').getOrElse('')
+if (bankAlertQa && easProfile == 'production') {
+  throw new GradleException('EXPO_PUBLIC_BANK_ALERT_QA must not be set in production builds')
+}
+
+android {
+  namespace "expo.modules.bankalerts"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    buildConfigField 'boolean', 'BANK_ALERT_QA', bankAlertQa.toString()
+  }
+  buildFeatures {
+    buildConfig true
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.core:core:1.17.0'
+
+  testImplementation 'junit:junit:4.13.2'
+}

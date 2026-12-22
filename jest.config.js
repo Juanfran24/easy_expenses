@@ -24,7 +24,7 @@ module.exports = {
     {
       displayName: { name: "domain", color: "cyan" },
       preset: "jest-expo/node",
-      testMatch: ["<rootDir>/src/**/*.test.ts"],
+      testMatch: ["<rootDir>/src/**/*.test.ts", "<rootDir>/plugins/**/*.test.ts"],
     },
     {
       displayName: { name: "components", color: "magenta" },

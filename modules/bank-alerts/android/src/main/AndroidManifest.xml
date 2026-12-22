@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Held by HeadlessJsTaskService while the task runs. -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <application>
+    <!-- Exported so the system can bind it; the permission keeps other apps out. -->
+    <service
+      android:name=".BankNotificationListener"
+      android:exported="true"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+
+    <service
+      android:name=".BankAlertTaskService"
+      android:exported="false" />
+  </application>
+</manifest>

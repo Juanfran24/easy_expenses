@@ -15,7 +15,10 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_BANK_ALERTS_SMS": "false"
+      }
     }
   },
   "submit": {

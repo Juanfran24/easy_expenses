@@ -1,7 +1,7 @@
 // https://docs.expo.dev/guides/using-eslint/
 module.exports = {
   extends: 'expo',
-  ignorePatterns: ['/dist/*'],
+  ignorePatterns: ['/dist/*', '/modules/*/android/build/*'],
   rules: {
     // eslint-plugin-react-hooks saltó de v5 a v7.1.1 al actualizar
     // eslint-config-expo a ~56.0.4 (S-01.5) y trae dos reglas nuevas del

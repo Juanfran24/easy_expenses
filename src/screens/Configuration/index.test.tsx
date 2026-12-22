@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, Share, Text } from "react-native";
 import renderer, { act, type ReactTestInstance } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
+import { usePreventRemove } from "@react-navigation/native";
 import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
@@ -27,6 +28,7 @@ import CreateHousehold from "./CreateHousehold";
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
+const mockDispatch = jest.fn();
 const mockHandleLogout = jest.fn();
 const mockOpenAccountDeletion = jest.fn();
 const testUser = { uid: "u1", displayName: "Juan", email: "juan@example.test" };
@@ -45,7 +47,7 @@ jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({ observeS
 jest.mock("firebase/auth", () => ({ updateProfile: jest.fn() }));
 jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), usePreventRemove: jest.fn() }));
 jest.mock("@/src/utils", () => ({
-  Navigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
+  Navigation: () => ({ navigate: mockNavigate, goBack: mockGoBack, dispatch: mockDispatch }),
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({
   useAuth: () => ({
@@ -113,6 +115,21 @@ it.each([["Categorías", "CategoryManagement"], ["Cuentas", "Accounts"], ["Espac
     expect(mockNavigate.mock.calls).toEqual([[route]]);
   },
 );
+
+it.each(["android", "ios"] as const)("ofrece la detección de movimientos solo en Android (%s)", (os) => {
+  const platform = jest.replaceProperty(Platform, "OS", os);
+  try {
+    mount();
+    if (os === "ios") {
+      expect(text("Detección de movimientos")).toBeUndefined();
+      return;
+    }
+    act(() => row("Detección de movimientos").props.onPress());
+    expect(mockNavigate.mock.calls).toEqual([["BankAlertDetection"]]);
+  } finally {
+    platform.restore();
+  }
+});
 
 it("permite volver desde Configuración", () => {
   mount();
@@ -261,6 +278,8 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   act(() => row("Unirme a un Hogar").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText("corto"));
+  // A notification tap can remove this screen from under the sheet: ask first.
+  expect(jest.mocked(usePreventRemove).mock.lastCall?.[0]).toBe(true);
   await act(async () => row("Aceptar invitación").props.onPress());
   expect(manage).not.toHaveBeenCalled();
   act(() => field!.props.onChangeText(` ${invitation} `));
@@ -323,6 +342,57 @@ it("cierra la hoja y oculta datos si se pierde acceso al Hogar consultado", asyn
   expect(text("Ya no tienes acceso a este Hogar.")).toBeDefined();
   expect(text("Crear invitación")).toBeUndefined();
   expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+});
+
+describe("salir de la pantalla con una invitación a medias", () => {
+  const guard = () => jest.mocked(usePreventRemove).mock.lastCall!;
+  const leave = { type: "NAVIGATE" };
+  const tryToLeave = () => act(() => guard()[1]({ data: { action: leave } } as never));
+  const created = { kind: "invite-created" as const, inviteId: "a".repeat(64), role: "viewer" as const, expiresAt: 1800604800000, code: invitation };
+  const open = async (createInvite: () => Promise<typeof created>) => {
+    jest.mocked(manageHouseholdMembership).mockImplementation(async (input) =>
+      input.action === "createInvite" ? createInvite() : { kind: "members", members: [] });
+    await act(async () => mountDetail("owner"));
+    act(() => row("Invitar a alguien").props.onPress());
+    expect(guard()[0]).toBe(false);
+  };
+
+  it("pregunta con cambios sin guardar", async () => {
+    await open(async () => created);
+    act(() => row("Editor").props.onPress());
+    expect(guard()[0]).toBe(true);
+    tryToLeave();
+    expect(text("Descartar cambios")).toBeDefined();
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("pregunta mientras la invitación se está creando", async () => {
+    let resolve!: (value: typeof created) => void;
+    await open(() => new Promise((done) => { resolve = done; }));
+    act(() => row("Crear invitación").props.onPress());
+    expect(guard()[0]).toBe(true);
+    tryToLeave();
+    expect(text("Descartar cambios")).toBeDefined();
+    expect(mockDispatch).not.toHaveBeenCalled();
+    await act(async () => resolve(created));
+  });
+
+  it("pregunta con el código recién creado, pero cerrar la hoja a mano sigue siendo directo", async () => {
+    await open(async () => created);
+    await act(async () => row("Crear invitación").props.onPress());
+    expect(text(invitation)).toBeDefined();
+    expect(guard()[0]).toBe(true);
+    tryToLeave();
+    expect(text(invitation)).toBeDefined();
+    expect(mockDispatch).not.toHaveBeenCalled();
+    act(() => tree.root.findByType(ConfirmDialog).props.onConfirm());
+    expect(mockDispatch).toHaveBeenCalledWith(leave);
+
+    act(() => tree.root.findByType(BottomSheet).props.onClose());
+    expect(tree.root.findAllByType(ConfirmDialog)).toHaveLength(0);
+    expect(text(invitation)).toBeUndefined();
+    expect(guard()[0]).toBe(false);
+  });
 });
 
 it("permite crear, compartir y revocar una invitación y exige confirmación para cambiar el rol", async () => {
@@ -447,22 +517,23 @@ it.each([
   const dialog = () => tree.root.findAllByType(ConfirmDialog)
     .find((node) => node.props.title === "Cerrar sesión" && node.props.visible);
 
-  const requestLogout = () => {
+  // The dialog opens once the local state has been read.
+  const requestLogout = async () => {
     openMenu();
-    act(() => row("Cerrar sesión").props.onPress());
+    await act(async () => row("Cerrar sesión").props.onPress());
     if (Platform.OS === "ios" && content.type === AppBarMenu) {
       expect(dialog()).toBeUndefined();
-      act(() => tree.root.findByType(BottomSheet).props.onDismiss());
+      await act(async () => tree.root.findByType(BottomSheet).props.onDismiss());
     }
   };
 
-  requestLogout();
+  await requestLogout();
   expect(dialog()).toBeDefined();
   act(() => dialog()!.props.onCancel());
   expect(dialog()).toBeUndefined();
   expect(mockHandleLogout).not.toHaveBeenCalled();
 
-  requestLogout();
+  await requestLogout();
   await act(async () => dialog()!.props.onConfirm());
   expect(mockHandleLogout).toHaveBeenCalledTimes(1);
 });

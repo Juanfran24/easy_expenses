@@ -1,12 +1,41 @@
+// Isolated QA app that installs next to the normal one; see docs/ENTORNOS.md §7.
+const isAlertsQa = process.env.APP_VARIANT === "alertsqa";
+
+// A mistyped variant would build the normal app, and .env points to production.
+// The messages name the variables, never their values.
+if (process.env.APP_VARIANT && !isAlertsQa) {
+  throw new Error('APP_VARIANT must be unset, empty or exactly "alertsqa"');
+}
+// Same check as src/config/config.ts: with the emulators no real project is used.
+if (isAlertsQa && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR !== "true") {
+  const invalid = [
+    process.env.EXPO_PUBLIC_PROJECT_ID !== "easy-expenses-staging" && "EXPO_PUBLIC_PROJECT_ID",
+    process.env.EXPO_PUBLIC_AUTH_DOMAIN !== "easy-expenses-staging.firebaseapp.com" && "EXPO_PUBLIC_AUTH_DOMAIN",
+    !process.env.EXPO_PUBLIC_API_KEY?.trim() && "EXPO_PUBLIC_API_KEY",
+    // Otherwise a forgotten variable would silently come from .env.
+    !["1", "true"].includes(process.env.EXPO_NO_DOTENV ?? "") && "EXPO_NO_DOTENV",
+  ].filter(Boolean);
+  if (invalid.length > 0) {
+    throw new Error(`APP_VARIANT=alertsqa only builds against staging. Check ${invalid.join(", ")}; see docs/ENTORNOS.md §7`);
+  }
+}
+
+// Google Play has not approved RECEIVE_SMS, and production builds go there.
+const bankAlertsSms = process.env.EXPO_PUBLIC_BANK_ALERTS_SMS === "true";
+if (process.env.EAS_BUILD_PROFILE === "production" && bankAlertsSms) {
+  throw new Error("EXPO_PUBLIC_BANK_ALERTS_SMS must not be on when EAS_BUILD_PROFILE is production; see docs/ENTORNOS.md");
+}
+
 export default {
   expo: {
     owner: "easy_expenses",
-    name: "Easy expenses",
+    name: isAlertsQa ? "Easy Expenses Alertas QA" : "Easy expenses",
     slug: "easy-expenses-app",
     version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/images/icon-midnight.png",
-    scheme: "myapp",
+    // Two installed apps with the same scheme would compete for its links.
+    scheme: isAlertsQa ? "easyexpensesalertsqa" : "myapp",
     // Fijo en dark: la app solo tiene paleta dark (anexo §5.1, decisión de
     // U-04.1). "automatic" heredaría el light mode del sistema sin que
     // exista ningún token light — no publicar con "automatic" hasta que
@@ -20,7 +49,7 @@ export default {
         foregroundImage: "./assets/images/adaptive-midnight.png",
         backgroundColor: "#071D16",
       },
-      package: "com.easyexpenses.app",
+      package: isAlertsQa ? "com.easyexpenses.app.alertsqa" : "com.easyexpenses.app",
     },
     web: {
       bundler: "metro",
@@ -41,6 +70,8 @@ export default {
       "expo-status-bar",
       // Keeps the secure store out of Android backups.
       "expo-secure-store",
+      // Always listed: without the switch it removes what an earlier prebuild added.
+      ["./plugins/withBankAlertSms", { enabled: bankAlertsSms }],
       // Sin objeto de opciones a propósito: esa variante del plugin exige
       // `iosUrlScheme` (falla el build si falta) y hoy no hay build de iOS
       // ni cliente OAuth de iOS configurado (S-INS.1). Sin opciones, el

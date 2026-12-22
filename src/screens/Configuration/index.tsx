@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { updateProfile } from "firebase/auth";
@@ -99,6 +99,7 @@ export default function Configuration() {
         <Typography.Caption styles={styles.sectionLabel}>PREFERENCIAS</Typography.Caption>
         <View style={styles.group}>
           <SettingsRow icon="bell" title="Notificaciones" subtitle={notificationLabel} onPress={() => void openSettings()} />
+          {Platform.OS === "android" ? <SettingsRow icon="zap" title="Detección de movimientos" subtitle="Registra más fácil lo que avisa tu banco" onPress={() => navigation.navigate("BankAlertDetection")} /> : null}
         </View>
         <Typography.Caption styles={styles.muted}>Gestiona los permisos desde los ajustes del dispositivo. Los recordatorios se configuran en cada pago programado.</Typography.Caption>
       </View>

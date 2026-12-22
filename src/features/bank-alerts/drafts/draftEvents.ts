@@ -1,12 +1,13 @@
-import { consumeDetectedDraft } from "./draftStore";
+import { syncPendingNotice } from "../notification";
+import { consumeDetectedDraft, type DetectedDraft } from "./draftStore";
+import { isDraftSettled, markDraftSettled } from "./settledDrafts";
+
+export { isDraftSettled };
 
 // In-process signal shared by the tray, the notification host and any other
-// view of the detected drafts. Pure module: no React, safe for headless tasks.
+// view of the detected drafts. No React here: safe for headless tasks.
 
 const listeners = new Set<() => void>();
-// Drafts already saved or discarded in this process. They stay hidden even if
-// the keystore write that consumes them fails, so they cannot be saved twice.
-const settled = new Set<string>();
 
 export function subscribeDetectedDrafts(listener: () => void): () => void {
   listeners.add(listener);
@@ -17,10 +18,8 @@ export function detectedDraftsChanged(): void {
   for (const listener of [...listeners]) listener();
 }
 
-export const isDraftSettled = (id: string) => settled.has(id);
-
-export async function settleDetectedDraft(id: string): Promise<void> {
-  settled.add(id);
+export async function settleDetectedDraft({ id, uid, spaceId }: DetectedDraft): Promise<void> {
+  markDraftSettled(id);
   detectedDraftsChanged();
   try {
     await consumeDetectedDraft(id);
@@ -29,5 +28,7 @@ export async function settleDetectedDraft(id: string): Promise<void> {
     // still expires after 72 h.
   } finally {
     detectedDraftsChanged();
+    // Not awaited: the UI must not wait for, or fail because of, the notice.
+    void syncPendingNotice(uid, spaceId).catch(() => undefined);
   }
 }

@@ -10,6 +10,8 @@ import { materializeSpaceRecurrences } from "../../features/recurrence/materiali
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
 import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
+import { clearDetection } from "../../features/bank-alerts/detection/settings";
+import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { beginPrivacyConsent, bindPrivacyConsent, clearPendingConsent, clearUnboundConsent, readPendingConsent, type PendingConsent } from "../../features/privacy-consent/pending";
@@ -118,8 +120,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // the recovery state empty for a moment while the same user stays signed in.
   useEffect(() => {
     if (isLoading) return;
-    void clearDetectedDrafts({ exceptUid: reminderSessionUid ?? currentAuthUid() }).catch((error) => {
+    const exceptUid = reminderSessionUid ?? currentAuthUid();
+    // Queued before clearing the drafts, so an alert being processed right now sees
+    // that the session is gone. Neither cleanup depends on the other succeeding.
+    void clearDetection({ exceptUid }).catch((error) => {
+      console.error("No se pudo detener la detección de alertas bancarias:", error);
+    });
+    void clearDetectedDrafts({ exceptUid }).catch((error) => {
       console.error("No se pudieron borrar las alertas bancarias detectadas:", error);
+    }).then(() => {
+      // After clearing, so a notice still waiting to be published finds no drafts.
+      if (exceptUid === undefined) return syncPendingNotice(undefined, undefined);
+    }).catch((error) => {
+      console.error("No se pudo retirar el aviso de alertas bancarias:", error);
     });
   }, [isLoading, reminderSessionUid]);
 
@@ -334,6 +347,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setUnverifiedEmail(null);
     } catch (error) {
       setError(getErrorMessage(error));
+      // The confirmation dialog shows the failure and lets the person retry.
+      throw error;
     }
   };
 

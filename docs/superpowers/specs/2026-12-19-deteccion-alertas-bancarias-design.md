@@ -66,6 +66,7 @@ Es el diferenciador de Easy Expenses: los movimientos llegan solos y la persona 
    - **Entre canales:** una firma de campos interpretados (monto, fecha, hora al minuto si existe, y comercio o sufijo de cuenta si existe) que llega por el otro canal dentro de 10 minutos no crea un segundo borrador.
    - **Error tolerado:** se acepta perder una segunda compra idéntica hecha en el mismo minuto por otro canal (caso raro; se registra a mano). Se prefiere esto a duplicar cada compra notificada por SMS y push.
    - Si falta la hora, la firma exige además el comercio o el sufijo, o no se deduplica entre canales.
+   - **Límite conocido:** los 10 minutos se miden entre los momentos en que se procesa cada alerta, no entre los momentos en que se emitió. Si el servicio de notificaciones se reconecta y lee el push más de 10 minutos después del SMS, aparece un segundo borrador. Debe revisarse antes de publicar el canal SMS.
    - Al confirmar se mantiene la advertencia de posible duplicado contra los movimientos guardados.
 
 ## Activación y privacidad

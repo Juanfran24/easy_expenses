@@ -23,11 +23,11 @@ retome.
 
 ## 2. Variables de entorno vigentes
 
-Todas usan el prefijo `EXPO_PUBLIC_`, que Expo inyecta en el bundle de cliente en
-build time (documentado por Expo: cualquier variable con ese prefijo **no es
-secreta en el sentido de "oculta del cliente"** — viaja dentro del bundle. Lo que
-protege los datos de Firebase no son estas variables, son las Firestore Security
-Rules, que es exactamente el motivo de ser de PR-03).
+Todas, salvo `APP_VARIANT`, usan el prefijo `EXPO_PUBLIC_`, que Expo inyecta en el
+bundle de cliente en build time (documentado por Expo: cualquier variable con ese
+prefijo **no es secreta en el sentido de "oculta del cliente"** — viaja dentro del
+bundle. Lo que protege los datos de Firebase no son estas variables, son las
+Firestore Security Rules, que es exactamente el motivo de ser de PR-03).
 
 | Variable | Consumida en | Propósito |
 | --- | --- | --- |
@@ -37,9 +37,36 @@ Rules, que es exactamente el motivo de ser de PR-03).
 | `EXPO_PUBLIC_STORAGE_BUCKET` | ídem | `storageBucket` de Firebase (no hay Storage en uso activo hoy en el código auditado, pero forma parte de la config estándar del SDK) |
 | `EXPO_PUBLIC_MESSAGING_SENDER_ID` | ídem | `messagingSenderId` de Firebase |
 | `EXPO_PUBLIC_APP_ID` | ídem | `appId` de Firebase |
-| `EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID` | [`src/hooks/useGoogleAuth.tsx`](../src/hooks/useGoogleAuth.tsx) | Client ID de Google OAuth para Android |
-| `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | ídem (línea comentada, `clientId` no se pasa hoy) | Client ID de Google OAuth web — **declarado pero no usado activamente**: el login de Google está oculto de todas formas (`handleGoogleLogin` vacío, ver plan §5 y sesión S-02.3/U-02.1), consistente con que esta variable exista sin consumirse de verdad todavía |
-| `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores |
+| `EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID` | Ninguna hoy | ID del cliente OAuth de Android. El código no la lee: Google identifica la app por paquete y huella |
+| `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | [`src/hooks/useGoogleAuth.tsx`](../src/hooks/useGoogleAuth.tsx) | ID del cliente OAuth web. El inicio de sesión con Google lo usa como `webClientId` para obtener el token que valida Firebase |
+| `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores. [`build.gradle`](../modules/bank-alerts/android/build.gradle) del módulo también la lee, pero solo de la terminal, no de `.env`: con `true`, el build acepta además notificaciones de prueba enviadas por adb. Gradle rechaza esa opción en el perfil `production` de EAS |
+| `EXPO_PUBLIC_BANK_ALERTS_SMS` | [`app.config.ts`](../app.config.ts), [`plugins/withBankAlertSms.js`](../plugins/withBankAlertSms.js) | Interruptor de compilación del canal SMS. Con `true` (valor exacto) **al ejecutar prebuild**, el manifiesto declara `RECEIVE_SMS` y el receptor, y la app ofrece «SMS del banco». Sin ella no se declaran, y un prebuild sin la variable retira lo que añadió uno anterior. No definirla en builds para Google Play hasta que Google apruebe el uso del permiso; el perfil `production` de `eas.json` la fija en `false`. Ver «Cambiar el canal SMS», debajo |
+| `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Easy Expenses Alertas QA»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
+
+### Cambiar el canal SMS
+
+`EXPO_PUBLIC_BANK_ALERTS_SMS` se aplica al ejecutar prebuild, no al compilar. Una
+carpeta `android/` existente conserva la elección anterior.
+
+1. Definir la variable en la terminal. Para apagarla, usar `false` en vez de
+   quitarla: si falta, Expo toma el valor de `.env`.
+2. **Repetir `npx expo prebuild --platform android` antes de cualquier build de
+   release posterior al cambio.**
+3. Comprobar el **artefacto final**, no solo la configuración. Sin el canal, ninguno
+   de estos comandos debe mostrar resultados:
+
+   ```powershell
+   # AAB
+   java -jar bundletool.jar dump manifest --bundle app-release.aab | Select-String "RECEIVE_SMS|BankSmsReceiver"
+   # APK
+   apkanalyzer manifest print app-release.apk | Select-String "RECEIVE_SMS|BankSmsReceiver"
+   ```
+
+Si el manifiesto contiene `RECEIVE_SMS`, no subir el artefacto a ninguna pista de
+Play. No definir tampoco esta variable en el entorno de producción de EAS: la
+documentación de Expo consultada el 21 de diciembre de 2026 no aclara si gana ese
+valor o el de `eas.json`. Si llega con `true` al perfil `production` de EAS,
+`app.config.ts` detiene el build. Un `APP_VARIANT` mal escrito también lo detiene.
 
 **Hallazgo menor, documentado y no corregido en esta sesión** (aparece también en
 `ADR-0001`, consecuencias): [`src/config/config.ts`](../src/config/config.ts)
@@ -60,13 +87,11 @@ un camino local aislado (emulador) y ahora también un proyecto de staging
 real con las reglas del repo desplegadas.
 
 - Un único `.env` local apunta por defecto al proyecto real (`PROJECT_ID`).
-  No hay `.env.development`/`.env.staging`/`.env.production` ni lógica en
-  `app.config.ts` que elija configuración según variante de build
-  (`EAS_BUILD_PROFILE` o similar) — la app nunca apunta a staging
-  automáticamente; para probar contra staging, un desarrollador tendría que
-  poner manualmente el `PROJECT_ID`/`API_KEY`/etc. de `easy-expenses-staging`
-  en su `.env` local (no hay atajo todavía, y no es necesario mientras
-  staging no tenga tráfico de cliente real, ver `docs/qa/APP_CHECK_ENFORCEMENT.md`).
+  No hay `.env.development`/`.env.staging`/`.env.production`, y la app nunca
+  apunta a staging automáticamente: hay que definir a mano el
+  `PROJECT_ID`/`API_KEY`/etc. de `easy-expenses-staging`. La variante `alertsqa`
+  (sección 7) tampoco los elige; comprueba que sean los de staging y, si no,
+  detiene el build.
 - `src/database/index.ts` llama a `connectAuthEmulator`/
   `connectFirestoreEmulator` **solo si** `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true`
   está en `.env`. Sin esa variable (el caso por defecto), la app habla con
@@ -231,3 +256,136 @@ node node_modules/tsx/dist/cli.mjs scripts/migration/exportBackup.ts '--uid=abc1
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm run seed:v2-demo
 ```
 Opcional `-- --email=<email> --password=<password>` (por defecto `v2.demo@easyexpenses.test` / `EasyExpenses2026!`, documentados en el propio script). Como los demás scripts de este apartado, exige `FIRESTORE_EMULATOR_HOST` (vía `getAdminApp()`) — nunca corre contra staging o producción sin `GOOGLE_APPLICATION_CREDENTIALS`, y sembrar datos ficticios ahí no tiene ningún caso de uso legítimo en este proyecto.
+
+## 7. Variante de pruebas «Easy Expenses Alertas QA»
+
+`APP_VARIANT=alertsqa` genera una app que se instala junto a la normal, para probar
+la detección de alertas bancarias contra **staging, nunca contra producción**.
+
+| | App normal | `alertsqa` |
+| --- | --- | --- |
+| Nombre | Easy expenses | Easy Expenses Alertas QA |
+| Paquete | `com.easyexpenses.app` | `com.easyexpenses.app.alertsqa` |
+| Esquema de enlaces | `myapp` | `easyexpensesalertsqa` |
+
+El esquema cambia para que las dos apps no compitan por los mismos enlaces. El
+código actual no recibe enlaces, y el inicio de sesión con Google no usa el esquema.
+
+La variante **no elige** el proyecto de Firebase, y el `.env` local apunta por defecto a
+producción (sección 3). Por eso `app.config.ts` detiene el build si no se cumple todo
+esto:
+
+- `EXPO_PUBLIC_PROJECT_ID` es `easy-expenses-staging`.
+- `EXPO_PUBLIC_AUTH_DOMAIN` es `easy-expenses-staging.firebaseapp.com`.
+- `EXPO_PUBLIC_API_KEY` no está vacía.
+- `EXPO_NO_DOTENV` es `1` o `true`: Expo no lee `.env`, y un valor olvidado queda
+  vacío en vez de tomarse de producción.
+
+Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se exige nada de lo anterior, porque la
+app usa los emuladores locales.
+
+> La comprobación **no sabe a qué proyecto pertenece la clave de API**. Compararla con
+> la de la app web de staging y, tras el primer registro en la app, confirmar que el
+> usuario aparece en Authentication de staging.
+
+### Pasos del responsable en staging
+
+Todo es en `easy-expenses-staging`.
+
+- **Ya existe** desde la [certificación del 19 de diciembre](qa/2026-12-19-certificacion-oauth-staging.md):
+  el plan Blaze, el proveedor Google, el cliente OAuth web y las siete Functions,
+  incluida una versión de `recordPrivacyConsent` anterior a las alertas.
+- **Falta:** la app Android, su huella y la versión nueva de `recordPrivacyConsent`.
+
+1. **Registrar la app.** Firebase → Configuración del proyecto → Tus apps → Añadir
+   app → Android, con el paquete `com.easyexpenses.app.alertsqa`.
+2. **Añadir la huella SHA-1** del APK. Este paso se hace **después** de
+   [generar el APK](#generar-el-apk). Desde la raíz del repositorio, con una versión
+   instalada en `build-tools` en lugar de `<versión>`:
+
+   ```powershell
+   & "$env:ANDROID_HOME\build-tools\<versión>\apksigner.bat" verify --print-certs android\app\build\outputs\apk\release\app-release.apk
+   ```
+
+   También sirve `.\gradlew.bat signingReport` (variante `release`), dentro de
+   `android/` y después del prebuild. Google comprueba paquete y huella: sin este
+   registro falla el acceso con Google. El acceso por correo no lo necesita.
+
+   El build local de release se firma con el `debug.keystore` de la plantilla de Expo,
+   que es **público**: cualquiera puede firmar con él. Vale solo para esta variante en
+   staging. **No registrar esa huella en producción.**
+3. **Reutilizar el cliente OAuth web de staging** que ya existe. Su ID es el valor de
+   `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB`; comprobar en Authentication → Google que el
+   proveedor lo acepta. El de producción no sirve.
+4. **Usar la clave de API de la app web** de staging. La app usa el SDK de
+   JavaScript, que no envía paquete ni huella: una clave restringida a apps Android,
+   o a sitios web concretos, puede rechazarla. Revisarlo en Google Cloud →
+   Credenciales, sin quitar restricciones a las claves de producción.
+5. **Mantener App Check sin exigir** en Firestore, Authentication y
+   `recordPrivacyConsent`. La app no envía tokens de App Check
+   ([detalle](qa/APP_CHECK_ENFORCEMENT.md)).
+6. **Autorizar el despliegue de `recordPrivacyConsent`** antes de instalar la app
+   (ver «Orden de despliegue»).
+
+No hace falta `google-services.json`: la app no usa el SDK nativo de Firebase. No
+descargarlo ni versionarlo.
+
+### Generar el APK
+
+En una terminal nueva, y **la misma para los dos comandos**. Al compilar, Gradle vuelve
+a evaluar `app.config.ts` y genera el JavaScript con las variables de ese momento:
+
+- Sin emuladores, el build se detiene con el mismo error si `EXPO_PUBLIC_PROJECT_ID` o
+  `EXPO_PUBLIC_AUTH_DOMAIN` no son los de staging, `EXPO_PUBLIC_API_KEY` está vacía o
+  `EXPO_NO_DOTENV` no es `1` ni `true`. Las demás variables no se comprueban.
+- Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se comprueba ninguna de esas cuatro.
+- Si falta `APP_VARIANT`, **la comprobación no actúa**: el paquete seguiría siendo el de
+  pruebas, pero el JavaScript podría tomar los valores de producción de `.env`.
+
+```powershell
+$env:EXPO_NO_DOTENV = "1"
+$env:APP_VARIANT = "alertsqa"
+$env:EXPO_PUBLIC_BANK_ALERTS_SMS = "false"   # "true" para probar SMS
+$env:EXPO_PUBLIC_BANK_ALERT_QA = "false"     # "true" solo para avisos de prueba por adb
+# Valores de staging:
+#   EXPO_PUBLIC_API_KEY, EXPO_PUBLIC_AUTH_DOMAIN, EXPO_PUBLIC_PROJECT_ID,
+#   EXPO_PUBLIC_STORAGE_BUCKET, EXPO_PUBLIC_MESSAGING_SENDER_ID, EXPO_PUBLIC_APP_ID,
+#   EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB, EXPO_PUBLIC_PRIVACY_POLICY_URL
+
+npx expo prebuild --platform android --clean
+Push-Location android; .\gradlew.bat :app:assembleRelease; Pop-Location
+```
+
+`--clean` borra y vuelve a crear `android/`, que no se versiona. Es necesario al
+entrar y al salir de la variante: sin él quedan los esquemas de la app anterior.
+
+Antes de instalar, comprobar en el APK:
+
+- `apkanalyzer manifest application-id` devuelve `com.easyexpenses.app.alertsqa`. Si
+  devuelve `com.easyexpenses.app`, no instalarlo: podría reemplazar la app en uso.
+- `assets/index.android.bundle` contiene `easy-expenses-staging` y no
+  `easy-expenses-api`.
+- `RECEIVE_SMS` aparece solo si se pidió.
+
+Instalar en el S23 requiere un `SI` explícito para cada variante. Al terminar,
+cerrar la terminal y ejecutar `prebuild --clean` para recuperar la app normal.
+
+### Orden de despliegue
+
+1. **Function `recordPrivacyConsent`** en el proyecto que use la app:
+   `npx firebase deploy --only functions:recordPrivacyConsent --project easy-expenses-staging`.
+2. **Después**, la app con la detección.
+
+La versión anterior de la Function rechaza el consentimiento de las alertas, y la
+app no activa un canal si el servidor no lo registra. La versión nueva sigue
+aceptando a las apps anteriores.
+
+**En staging**, seguir la [guía de certificación](qa/2026-12-19-certificacion-oauth-staging.md).
+El CLI pide los parámetros `DELETION_*` aunque se despliegue una sola Function, salvo
+que estén en `functions/.env.easy-expenses-staging`, que no se versiona.
+
+**En producción**, las reglas de Firestore van antes que las Functions, y estas antes que
+la app. Requiere el plan Blaze. Ver
+[«Publicación y operación»](qa/2026-12-05-privacidad-y-tiendas.md#publicación-y-operación).
+
+Cada despliegue requiere autorización.

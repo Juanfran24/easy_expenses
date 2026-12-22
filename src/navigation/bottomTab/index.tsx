@@ -9,7 +9,8 @@ import { darkTheme } from "@/src/shared/theme/semantic";
 
 export type BottomTabParamList = {
   Inicio: undefined;
-  Movimientos: undefined;
+  // Personal space whose «Por revisar» tray should open (bank-alert notice tapped).
+  Movimientos: { bankAlertTray?: string } | undefined;
   Plan: { section?: "bills" | "budgets" | "goals"; budgetPreview?: { spaceId: string; periodKey: string } } | undefined;
   Reportes: undefined;
 };
