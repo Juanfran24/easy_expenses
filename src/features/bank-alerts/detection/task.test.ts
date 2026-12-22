@@ -37,6 +37,7 @@ let unsubscribe: () => void;
 let consoleSpies: jest.SpyInstance[];
 beforeEach(() => {
   jest.restoreAllMocks();
+  jest.mocked(setChannelEnabled).mockClear();
   mockStore.clear();
   changed.mockReset();
   jest.mocked(notifyPendingDrafts).mockReset().mockResolvedValue(undefined);
@@ -215,6 +216,16 @@ it("con una zona horaria inválida no lanza ni crea nada", async () => {
   await enableChannel({ ...scope, timezone: "Marte/Olympus" }, "push");
   await expect(handleBankAlert(event())).resolves.toBeUndefined();
   expect(await drafts()).toEqual([]);
+});
+
+it("con push aceptado en v1 apaga su captura sin leer el aviso, y sms sigue", async () => {
+  const old = { version: "v1", acceptedAt: 1 };
+  mockStore.set("bankAlertDetection.v1", JSON.stringify({ ...scope, channels: { push: old, sms: old } }));
+  await handleBankAlert(event());
+  expect(jest.mocked(setChannelEnabled).mock.calls).toEqual([["push", false]]);
+  expect(await drafts()).toEqual([]);
+  await handleBankAlert(event({ channel: "sms", receptionKey: "r2", sourceKey: "sms" }));
+  expect(await drafts()).toHaveLength(1);
 });
 
 it("apaga un canal nativo que capturó sin consentimiento, sin tocar los aceptados", async () => {

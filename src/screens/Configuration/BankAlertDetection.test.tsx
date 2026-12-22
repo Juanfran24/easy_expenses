@@ -87,7 +87,7 @@ const appStateListeners = new Set<(state: AppStateStatus) => void>();
 
 const store = (channels: string[] = ["push"], uid = "u1") => mockStore.set(KEY, JSON.stringify({
   uid, spaceId: "space-1", timezone: "America/Bogota",
-  channels: Object.fromEntries(channels.map((channel) => [channel, { version: "v1", acceptedAt: 1_000 }])),
+  channels: Object.fromEntries(channels.map((channel) => [channel, { version: channel === "push" ? "v2" : "v1", acceptedAt: 1_000 }])),
 }));
 const activated = (channels: string[] = ["push"]) => {
   store(channels);
@@ -113,7 +113,7 @@ const startActivation = async () => {
   await toggle(true);
   act(() => { void button(tree, "Activar")!.props.onPress(); });
   return async () => {
-    await act(async () => answer({ data: { kind: "bankAlertsPush", version: "v1" } }));
+    await act(async () => answer({ data: { kind: "bankAlertsPush", version: "v2" } }));
     await flush();
   };
 };
@@ -309,7 +309,7 @@ describe("activar", () => {
     await mount();
     await toggle(true);
     await press(tree, "Activar");
-    expect(mockRecord.mock.calls).toEqual([["recordPrivacyConsent", { kind: "bankAlertsPush", version: "v1", expectedUid: "u1" }]]);
+    expect(mockRecord.mock.calls).toEqual([["recordPrivacyConsent", { kind: "bankAlertsPush", version: "v2", expectedUid: "u1" }]]);
     expect(hasText(tree, "Activada")).toBe(true);
     expect(hasText(tree, PUSH_TEXT)).toBe(false);
     expect(mockNative.openSettings).not.toHaveBeenCalled();
@@ -354,7 +354,7 @@ describe("activar", () => {
     act(() => { void button(tree, "Activar")!.props.onPress(); });
     change();
     if (mockSpace?.type === "household") await update();
-    await act(async () => answer({ data: { kind: "bankAlertsPush", version: "v1" } }));
+    await act(async () => answer({ data: { kind: "bankAlertsPush", version: "v2" } }));
     await flush();
     expect(capturing()).toEqual([]);
     expect(await consents()).toEqual([]);
@@ -412,7 +412,7 @@ describe("activar", () => {
       const { acceptedAt } = await acceptAndLeave();
       await mountHost();
       expect(capturing()).toEqual(["push"]);
-      expect((await readDetection())!.channels.push).toEqual({ version: "v1", acceptedAt });
+      expect((await readDetection())!.channels.push).toEqual({ version: "v2", acceptedAt });
     });
 
     it("se completa al volver a primer plano", async () => {

@@ -5,7 +5,11 @@ import { setChannelEnabled, type BankAlertChannel } from "../../../../modules/ba
 // Who the background task saves drafts for, and which channels that person
 // accepted. No React or app store: the headless task reads it with no UI.
 
-export type DetectionConsent = { version: "v1"; acceptedAt: number };
+// The disclosure each channel was accepted under. Push is at v2 since it covers the
+// bank apps the person chooses; v1 named two banks.
+export const DETECTION_CONSENT_VERSION: Record<BankAlertChannel, "v1" | "v2"> = { push: "v2", sms: "v1" };
+
+export type DetectionConsent = { version: "v1" | "v2"; acceptedAt: number };
 
 type DetectionScope = { uid: string; spaceId: string; timezone: string };
 export type Detection = DetectionScope & {
@@ -22,10 +26,10 @@ const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
 const STORAGE_KEY = "bankAlertDetection.v1";
 const CHANNELS: BankAlertChannel[] = ["push", "sms"];
 
-function isConsent(value: unknown): value is DetectionConsent {
+function isConsent(value: unknown, channel: BankAlertChannel): value is DetectionConsent {
   if (!value || typeof value !== "object") return false;
   const { version, acceptedAt } = value as Record<string, unknown>;
-  return version === "v1" && typeof acceptedAt === "number";
+  return version === DETECTION_CONSENT_VERSION[channel] && typeof acceptedAt === "number";
 }
 
 // Keeps only valid consents, so a channel accepted under another version of the
@@ -44,13 +48,13 @@ function parse(raw: string): Detection | null {
   const accepted: Detection["channels"] = {};
   for (const channel of CHANNELS) {
     const consent = stored[channel];
-    if (isConsent(consent)) accepted[channel] = consent;
+    if (isConsent(consent, channel)) accepted[channel] = consent;
   }
   const waiting = (awaitingAccess ?? {}) as Record<string, unknown>;
   const awaiting: Detection["awaitingAccess"] = {};
   for (const channel of CHANNELS) {
     const consent = waiting[channel];
-    if (!isConsent(consent)) continue;
+    if (!isConsent(consent, channel)) continue;
     const { since } = consent as DetectionConsent & { since?: unknown };
     if (typeof since === "number") awaiting[channel] = { ...consent, since };
   }
@@ -129,7 +133,7 @@ async function withdraw(channel: BankAlertChannel): Promise<void> {
 async function enable(scope: DetectionScope, channel: BankAlertChannel, acceptedAt: number): Promise<void> {
   try {
     const base = baseFor(scope, await read(), channel);
-    const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: "v1", acceptedAt } } };
+    const next: Detection = { ...base, channels: { ...base.channels, [channel]: { version: DETECTION_CONSENT_VERSION[channel], acceptedAt } } };
     await write(next);
     withdrawn.delete(channel);
     try {
@@ -171,7 +175,10 @@ export function holdForAccess(
     const base = baseFor(scope, await read(), channel);
     const next: Detection = {
       ...base,
-      awaitingAccess: { ...base.awaitingAccess, [channel]: { version: "v1", acceptedAt, since: now } },
+      awaitingAccess: {
+        ...base.awaitingAccess,
+        [channel]: { version: DETECTION_CONSENT_VERSION[channel], acceptedAt, since: now },
+      },
     };
     await write(next);
     withdrawn.delete(channel);
