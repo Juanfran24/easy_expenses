@@ -25,7 +25,7 @@ Las reglas citadas son paráfrasis de páginas oficiales consultadas ese día. V
 
 Aunque no haya formulario, se aplican las reglas generales: usar los datos solo para lo que la persona aceptó, pedir lo mínimo y no venderlos.
 
-**Límite importante:** la política prohíbe obtener por otra vía los datos que protegen los permisos de SMS ([permisos][permisos]). El código solo acepta notificaciones de Nu y Nequi. **No añadir a esa lista apps de mensajes o SMS** para evitar la declaración.
+**Límite importante:** la política prohíbe obtener por otra vía los datos que protegen los permisos de SMS ([permisos][permisos]). El código solo acepta notificaciones de 10 apps bancarias, y solo de las que la persona elige. **No añadir a esa lista apps de mensajes o SMS** para evitar la declaración.
 
 Desde Android 15, el sistema oculta a apps como esta el contenido de las notificaciones en las que detecta un código de un solo uso ([Android 15][android15]). No sustituye los filtros de la app.
 
