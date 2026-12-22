@@ -19,7 +19,11 @@ export type Detection = DetectionScope & {
   awaitingAccess?: Partial<Record<BankAlertChannel, DetectionConsent & { since: number }>>;
 };
 
-const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
+export const AWAITING_ACCESS_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a mark can no longer start its channel. One dated in the future cannot be trusted. */
+export const isAwaitingExpired = (since: number, now: number = Date.now()) =>
+  now < since || now - since > AWAITING_ACCESS_MS;
 
 // Default SecureStore options, as in draftStore: on Android the key asks for no
 // authentication, so it can also be read while the phone is locked.
@@ -239,7 +243,7 @@ export function completeActivation(
     const current = await read();
     const held = current?.uid === uid ? current.awaitingAccess?.[channel] : undefined;
     if (!current || !held) return;
-    if (withdrawn.has(channel) || now < held.since || now - held.since > AWAITING_ACCESS_MS) {
+    if (withdrawn.has(channel) || isAwaitingExpired(held.since, now)) {
       // If it stays on disk, this process still remembers not to use it.
       await withdraw(channel).catch(() => undefined);
       return;

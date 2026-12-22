@@ -1012,6 +1012,60 @@ describe("TransactionsListV2 — aviso de alertas bancarias", () => {
   });
 });
 
+describe("TransactionsListV2 — invitación a la detección", () => {
+  let platform: jest.ReplaceProperty<typeof Platform.OS>;
+  let tree: Awaited<ReturnType<typeof renderScreen>>;
+  beforeEach(() => {
+    platform = jest.replaceProperty(Platform, "OS", "android");
+    mockInviteAvailable = true;
+    mockedListTransactionsPage.mockResolvedValue({ items: [makeTransaction()], nextCursor: null });
+  });
+  afterEach(() => {
+    act(() => tree.unmount());
+    mockInviteAvailable = false;
+    platform.restore();
+  });
+  const open = async () => {
+    tree = await renderScreen();
+    for (let i = 0; i < 6; i++) await settle();
+  };
+  const isTitle = (node: { props: Record<string, unknown> }) => node.props.children === "Detecta tus movimientos automáticamente";
+  const invited = () => tree.root.findAllByType(Text).some(isTitle);
+  const search = () => tree.root.findAllByType(TextInput).find(({ props }) => props.accessibilityLabel === "Buscar")!.props;
+
+  it("aparece dentro de la lista, para que se desplace con los movimientos", async () => {
+    await open();
+    expect(tree.root.findAllByType(Text).filter(isTitle)).toHaveLength(1);
+    expect(tree.root.findByType(SectionList).findAllByType(Text).filter(isTitle)).toHaveLength(1);
+  });
+
+  it("no aparece mientras piden abrir la bandeja", async () => {
+    mockRouteParams = { bankAlertTray: "space-1" };
+    await open();
+    expect(invited()).toBe(false);
+  });
+
+  it("se oculta con el foco en la búsqueda y con texto, y vuelve al terminar", async () => {
+    await open();
+    act(() => search().onFocus());
+    expect(invited()).toBe(false);
+    act(() => search().onChangeText("Mercado"));
+    act(() => search().onBlur());
+    expect(invited()).toBe(false);
+    // At once: it was not mounted again.
+    act(() => search().onChangeText(""));
+    expect(invited()).toBe(true);
+  });
+
+  it("se oculta con un filtro y vuelve al quitarlo", async () => {
+    await open();
+    await pressChip(tree, "filter-chip-type-expense");
+    expect(invited()).toBe(false);
+    await pressChip(tree, "filter-chip-type-all");
+    expect(invited()).toBe(true);
+  });
+});
+
 describe("TransactionsListV2 — dataset grande", () => {
   it("renderiza 200 movimientos con ids únicos sin romper la virtualización ni la agrupación", async () => {
     const items = Array.from({ length: 200 }, (_, i) =>

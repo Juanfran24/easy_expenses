@@ -6,6 +6,7 @@ import {
 } from "@react-navigation/native";
 import type { Space } from "@/src/models/Space";
 import { DetectionInvite } from "./DetectionInvite";
+import { AWAITING_ACCESS_MS } from "./detection/settings";
 import { detectedDraftsChanged } from "./drafts/draftEvents";
 import { saveDetectedDraft } from "./drafts/draftStore";
 import { clearInviteDismissal } from "./inviteDismissal";
@@ -61,7 +62,8 @@ const Stack = createNavigatorFactory(({ children }: any) => {
   return <NavigationContent>{state.routes.map((route: any) => <View key={route.key}>{descriptors[route.key].render()}</View>)}</NavigationContent>;
 })() as any;
 let mockTray: string | undefined;
-const Movimientos = () => <DetectionInvite traySpaceId={mockTray} />;
+let mockHidden = false;
+const Movimientos = () => <DetectionInvite traySpaceId={mockTray} hidden={mockHidden} />;
 const Detection = () => <Text>{`detection:${JSON.stringify(useRoute().params)}`}</Text>;
 const app = (ref: any) => withSafeArea(
   <NavigationContainer ref={ref}>
@@ -89,6 +91,7 @@ const shown = () => hasText(tree, TITLE);
 const record = (fields: object, uid = "u1") => mockSecure.set(DETECTION_KEY, JSON.stringify({
   uid, spaceId: "space-1", timezone: "America/Bogota", channels: {}, ...fields,
 }));
+const awaiting = (since: number) => record({ awaitingAccess: { push: { version: "v2", acceptedAt: 1, since } } });
 const saveDraft = () => saveDetectedDraft({
   uid: "u1", spaceId: "space-1", draft: { civilDate: "2026-12-03", civilTime: "10:15", amountMinor: 4_000, merchant: "TIENDA QA" },
 });
@@ -105,6 +108,7 @@ beforeEach(async () => {
   mockUid = "u1";
   mockSpace = makeSpace();
   mockTray = undefined;
+  mockHidden = false;
   platform = jest.replaceProperty(Platform, "OS", "android");
   appState.clear();
   jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
@@ -143,7 +147,7 @@ it.each<[string, () => void]>([
   ["si lo instalado no está en la lista", () => { mockNative.installed = ["com.example.other"]; }],
   ["con notificaciones aceptadas", () => record({ channels: { push: { version: "v2", acceptedAt: 1 } } })],
   ["con SMS aceptado", () => record({ channels: { sms: { version: "v1", acceptedAt: 1 } } })],
-  ["esperando el acceso de Android", () => record({ awaitingAccess: { push: { version: "v2", acceptedAt: 1, since: 1 } } })],
+  ["esperando el acceso de Android desde hace menos de 24 horas", () => awaiting(Date.now() - AWAITING_ACCESS_MS + 60_000)],
   ["con un canal encendido en el teléfono", () => { mockNative.enabled = ["sms"]; }],
   ["si falla la lectura del consentimiento o los borradores", () => { mockSecureRead = async () => { throw new Error("keystore"); }; }],
   ["si solo falla la lectura de los borradores", () => {
@@ -165,6 +169,15 @@ it("aparece si el registro es de otra cuenta o no tiene canales", async () => {
   expect(shown()).toBe(true);
   record({});
   await remount();
+  expect(shown()).toBe(true);
+});
+
+it.each([
+  ["de hace más de 24 horas", () => Date.now() - AWAITING_ACCESS_MS - 1],
+  ["con fecha futura", () => Date.now() + 60_000],
+])("aparece con una espera del acceso %s", async (_case, since) => {
+  awaiting(since());
+  await mount();
   expect(shown()).toBe(true);
 });
 
@@ -224,6 +237,36 @@ it("«Activar» abre la divulgación, y al volver con la detección activada des
   await flush();
   expect(ref.getCurrentRoute().name).toBe("Movimientos");
   expect(texts(tree)).toEqual([]);
+});
+
+it("al volver de activarla no aparece ni un instante mientras comprueba", async () => {
+  await mount();
+  await press(tree, "Activar");
+  expect(shown()).toBe(false);
+  let answer!: (value: string | null) => void;
+  mockSecureRead = () => new Promise((resolve) => { answer = resolve; });
+  await act(async () => ref.goBack());
+  await flush();
+  expect(ref.getCurrentRoute().name).toBe("Movimientos");
+  expect(texts(tree)).toEqual([]);
+  record({ channels: { push: { version: "v2", acceptedAt: 1 } } });
+  await act(async () => answer(mockSecure.get(DETECTION_KEY)!));
+  await flush();
+  expect(texts(tree)).toEqual([]);
+});
+
+it("oculta por la lista no cuenta como descarte y vuelve sin leer de nuevo", async () => {
+  await mount();
+  const read = jest.spyOn(mockLocal, "get");
+  mockHidden = true;
+  await update();
+  expect(texts(tree)).toEqual([]);
+  mockHidden = false;
+  // Without waiting for any read.
+  act(() => tree.update(app(ref)));
+  expect(shown()).toBe(true);
+  expect(read).not.toHaveBeenCalled();
+  expect(mockLocal.size).toBe(0);
 });
 
 it("sigue ahí al volver sin haberla activado", async () => {

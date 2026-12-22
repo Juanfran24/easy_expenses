@@ -10,7 +10,7 @@ import { Navigation } from "@/src/utils";
 import { installedPushSources, isChannelAvailable, isChannelEnabled } from "../../../modules/bank-alerts";
 import { CHANNELS } from "./detection/access";
 import { BANKS } from "./detection/banks";
-import { readDetection } from "./detection/settings";
+import { isAwaitingExpired, readDetection } from "./detection/settings";
 import { isDraftSettled, subscribeDetectedDrafts } from "./drafts/draftEvents";
 import { readDetectedDrafts } from "./drafts/draftStore";
 import { dismissInvite, isInviteDismissed } from "./inviteDismissal";
@@ -27,24 +27,28 @@ async function canInvite({ uid, spaceId }: Scope): Promise<boolean> {
   if (await isInviteDismissed(uid)) return false;
   const detection = await readDetection();
   // Accepted counts even without its Android access: that is solved in its own screen.
-  if (detection?.uid === uid && CHANNELS.some((channel) =>
-    detection.channels[channel] || detection.awaitingAccess?.[channel])) return false;
+  // An activation left halfway stops counting once it can no longer be completed.
+  if (detection?.uid === uid && CHANNELS.some((channel) => {
+    const waiting = detection.awaitingAccess?.[channel];
+    return detection.channels[channel] || (waiting && !isAwaitingExpired(waiting.since));
+  })) return false;
   const drafts = await readDetectedDrafts(uid, spaceId);
   return drafts.every(({ id }) => isDraftSettled(id));
 }
 
 /**
  * Movimientos card that invites to turn on the detection: Android, Personal/COP
- * only. A request to open the tray (`traySpaceId`) hides it.
+ * only. A request to open the tray (`traySpaceId`) hides it, and so does `hidden`,
+ * which keeps what it knows: it comes back at once.
  */
-export function DetectionInvite({ traySpaceId }: { traySpaceId?: string }) {
+export function DetectionInvite({ traySpaceId, hidden = false }: { traySpaceId?: string; hidden?: boolean }) {
   const scope = usePersonalAlertScope();
   if (Platform.OS !== "android" || !scope) return null;
   // Keyed by scope so nothing known about one account or space reaches another.
-  return <Invite key={`${scope.uid}:${scope.spaceId}`} {...scope} trayRequested={!!traySpaceId} />;
+  return <Invite key={`${scope.uid}:${scope.spaceId}`} {...scope} hidden={hidden || !!traySpaceId} />;
 }
 
-function Invite({ uid, spaceId, trayRequested }: Scope & { trayRequested: boolean }) {
+function Invite({ uid, spaceId, hidden }: Scope & { hidden: boolean }) {
   const navigation = Navigation();
   const [available, setAvailable] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -68,8 +72,13 @@ function Invite({ uid, spaceId, trayRequested }: Scope & { trayRequested: boolea
     };
   }, [uid, spaceId]));
 
-  if (!available || dismissed || trayRequested) return null;
+  if (!available || dismissed || hidden) return null;
 
+  const activate = () => {
+    // Until the check on the way back: it may be on by then.
+    setAvailable(false);
+    navigation.navigate("BankAlertDetection", { openDisclosure: true });
+  };
   const dismiss = () => {
     setDismissed(true);
     // Not stored: it comes back after a restart, and can be dismissed again.
@@ -77,23 +86,20 @@ function Invite({ uid, spaceId, trayRequested }: Scope & { trayRequested: boolea
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <Typography.LabelLarge accessibilityRole="header">Detecta tus movimientos automáticamente</Typography.LabelLarge>
-        <Typography.BodyMedium styles={styles.text}>
-          Easy Expenses puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.
-        </Typography.BodyMedium>
-        <View style={styles.actions}>
-          <AppButton title="Activar" onPress={() => navigation.navigate("BankAlertDetection", { openDisclosure: true })} />
-          <AppButton title="Ahora no" variant="secondary" onPress={dismiss} />
-        </View>
+    <View style={styles.card}>
+      <Typography.LabelLarge accessibilityRole="header">Detecta tus movimientos automáticamente</Typography.LabelLarge>
+      <Typography.BodyMedium styles={styles.text}>
+        Easy Expenses puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.
+      </Typography.BodyMedium>
+      <View style={styles.actions}>
+        <AppButton title="Activar" onPress={activate} />
+        <AppButton title="Ahora no" variant="secondary" onPress={dismiss} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { paddingBottom: spacing[12] },
   card: {
     gap: spacing[8],
     padding: spacing[16],

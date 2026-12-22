@@ -97,7 +97,7 @@ function ChannelCard({ channel, unsupportedSpace, openRequested, onOpenHandled }
   const { title, summary, disclosure } = CHANNEL_COPY[channel];
   const {
     status, banks, error, busy, canActivate, activate, declineActivation, clearError, openAccessSettings, deactivate,
-    changeBank,
+    changeBank, banksToOffer,
   } = useDetectionChannel(channel);
   const [disclosing, setDisclosing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -114,8 +114,11 @@ function ChannelCard({ channel, unsupportedSpace, openRequested, onOpenHandled }
   };
   const openDisclosure = () => {
     clearError();
+    const offered = banksToOffer();
+    // The error stays on the card, and another tap tries again.
+    if (!offered) return;
     // Always the same defaults, whatever was chosen before.
-    setMarked(banks.installed.filter(({ trial }) => !trial).map(({ packageName }) => packageName));
+    setMarked(offered.filter(({ trial }) => !trial).map(({ packageName }) => packageName));
     setDisclosing(true);
   };
   const closeDisclosure = () => {
@@ -161,7 +164,7 @@ function ChannelCard({ channel, unsupportedSpace, openRequested, onOpenHandled }
         <StatusBadge {...STATUS[status]} />
       </View>
       <Typography.BodyMedium styles={styles.muted}>{summary}</Typography.BodyMedium>
-      {isPush && status === "on" ? <>
+      {isPush && status === "on" && !banks.unreadable ? <>
         <BankList banks={banks.installed} chosen={banks.chosen} disabled={busy}
           onChange={(packageName, chosen) => void toggleBank(packageName, chosen)} />
         {installed.length > 0 && !installed.some((packageName) => banks.chosen.includes(packageName)) ? (
@@ -190,7 +193,7 @@ function ChannelCard({ channel, unsupportedSpace, openRequested, onOpenHandled }
         <BottomSheet visible title="Detecta tus movimientos" onClose={closeDisclosure}>
           <ScrollView contentContainerStyle={styles.sheet}>
             {disclosure.map((paragraph) => <Typography.BodyMedium key={paragraph}>{paragraph}</Typography.BodyMedium>)}
-            {isPush ? <BankList banks={banks.installed} chosen={marked} disabled={busy} onChange={markBank} /> : null}
+            {isPush && !banks.unreadable ? <BankList banks={banks.installed} chosen={marked} disabled={busy} onChange={markBank} /> : null}
             {errorText}
             <AppButton title="Activar" loading={busy} disabled={isPush && accepted.length === 0} onPress={() => void accept()} />
             <AppButton title="Ahora no" variant="secondary" onPress={closeDisclosure} />

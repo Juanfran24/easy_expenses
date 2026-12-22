@@ -21,21 +21,30 @@ const ACCESS_FAILED: Record<BankAlertChannel, string> = {
   sms: "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Easy Expenses.",
 };
 const DISABLE_FAILED = "No pudimos desactivar la detección. Inténtalo de nuevo.";
+const BANKS_UNREADABLE = "No pudimos consultar tus bancos. Inténtalo de nuevo.";
 const BANK_FAILED = "No pudimos guardar el cambio en tus bancos. Inténtalo de nuevo.";
-const WITHDRAW_FAILED = "La detección se detuvo, pero no pudimos borrar tu autorización de este teléfono.";
+const WITHDRAW_FAILED = "La detección se detuvo, pero no pudimos borrar todos sus datos de este teléfono.";
 const DRAFTS_FAILED = "La detección se detuvo, pero no pudimos borrar las alertas pendientes. Puedes descartarlas en Por revisar.";
 
 /** "on" only while it really captures: consent, native capture and Android access. */
 export type ChannelStatus = "loading" | "on" | "off" | "missingAccess";
 
-/** The installed banks, and the packages chosen, installed or not. */
-type Banks = { installed: Bank[]; chosen: string[] };
+/** The installed banks, and the packages chosen, installed or not. Both empty if `unreadable`. */
+type Banks = { installed: Bank[]; chosen: string[]; unreadable?: boolean };
 const NO_BANKS: Banks = { installed: [], chosen: [] };
 
 function readBanks(channel: BankAlertChannel): Banks {
   if (channel !== "push") return NO_BANKS;
   const installed = installedPushSources();
   return { installed: BANKS.filter(({ packageName }) => installed.includes(packageName)), chosen: enabledPushSources() };
+}
+
+function readBanksToShow(channel: BankAlertChannel): Banks {
+  try {
+    return readBanks(channel);
+  } catch {
+    return { ...NO_BANKS, unreadable: true };
+  }
 }
 
 type Scope = { uid: string; spaceId: string; timezone: string };
@@ -46,9 +55,11 @@ const consentOf = (detection: Detection | null, uid: string, channel: BankAlertC
   detection?.uid === uid ? detection.channels[channel] ?? detection.awaitingAccess?.[channel] : undefined;
 
 async function readStatus(channel: BankAlertChannel, uid: string): Promise<ChannelStatus> {
-  let detection;
   try {
-    detection = await readDetection().catch(readDetection);
+    const detection = await readDetection().catch(readDetection);
+    if (!consentOf(detection, uid, channel)) return "off";
+    if (!await hasAccess(channel)) return "missingAccess";
+    return isChannelEnabled(channel) ? "on" : "off";
   } catch {
     // Shown as off, so it must not capture either.
     try {
@@ -58,13 +69,19 @@ async function readStatus(channel: BankAlertChannel, uid: string): Promise<Chann
     }
     return "off";
   }
-  if (!consentOf(detection, uid, channel)) return "off";
-  if (!await hasAccess(channel)) return "missingAccess";
-  return isChannelEnabled(channel) ? "on" : "off";
+}
+
+// If it cannot be read, it may still be capturing.
+function mayCapture(channel: BankAlertChannel): boolean {
+  try {
+    return isChannelEnabled(channel);
+  } catch {
+    return true;
+  }
 }
 
 const isLastChannelOn = (channel: BankAlertChannel) =>
-  !CHANNELS.some((other) => other !== channel && isChannelEnabled(other));
+  !CHANNELS.some((other) => other !== channel && mayCapture(other));
 
 /** Status and actions of one detection channel for the signed-in person. */
 export function useDetectionChannel(channel: BankAlertChannel) {
@@ -103,7 +120,7 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     await completeActivations(session, [channel]).catch(() => { failed = true; });
     const status = await readStatus(channel, session);
     if (turn !== reading.current || latest.current.uid !== session) return;
-    setShown({ uid: session, status, banks: readBanks(channel) });
+    setShown({ uid: session, status, banks: readBanksToShow(channel) });
     // Solved. A failure to turn it off is kept: there it was on already.
     if (status === "on" && lastStatus.current !== "on") setError(undefined);
     lastStatus.current = status;
@@ -122,9 +139,12 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     } catch (failure) {
       if (isSession(session)) setError((failure as Error).message);
     } finally {
-      await refresh();
-      working.current = false;
-      setBusy(false);
+      try {
+        await refresh();
+      } finally {
+        working.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -211,7 +231,7 @@ export function useDetectionChannel(channel: BankAlertChannel) {
     if (auth.currentUser?.uid !== session) return;
     let withdrawn = true;
     await disableChannel(channel).catch(() => { withdrawn = false; });
-    if (isChannelEnabled(channel)) throw new Error(DISABLE_FAILED);
+    if (mayCapture(channel)) throw new Error(DISABLE_FAILED);
     if (!keepDrafts && isLastChannelOn(channel) && auth.currentUser?.uid === session) {
       try {
         await clearDetectedDrafts({ exceptUid: undefined }).catch(failWith(DRAFTS_FAILED));
@@ -224,33 +244,52 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   };
 
   /**
-   * Resolves to true if it did nothing because the person must first confirm
-   * deleting the pending alerts. If they left the screen meanwhile nobody can
-   * answer: it turns off all the same and keeps those alerts.
+   * Runs an action that resolves to true if it did nothing because the person must
+   * first confirm deleting the pending alerts, and resolves to the same. If they
+   * left the screen meanwhile nobody can answer: it turns off all the same and
+   * keeps those alerts.
    */
-  const deactivate = async ({ confirmed = false } = {}): Promise<boolean> => {
+  const runOrConfirm = async (action: (session: string) => Promise<boolean>): Promise<boolean> => {
     const session = latest.current.uid;
     let needsConfirmation = false;
-    await run(async (current) => {
-      needsConfirmation = !confirmed && await wouldDeleteDrafts();
-      if (!needsConfirmation) await turnOff(current, false);
-    });
+    await run(async (current) => { needsConfirmation = await action(current); });
     // Checked after the refresh that ends the action: they may leave during it.
     if (!session || !needsConfirmation || isSession(session)) return needsConfirmation;
     await turnOff(session, true).catch(() => undefined);
     return false;
   };
 
+  const turnOffOrAsk = async (session: string): Promise<boolean> => {
+    if (await wouldDeleteDrafts()) return true;
+    await turnOff(session, false);
+    return false;
+  };
+
+  /** Resolves to true if it must be confirmed first. */
+  const deactivate = ({ confirmed = false } = {}): Promise<boolean> => runOrConfirm(async (session) => {
+    if (!confirmed) return turnOffOrAsk(session);
+    await turnOff(session, false);
+    return false;
+  });
+
   /**
    * Turning off the last installed one turns off the channel, and resolves as
    * `deactivate` does. The settings queue checks that the consent is still there.
    */
-  const changeBank = async (packageName: string, chosen: boolean): Promise<boolean> => {
-    const { installed, chosen: current } = readBanks(channel);
+  const changeBank = (packageName: string, chosen: boolean): Promise<boolean> => runOrConfirm(async (session) => {
+    const { installed, chosen: current, unreadable } = readBanksToShow(channel);
+    if (unreadable) throw new Error(BANKS_UNREADABLE);
     const othersLeft = installed.some((bank) => bank.packageName !== packageName && current.includes(bank.packageName));
-    if (!chosen && !othersLeft) return deactivate();
-    await run((session) => setBankChosen(session, packageName, chosen).catch(failWith(BANK_FAILED)));
+    if (!chosen && !othersLeft) return turnOffOrAsk(session);
+    await setBankChosen(session, packageName, chosen).catch(failWith(BANK_FAILED));
     return false;
+  });
+
+  /** The installed banks as they are now, for the disclosure; undefined if they cannot be read. */
+  const banksToOffer = (): Bank[] | undefined => {
+    const now = readBanksToShow(channel);
+    setShown((current) => current && { ...current, banks: now });
+    return now.unreadable ? undefined : now.installed;
   };
 
   useEffect(() => {
@@ -265,7 +304,8 @@ export function useDetectionChannel(channel: BankAlertChannel) {
   const { status, banks }: { status: ChannelStatus; banks: Banks } =
     shown && shown.uid === uid ? shown : { status: "loading", banks: NO_BANKS };
   return {
-    status, banks, error, busy, canActivate: !!uid && !!spaceId,
-    activate, declineActivation, clearError, openAccessSettings, deactivate, changeBank,
+    // The list that is missing is explained for as long as it is missing.
+    status, banks, error: error ?? (banks.unreadable ? BANKS_UNREADABLE : undefined), busy, canActivate: !!uid && !!spaceId,
+    banksToOffer, activate, declineActivation, clearError, openAccessSettings, deactivate, changeBank,
   };
 }

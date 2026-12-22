@@ -439,6 +439,7 @@ const TransactionsListV2 = () => {
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [period, setPeriod] = useState<ListPeriod>(
     routeMonth ? "budgetMonth" : listParams?.period ?? "all",
   );
@@ -723,6 +724,8 @@ const TransactionsListV2 = () => {
           placeholderTextColor={theme.colors.textSecondary}
           value={searchText}
           onChangeText={setSearchText}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           style={[styles.searchInput, { color: theme.colors.textPrimary }]}
           returnKeyType="search"
         />
@@ -926,6 +929,8 @@ const TransactionsListV2 = () => {
       </View> : null}
 
       {offline && <OfflineBanner />}
+      {/* It scrolls away with the movements. Hidden, not removed, so it comes back without reading again. */}
+      {isDrillDown ? null : <DetectionInvite traySpaceId={bankAlertTray} hidden={searchFocused || hasActiveFilter} />}
     </View>
   );
 
@@ -970,7 +975,6 @@ const TransactionsListV2 = () => {
         </View>
         {searchField}
         {isDrillDown ? null : <PendingAlertsEntry traySpaceId={bankAlertTray} onTrayHandled={clearBankAlertTray} />}
-        {isDrillDown ? null : <DetectionInvite traySpaceId={bankAlertTray} />}
         </View>
         <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (

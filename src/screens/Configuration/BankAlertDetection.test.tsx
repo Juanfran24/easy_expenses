@@ -5,7 +5,7 @@ import { BottomSheet } from "@/src/components/BottomSheet";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { BankAlertNotificationHost } from "@/src/features/bank-alerts/BankAlertNotificationHost";
 import { CHANNEL_ACCESS } from "@/src/features/bank-alerts/detection/access";
-import { clearDetection, holdForAccess, readDetection } from "@/src/features/bank-alerts/detection/settings";
+import { AWAITING_ACCESS_MS, clearDetection, holdForAccess, readDetection } from "@/src/features/bank-alerts/detection/settings";
 import { clearDetectedDrafts, listDetectedDrafts, saveDetectedDraft } from "@/src/features/bank-alerts/drafts/draftStore";
 import { button, flush, hasText, makeSpace, press, render, withSafeArea, type Tree } from "@/src/features/bank-alerts/test/bankAlertTestHelpers";
 import type { Space } from "@/src/models/Space";
@@ -29,14 +29,17 @@ jest.mock("expo-notifications", () => ({
 }));
 
 const mockWrites: string[] = [];
+const mockRead = <T,>(what: string, value: T): T => { if (mockNative.unreadable === what) throw new Error("native"); return value; };
 const mockNative = {
   available: ["push"], enabled: new Set<string>(), access: true, stuck: false,
   openSettings: jest.fn(async () => undefined),
   installed: [] as string[], chosen: [] as string[], banksStuck: false,
+  // Reads that throw.
+  unreadable: undefined as "installed" | "chosen" | "channel" | undefined,
 };
 jest.mock("../../../modules/bank-alerts", () => ({
   isChannelAvailable: (channel: string) => mockNative.available.includes(channel),
-  isChannelEnabled: (channel: string) => mockNative.enabled.has(channel),
+  isChannelEnabled: (channel: string) => mockRead("channel", mockNative.enabled.has(channel)),
   hasNotificationAccess: () => mockNative.access,
   openNotificationAccessSettings: () => mockNative.openSettings(),
   setChannelEnabled: (channel: string, enabled: boolean) => {
@@ -45,8 +48,8 @@ jest.mock("../../../modules/bank-alerts", () => ({
     if (enabled) mockNative.enabled.add(channel);
     else mockNative.enabled.delete(channel);
   },
-  installedPushSources: () => mockNative.installed,
-  enabledPushSources: () => mockNative.chosen,
+  installedPushSources: () => mockRead("installed", mockNative.installed),
+  enabledPushSources: () => mockRead("chosen", mockNative.chosen),
   setPushSources: (packages: string[]) => {
     mockWrites.push(`banks:${packages.join()}`);
     // As the native side: after a failure the removals stand, the additions do not.
@@ -154,7 +157,7 @@ beforeEach(async () => {
   mockStoreFails = false;
   mockStore.clear();
   await clearDetectedDrafts({ exceptUid: undefined });
-  Object.assign(mockNative, { available: ["push"], access: true, stuck: false, installed: [NU, NEQUI], chosen: [], banksStuck: false });
+  Object.assign(mockNative, { available: ["push"], access: true, stuck: false, installed: [NU, NEQUI], chosen: [], banksStuck: false, unreadable: undefined });
   mockParams = undefined;
   mockNative.enabled.clear();
   mockWrites.length = 0;
@@ -710,6 +713,104 @@ describe("desactivar", () => {
   });
 });
 
+it("si se detuvo pero no se pudieron borrar los bancos elegidos, lo dice sin hablar de más", async () => {
+  activated();
+  await mount();
+  mockNative.banksStuck = true;
+  await toggle(false);
+  expect(hasText(tree, "Desactivada")).toBe(true);
+  expect(capturing()).toEqual([]);
+  expect(hasText(tree, "La detección se detuvo, pero no pudimos borrar todos sus datos de este teléfono.")).toBe(true);
+});
+
+describe("si falla una lectura nativa", () => {
+  const UNREADABLE = "No pudimos consultar tus bancos. Inténtalo de nuevo.";
+  const NONE_INSTALLED = "No encontramos en tu teléfono ninguna de las apps bancarias compatibles.";
+  const NONE_CHOSEN = "Elige al menos un banco para detectar movimientos.";
+
+  it.each(["installed", "chosen"] as const)("de los bancos (%s), muestra el estado real y el error, y se puede desactivar", async (what) => {
+    activated();
+    await saveDraft();
+    mockNative.unreadable = what;
+    await mount();
+    expect(hasText(tree, "Activada")).toBe(true);
+    expect(hasText(tree, UNREADABLE)).toBe(true);
+    expect(hasText(tree, NONE_INSTALLED)).toBe(false);
+    expect(hasText(tree, NONE_CHOSEN)).toBe(false);
+    await toggle(false);
+    await act(async () => tree.root.findByType(ConfirmDialog).props.onConfirm());
+    await flush();
+    expect(hasText(tree, "Desactivada")).toBe(true);
+    expect(capturing()).toEqual([]);
+    expect(await consents()).toEqual([]);
+    expect(await listDetectedDrafts("u1", "space-1")).toEqual([]);
+  });
+
+  it("sin acceso sigue mostrando que falta el permiso", async () => {
+    store();
+    mockNative.access = false;
+    mockNative.unreadable = "installed";
+    await mount();
+    expect(hasText(tree, MISSING)).toBe(true);
+    expect(hasText(tree, UNREADABLE)).toBe(true);
+  });
+
+  it("no abre la divulgación sin la lista; al reintentar, el mismo toque la abre", async () => {
+    mockParams = { openDisclosure: true };
+    mockNative.unreadable = "installed";
+    await mount();
+    await toggle(true);
+    expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+    expect(hasText(tree, "Desactivada")).toBe(true);
+    expect(hasText(tree, UNREADABLE)).toBe(true);
+    mockNative.unreadable = undefined;
+    await toggle(true);
+    expect(hasText(tree, UNREADABLE)).toBe(false);
+    await press(tree, "Activar");
+    expect(hasText(tree, "Activada")).toBe(true);
+    expect(mockNative.chosen).toEqual([NEQUI, NU]);
+  });
+
+  it("al cambiar un banco lo explica, no cambia nada y deja reintentar", async () => {
+    activated();
+    await mount();
+    mockNative.unreadable = "installed";
+    await toggleLabel("Nequi", true);
+    expect(hasText(tree, UNREADABLE)).toBe(true);
+    expect(hasText(tree, "Activada")).toBe(true);
+    expect(mockNative.chosen).toEqual([NU]);
+    mockNative.unreadable = undefined;
+    await foreground();
+    await toggleLabel("Nequi", true);
+    expect(hasText(tree, UNREADABLE)).toBe(false);
+    expect(mockNative.chosen).toEqual([NU, NEQUI]);
+  });
+
+  it("del canal, aparece desactivada, deja de capturar y no bloquea la tarjeta", async () => {
+    activated();
+    await mount();
+    mockNative.unreadable = "channel";
+    await toggleLabel("Nequi", true);
+    expect(hasText(tree, "Desactivada")).toBe(true);
+    expect(capturing()).toEqual([]);
+    mockNative.unreadable = undefined;
+    await toggle(true);
+    await press(tree, "Activar");
+    expect(hasText(tree, "Activada")).toBe(true);
+  });
+});
+
+it("apagar el último banco y salir enseguida la apaga igual", async () => {
+  activated();
+  await saveDraft();
+  await mount();
+  act(() => { switchOf("Nu").onValueChange(false); });
+  act(() => tree.unmount());
+  await flush();
+  expect(capturing()).toEqual([]);
+  expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(1);
+});
+
 describe("bancos", () => {
   const NONE_INSTALLED = "No encontramos en tu teléfono ninguna de las apps bancarias compatibles.";
   const NONE_CHOSEN = "Elige al menos un banco para detectar movimientos.";
@@ -961,6 +1062,14 @@ describe("abrir la divulgación desde la invitación", () => {
     mockNative.installed = [];
     await mount();
     expect(opened()).toBe(false);
+  });
+
+  it("con una espera caducada y sin acceso muestra «Abrir Ajustes», no la divulgación", async () => {
+    mockNative.access = false;
+    await holdForAccess({ uid: "u1", spaceId: "space-1", timezone: "America/Bogota" }, "push", Date.now() - AWAITING_ACCESS_MS - 1);
+    await mount();
+    expect(opened()).toBe(false);
+    expect(button(tree, "Abrir Ajustes")).toBeDefined();
   });
 
   it("solo abre la de notificaciones", async () => {
