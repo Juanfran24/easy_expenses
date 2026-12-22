@@ -45,10 +45,23 @@ Los textos de las pruebas se repitieron en el motor JavaScript de Android para c
 
 La detección con avisos se probó en `8900d90` y no se repitió con avisos en la versión final; el cambio posterior del detector lo cubren las pruebas y la comparación en Hermes.
 
-## Pendiente
+## Teléfono físico (Android, `alertsqa` contra staging)
 
-- El paso de la autorización `v1` a la `v2`: este emulador no tenía la versión anterior.
-- Avisos reales de los bancos con el filtro por app, en un teléfono físico.
+Se actualizó la app de pruebas sobre la versión anterior, después de desplegar `recordPrivacyConsent` en staging.
+
+| Caso | Resultado |
+| --- | --- |
+| Paso de la autorización `v1` a la `v2` | Las notificaciones de apps bancarias quedan apagadas hasta aceptar de nuevo |
+| Canal SMS, cuya autorización no cambió | Sigue encendido |
+| Invitación con el canal SMS encendido | No aparece: solo sale con toda la detección apagada |
+| Invitación después de apagar los SMS | Aparece |
+
+## Sin probar
+
+- Avisos reales con esta versión. La anterior detectó transferencias reales entre Nu y Nequi, pero todavía no filtraba por banco elegido. El filtro nuevo lo cubren las pruebas JUnit.
+- Avisos reales de los ocho bancos «En pruebas».
+
+No se harán más transferencias solo para probar: se comprobará con el uso normal y con la prueba cerrada.
 
 ## Pruebas automáticas en `a237412`
 
