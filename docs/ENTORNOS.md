@@ -298,11 +298,17 @@ Todo es en `easy-expenses-staging`.
 
 1. **Registrar la app.** Firebase → Configuración del proyecto → Tus apps → Añadir
    app → Android, con el paquete `com.easyexpenses.app.alertsqa`.
-2. **Añadir la huella SHA-1** del APK compilado:
-   `apksigner verify --print-certs app-release.apk`. También sirve
-   `.\gradlew.bat signingReport` (variante `release`), dentro de `android/` y
-   después del prebuild. Google comprueba paquete y huella: sin este registro falla el
-   acceso con Google. El acceso por correo no lo necesita.
+2. **Añadir la huella SHA-1** del APK. Este paso se hace **después** de
+   [generar el APK](#generar-el-apk). Desde la raíz del repositorio, con una versión
+   instalada en `build-tools` en lugar de `<versión>`:
+
+   ```powershell
+   & "$env:ANDROID_HOME\build-tools\<versión>\apksigner.bat" verify --print-certs android\app\build\outputs\apk\release\app-release.apk
+   ```
+
+   También sirve `.\gradlew.bat signingReport` (variante `release`), dentro de
+   `android/` y después del prebuild. Google comprueba paquete y huella: sin este
+   registro falla el acceso con Google. El acceso por correo no lo necesita.
 
    El build local de release se firma con el `debug.keystore` de la plantilla de Expo,
    que es **público**: cualquiera puede firmar con él. Vale solo para esta variante en
@@ -328,7 +334,10 @@ descargarlo ni versionarlo.
 En una terminal nueva, y **la misma para los dos comandos**. Al compilar, Gradle vuelve
 a evaluar `app.config.ts` y genera el JavaScript con las variables de ese momento:
 
-- Si falta una de staging, el build se detiene con el mismo error.
+- Sin emuladores, el build se detiene con el mismo error si `EXPO_PUBLIC_PROJECT_ID` o
+  `EXPO_PUBLIC_AUTH_DOMAIN` no son los de staging, `EXPO_PUBLIC_API_KEY` está vacía o
+  `EXPO_NO_DOTENV` no es `1` ni `true`. Las demás variables no se comprueban.
+- Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se comprueba ninguna de esas cuatro.
 - Si falta `APP_VARIANT`, **la comprobación no actúa**: el paquete seguiría siendo el de
   pruebas, pero el JavaScript podría tomar los valores de producción de `.env`.
 
