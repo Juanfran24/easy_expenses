@@ -62,13 +62,13 @@ const neutralTitle = new RegExp(
 // Advert and credit words. A merchant may be called that («DROGAS LA REBAJA»).
 const advert = "(?:(?:" + [
   // Stems, so that plurals, tenses and clitics do not escape.
-  "pr[ée]st(?:am|ar|ad)", "pre-?aprob", "presupuest", "m[íi]nim", "cuotas?", "aprov[ée]ch", "rebaja", "ll[ée]vat", "obt[ée]n",
+  "pr[ée]st(?:am|ar|ad)", "pre-?aprob", "presupuest", "cuotas?", "aprov[ée]ch", "rebaja", "ll[ée]vat", "obt[ée]n",
   "acumul", "particip", "gratis", "gratuit", "disfrut", "ahorra(?:s|r)?(?!\\p{L})", "exclusiv", "oportunidad", "inscr[íi]b", "descubr",
   // A balance may be mentioned, but not offered.
   "(?<!consulta\\s+tu\\s+saldo\\s+)(?<![.!\\n]\\s*ya\\s+est[áa]n?\\s+(?=disponibles?\\s+en\\s+tu\\s))disponib",
 ].join("|") + ")\\p{L}*|(?:" + [
   // Whole words: as stems they would also match merchants («PROMOTORA», «GANADERIA»).
-  "cupos?", "l[íi]mite", "tope", "inter[ée]s(?:es)?", "(?:de|o|y)\\s+m[áa]s", "(?:al|por|cada|este)\\s+(?:mes|año|d[íi]a|semana|persona)",
+  "cupos?", "l[íi]mite", "tope", "m[íi]nim[ao]s?", "inter[ée]s(?:es)?", "(?:de|o|y)\\s+m[áa]s", "(?:al|por|cada|este)\\s+(?:mes|año|d[íi]a|semana|persona)",
   "regalo", "regalamos", "descuentos?", "dcto", "dto", "promo(?:s|ci[óo]n(?:es)?|cional(?:es)?)?", "gana(?:s|n|r|ste|dor(?:a|es|as)?)?",
   "has\\s+ganado", "cashback", "bonos?", "ofertas?", "premios?", "sorteos?", "cup[óo]n(?:es)?", "beneficios?", "obsequio",
   "recib(?:e|es|ir|imos)", "sum(?:a|as|e)", "paga", "puntos", "millas", "aplican?", "t[ée]rminos", "condiciones", "s[óo]lo\\s+(?:por\\s+)?hoy",
@@ -135,6 +135,10 @@ const explainedNumbers = [
   /(?<!\p{L})(?:a|desde|de)\s+(?:la|tu)\s+llave\s+[@\p{L}\d](?:[\p{L}\d@_+-]|\.(?=[\p{L}\d]))*/giu,
   /(?<!\p{L})(?:soporte|dudas|l[íi]nea|tel[ée]fono|ll[áa]m\p{L}*)[^\d\n]{0,30}\d(?:[ -]?\d){9,11}(?![ -]?\d)/giu,
 ];
+// The number of a shop, «OXXO 1234», when it closes the clause of the merchant.
+const shopNumber = new RegExp(
+  `(?<!\\p{L})en\\s+(?=\\p{Lu})${nameWord}(?:\\s+(?:(?=\\p{Lu})${nameWord}|del?|el|l[ao]s?|y)){0,9}\\s+\\d{1,4}` +
+  "(?=\\s*(?:$|,|\\.(?!\\d))|\\s+(?:el\\s+)?\\d{1,2}(?:/|\\s+de\\s))", "u");
 // After the amount, any other word may change it («millones», «pesos mexicanos»)
 // or say more than a movement («negada», «y gana»). The same holds for a
 // lowercase word after a merchant in capitals.
@@ -316,10 +320,11 @@ function withoutNeutralTitle(text: string): string {
 }
 
 /** A code, a second amount, a percentage or instalments: a number nothing explains. */
-function hasUnexplainedNumber(details: string, place?: string): boolean {
+function hasUnexplainedNumber(details: string, isPurchase: boolean, place?: string): boolean {
   // Merchant names carry short numbers («CALLE 80»), not amounts, codes or «3 cuotas».
   const isName = place && /^[\d\s]*\p{Lu}/u.test(place) && !/\d(?:\p{L}+|[.,])\d/u.test(place);
-  const known = [draftCivilDates, ...explainedNumbers];
+  // Before the dates, which may close the clause.
+  const known = [...(isPurchase ? [shopNumber] : []), draftCivilDates, ...explainedNumbers];
   return /\d/.test(known.reduce((rest, pattern) => rest.replace(pattern, " "), isName ? details.replace(place, " ") : details));
 }
 
@@ -379,10 +384,11 @@ export function readBankAlertDraft(
   const wordAfterPlace = place && wordAfterCapitals.exec(place)?.[1];
   if (wordAfterPlace && !connectors.has(wordAfterPlace)) return null;
   if (place && labelInPlace.test(place)) return null;
-  if (hasUnexplainedNumber(`${header?.[1] ?? ""} ${stated.replace(/\n/g, " ")}`, place)) return null;
+  const isPurchase = /\bcompra(?:ste)?\b/i.test(movement[0]);
+  if (hasUnexplainedNumber(`${header?.[1] ?? ""} ${stated.replace(/\n/g, " ")}`, isPurchase, place)) return null;
 
   // Only a purchase names a merchant: elsewhere the name may be a person's.
-  const merchant = /\bcompra(?:ste)?\b/i.test(movement[0]) ? place : undefined;
+  const merchant = isPurchase ? place : undefined;
   const claims = `${header?.[1] ?? ""} ${withoutFooter(stated, conditionalFooter)}`;
   if (notMoved.test(claims)) return null;
   // A purchase that names your own card is a real one: its merchant may be called

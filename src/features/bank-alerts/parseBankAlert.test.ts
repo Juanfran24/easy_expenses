@@ -760,3 +760,40 @@ describe("comercios, llaves y pies que esconden o explican algo", () => {
     },
   );
 });
+
+describe("número de la tienda sin tu tarjeta detrás", () => {
+  const receivedAt = { civilDate: "2026-12-20", civilTime: "17:36" };
+  const movement = { amountMinor: 25_000, ...receivedAt };
+  const dated = { amountMinor: 25_000, civilDate: "2026-12-05", civilTime: "08:31" };
+
+  it.each([
+    ["Compraste $25.000 con tu T.Deb *0123 en OXXO 1234, el 05/12/2026 a las 08:31.", { ...dated, accountHint: { suffix: "0123", role: "source" } }],
+    ["Compraste $25.000 en OXXO 1234 el 05/12/2026 a las 08:31", dated],
+    ["Compraste $25.000 en OXXO 1234 05/12/2026 a las 08:31", dated],
+    ["Compraste $25.000 en OXXO 1234", movement],
+    ["Compraste $25.000 en OXXO 1234. Gracias por tu visita", movement],
+    ["Compra por $25.000 en ARA 0456", movement],
+  ])("lee sin comercio «%s»", (text, expected) => {
+    expect(readBankAlertDraft(text, receivedAt)).toEqual(expected);
+  });
+
+  it.each([
+    "Compra por $25.000 en TIENDA QA. 1234",
+    "Compra por $25.000 en TIENDA QA usa 1234",
+    "Compraste $25.000 en TIENDA QA PIN 1234",
+    "Compraste $25.000 en OXXO 123456",
+    "Compraste $25.000 en OXXO 1234 5678",
+    "Compraste $25.000 en OXXO 12 34 56",
+    "Compraste $25.000 en OXXO 1234 para continuar",
+    "Retiro de $25.000 en CAJERO 1234",
+    "Compra mínima de $25.000",
+    "Compra por $25.000 en TIENDA QA, monto mínimo",
+    "Compra por $25.000 en TIENDA QA. Compras mínimas",
+  ])("sigue en null: «%s»", (text) => {
+    expect(readBankAlertDraft(text, receivedAt)).toBeNull();
+  });
+
+  it("no toma por publicidad el nombre «MINIMARKET»", () => {
+    expect(readBankAlertDraft("Compraste $25.000 en MINIMARKET LA 80", receivedAt)).toEqual({ ...movement, merchant: "MINIMARKET LA 80" });
+  });
+});
