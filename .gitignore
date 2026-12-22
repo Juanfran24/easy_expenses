@@ -57,6 +57,9 @@ modules/*/android/build/
 .agents/
 .claude/skills/
 .claude/settings.local.json
+
+# Notas locales de trabajo de los agentes
+.superpowers/
 # Valores de parámetros que guarda el emulador de Functions
 .env*.local
 
