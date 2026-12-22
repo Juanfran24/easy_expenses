@@ -44,6 +44,7 @@ El texto se analiza en el teléfono, en memoria. La tarea en segundo plano no us
 | Consentimiento cifrado: UID, espacio, zona horaria, canal, versión y fecha | Hasta apagar el canal o cerrar sesión. Al apagar los canales suele quedar el registro sin consentimientos. |
 | Activación aceptada que espera el permiso de Android, en el mismo registro cifrado | Si el permiso llega en **24 horas**, el canal se activa al abrir la app. Pasado ese plazo ya no lo activa. |
 | Estado de cada canal, bancos elegidos y cuándo se eligió cada uno, hora del último aviso leído y la sal de los hashes, en almacenamiento privado sin cifrado propio; no contiene texto ni importes | Mientras la app esté instalada; los bancos elegidos, hasta apagar las notificaciones o cerrar sesión. Puede entrar en la copia de seguridad de Android; al restaurarla en otra instalación, la app lo descarta. |
+| «Ahora no» en la invitación de Movimientos, en almacenamiento privado sin cifrado propio, con el UID en la clave | Sigue tras cerrar sesión, para no repetir la invitación. Se borra al eliminar la cuenta desde ese teléfono o al desinstalar. |
 
 Un dato vencido deja de mostrarse o de usarse, pero **se borra físicamente la próxima vez que se abre la app** o llega otra alerta que se guarda. No hay un temporizador: si nada de eso ocurre, permanece cifrado en el teléfono.
 
@@ -62,7 +63,7 @@ Notificaciones pasó a `v2` porque el texto ya no se limita a Nu y Nequi. Una ac
 
 ### Cómo se apaga
 
-- **Desde la app:** Configuración → Detección de movimientos → apagar el interruptor. Al apagar el último canal, la app pide confirmación si hay alertas por revisar y las borra. Si otro canal sigue activo, se conservan.
+- **Desde la app:** Configuración → Detección de movimientos → apagar el interruptor, o el del último banco elegido. Al apagar el último canal, la app pide confirmación si hay alertas por revisar y las borra. Si otro canal sigue activo, se conservan.
 - **Cerrar sesión** en la app detiene los canales y borra borradores y consentimiento local.
 - **Desde Ajustes de Android:** retirar el permiso detiene la lectura. Los borradores ya creados siguen hasta vencer o borrarse. Si se devuelve el permiso de SMS sin haber abierto la app, la lectura se reanuda con los SMS nuevos. Con las notificaciones hay que volver a activar el canal en la app, salvo en el caso descrito en los límites.
 - **Desinstalar** la app elimina lo guardado en el teléfono.
@@ -100,7 +101,7 @@ Los movimientos ya confirmados no cambian en ningún caso.
 
 Firebase gestiona el inicio de sesión y almacena los registros. Si eliges iniciar sesión con Google, Google participa en la autenticación. Tu dispositivo programa los recordatorios cuando concedes permiso. Puedes gestionar ese permiso en los ajustes del sistema.
 
-**Detección de movimientos en Android (opcional).** Si la activas, Easy Expenses lee las notificaciones de las apps bancarias que elijas para proponerte movimientos, incluso con la app cerrada. Leemos todas las de esas apps y descartamos las que no son un movimiento. Android pide acceso a todas las notificaciones: de las demás solo comprobamos qué app envió el aviso, la hora y datos técnicos, sin leer su contenido. *[Solo si se publica el canal SMS:]* Si activas los SMS, Android entrega a la app todos los SMS nuevos. Los analizamos en tu teléfono y descartamos los que no parecen un movimiento. No leemos tus mensajes anteriores.
+**Detección de movimientos en Android (opcional).** Si la activas, Easy Expenses lee las notificaciones de las apps bancarias que elijas para proponerte movimientos, incluso con la app cerrada. Para mostrarte la lista comprobamos cuáles de los bancos compatibles tienes instalados. Leemos todas las notificaciones de las apps que elijas y descartamos las que no son un movimiento. Android pide acceso a todas las notificaciones: de las que no elijas solo comprobamos qué app envió el aviso, la hora y datos técnicos, sin leer su contenido. *[Solo si se publica el canal SMS:]* Si activas los SMS, Android entrega a la app todos los SMS nuevos. Los analizamos en tu teléfono y descartamos los que no parecen un movimiento. No leemos tus mensajes anteriores.
 
 El análisis se hace en tu teléfono y no conservamos ni enviamos el texto. Si reconocemos un movimiento, guardamos en tu teléfono un borrador cifrado con el importe, la fecha y la hora del movimiento (si el mensaje no trae fecha, las de recepción) y, si aparecen, el comercio y los últimos dígitos de la cuenta. Puedes revisarlo durante 72 horas; después caduca y se borra la próxima vez que abras la app. Solo se guarda en tu cuenta lo que confirmas. Para demostrar tu autorización, cuando pulsas «Activar» registramos en nuestro servidor el canal, la versión del aviso y la fecha, hasta que elimines la cuenta.
 

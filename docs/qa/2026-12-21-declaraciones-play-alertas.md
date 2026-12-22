@@ -71,11 +71,11 @@ Se aplica cuando el uso de datos puede no esperarse, por ejemplo en segundo plan
 | Dentro de la app y separada de otros avisos | Hoja propia por canal | Cumple a nuestro juicio |
 | Acción afirmativa; salir no equivale a aceptar | Botón «Activar»; «Ahora no» o cerrar no activan | Cumple a nuestro juicio |
 | Sin acceso a los datos antes de aceptar | El canal nativo empieza apagado | Cumple a nuestro juicio |
-| Describir los datos y su uso | Explica la lectura, el segundo plano y el tratamiento local; los datos que se guardan cifrados, incluidos los últimos dígitos de la cuenta; las 72 horas y el borrado al abrir la app. En SMS, que Android entrega todos los mensajes nuevos | Cumple a nuestro juicio |
-| Mostrarse en el uso normal, sin obligar a entrar en un menú o en ajustes | Está en **Configuración**. La persona entra ahí para activar la función y nada se lee antes | **Riesgo.** Valorar ofrecerla también desde Movimientos o Inicio |
+| Describir los datos y su uso | Explica la lectura, el segundo plano y el tratamiento local; los datos que se guardan cifrados, incluidos los últimos dígitos de la cuenta; las 72 horas y el borrado al abrir la app. En notificaciones, que solo lee las apps bancarias elegidas, con la lista delante. En SMS, que Android entrega todos los mensajes nuevos | Cumple a nuestro juicio |
+| Mostrarse en el uso normal, sin obligar a entrar en un menú o en ajustes | Una tarjeta en **Movimientos** invita a activarla y abre directamente la divulgación. Se puede descartar con «Ahora no» y sigue en **Configuración**. Nada se lee antes de aceptar | Cumple a nuestro juicio |
 | Inmediatamente antes de pedir el permiso | Se cumple al activar. Si después falta el permiso, «Abrir Ajustes» lleva a Android **sin repetir la divulgación** | **Riesgo.** Valorar repetirla |
 
-Comparado con el texto de la app en `d8577cb`. Repetir la comparación si cambia.
+Comparado con el texto de la app en `8900d90`. Repetir la comparación si cambia.
 
 ## 4. Data Safety
 
