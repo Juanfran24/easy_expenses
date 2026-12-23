@@ -122,7 +122,7 @@ const TransactionDetailV2 = () => {
     : undefined;
 
   const isHousehold = activeSpace?.space.type === "household";
-  const authorLabel = transaction.createdBy === user?.uid ? "Tú" : "Otra persona del Hogar";
+  const authorLabel = transaction.createdBy === user?.uid ? "Tú" : "Otra persona del espacio";
 
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
   const managedInPlan = isHousehold && !!transaction.billOccurrenceId;

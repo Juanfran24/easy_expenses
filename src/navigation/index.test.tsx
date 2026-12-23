@@ -1,4 +1,5 @@
 import React from "react";
+import renderer, { act } from "react-test-renderer";
 import RootStack from "./index";
 import BottomTabStack from "./bottomTab";
 import HomeV2 from "../screens/Home/HomeV2";
@@ -35,7 +36,6 @@ jest.mock("../screens/Configuration/CategoryManagement", () => () => null);
 jest.mock("../screens/Configuration/Accounts", () => () => null);
 jest.mock("../screens/Configuration/Accounts/CreateAccount", () => () => null);
 jest.mock("../screens/Configuration/Accounts/AccountDetail", () => () => null);
-jest.mock("../screens/Configuration/Accounts/Transfer", () => () => null);
 jest.mock("../screens/Transactions/CreateTransactionV2", () => () => null);
 jest.mock("../screens/Transactions/TransactionDetailV2", () => () => null);
 jest.mock("../screens/Payments/CreateBillV2", () => () => null);
@@ -52,8 +52,28 @@ const routes = ({ props }: React.ReactElement<{ children?: React.ReactNode }>) =
     return entry.props;
   });
 
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true, default: () => ({ width: 360, height: 780, scale: 3, fontScale: mockFontScale }),
+}));
+const tabs = () => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<BottomTabStack />); });
+  const props = tree.root.findAll(({ type }) => (type as unknown) === "TabScreen").map((tab) => tab.props);
+  act(() => tree.unmount());
+  return props;
+};
+
+it("reparte la barra por igual para que quede centrada, salvo con letra grande", () => {
+  const widths = () => tabs().map(({ options }) => options.tabBarItemStyle?.flex ?? 1);
+  expect(widths()).toEqual([1, 1, 1, 1]);
+  mockFontScale = 2;
+  expect(widths()).toEqual([1, 1.5, 1, 1.5]);
+  mockFontScale = 1;
+});
+
 it("monta directamente las cuatro pantallas v2", () => {
-  expect(routes(BottomTabStack()).map(({ name, component }) => [name, component])).toEqual([
+  expect(tabs().map(({ name, component }) => [name, component])).toEqual([
     ["Inicio", HomeV2],
     ["Movimientos", TransactionsListV2],
     ["Plan", PlanWorkspace],
@@ -61,11 +81,11 @@ it("monta directamente las cuatro pantallas v2", () => {
   ]);
 });
 
-it("muestra Historial sin cambiar el destino ni el nombre accesible de Movimientos", () => {
-  expect(routes(BottomTabStack())[1]).toMatchObject({
+it("muestra Historial en la pestaña y en el lector de pantalla, sin cambiar el destino", () => {
+  expect(tabs()[1]).toMatchObject({
     name: "Movimientos",
     component: TransactionsListV2,
-    options: { tabBarLabel: "Historial", tabBarAccessibilityLabel: "Movimientos" },
+    options: { tabBarLabel: "Historial", tabBarAccessibilityLabel: "Historial" },
   });
 });
 
@@ -74,7 +94,7 @@ it("no registra rutas v1 en el stack autenticado", () => {
   expect(stack[0]).toMatchObject({ name: "Home", component: BottomTabStack });
   expect(stack.map(({ name }) => name)).toEqual([
     "Home", "Configuration", "CategoryManagement", "CreateCategory", "Accounts", "Spaces", "HouseholdDetail",
-    "BankAlertDetection", "CreateHousehold", "CreateAccount", "AccountDetail", "AccountTransfer", "CreateTransactionV2",
+    "BankAlertDetection", "CreateHousehold", "CreateAccount", "AccountDetail", "CreateTransactionV2",
     "TransactionsListV2", "TransactionDetailV2", "CreateBillV2", "CreateBudget",
     "CreateGoal", "GoalContributions",
   ]);

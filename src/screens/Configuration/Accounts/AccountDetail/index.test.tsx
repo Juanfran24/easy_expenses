@@ -191,19 +191,13 @@ describe("AccountDetail", () => {
       button.props.onPress();
     });
 
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", undefined);
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateTransactionV2", { accountId: "acc-1" });
     act(() => tree.unmount());
   });
 
-  it("'Transferir' navega a AccountTransfer con el id de la cuenta como origen", async () => {
+  it("tiene una sola acción: transferir se elige dentro del formulario", async () => {
     const tree = await renderScreen();
-
-    const button = tree.root.findAllByType(DetailAction).find((b) => b.props.label === "Transferir")!;
-    await act(async () => {
-      button.props.onPress();
-    });
-
-    expect(mockNavigation.navigate).toHaveBeenCalledWith("AccountTransfer", { sourceAccountId: "acc-1" });
+    expect(tree.root.findAllByType(DetailAction)).toHaveLength(1);
     act(() => tree.unmount());
   });
 

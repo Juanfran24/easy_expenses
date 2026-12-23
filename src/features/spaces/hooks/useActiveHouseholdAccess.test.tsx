@@ -149,7 +149,7 @@ it("sigue observando y bloquea el detalle si el selector pierde antes la referen
   await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.spaces("member") }); });
   await act(async () => reportError(denial));
   expect(hasText("Detalle privado")).toBe(false);
-  expect(hasText("No pudimos confirmar tu acceso a este Hogar.")).toBe(true);
+  expect(hasText("No pudimos confirmar tu acceso a este espacio.")).toBe(true);
   await act(async () => confirm(null));
   expect(hasText("Detalle privado")).toBe(false);
   expect(hasText("Inicio Personal")).toBe(true);

@@ -50,11 +50,11 @@ export function JoinHousehold({ user }: { user: User }) {
       rememberHouseholdRejoin(user, result.spaceId);
       void client.invalidateQueries({ queryKey, exact: true });
       setMessage(result.kind === "joined"
-        ? "Ya puedes elegir el Hogar en el selector de espacios."
-        : "Ya perteneces a este Hogar.");
+        ? "Ya puedes elegirlo en el selector de espacios."
+        : "Ya perteneces a este espacio.");
       setCode("");
       setOpen(false);
-      if (result.kind === "joined") notifySuccess("Te uniste al Hogar");
+      if (result.kind === "joined") notifySuccess("Te uniste al espacio");
     } catch (failure) {
       if (auth.currentUser !== user) return;
       const unavailable = failure instanceof FirebaseError
@@ -76,15 +76,15 @@ export function JoinHousehold({ user }: { user: User }) {
 
   return <View style={styles.section}>
     {message ? <Typography.Caption accessibilityLiveRegion="polite">{message}</Typography.Caption> : null}
-    <AppButton title="Unirme a un Hogar" variant="secondary" onPress={() => { setOpen(true); setMessage(undefined); }} />
-    <BottomSheet visible={open} title="Unirme a un Hogar" onClose={() => discard.request(close)} dismissible={!busy} keyboardAware>
+    <AppButton title="Unirme a un espacio" variant="secondary" onPress={() => { setOpen(true); setMessage(undefined); }} />
+    <BottomSheet visible={open} title="Unirme a un espacio" onClose={() => discard.request(close)} dismissible={!busy} keyboardAware>
       {discard.dialog}
       {open ? <KeyboardFormScroll contentContainerStyle={styles.sheet}>
-        <Typography.BodyMedium>Usa el código que te compartió la persona que administra el Hogar.</Typography.BodyMedium>
+        <Typography.BodyMedium>Usa el código que te compartió la persona que administra el espacio.</Typography.BodyMedium>
         <TextField label="Código de invitación" value={code} onChangeText={(value) => { setCode(value); setError(undefined); }}
           autoCapitalize="none" autoCorrect={false} errorText={error} disabled={busy} />
         <AppButton title="Aceptar invitación" loading={busy} onPress={accept} />
-        <AppButton title="Descartar cambios" variant="text" disabled={busy} onPress={() => discard.request(close)} />
+        <AppButton title="Descartar cambios" variant="secondary" disabled={busy} onPress={() => discard.request(close)} />
       </KeyboardFormScroll> : null}
     </BottomSheet>
   </View>;

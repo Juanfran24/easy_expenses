@@ -72,8 +72,8 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
   );
 };
 
-// Anexo §8.3 (detalle): saldo actual y periodo, "Registrar movimiento" y
-// "Transferir", historial filtrado por cuenta, editar/archivar en menú
+// Anexo §8.3 (detalle): saldo actual y periodo, "Registrar movimiento" (que
+// también transfiere), historial filtrado por cuenta, editar/archivar en menú
 // secundario.
 const AccountDetail = () => {
   const money = useMoneyFormat();
@@ -187,8 +187,7 @@ const AccountDetail = () => {
           <Typography.Figure styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Figure>
           {canWrite ? (
             <View style={detailStyles.actions}>
-              <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} />
-              <DetailAction icon="repeat" label="Transferir" onPress={() => navigation.navigate("AccountTransfer", { sourceAccountId: account.id })} />
+              <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", archived ? undefined : { accountId: account.id })} />
             </View>
           ) : null}
         </>

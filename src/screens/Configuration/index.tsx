@@ -83,7 +83,7 @@ export default function Configuration() {
         </View>
         <Typography.Caption styles={styles.muted}>La moneda y la zona horaria se establecen al crear el espacio y no se pueden cambiar.</Typography.Caption>
         <View style={styles.group}>
-          <SettingsRow icon="layers" title="Espacios" subtitle="Consulta tus Hogares o acepta una invitación" onPress={() => navigation.navigate("Spaces")} />
+          <SettingsRow icon="layers" title="Espacios" subtitle="Consulta tus espacios o acepta una invitación" onPress={() => navigation.navigate("Spaces")} />
         </View>
       </View>
 
@@ -108,7 +108,7 @@ export default function Configuration() {
         <Typography.Caption styles={styles.sectionLabel}>ACCESO Y DATOS</Typography.Caption>
         <View style={styles.group}>
           <SettingsRow icon="log-out" title={logout.loggingOut ? "Cerrando sesión…" : "Cerrar sesión"} onPress={logout.requestLogout} disabled={logout.loggingOut} />
-          <SettingsRow icon="trash-2" title="Eliminar cuenta" subtitle="Revisa qué se eliminará y qué pasa con tus Hogares." onPress={() => openAccountDeletion()} />
+          <SettingsRow icon="trash-2" title="Eliminar cuenta" subtitle="Revisa qué se eliminará y qué pasa con tus otros espacios." onPress={() => openAccountDeletion()} />
         </View>
       </View>
     </View>

@@ -31,7 +31,7 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
-import { formatTime } from "@/src/utils/dateFormat";
+import { formatMonth, formatTime } from "@/src/utils/dateFormat";
 import SpeedFabView from "@/src/components/FABButtom";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
@@ -432,7 +432,7 @@ const TransactionsListV2 = () => {
     ? listParams?.reportMonth ?? listParams?.budgetMonth
     : undefined;
   const periodOptions: FilterSheetOption<ListPeriod>[] = routeMonth
-    ? [{ label: `${listParams?.reportMonth ? "Reporte" : "Presupuesto"}: ${routeMonth.periodKey}`, value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
+    ? [{ label: formatMonth(routeMonth.periodKey), value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
     : TRANSACTION_PERIOD_OPTIONS;
   const timezone =
     activeSpace?.space.timezone ??
@@ -953,7 +953,7 @@ const TransactionsListV2 = () => {
               onPress={() => navigation.goBack()}
               accessibilityRole="button"
               accessibilityLabel="Atrás"
-              style={styles.backButton}
+              style={({ pressed }) => [styles.backButton, pressed && styles.backPressed]}
             >
               <Feather name="arrow-left" size={22} color={theme.colors.textPrimary} />
             </Pressable>
@@ -967,10 +967,10 @@ const TransactionsListV2 = () => {
               flex: 1,
             }}
           >
-            Movimientos
+            Historial
           </Typography.TitleLarge>
-          {!isDrillDown && activeSpace && accountsQuery.data && categoriesQuery.data ? (
-            <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} />
+          {activeSpace && accountsQuery.data && categoriesQuery.data ? (
+            <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} initialMonth={routeMonth?.periodKey} />
           ) : null}
         </View>
         {searchField}
@@ -1080,7 +1080,9 @@ export default TransactionsListV2;
 const styles = StyleSheet.create({
   hero: { paddingBottom: 20, gap: 8 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
-  backButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  // The bottom margin lines it up with the title, which carries more space below than above.
+  backButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface, marginRight: 8, marginBottom: 8 },
+  backPressed: { opacity: 0.65 },
   ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
   periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
   loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },

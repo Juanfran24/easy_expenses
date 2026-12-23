@@ -10,7 +10,6 @@ import CategoryManagement from "../screens/Configuration/CategoryManagement";
 import Accounts from "../screens/Configuration/Accounts";
 import CreateAccount from "../screens/Configuration/Accounts/CreateAccount";
 import AccountDetail from "../screens/Configuration/Accounts/AccountDetail";
-import AccountTransfer from "../screens/Configuration/Accounts/Transfer";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import CreateTransactionV2 from "../screens/Transactions/CreateTransactionV2";
 import TransactionsListV2 from "../screens/Transactions/TransactionsListV2";
@@ -67,9 +66,10 @@ export type RootStackParamList = {
   // vez del header nativo con `Typography.H5.Regular`/`BackButtonHeader`
   // que usan el resto de pantallas del stack.
   AccountDetail: { accountId: string };
-  AccountTransfer: { sourceAccountId?: string } | undefined;
   CreateTransactionV2: {
     type?: TransactionType;
+    /** Account a new movement starts with. */
+    accountId?: string;
     isEditing?: boolean;
     transaction?: SerializedFinanceTransaction;
   } | undefined;
@@ -138,7 +138,6 @@ const RootStack = () => {
       <Stack.Screen name="CreateHousehold" component={CreateHousehold} options={{ headerShown: false }} />
       <Stack.Screen name="CreateAccount" component={CreateAccount} options={{ headerShown: false }} />
       <Stack.Screen name="AccountDetail" component={AccountDetail} options={{ headerShown: false }} />
-      <Stack.Screen name="AccountTransfer" component={AccountTransfer} options={{ headerShown: false }} />
       <Stack.Screen
         name="CreateTransactionV2"
         component={CreateTransactionV2}

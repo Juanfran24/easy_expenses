@@ -8,7 +8,7 @@ Easy Expenses es una app móvil para organizar las finanzas del día a día: sab
 
 **Easy Expenses v2 todavía no está publicada.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
 
-v2 será la única experiencia de la app, con dos espacios separados: **Personal** y **Hogar**. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
+v2 será la única experiencia de la app, con un espacio **Personal** y, si los necesitas, **otros espacios** para tu casa, un viaje o un negocio. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
 
 ### Qué incluye
 
@@ -20,9 +20,9 @@ v2 será la única experiencia de la app, con dos espacios separados: **Personal
 - **Reportes:** ingresos y gastos por mes, gasto por categoría y comparación con lo presupuestado.
 - **Exportar a Excel:** movimientos de un mes, un año o un rango de fechas, con totales por categoría y el saldo de cada cuenta al cierre.
 
-**Hogar**
+**Otros espacios**
 
-- Finanzas compartidas sin mezclarlas con las personales, con invitaciones por código y tres roles: el **propietario** administra a los integrantes y puede transferir la propiedad, el **editor** gestiona las finanzas y el **lector** solo consulta.
+- Finanzas separadas de las personales, para uso propio o compartido, con invitaciones por código y tres roles: el **propietario** administra a los integrantes y puede transferir la propiedad, el **editor** gestiona las finanzas y el **lector** solo consulta.
 
 **Detección de movimientos bancarios (Android, opcional)**
 
@@ -50,7 +50,7 @@ La evidencia de cada avance está en [QA](docs/qa/).
 
 ## Desarrollo local
 
-La app usa **Expo SDK 57**, **React Native** y **TypeScript**. La navegación usa **React Navigation** (pilas nativas y pestañas); **Firebase Authentication** y **Cloud Firestore** gestionan identidad y datos, **Cloud Functions** resuelve las operaciones de Hogar, la autorización de datos y la eliminación de cuentas, **TanStack Query** gestiona el estado remoto, **Zustand** el local y **Zod** valida datos en tiempo de ejecución. La lectura de avisos bancarios es un módulo nativo propio en **Kotlin**.
+La app usa **Expo SDK 57**, **React Native** y **TypeScript**. La navegación usa **React Navigation** (pilas nativas y pestañas); **Firebase Authentication** y **Cloud Firestore** gestionan identidad y datos, **Cloud Functions** resuelve las operaciones de los espacios compartidos, la autorización de datos y la eliminación de cuentas, **TanStack Query** gestiona el estado remoto, **Zustand** el local y **Zod** valida datos en tiempo de ejecución. La lectura de avisos bancarios es un módulo nativo propio en **Kotlin**.
 
 ### Instalación y arranque
 

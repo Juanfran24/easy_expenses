@@ -96,7 +96,7 @@ async function acceptInvite(tx, db, inviteRef, uid, displayName, now) {
   if (!isDocumentId(issuer)) throw unavailable();
   await assertAccountWritable(tx, db, issuer);
   const joinedAt = FieldValue.serverTimestamp();
-  tx.create(memberRef, { role, joinedAt, displayNameSnapshot: displayName?.trim().slice(0, 120) || "Miembro de Hogar", invitedBy: invite.get("issuedBy") });
+  tx.create(memberRef, { role, joinedAt, displayNameSnapshot: displayName?.trim().slice(0, 120) || "Miembro del espacio", invitedBy: invite.get("issuedBy") });
   tx.create(indexRef, { role });
   tx.update(inviteRef, { status: "used", usedBy: uid, usedAt: joinedAt });
   audit(tx, refs.spaceRef, { actorUid: uid, action: "acceptInvite", inviteId: invite.id, role });

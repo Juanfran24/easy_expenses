@@ -32,7 +32,7 @@ async function manageMembers(db, uid, input) {
         const name = member.get("displayNameSnapshot");
         if (!isMemberRole(currentRole) || !(joinedAt instanceof Timestamp)) throw inconsistentMembership();
         return {
-          uid: member.id, name: typeof name === "string" && name.trim() ? name : "Miembro de Hogar",
+          uid: member.id, name: typeof name === "string" && name.trim() ? name : "Miembro del espacio",
           role: currentRole, joinedAt: toWire(joinedAt), version: toWire(member.updateTime),
         };
       });

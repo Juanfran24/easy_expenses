@@ -34,7 +34,7 @@ jest.mock("@/src/utils", () => ({
 }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
 
-type RouteParams = { type?: "income" | "expense" | "transfer"; isEditing?: boolean; transaction?: SerializedFinanceTransaction };
+type RouteParams = { accountId?: string; type?: "income" | "expense" | "transfer"; isEditing?: boolean; transaction?: SerializedFinanceTransaction };
 let mockRouteParams: RouteParams | undefined = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
@@ -207,6 +207,14 @@ describe("CreateTransactionV2 — creación", () => {
     await act(async () => submit(tree).props.onPress());
     expect(mockedCreateTransaction).toHaveBeenCalledWith("space-1", "u1", expect.objectContaining({ type: "expense", amountMinor: 50_000, currency: "COP", accountId: "acc-1", categoryId: "cat-1" }));
     expect(mockNavigation.goBack).toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("desde una cuenta empieza con ella, también si se elige transferir", async () => {
+    mockRouteParams = { accountId: "acc-1" };
+    const tree = await renderScreen();
+    act(() => chooseType(tree, "transfer"));
+    expect(select(tree, "Desde qué cuenta").props.value).toBe("acc-1");
     act(() => tree.unmount());
   });
 

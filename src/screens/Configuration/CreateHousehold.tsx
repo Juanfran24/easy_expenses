@@ -69,11 +69,11 @@ export default function CreateHousehold() {
       await client.cancelQueries(spacesQuery);
       if (auth.currentUser !== user) return;
       void client.invalidateQueries(spacesQuery);
-      notifySuccess("Hogar creado");
+      notifySuccess("Espacio creado");
       discard.leaveAfterSave(() => navigation.goBack());
     } catch {
       if (auth.currentUser === user) {
-        setSaveError("No pudimos confirmar la creación del Hogar. Reintenta con estos mismos datos.");
+        setSaveError("No pudimos confirmar la creación del espacio. Reintenta con estos mismos datos.");
       }
     } finally {
       pending.current = false;
@@ -84,18 +84,18 @@ export default function CreateHousehold() {
   const locked = busy || Boolean(requestId.current && saveError);
   return (
     <FinanceFormScaffold scroll footer={<View style={{ gap: 8 }}>
-      <AppButton title={saveError ? "Reintentar" : "Crear Hogar"} onPress={submit} loading={busy} disabled={!user} />
-      <AppButton title="Descartar cambios" variant="text" onPress={() => navigation.goBack()} disabled={busy} />
+      <AppButton title={saveError ? "Reintentar" : "Crear espacio"} onPress={submit} loading={busy} disabled={!user} />
+      <AppButton title="Descartar cambios" variant="secondary" onPress={() => navigation.goBack()} disabled={busy} />
     </View>}>
       {discard.dialog}
-      <ScreenBackHeader title="Crear Hogar" onBack={() => navigation.goBack()} />
+      <ScreenBackHeader title="Crear espacio" onBack={() => navigation.goBack()} />
       <Typography.BodyMedium>Podrás invitar a otras personas después de crearlo.</Typography.BodyMedium>
-      <TextField label="Nombre del Hogar" value={name} onChangeText={(value) => { setName(value); setNameError(undefined); }}
+      <TextField label="Nombre del espacio" helperText="Por ejemplo: Casa, Viaje o Negocio" value={name} onChangeText={(value) => { setName(value); setNameError(undefined); }}
         errorText={nameError} maxLength={60} disabled={locked} />
       <SelectField label="Moneda" value={baseCurrency} options={currencyOptions} onChange={setCurrency} disabled={locked} wrapValue />
       <SelectField label="Zona horaria" value={timezone} options={zoneOptions} onChange={setTimezone} disabled={locked}
         searchPlaceholder="Buscar zona horaria" wrapValue />
-      <Typography.Caption>La moneda y la zona horaria quedan fijas después de crear el Hogar.</Typography.Caption>
+      <Typography.Caption>La moneda y la zona horaria quedan fijas después de crear el espacio.</Typography.Caption>
       {saveError ? <Typography.BodyMedium accessibilityRole="alert">{saveError}</Typography.BodyMedium> : null}
     </FinanceFormScaffold>
   );

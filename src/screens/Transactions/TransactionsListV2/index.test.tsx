@@ -9,6 +9,7 @@ import { AccessibilityInfo, Animated, Dimensions, Platform, Pressable, SectionLi
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import renderer, { act } from "react-test-renderer";
+import { ExportMovements } from "@/src/features/export/ExportMovements";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { Timestamp } from "firebase/firestore";
@@ -381,6 +382,15 @@ describe("TransactionsListV2 — estados de carga", () => {
     }
   });
 
+  it("también permite exportar al llegar desde Reportes, empezando por ese mes", async () => {
+    mockRouteName = "TransactionsListV2";
+    mockRouteParams = { categoryId: "cat-1", type: "expense", status: "posted", reportMonth: { periodKey: "2026-06", timezone: "America/Bogota" } };
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ExportMovements).props.initialMonth).toBe("2026-06");
+    act(() => tree.unmount());
+  });
+
   it('sin movimientos muestra "Aún no tienes movimientos."', async () => {
     const tree = await renderScreen();
     await settle();
@@ -393,6 +403,18 @@ describe("TransactionsListV2 — estados de carga", () => {
 });
 
 describe("TransactionsListV2 — drill-down por presupuesto", () => {
+  it("desde Reportes conserva el título, porque exportar incluye todo, y el mes se lee como fecha", async () => {
+    mockedListSpaceCategories.mockResolvedValue([{ id: "cat-1", name: "Mercado", type: "expense" }]);
+    mockRouteName = "TransactionsListV2";
+    mockRouteParams = { categoryId: "cat-1", type: "expense", reportMonth: { periodKey: "2026-06", timezone: "America/Bogota" } };
+    const tree = await renderScreen();
+    await settle();
+    const texts = tree.root.findAllByType(Text);
+    expect(texts.filter(({ props }) => props.accessibilityRole === "header" && props.children === "Historial")).toHaveLength(1);
+    expect(texts.some(({ props }) => props.children === "Jun. 2026")).toBe(true);
+    act(() => tree.unmount());
+  });
+
   it.each(["TransactionsListV2", "Movimientos"] as const)(
     "muestra un título y solo ofrece Atrás en el stack (%s)",
     async (name) => {
@@ -400,7 +422,7 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
       const tree = await renderScreen();
       await settle();
       expect(tree.root.findAllByType(Text).filter((node) =>
-        node.props.accessibilityRole === "header" && node.props.children === "Movimientos",
+        node.props.accessibilityRole === "header" && node.props.children === "Historial",
       )).toHaveLength(1);
       const back = tree.root.findAllByType(PressableType).filter((node) =>
         node.props.accessibilityLabel === "Atrás" && node.props.accessibilityRole === "button",

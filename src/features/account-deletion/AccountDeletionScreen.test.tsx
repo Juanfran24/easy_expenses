@@ -62,8 +62,8 @@ it("requiere confirmación y reautenticación antes de enviar; conserva el compr
   const texts = () => tree.root.findAllByType(Text).map((node) => node.props.children);
   try {
     expect(texts()).toEqual(expect.arrayContaining([
-      "Qué se eliminará", "Qué pasa con tus Hogares",
-      "Cambia de propietario", "Se cerrará", "Sales del Hogar",
+      "Qué se eliminará", "Qué pasa con tus otros espacios",
+      "Cambia de propietario", "Se cerrará", "Sales de este espacio",
     ]));
     expect(button("Continuar para verificar mi identidad").props.disabled).toBe(true);
     act(() => tree.root.findAllByType(PressableType).find((node) => node.props.accessibilityRole === "checkbox")!.props.onPress());
