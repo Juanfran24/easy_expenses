@@ -1,6 +1,6 @@
 # Correos de cuenta con Resend · 2026-12-23
 
-Implementado en local. No se envió ningún correo real ni se desplegó la función.
+Implementado en local y luego publicado en staging.
 
 | Comprobación | Resultado |
 |---|---|
@@ -13,6 +13,12 @@ Implementado en local. No se envió ningún correo real ni se desplegó la funci
 - Ocho solicitudes simultáneas: pasan cinco y tres se rechazan.
 - La función sin configurar responde `FAILED_PRECONDITION`, y la app usa el correo de Firebase.
 
-Sin comprobar: envío real por Resend, llegada a Gmail u Outlook, respaldo de Firebase con credenciales reales, contador por conexión en Google Cloud, y el recorrido en la app instalada.
+## Staging
+
+- `staging.platario.app` verificado en Resend; función `sendAccountEmail` desplegada.
+- Una dirección sin cuenta recibe la misma respuesta que una con cuenta.
+- El correo de contraseña llegó a la bandeja Principal de Gmail, marcado como importante. El diseño se ve bien y el botón abre `/cuenta` (confirmado por el responsable).
+
+Sin comprobar: correo de confirmación real, Outlook, respaldo de Firebase con credenciales reales, contador por conexión en Google Cloud, y el recorrido en la app instalada.
 
 [Configuración y límites](../../functions/emails/README.md)
