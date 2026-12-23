@@ -18,6 +18,7 @@ v2 será la única experiencia de la app, con dos espacios separados: **Personal
 - **Cuentas y movimientos:** saldos por cuenta, transferencias propias, ingresos y gastos por categoría, búsqueda y filtros.
 - **Plan:** pagos puntuales o recurrentes con recordatorios, presupuestos mensuales y metas de ahorro con sus aportes.
 - **Reportes:** ingresos y gastos por mes, gasto por categoría y comparación con lo presupuestado.
+- **Exportar a Excel:** movimientos de un mes, un año o un rango de fechas, con totales por categoría y el saldo de cada cuenta al cierre.
 
 **Hogar**
 
