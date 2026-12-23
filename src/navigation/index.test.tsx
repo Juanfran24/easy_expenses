@@ -81,11 +81,11 @@ it("monta directamente las cuatro pantallas v2", () => {
   ]);
 });
 
-it("muestra Historial sin cambiar el destino ni el nombre accesible de Movimientos", () => {
+it("muestra Historial en la pestaña y en el lector de pantalla, sin cambiar el destino", () => {
   expect(tabs()[1]).toMatchObject({
     name: "Movimientos",
     component: TransactionsListV2,
-    options: { tabBarLabel: "Historial", tabBarAccessibilityLabel: "Movimientos" },
+    options: { tabBarLabel: "Historial", tabBarAccessibilityLabel: "Historial" },
   });
 });
 

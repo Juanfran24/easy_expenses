@@ -61,7 +61,7 @@ const BottomTabStack = () => {
         component={TransactionsListV2}
         options={{
           tabBarLabel: "Historial",
-          tabBarAccessibilityLabel: "Movimientos",
+          tabBarAccessibilityLabel: "Historial",
           tabBarItemStyle: longLabel,
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="sync-alt" color={color} size={24} />
