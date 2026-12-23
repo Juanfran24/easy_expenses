@@ -81,7 +81,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
         ? { role: "editor", space: { ...space.space, ownerId: result.ownerId } }
         : space));
       setCandidate(undefined);
-      setMessage("Propiedad transferida. Ya puedes salir del Hogar.");
+      setMessage("Propiedad transferida. Ya puedes salir de este espacio.");
       void client.invalidateQueries({ queryKey: listKey, exact: true });
     } catch {
       if (auth.currentUser !== session) return;
@@ -98,7 +98,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
       }
       setCandidate(undefined);
       setConfirmExit(false);
-      setMessage("No pudimos confirmar el cambio. Vuelve a consultar el Hogar e inténtalo de nuevo.");
+      setMessage("No pudimos confirmar el cambio. Vuelve a consultar el espacio e inténtalo de nuevo.");
       void client.invalidateQueries({ queryKey: listKey, exact: true });
     } finally {
       pending.current = false;
@@ -109,7 +109,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
   let actions;
   if (isOwner && candidate) {
     actions = <>
-      <Typography.BodyMedium>El miembro activo con más antigüedad pasará a administrar el Hogar:</Typography.BodyMedium>
+      <Typography.BodyMedium>El miembro activo con más antigüedad pasará a administrar el espacio:</Typography.BodyMedium>
       <Typography.LabelLarge>{candidate.name}</Typography.LabelLarge>
       <AppButton title="Confirmar transferencia" loading={busy} onPress={() => execute({ action: "transfer", spaceId, successorUid: candidate.uid })} />
       <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setCandidate(undefined)} />
@@ -118,12 +118,12 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
     actions = <AppButton variant="secondary" title="Transferir propiedad" loading={busy} onPress={() => execute({ action: "preview", spaceId })} />;
   } else if (confirmExit) {
     actions = <>
-      <Typography.BodyMedium>Perderás el acceso al Hogar. Su historial se conservará para los demás miembros.</Typography.BodyMedium>
-      <AppButton title="Confirmar salida del Hogar" loading={busy} onPress={() => execute({ action: "leave", spaceId })} />
+      <Typography.BodyMedium>Perderás el acceso a este espacio. Su historial se conservará para los demás miembros.</Typography.BodyMedium>
+      <AppButton title="Confirmar salida" loading={busy} onPress={() => execute({ action: "leave", spaceId })} />
       <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setConfirmExit(false)} />
     </>;
   } else {
-    actions = <AppButton variant="secondary" title="Salir del Hogar" onPress={() => setConfirmExit(true)} />;
+    actions = <AppButton variant="secondary" title="Salir de este espacio" onPress={() => setConfirmExit(true)} />;
   }
 
   return <View style={styles.actions}>

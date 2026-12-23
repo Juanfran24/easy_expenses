@@ -214,9 +214,9 @@ function renderPreview(data) {
     `Tu cuenta, tus espacios Personales (${data.personalCount}) y tus registros de la versión anterior (${data.legacyCount}).`)];
   for (const household of data.households) {
     const description = {
-      leave: "Saldrás de este Hogar. Los demás miembros conservarán el historial y los saldos.",
-      transfer: `${household.successor?.name} recibirá la propiedad. El Hogar conservará su historial y sus saldos.`,
-      close: "Eres la única persona activa. Cerraremos este Hogar y eliminaremos su historial.",
+      leave: "Saldrás de este espacio. Los demás miembros conservarán el historial y los saldos.",
+      transfer: `${household.successor?.name} recibirá la propiedad. El espacio conservará su historial y sus saldos.`,
+      close: "Eres la única persona activa. Cerraremos este espacio y eliminaremos su historial.",
     }[household.action];
     items.push(effect(household.name, description, household.action === "close"));
   }

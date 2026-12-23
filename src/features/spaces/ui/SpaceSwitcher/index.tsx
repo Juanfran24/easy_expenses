@@ -13,7 +13,7 @@ import { UserSpace } from "../../hooks/useUserSpaces";
 
 const SPACE_TYPE_LABEL: Record<SpaceType, string> = {
   personal: "Personal",
-  household: "Hogar",
+  household: "Espacio",
   group: "Grupo",
 };
 
@@ -71,7 +71,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         {variant !== "default" ? (
           <>
             <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
-              <MaterialIcons name={activeSpace?.space.type === "household" ? "home" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color={darkTheme.colors.brandPrimary} />
+              <MaterialIcons name={activeSpace?.space.type === "household" ? "layers" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color={darkTheme.colors.brandPrimary} />
             </View>
             <View style={[styles.homeText, variant === "immersive" && styles.immersiveText]}>
               {variant !== "immersive" ? <Typography.Caption styles={styles.homeLabel}>ESPACIO ACTUAL</Typography.Caption> : null}
@@ -123,7 +123,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
               >
                 <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
                   <MaterialIcons
-                    name={item.space.type === "household" ? "home" : item.space.type === "group" ? "people" : "person"}
+                    name={item.space.type === "household" ? "layers" : item.space.type === "group" ? "people" : "person"}
                     size={21}
                     color={darkTheme.colors.brandText}
                   />

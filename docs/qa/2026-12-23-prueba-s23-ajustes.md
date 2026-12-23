@@ -37,3 +37,9 @@ Después se aprobó y comprobó allí también: el título es «Historial», igu
 Pruebas automáticas: 2450 correctas (dos archivos se repitieron solos: con el emulador abierto habían agotado el tiempo de espera). Tipos y lint sin errores.
 
 **Sin comprobar:** la segunda ronda en el S23, iOS y lector de pantalla.
+
+## «Espacio» en lugar de «Hogar»
+
+La segunda ronda en el S23 quedó aprobada. Después, los textos pasaron de «Hogar» a «espacio», porque sirve para una casa, un viaje o un negocio. Comprobado en el emulador: Espacios, Crear espacio y Unirme a un espacio.
+
+El nombre interno (`household`), los datos y los permisos no cambian. La página web de eliminación de cuenta y el nombre por defecto «Miembro del espacio» cambian en el código, pero **falta publicarlos en staging**. Las pruebas de Functions no se repitieron.

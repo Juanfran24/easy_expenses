@@ -35,7 +35,7 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
     <View style={styles.notice}>
       <Typography.TitleMedium accessibilityRole="header">Uso de tus datos</Typography.TitleMedium>
       <Typography.BodyMedium styles={styles.description}>
-        Usamos tus datos de cuenta para darte acceso a Easy Expenses y sincronizar tus registros. Si compartes un Hogar, sus integrantes pueden consultar los datos de ese espacio según su rol.
+        Usamos tus datos de cuenta para darte acceso a Easy Expenses y sincronizar tus registros. Si compartes un espacio, sus integrantes pueden consultar los datos de ese espacio según su rol.
       </Typography.BodyMedium>
       <ExternalLink label="Leer la política de privacidad" disabled={!url} onPress={() => void open()} />
       {!url || linkError ? (

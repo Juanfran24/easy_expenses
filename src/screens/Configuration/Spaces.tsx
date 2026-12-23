@@ -45,7 +45,7 @@ function SpaceRow({ entry, active, onPress }: { entry: UserSpace; active: boolea
   const name = personal && entry.space.name === "Personal" ? "Mis finanzas" : entry.space.name;
   const content = <>
     <View style={styles.emblem}>
-      <Feather name={personal ? "user" : "home"} size={20} color={colors.textPrimary} importantForAccessibility="no" />
+      <Feather name={personal ? "user" : "layers"} size={20} color={colors.textPrimary} importantForAccessibility="no" />
     </View>
     <View style={styles.copy}>
       <Typography.LabelLarge>{name}</Typography.LabelLarge>
@@ -85,7 +85,7 @@ export function Spaces() {
         </View>
       </View> : null}
       <View style={styles.section}>
-        <Typography.TitleMedium accessibilityRole="header">Hogares</Typography.TitleMedium>
+        <Typography.TitleMedium accessibilityRole="header">Otros espacios</Typography.TitleMedium>
         {households.length > 0 ? <View style={styles.group}>
           {households.map((entry, index) => (
             <React.Fragment key={entry.space.id}>
@@ -96,11 +96,11 @@ export function Spaces() {
           ))}
         </View> : !isLoading && !error ? <View style={styles.group}>
           <Typography.BodyMedium styles={styles.empty}>
-            Todavía no perteneces a un Hogar. Puedes crear uno o unirte con una invitación.
+            Crea un espacio para tu casa, un viaje o un negocio, o únete a uno con una invitación.
           </Typography.BodyMedium>
         </View> : null}
         {user ? <View style={styles.actions}>
-          <AppButton title="Crear Hogar" onPress={() => navigation.navigate("CreateHousehold")} />
+          <AppButton title="Crear espacio" onPress={() => navigation.navigate("CreateHousehold")} />
           <JoinHousehold key={user.uid} user={user} />
         </View> : null}
       </View>
@@ -133,11 +133,11 @@ function HouseholdAccess({ user, entry, personalSpaceId }: { user: User; entry: 
     };
   }, [user, spaceId, attempt]);
 
-  if (failed) return <ErrorState message="No pudimos confirmar tu acceso al Hogar." onRetry={() => {
+  if (failed) return <ErrorState message="No pudimos confirmar tu acceso al espacio." onRetry={() => {
     setFailed(false);
     setAttempt((current) => current + 1);
   }} />;
-  if (role === null) return <Typography.BodyMedium accessibilityRole="alert">Ya no tienes acceso a este Hogar.</Typography.BodyMedium>;
+  if (role === null) return <Typography.BodyMedium accessibilityRole="alert">Ya no tienes acceso a este espacio.</Typography.BodyMedium>;
   if (role === undefined) return <Typography.BodyMedium accessibilityLiveRegion="polite">Comprobando acceso…</Typography.BodyMedium>;
 
   const confirmedEntry = { ...entry, role };
@@ -161,13 +161,13 @@ export function HouseholdDetail({ route }: NativeStackScreenProps<RootStackParam
   const entry = spaces.find(({ space }) => space.id === route.params.spaceId && space.type === "household");
   const personal = spaces.find(({ space }) => space.type === "personal");
   return (
-    <SpacesScene title="Hogar">
+    <SpacesScene title="Espacio">
       {user && entry ? (
         <HouseholdAccess key={JSON.stringify([user.uid, entry.space.id])} user={user} entry={entry} personalSpaceId={personal?.space.id ?? null} />
       ) : isLoading && !error ? (
-        <Typography.BodyMedium accessibilityLiveRegion="polite">Cargando Hogar…</Typography.BodyMedium>
+        <Typography.BodyMedium accessibilityLiveRegion="polite">Cargando espacio…</Typography.BodyMedium>
       ) : (
-        <Typography.BodyMedium accessibilityRole="alert">Este Hogar no está disponible.</Typography.BodyMedium>
+        <Typography.BodyMedium accessibilityRole="alert">Este espacio no está disponible.</Typography.BodyMedium>
       )}
     </SpacesScene>
   );

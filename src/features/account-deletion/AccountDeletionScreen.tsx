@@ -34,14 +34,14 @@ function HouseholdImpact({ household }: { household: DeletionPreview["households
   switch (household.action) {
     case "close":
       label = "Se cerrará";
-      description = "Eres la única persona activa. Se eliminará el historial de este Hogar.";
+      description = "Eres la única persona activa. Se eliminará el historial de este espacio.";
       break;
     case "transfer":
       label = "Cambia de propietario";
       description = `${household.successor.name} quedará a cargo. Se conservan el historial y los saldos.`;
       break;
     case "leave":
-      label = "Sales del Hogar";
+      label = "Sales de este espacio";
       description = "Los demás miembros conservan el historial y los saldos.";
       break;
   }
@@ -249,7 +249,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
           </View>
         </View>
         {data.households.length > 0 ? <View style={styles.section}>
-          <Typography.TitleMedium accessibilityRole="header">Qué pasa con tus Hogares</Typography.TitleMedium>
+          <Typography.TitleMedium accessibilityRole="header">Qué pasa con tus otros espacios</Typography.TitleMedium>
           <View style={styles.impactList}>
             {data.households.map((household, index) => <Fragment key={household.spaceId}>
               {index > 0 ? <View style={styles.divider} /> : null}
@@ -257,7 +257,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
             </Fragment>)}
           </View>
           {data.households.some(({ action }) => action !== "close") ?
-            <Typography.BodyMedium styles={styles.muted}>Las notas guardadas en Hogares que siguen activos podrían conservar referencias personales.</Typography.BodyMedium> : null}
+            <Typography.BodyMedium styles={styles.muted}>Las notas guardadas en espacios que siguen activos podrían conservar referencias personales.</Typography.BodyMedium> : null}
         </View> : null}
         <View style={[styles.card, styles.notice, styles.warning]}>
           <Typography.LabelLarge>Esta acción es definitiva.</Typography.LabelLarge>
@@ -267,7 +267,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
           style={styles.choice} onPress={() => setConfirmed((value) => !value)}>
           <Feather name={confirmed ? "check-square" : "square"} size={22} color={colors.brandPrimary} importantForAccessibility="no" />
           <Typography.BodyMedium styles={styles.choiceText}>{data.households.length
-            ? "Entiendo qué se eliminará y qué pasará con mis Hogares."
+            ? "Entiendo qué se eliminará y qué pasará con mis otros espacios."
             : "Entiendo qué datos se eliminarán."}</Typography.BodyMedium>
         </Pressable>
         <AppButton title="Continuar para verificar mi identidad" disabled={!confirmed || preview.isFetching} onPress={() => setVerifying(true)} />

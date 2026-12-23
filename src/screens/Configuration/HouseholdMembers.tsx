@@ -82,7 +82,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   async function shareCode(invite: CreatedInvite) {
     if (auth.currentUser !== user) return;
     try {
-      await Share.share({ message: `Usa este código en Easy Expenses → Configuración → Espacios → Unirme a un Hogar:\n${invite.code}` });
+      await Share.share({ message: `Usa este código en Easy Expenses → Configuración → Espacios → Unirme a un espacio:\n${invite.code}` });
     } catch {
       if (auth.currentUser === user) setMessage("No pudimos abrir las opciones para compartir.");
     }
@@ -110,7 +110,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
               <Typography.LabelLarge selectable styles={styles.code}>{created.code}</Typography.LabelLarge>
               <AppButton title="Compartir código" onPress={() => shareCode(created)} />
             </> : <>
-              <Typography.BodyMedium>Elige qué podrá hacer esta persona en el Hogar.</Typography.BodyMedium>
+              <Typography.BodyMedium>Elige qué podrá hacer esta persona en el espacio.</Typography.BodyMedium>
               <View style={styles.group} accessibilityRole="radiogroup">
                 {guestRoles.map((option) => (
                   <Pressable key={option.role} accessibilityRole="radio"
@@ -230,7 +230,7 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
     })}</View> : null}
     {isOwner && selected ? <>
       <Typography.BodyMedium>{removal
-        ? `${selected.name} perderá el acceso. El historial del Hogar se conservará.`
+        ? `${selected.name} perderá el acceso. El historial del espacio se conservará.`
         : `${selected.name} pasará de ${roleLabel[selected.role]} a ${selected.role === "editor" ? "Lector" : "Editor"}.`}</Typography.BodyMedium>
       <AppButton title={removal ? "Confirmar retiro" : "Confirmar cambio de rol"} variant={removal ? "destructive" : "primary"}
         loading={busy} onPress={confirm} />

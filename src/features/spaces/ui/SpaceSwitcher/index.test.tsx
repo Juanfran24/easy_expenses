@@ -162,7 +162,7 @@ describe("SpaceSwitcher", () => {
     expect(tree.root.findByType(Modal).props.visible).toBe(true);
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Casa")).toBe(true);
-    expect(texts.some((t) => t.props.children === "Hogar")).toBe(true);
+    expect(texts.some((t) => t.props.children === "Espacio")).toBe(true);
     expect(texts.some((t) => t.props.children === "Personal")).toBe(true);
     act(() => tree.unmount());
   });

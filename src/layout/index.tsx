@@ -153,7 +153,7 @@ function PreparedWorkspace({ user, introVisible }: { user: User; introVisible: b
   const { data: spaces, isFetching, refetch } = useUserSpaces();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const { blocked, navigationRevision, retry } = useActiveHouseholdAccess(user);
-  if (blocked) return <WorkspaceProgress message="No pudimos confirmar tu acceso a este Hogar." onRetry={() => void retry()} introVisible={introVisible} />;
+  if (blocked) return <WorkspaceProgress message="No pudimos confirmar tu acceso a este espacio." onRetry={() => void retry()} introVisible={introVisible} />;
   if (spaces?.some(({ space }) => space.id === activeSpaceId)) return <RootStack key={navigationRevision} />;
   if (isFetching) return <WorkspaceProgress message="Cargando tu espacio…" introVisible={introVisible} />;
   return <WorkspaceProgress message="No pudimos abrir tu espacio." onRetry={() => void refetch()} introVisible={introVisible} />;

@@ -208,11 +208,11 @@ it("consultar un Hogar navega con su ID sin cambiar el espacio activo", () => {
   expect(useStore.getState().activeSpaceId).toBe("personal");
 });
 
-it("ofrece Crear Hogar aunque el usuario sea lector de otro Hogar", () => {
+it("ofrece Crear espacio aunque el usuario sea lector de otro Hogar", () => {
   useStore.getState().setActiveSpaceId("home");
   (useActiveSpace as jest.Mock).mockReturnValue({ spaces: [homeEntry("viewer")], activeSpaceId: "home" });
   mount(<Spaces />);
-  act(() => row("Crear Hogar").props.onPress());
+  act(() => row("Crear espacio").props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith("CreateHousehold");
   expect(useStore.getState().activeSpaceId).toBe("home");
 });
@@ -225,7 +225,7 @@ it("ofrece una salida explícita al crear un Hogar", () => {
 
 it("pide confirmación al descartar un código de invitación escrito", () => {
   mount(<Spaces />);
-  act(() => row("Unirme a un Hogar").props.onPress());
+  act(() => row("Unirme a un espacio").props.onPress());
   act(() => tree.root.findByType(TextField).props.onChangeText(invitation));
   act(() => row("Descartar cambios").props.onPress());
   const dialog = tree.root.findByType(ConfirmDialog);
@@ -249,7 +249,7 @@ it("crea en la moneda elegida, reintenta con la misma solicitud y conserva el es
   mount(<CreateHousehold />);
   const field = (label: string) => tree.root.findAllByType(SelectField).find((entry) => entry.props.label === label)!;
   const submit = () => tree.root.findAllByType(AppButton)
-    .find(({ props }) => props.title === "Crear Hogar" || props.title === "Reintentar")!.props.onPress();
+    .find(({ props }) => props.title === "Crear espacio" || props.title === "Reintentar")!.props.onPress();
   expect(field("Moneda").props.value).toBe("USD");
   expect(field("Moneda").props.options.map(({ value }: { value: string }) => value)).toEqual(["COP", "USD", "EUR"]);
   expect(field("Zona horaria").props.value).toBe("Europe/Madrid");
@@ -275,7 +275,7 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   manage.mockRejectedValueOnce(new Error("sin respuesta"))
     .mockResolvedValueOnce({ kind: "joined", spaceId: "home", role: "viewer" });
   mount(<Spaces />);
-  act(() => row("Unirme a un Hogar").props.onPress());
+  act(() => row("Unirme a un espacio").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText("corto"));
   // A notification tap can remove this screen from under the sheet: ask first.
@@ -288,7 +288,7 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   await act(async () => row("Aceptar invitación").props.onPress());
   expect(manage).toHaveBeenLastCalledWith({ action: "acceptInvite", code: invitation });
   expect(rememberHouseholdRejoin).toHaveBeenCalledWith(expect.objectContaining({ uid: "u1" }), "home");
-  expect(text("Ya puedes elegir el Hogar en el selector de espacios.")).toBeDefined();
+  expect(text("Ya puedes elegirlo en el selector de espacios.")).toBeDefined();
   expect(useStore.getState().activeSpaceId).toBe("personal");
 });
 
@@ -296,7 +296,7 @@ it("pide otra invitación si Firebase confirma que el código dejó de estar dis
   jest.mocked(manageHouseholdMembership)
     .mockRejectedValueOnce(new FirebaseError("functions/failed-precondition", "expired"));
   mount(<Spaces />);
-  act(() => row("Unirme a un Hogar").props.onPress());
+  act(() => row("Unirme a un espacio").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText(invitation));
   await act(async () => row("Aceptar invitación").props.onPress());
@@ -308,14 +308,14 @@ it("ignora un canje confirmado para una cuenta que ya cambió de sesión", async
   let resolve!: (value: Awaited<ReturnType<typeof manageHouseholdMembership>>) => void;
   jest.mocked(manageHouseholdMembership).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
   mount(<Spaces />);
-  act(() => row("Unirme a un Hogar").props.onPress());
+  act(() => row("Unirme a un espacio").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText(invitation));
   act(() => row("Aceptar invitación").props.onPress());
   mockCurrentUser = { ...testUser, uid: "u2" };
   await act(async () => resolve({ kind: "joined", spaceId: "home", role: "viewer" }));
   expect(rememberHouseholdRejoin).not.toHaveBeenCalled();
-  expect(text("Ya puedes elegir el Hogar en el selector de espacios.")).toBeUndefined();
+  expect(text("Ya puedes elegirlo en el selector de espacios.")).toBeUndefined();
 });
 
 it.each(["editor", "viewer"] as const)("lista miembros sin controles de gestión para %s", async (role) => {
@@ -339,7 +339,7 @@ it("cierra la hoja y oculta datos si se pierde acceso al Hogar consultado", asyn
   act(() => row("Invitar a alguien").props.onPress());
   expect(text("Crear invitación")).toBeDefined();
   act(() => publish(null));
-  expect(text("Ya no tienes acceso a este Hogar.")).toBeDefined();
+  expect(text("Ya no tienes acceso a este espacio.")).toBeDefined();
   expect(text("Crear invitación")).toBeUndefined();
   expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
 });
@@ -433,7 +433,7 @@ it("permite crear, compartir y revocar una invitación y exige confirmación par
     expected: { role: "editor", joinedAt: timestamp, version: timestamp },
   });
   act(() => row("Retirar a Ana").props.onPress());
-  expect(text("Ana perderá el acceso. El historial del Hogar se conservará.")).toBeDefined();
+  expect(text("Ana perderá el acceso. El historial del espacio se conservará.")).toBeDefined();
   expect(manage.mock.calls.some(([input]) => input.action === "removeMember")).toBe(false);
   await act(async () => row("Confirmar retiro").props.onPress());
   expect(manage).toHaveBeenCalledWith({
@@ -461,7 +461,7 @@ it("pide otra confirmación cuando cambió el sucesor y conserva el historial", 
   expect(manage).toHaveBeenCalledTimes(2);
   await act(async () => row("Confirmar transferencia").props.onPress());
   expect(manage.mock.calls[2]).toEqual([{ action: "transfer", spaceId: "home", successorUid: "luz" }]);
-  expect(text("Propiedad transferida. Ya puedes salir del Hogar.")).toBeDefined();
+  expect(text("Propiedad transferida. Ya puedes salir de este espacio.")).toBeDefined();
 });
 
 it.each([["home", "personal"], ["other-home", "other-home"]])(
@@ -478,9 +478,9 @@ it.each([["home", "personal"], ["other-home", "other-home"]])(
     const manage = jest.mocked(manageHouseholdMembership);
     manage.mockResolvedValueOnce({ kind: "left" });
     mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
-    act(() => row("Salir del Hogar").props.onPress());
+    act(() => row("Salir de este espacio").props.onPress());
     expect(manage).not.toHaveBeenCalled();
-    await act(async () => row("Confirmar salida del Hogar").props.onPress());
+    await act(async () => row("Confirmar salida").props.onPress());
     expect(useStore.getState().activeSpaceId).toBe(expectedId);
     expect(client.getQueryData(homeKey)).toBeUndefined();
     expect(client.getQueryData(spacesKey)).toEqual([personal]);
@@ -497,8 +497,8 @@ it("recupera la salida confirmada en servidor si se perdió la respuesta del cal
   jest.mocked(manageHouseholdMembership).mockRejectedValueOnce(new Error("sin respuesta"));
   jest.mocked(hasSpaceRefFromServer).mockResolvedValueOnce(false);
   mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
-  act(() => row("Salir del Hogar").props.onPress());
-  await act(async () => row("Confirmar salida del Hogar").props.onPress());
+  act(() => row("Salir de este espacio").props.onPress());
+  await act(async () => row("Confirmar salida").props.onPress());
   expect(useStore.getState().activeSpaceId).toBe("personal");
   expect(client.getQueryData(queryKeys.spaces("u1"))).toEqual([personal]);
   expect(client.getQueryData(queryKeys.transactions("home"))).toBeUndefined();
