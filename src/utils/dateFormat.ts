@@ -20,6 +20,28 @@ export const formatShortDay = (date: Date, timeZone?: string) => {
   return `${day} ${month}`;
 };
 
+/** «20 de dic.», inside a sentence. It adds the year only when it is not the current one. */
+export const formatDayInSentence = (date: Date, timeZone?: string) => {
+  const { day, month, year } = civilDay(date, timeZone);
+  const suffix = year === civilDay(new Date(), timeZone).year ? "" : ` de ${year}`;
+  return `${day} de ${month}${suffix}`;
+};
+
+const longMonths = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const monthIndex = (periodKey: string) => Number(periodKey.slice(5, 7)) - 1;
+
+/** «diciembre», from a «2026-12» period key. */
+export const monthName = (periodKey: string) => longMonths[monthIndex(periodKey)];
+/** «dic.» */
+export const shortMonthName = (periodKey: string) => months[monthIndex(periodKey)];
+/** «Dic.», for chart axes. */
+export const monthAxisLabel = (periodKey: string) => {
+  const name = shortMonthName(periodKey);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+/** «Dic. 2026» */
+export const formatMonth = (periodKey: string) => `${monthAxisLabel(periodKey)} ${periodKey.slice(0, 4)}`;
+
 /** «8:07 p. m.» */
 export const formatTime = (date: Date, timeZone?: string) => {
   const parts = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).formatToParts(date);

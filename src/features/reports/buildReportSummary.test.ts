@@ -160,6 +160,23 @@ describe("buildReportSummary", () => {
     ).toBe(true);
   });
 
+  it("compara cada categoría con el mes anterior, también lo que no tiene categoría", () => {
+    const july = new Date("2026-07-10T15:00:00.000Z");
+    const result = buildReportSummary(makeParams({
+      transactions: [
+        makeTransaction({ amountMinor: 30 }),
+        makeTransaction({ id: "none", categoryId: undefined, amountMinor: 20 }),
+        makeTransaction({ id: "july", amountMinor: 12, occurredAt: july }),
+        makeTransaction({ id: "july-none", categoryId: "deleted", amountMinor: 5, occurredAt: july }),
+        makeTransaction({ id: "july-void", amountMinor: 99, status: "void", occurredAt: july }),
+      ],
+    }));
+    expect(result.categoryBreakdown).toEqual([
+      expect.objectContaining({ categoryId: "cat-1", icon: "cart", amountMinor: 30, previousAmountMinor: 12 }),
+      expect.objectContaining({ categoryId: "uncategorized", amountMinor: 20, previousAmountMinor: 5 }),
+    ]);
+  });
+
   it("termina la tendencia en el periodKey solicitado y no en now", () => {
     const result = buildReportSummary(
       makeParams({ periodKey: "2025-02", now: new Date("2030-12-15T15:00:00.000Z") })

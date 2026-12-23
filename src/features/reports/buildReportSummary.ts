@@ -1,7 +1,7 @@
 import { Budget } from "@/src/models/Budget";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
-import { color } from "@/src/shared/theme/colors";
+import { monthAxisLabel } from "@/src/utils/dateFormat";
 import {
   BudgetProgress,
   calculateBudgetProgress,
@@ -24,8 +24,10 @@ export interface ReportTrendPoint {
 export interface ReportCategoryBreakdownEntry {
   categoryId: string;
   categoryName: string;
-  color: string;
+  icon: string;
   amountMinor: number;
+  /** Same category, previous month. */
+  previousAmountMinor: number;
   percentOfExpense: number | null;
 }
 
@@ -68,15 +70,6 @@ export interface BuildReportSummaryParams {
   trendMonths?: number;
 }
 
-const buildTrendLabel = (periodKey: string): string => {
-  const [year, month] = periodKey.split("-").map(Number);
-  const rawLabel = new Date(Date.UTC(year, month - 1, 1, 12)).toLocaleDateString(
-    "es-CO",
-    { month: "short", timeZone: "UTC" }
-  );
-  return rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
-};
-
 export const buildReportSummary = (
   params: BuildReportSummaryParams
 ): ReportSummary => {
@@ -106,7 +99,7 @@ export const buildReportSummary = (
     const flow = calculatePeriodFlow(transactions, trendPeriodKey, timezone);
     return {
       periodKey: trendPeriodKey,
-      label: buildTrendLabel(trendPeriodKey),
+      label: monthAxisLabel(trendPeriodKey),
       incomeMinor: flow.incomeMinor,
       expenseMinor: flow.expenseMinor,
       netMinor: flow.netMinor,
@@ -119,11 +112,19 @@ export const buildReportSummary = (
       transaction.type === "expense" &&
       periodKeyInTimeZone(transaction.occurredAt, timezone) === periodKey
   );
+  const previousKey = previousPeriodKey(periodKey);
+  const previousByCategory = new Map<string, number>();
   const totalExpenseMinor = currentExpenses.reduce(
     (sum, transaction) => sum + transaction.amountMinor,
     0
   );
   const categoryById = new Map(categories.map((category) => [category.id, category]));
+  transactions.forEach((transaction) => {
+    if (transaction.status !== "posted" || transaction.type !== "expense"
+      || periodKeyInTimeZone(transaction.occurredAt, timezone) !== previousKey) return;
+    const categoryId = transaction.categoryId && categoryById.has(transaction.categoryId) ? transaction.categoryId : "uncategorized";
+    previousByCategory.set(categoryId, (previousByCategory.get(categoryId) ?? 0) + transaction.amountMinor);
+  });
   const categoryTotals = new Map<
     string,
     Omit<ReportCategoryBreakdownEntry, "percentOfExpense">
@@ -137,7 +138,8 @@ export const buildReportSummary = (
     categoryTotals.set(categoryId, {
       categoryId,
       categoryName: category?.name ?? "Sin categoría",
-      color: category?.color ?? color.textMuted,
+      icon: category?.icon ?? "category",
+      previousAmountMinor: previousByCategory.get(categoryId) ?? 0,
       amountMinor: (existing?.amountMinor ?? 0) + transaction.amountMinor,
     });
   });
