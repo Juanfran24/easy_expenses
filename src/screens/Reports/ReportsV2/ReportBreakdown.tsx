@@ -5,6 +5,7 @@ import Typography from "@/src/components/Typography";
 import { CurrencyCode } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { previousPeriodKey } from "@/src/features/home/buildDashboard";
+import { budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
 import type { ReportBudgetComparisonEntry, ReportCategoryBreakdownEntry, ReportSummary } from "@/src/features/reports/buildReportSummary";
 import { radius } from "@/src/shared/theme/radius";
 import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
@@ -122,9 +123,12 @@ function BudgetEntry({ entry: { budget, categoryName, progress } }: { entry: Rep
   const limit = `Límite: ${amount(budget.limitMinor)}`;
   // Once exceeded, the whole bar is what was spent and the cut shows where the limit was.
   const limitShare = isOver ? budget.limitMinor / progress.spentMinor * 100 : 0;
-  const status = isOver ? { text: `Te pasaste por ${amount(Math.abs(progress.remainingMinor))}`, icon: "error-outline", color: colors.expense } as const
-    : progress.remainingMinor === 0 ? { text: "Llegaste al límite", icon: "warning-amber", color: colors.warning } as const
-    : { text: `Te quedan ${amount(progress.remainingMinor)}`, icon: atRisk ? "warning-amber" : undefined, color: atRisk ? colors.warning : colors.textMuted } as const;
+  const atLimit = progress.remainingMinor === 0;
+  const status = {
+    text: budgetRemainingText(progress.remainingMinor, amount),
+    icon: isOver ? "error-outline" : atRisk || atLimit ? "warning-amber" : undefined,
+    color: isOver ? colors.expense : atRisk || atLimit ? colors.warning : colors.textMuted,
+  } as const;
   return (
     <View style={styles.copy}>
       <View style={styles.line}>

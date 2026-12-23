@@ -15,4 +15,4 @@
 
 Pruebas automáticas: 2439 correctas. Tipos, lint y exportación de Android sin errores.
 
-**Sin comprobar:** teléfono físico, iOS, lector de pantalla, y Metas y Hogar con datos.
+**Sin comprobar:** la frase nueva de la tarjeta de presupuesto en pantalla, teléfono físico, iOS, lector de pantalla, y Metas y Hogar con datos.

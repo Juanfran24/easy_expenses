@@ -9,6 +9,7 @@ import { color } from "@/src/shared/theme/colors";
 import { CurrencyCode } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { BudgetHealthStatus, BudgetProgress } from "@/src/features/budgets";
+import { budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
 
 interface BudgetCardProps {
   title: string;
@@ -21,22 +22,19 @@ interface BudgetCardProps {
 
 const STATUS_PRESENTATION: Record<
   BudgetHealthStatus,
-  { label: string; tone: StatusBadgeTone; icon: "check-circle" | "warning" | "error"; color: string }
+  { tone: StatusBadgeTone; icon: "check-circle" | "warning" | "error"; color: string }
 > = {
   healthy: {
-    label: "Saludable",
     tone: "positive",
     icon: "check-circle",
     color: color.positive,
   },
   atRisk: {
-    label: "En riesgo",
     tone: "warning",
     icon: "warning",
     color: color.warning,
   },
   exceeded: {
-    label: "Excedido",
     tone: "negative",
     icon: "error",
     color: color.negative,
@@ -75,9 +73,9 @@ export const BudgetCard = ({
 
       <FlexBetween style={styles.amountRow}>
         <Typography.P4.Regular>
-          {`Gastado: ${money(progress.spentMinor, currency)}`}
+          {`Llevas ${money(progress.spentMinor, currency)}`}
         </Typography.P4.Regular>
-        <StatusBadge label={status.label} tone={status.tone} icon={status.icon} />
+        <StatusBadge label={budgetRemainingText(progress.remainingMinor, (minor) => money(minor, currency))} tone={status.tone} icon={status.icon} />
       </FlexBetween>
 
       <View style={styles.progressTrack}>
@@ -94,7 +92,7 @@ export const BudgetCard = ({
 
       <FlexBox style={styles.details}>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Límite: ${money(limitMinor, currency)} - Restante: ${money(progress.remainingMinor, currency)}`}
+          {`Límite: ${money(limitMinor, currency)}`}
         </Typography.P4.Regular>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
           {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`}
@@ -130,6 +128,8 @@ const styles = StyleSheet.create({
   },
   amountRow: {
     marginTop: 10,
+    flexWrap: "wrap",
+    columnGap: 12,
   },
   progressTrack: {
     backgroundColor: color.surfaceElevated,
