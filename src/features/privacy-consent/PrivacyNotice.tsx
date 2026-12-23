@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { AppButton } from "@/src/components/AppButton";
+import { ExternalLink } from "@/src/components/ExternalLink";
 import Typography from "@/src/components/Typography";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { privacyPolicyUrl } from "./notice";
@@ -36,9 +37,7 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
       <Typography.BodyMedium styles={styles.description}>
         Usamos tus datos de cuenta para darte acceso a Easy Expenses y sincronizar tus registros. Si compartes un Hogar, sus integrantes pueden consultar los datos de ese espacio según su rol.
       </Typography.BodyMedium>
-      <Pressable accessibilityRole="link" disabled={!url} onPress={() => void open()} style={styles.link}>
-        <Typography.LabelMedium styles={styles.linkText}>Leer la política de privacidad</Typography.LabelMedium>
-      </Pressable>
+      <ExternalLink label="Leer la política de privacidad" disabled={!url} onPress={() => void open()} />
       {!url || linkError ? (
         <Typography.BodyMedium accessibilityRole="alert" styles={styles.description}>
           No pudimos abrir la política de privacidad.
@@ -77,8 +76,6 @@ export function PrivacyNoticeDialog({ onCancel, onAuthorize }: {
 const styles = StyleSheet.create({
   notice: { gap: 8 },
   description: { color: colors.textSecondary },
-  link: { minHeight: 48, alignSelf: "flex-start", justifyContent: "center" },
-  linkText: { color: colors.brandText, textDecorationLine: "underline" },
   checkbox: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48 },
   checkboxText: { flex: 1 },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#000B" },

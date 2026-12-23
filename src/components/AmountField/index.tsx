@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import Typography from "../Typography";
 import { TextField } from "../TextField";
 import { CurrencyCode, formatMoney, formatMoneyInput, parseMoneyInput } from "@/src/domain/money";
@@ -93,8 +93,6 @@ export const AmountField = ({
         testID={testID}
         value={draftText}
         onChangeText={handleChangeText}
-        placeholder={formatMoney(0, currency, locale)}
-        placeholderTextColor={color.textSecondary}
         keyboardType="decimal-pad"
         inputMode="decimal"
         editable={editable}
@@ -108,9 +106,11 @@ export const AmountField = ({
         caretHidden={showCenteredCaret}
         style={styles.amount}
       />
-      {showCenteredCaret ? (
+      {/* Not the native placeholder: on Android a swipe scrolls a centred one out of the field. */}
+      {draftText === "" ? (
         <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.caretOverlay]}>
-          <View style={styles.caret} />
+          <Text style={[styles.amount, styles.zero]}>{formatMoney(0, currency, locale)}</Text>
+          {showCenteredCaret ? <View style={styles.caret} /> : null}
         </View>
       ) : null}
     </View>
@@ -146,5 +146,6 @@ const styles = StyleSheet.create({
   label: { color: color.textSecondary, textAlign: "center" },
   amount: { minHeight: 64, color: color.textPrimary, fontFamily: "Figtree_Bold", fontSize: 40, lineHeight: 48, letterSpacing: -0.8, textAlign: "center", fontVariant: ["tabular-nums"], paddingVertical: 8, paddingHorizontal: 0 },
   caretOverlay: { alignItems: "center", justifyContent: "center" },
-  caret: { width: 2, height: 40, backgroundColor: color.brand },
+  zero: { color: color.textSecondary, minHeight: 0, paddingVertical: 0 },
+  caret: { position: "absolute", width: 2, height: 40, backgroundColor: color.brand },
 });

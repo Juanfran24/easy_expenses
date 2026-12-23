@@ -4,7 +4,6 @@ import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppButton } from "@/src/components/AppButton";
 import { DateTimeField } from "@/src/components/DateTimeField";
-import { IconButton } from "@/src/components/IconButton";
 import { PeriodStepper } from "@/src/components/PeriodStepper";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
@@ -34,7 +33,7 @@ beforeEach(() => {
       </SafeAreaProvider>,
     );
   });
-  act(() => tree.root.findByType(IconButton).props.onPress());
+  act(() => tree.root.find(({ props }) => props.accessibilityLabel === "Exportar movimientos" && !!props.onPress).props.onPress());
 });
 afterEach(() => { act(() => tree.unmount()); jest.useRealTimers(); });
 

@@ -1,4 +1,5 @@
 import React from "react";
+import { useWindowDimensions } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import HomeV2 from "@/src/screens/Home/HomeV2";
@@ -19,6 +20,8 @@ export type BottomTabParamList = {
 const Tab = createBottomTabNavigator<BottomTabParamList>();
 
 const BottomTabStack = () => {
+  // Equal widths keep the bar centred. Only large text needs more room for the two long labels.
+  const longLabel = { flex: useWindowDimensions().fontScale > 1.3 ? 1.5 : 1 };
   return (
     <Tab.Navigator
       screenOptions={{
@@ -59,7 +62,7 @@ const BottomTabStack = () => {
         options={{
           tabBarLabel: "Historial",
           tabBarAccessibilityLabel: "Movimientos",
-          tabBarItemStyle: { flex: 1.5 },
+          tabBarItemStyle: longLabel,
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="sync-alt" color={color} size={24} />
           ),
@@ -78,7 +81,7 @@ const BottomTabStack = () => {
         name="Reportes"
         component={ReportsV2}
         options={{
-          tabBarItemStyle: { flex: 1.5 },
+          tabBarItemStyle: longLabel,
           tabBarIcon: ({ color }) => (
             <MaterialIcons name="bar-chart" color={color} size={24} />
           ),

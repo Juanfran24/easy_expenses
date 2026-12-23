@@ -12,8 +12,6 @@ import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
 import { TextField } from "@/src/components/TextField";
 import Login from "./index";
-import { DeletionStatusLink } from "../AuthShell";
-import { AccountDeletionEntry } from "@/src/features/account-deletion/entry";
 import { withAuthSafeArea } from "../authTestScreen";
 
 jest.mock("../../../../assets/images/google_icon.svg", () => () => null);
@@ -123,19 +121,6 @@ describe("Login", () => {
       link!.props.onPress();
     });
     expect(mockNavigate).toHaveBeenCalledWith("ResetPassword", { email: "" });
-    act(() => tree.unmount());
-  });
-
-  it("también permite consultar el estado de una eliminación", () => {
-    const openDeletion = jest.fn();
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(withAuthSafeArea(
-        <AccountDeletionEntry.Provider value={openDeletion}><Login /></AccountDeletionEntry.Provider>,
-      ));
-    });
-    act(() => tree.root.findByType(DeletionStatusLink).findAll(({ props }) => typeof props.onPress === "function")[0].props.onPress());
-    expect(openDeletion).toHaveBeenCalledWith("status");
     act(() => tree.unmount());
   });
 

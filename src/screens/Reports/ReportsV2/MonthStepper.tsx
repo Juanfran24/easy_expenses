@@ -7,7 +7,7 @@ import { formatMonth } from "@/src/utils/dateFormat";
 /** The only month control in Reportes. */
 export function MonthStepper({ periodKey, onPrevious, onNext }: { periodKey: string; onPrevious?: () => void; onNext?: () => void }) {
   return (
-    <View style={{ marginRight: -12 }}>
+    <View style={{ marginRight: -4 }}>
       <PeriodStepper unit="Mes" label={formatMonth(periodKey)} spokenLabel={monthLabel(periodKey)} onPrevious={onPrevious} onNext={onNext} />
     </View>
   );

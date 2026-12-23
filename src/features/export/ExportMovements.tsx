@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { DateTimeField } from "@/src/components/DateTimeField";
-import { IconButton } from "@/src/components/IconButton";
 import { PeriodStepper } from "@/src/components/PeriodStepper";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
@@ -12,7 +12,7 @@ import { listTransactions } from "@/src/data/firebase/repositories/transactionsR
 import type { Account } from "@/src/models/Account";
 import type { Space } from "@/src/models/Space";
 import type { SpaceCategory } from "@/src/models/SpaceCategory";
-import { darkTheme } from "@/src/shared/theme/semantic";
+import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
 import { classifyLoadError, dateKeyInTimeZone } from "@/src/utils";
 import { formatMonth } from "@/src/utils/dateFormat";
 import { buildMovementsExport, monthRange, yearRange } from "./buildMovementsExport";
@@ -37,10 +37,17 @@ type Source = { space: Pick<Space, "id" | "baseCurrency" | "timezone">; accounts
 /** Button of Movimientos and its panel: a period in, an Excel file out. */
 export function ExportMovements(props: Source) {
   const [open, setOpen] = useState(false);
+  // Large text leaves no room beside the title: the icon stays alone.
+  const compact = useWindowDimensions().fontScale > 1.3;
   useEffect(clearSharedExports, []);
   return (
     <>
-      <IconButton name="file-download" accessibilityLabel="Exportar movimientos" onPress={() => setOpen(true)} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Exportar movimientos" onPress={() => setOpen(true)} style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}>
+        <View style={[styles.pill, compact && styles.round]}>
+          <MaterialCommunityIcons name="file-table-outline" size={20} color={colors.textPrimary} importantForAccessibility="no" />
+          {compact ? null : <Typography.LabelMedium>Exportar</Typography.LabelMedium>}
+        </View>
+      </Pressable>
       {open ? <ExportSheet {...props} onClose={() => setOpen(false)} /> : null}
     </>
   );
@@ -126,6 +133,11 @@ function ExportSheet({ space, accounts, categories, onClose }: Source & { onClos
 }
 
 const styles = StyleSheet.create({
+  // The bottom margin lines it up with the title, which carries more space below than above.
+  trigger: { minHeight: 48, justifyContent: "center", marginBottom: 8 },
+  pressed: { opacity: 0.6 },
+  pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 16, borderRadius: 20, borderWidth: 1, borderColor: immersiveChrome.border, backgroundColor: immersiveChrome.surface },
+  round: { width: 40, justifyContent: "center", paddingLeft: 0, paddingRight: 0 },
   content: { paddingHorizontal: 16, paddingBottom: 8, gap: 16 },
   stepper: { alignItems: "center" },
   range: { flexDirection: "row", flexWrap: "wrap", gap: 12 },

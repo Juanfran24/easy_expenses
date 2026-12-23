@@ -5,6 +5,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Linking, Pressable, Share, StyleSheet, View, type ScrollView } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { AppButton } from "@/src/components/AppButton";
+import { ExternalLink } from "@/src/components/ExternalLink";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { TextField } from "@/src/components/TextField";
@@ -291,7 +292,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
         <AppButton variant="secondary" title="Volver al resumen" disabled={submitting} onPress={backToSummary} />
       </> : null}
     </>}
-    {privacyPolicy ? <AppButton variant="text" title="Política de privacidad" onPress={() => {
+    {privacyPolicy ? <ExternalLink label="Ver la política de privacidad" onPress={() => {
       void Linking.openURL(privacyPolicy).catch(() => undefined);
     }} /> : null}
   </ScreenScaffold>;

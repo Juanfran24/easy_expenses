@@ -187,7 +187,7 @@ describe("AmountField", () => {
     expect(findInput(tree).props.caretHidden).not.toBe(true);
     act(() => findInput(tree).props.onFocus());
     expect(findInput(tree).props.caretHidden).toBe(true);
-    expect(findInput(tree).props.placeholder).toBe(formatMoney(0, "COP"));
+    expect(JSON.stringify(tree.toJSON())).toContain(formatMoney(0, "COP"));
     expect(onChangeAmount).not.toHaveBeenCalled();
     act(() => findInput(tree).props.onChangeText("12"));
     expect(onChangeAmount).toHaveBeenLastCalledWith(12);

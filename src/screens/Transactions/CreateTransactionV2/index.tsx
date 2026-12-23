@@ -95,7 +95,7 @@ type FormErrors = Partial<Record<FieldKey, string>>;
 const CreateTransactionV2 = () => {
   const navigation = Navigation();
   const route = useRoute<CreateTransactionV2RouteProp>();
-  const { type: presetType, isEditing, transaction } = route.params ?? {};
+  const { type: presetType, accountId: presetAccountId = "", isEditing, transaction } = route.params ?? {};
   const { activeSpace } = useActiveSpace();
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
   const currency = activeSpace?.space.baseCurrency ?? "COP";
@@ -118,8 +118,8 @@ const CreateTransactionV2 = () => {
   const [occurredAt, setOccurredAt] = useState(
     transaction?.occurredAt ? new Date(transaction.occurredAt) : new Date()
   );
-  const [accountId, setAccountId] = useState(transaction?.accountId ?? "");
-  const [sourceAccountId, setSourceAccountId] = useState(transaction?.sourceAccountId ?? "");
+  const [accountId, setAccountId] = useState(transaction?.accountId ?? presetAccountId);
+  const [sourceAccountId, setSourceAccountId] = useState(transaction?.sourceAccountId ?? presetAccountId);
   const [destinationAccountId, setDestinationAccountId] = useState(
     transaction?.destinationAccountId ?? ""
   );
