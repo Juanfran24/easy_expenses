@@ -84,7 +84,7 @@ export function JoinHousehold({ user }: { user: User }) {
         <TextField label="Código de invitación" value={code} onChangeText={(value) => { setCode(value); setError(undefined); }}
           autoCapitalize="none" autoCorrect={false} errorText={error} disabled={busy} />
         <AppButton title="Aceptar invitación" loading={busy} onPress={accept} />
-        <AppButton title="Descartar cambios" variant="text" disabled={busy} onPress={() => discard.request(close)} />
+        <AppButton title="Descartar cambios" variant="secondary" disabled={busy} onPress={() => discard.request(close)} />
       </KeyboardFormScroll> : null}
     </BottomSheet>
   </View>;

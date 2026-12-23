@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import Typography from "../Typography";
 import { TextField } from "../TextField";
 import { CurrencyCode, formatMoney, formatMoneyInput, parseMoneyInput } from "@/src/domain/money";
@@ -77,22 +77,30 @@ export const AmountField = ({
     onChangeAmount(parsed);
   };
 
+  // An empty hero shows «$ 0» as real text, so tapping selects it and typing replaces it.
+  // The value stays null until the user types: forms still ask for an amount.
+  const zeroText = formatMoneyInput("0", currency, locale);
+  const heroText = draftText || zeroText;
+  const handleHeroChange = (text: string) => {
+    // A digit typed before that zero must not turn a 5 into 50.
+    const beforeZero = heroText === zeroText && text.length === zeroText.length + 1 && text.endsWith("0");
+    handleChangeText(beforeZero ? text.slice(0, -1) : text);
+  };
+
   const handleFocus = () => {
     setIsFocused(true);
     onFocus?.();
   };
 
   const editable = !disabled && !readOnly && !loading;
-  const showCenteredCaret = isFocused && editable && draftText === "";
 
   if (appearance === "hero") return <View ref={keyboardField.fieldRef} collapsable={false} style={styles.hero}>
     <Typography.Caption importantForAccessibility="no" accessibilityElementsHidden styles={styles.label}>{label} en {currency}</Typography.Caption>
-    <View>
       <TextInput
         ref={keyboardField.inputRef}
         testID={testID}
-        value={draftText}
-        onChangeText={handleChangeText}
+        value={heroText}
+        onChangeText={handleHeroChange}
         keyboardType="decimal-pad"
         inputMode="decimal"
         editable={editable}
@@ -102,18 +110,9 @@ export const AmountField = ({
         accessibilityHint={errorText ?? helperText}
         accessibilityState={{ disabled: !!disabled }}
         selectionColor={color.brand}
-        selectTextOnFocus={amountMinor === 0}
-        caretHidden={showCenteredCaret}
+        selectTextOnFocus={!amountMinor}
         style={styles.amount}
       />
-      {/* Not the native placeholder: on Android a swipe scrolls a centred one out of the field. */}
-      {draftText === "" ? (
-        <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.caretOverlay]}>
-          <Text style={[styles.amount, styles.zero]}>{formatMoney(0, currency, locale)}</Text>
-          {showCenteredCaret ? <View style={styles.caret} /> : null}
-        </View>
-      ) : null}
-    </View>
     {errorText || helperText ? <Typography.Caption accessibilityLiveRegion={errorText ? "polite" : "none"} styles={{ color: errorText ? "#FDA4AF" : color.textSecondary, textAlign: "center" }}>{errorText ?? helperText}</Typography.Caption> : null}
   </View>;
 
@@ -145,7 +144,4 @@ const styles = StyleSheet.create({
   hero: { alignItems: "stretch", gap: 0, paddingVertical: 4 },
   label: { color: color.textSecondary, textAlign: "center" },
   amount: { minHeight: 64, color: color.textPrimary, fontFamily: "Figtree_Bold", fontSize: 40, lineHeight: 48, letterSpacing: -0.8, textAlign: "center", fontVariant: ["tabular-nums"], paddingVertical: 8, paddingHorizontal: 0 },
-  caretOverlay: { alignItems: "center", justifyContent: "center" },
-  zero: { color: color.textSecondary, minHeight: 0, paddingVertical: 0 },
-  caret: { position: "absolute", width: 2, height: 40, backgroundColor: color.brand },
 });

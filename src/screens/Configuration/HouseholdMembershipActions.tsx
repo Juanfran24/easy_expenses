@@ -112,7 +112,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
       <Typography.BodyMedium>El miembro activo con más antigüedad pasará a administrar el Hogar:</Typography.BodyMedium>
       <Typography.LabelLarge>{candidate.name}</Typography.LabelLarge>
       <AppButton title="Confirmar transferencia" loading={busy} onPress={() => execute({ action: "transfer", spaceId, successorUid: candidate.uid })} />
-      <AppButton variant="text" title="Cancelar" disabled={busy} onPress={() => setCandidate(undefined)} />
+      <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setCandidate(undefined)} />
     </>;
   } else if (isOwner) {
     actions = <AppButton variant="secondary" title="Transferir propiedad" loading={busy} onPress={() => execute({ action: "preview", spaceId })} />;
@@ -120,7 +120,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
     actions = <>
       <Typography.BodyMedium>Perderás el acceso al Hogar. Su historial se conservará para los demás miembros.</Typography.BodyMedium>
       <AppButton title="Confirmar salida del Hogar" loading={busy} onPress={() => execute({ action: "leave", spaceId })} />
-      <AppButton variant="text" title="Cancelar" disabled={busy} onPress={() => setConfirmExit(false)} />
+      <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setConfirmExit(false)} />
     </>;
   } else {
     actions = <AppButton variant="secondary" title="Salir del Hogar" onPress={() => setConfirmExit(true)} />;

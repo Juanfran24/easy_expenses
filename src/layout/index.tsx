@@ -106,7 +106,7 @@ function WorkspaceProgress({ message, onRetry, introVisible, allowDeletion }: {
             <AppButton variant="primary" title="Reintentar" onPress={onRetry} />
           </View>
         ) : null}
-        {allowDeletion ? <AppButton title="Eliminar cuenta" variant="text" onPress={() => openAccountDeletion()} /> : null}
+        {allowDeletion ? <AppButton title="Eliminar cuenta" variant="text" borderless onPress={() => openAccountDeletion()} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cerrar sesión"
@@ -142,7 +142,7 @@ function ConsentLogout({ disabled }: { disabled: boolean }) {
   const { handleLogout } = useAuth();
   const { requestLogout, loggingOut, dialog } = useLogoutConfirmation(handleLogout);
   return <>
-    <AppButton title="Cerrar sesión" variant="text" disabled={disabled || loggingOut} onPress={requestLogout} />
+    <AppButton title="Cerrar sesión" variant="secondary" disabled={disabled || loggingOut} onPress={requestLogout} />
     {dialog}
   </>;
 }
@@ -179,7 +179,7 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
           loading={busy} disabled={needsAuthorization && (!privacyPolicyUrl() || policyLinkError)}
           onPress={() => void retry()} />
         <ConsentLogout disabled={busy} />
-        <AppButton title="Eliminar cuenta" variant="text" disabled={busy} onPress={() => openAccountDeletion()} />
+        <AppButton title="Eliminar cuenta" variant="text" borderless disabled={busy} onPress={() => openAccountDeletion()} />
       </ScrollView>
     );
   }

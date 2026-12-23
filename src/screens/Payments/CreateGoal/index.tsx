@@ -128,8 +128,8 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       {editingGoal ? (
         <OptionalFields title="Administrar meta" hint="Cambiar su estado o eliminarla">
           {status === "active" || status === "paused" ? <AppButton variant="secondary" title={status === "active" ? "Pausar meta" : "Reactivar meta"} onPress={withWrite(toggleStatus)} loading={statusMutation.isPending} /> : null}
-          {status !== "archived" ? <AppButton variant="text" title="Archivar meta" onPress={() => setDialog("archive")} /> : null}
-          <AppButton variant="text" textAndIconColor={colors.danger} title="Eliminar meta" onPress={() => setDialog("delete")} />
+          {status !== "archived" ? <AppButton variant="secondary" title="Archivar meta" onPress={() => setDialog("archive")} /> : null}
+          <AppButton variant="text" borderless textAndIconColor={colors.danger} title="Eliminar meta" onPress={() => setDialog("delete")} />
         </OptionalFields>
       ) : null}
       <ConfirmDialog visible={!!dialog} title={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} message={editingGoal ? `¿${dialog === "archive" ? "Archivar" : "Eliminar"} la meta "${editingGoal.name}"? Los aportes y movimientos ya registrados no se eliminarán.` : ""} confirmLabel={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} tone="destructive" loading={isPending} onConfirm={withWrite(confirmAction)} onCancel={() => setDialog(null)} />

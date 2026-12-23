@@ -7,6 +7,7 @@ import { DateTimeField } from "@/src/components/DateTimeField";
 import { PeriodStepper } from "@/src/components/PeriodStepper";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
+import { formatMonth } from "@/src/utils/dateFormat";
 import { saveWorkbook, shareWorkbook } from "./deliverFile";
 import { ExportMovements } from "./ExportMovements";
 
@@ -80,4 +81,17 @@ it("distingue la falta de conexión de un fallo al guardar", async () => {
   jest.mocked(saveWorkbook).mockRejectedValue(new Error("disk"));
   await press("Guardar en el teléfono");
   expect(copy()).toContain("No pudimos guardar el archivo.");
+});
+
+it("empieza en el mes que se estaba viendo", async () => {
+  act(() => tree.unmount());
+  act(() => {
+    tree = renderer.create(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <ExportMovements space={{ id: "space-1", baseCurrency: "COP", timezone: "America/Bogota" }} accounts={[]} categories={[]} initialMonth="2026-06" />
+      </SafeAreaProvider>,
+    );
+  });
+  act(() => tree.root.find(({ props }) => props.accessibilityLabel === "Exportar movimientos" && !!props.onPress).props.onPress());
+  expect(tree.root.findByType(PeriodStepper).props.label).toBe(formatMonth("2026-06"));
 });

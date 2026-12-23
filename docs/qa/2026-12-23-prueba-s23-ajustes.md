@@ -20,6 +20,18 @@ Exportar funciona y la franja inferior se ve oscura. Aparecieron siete ajustes d
 | Política de privacidad como enlace externo | Bien |
 | Estado de eliminación solo en la bienvenida | Bien |
 
-Pruebas automáticas: 2447 correctas. Tipos y lint sin errores.
+## Segunda ronda en el S23
 
-**Sin comprobar:** estos ajustes en el S23, iOS y lector de pantalla.
+Con los índices publicados en staging, Reportes › En qué gastaste ya abre los movimientos. El resto de los ajustes se aprobó, con tres correcciones comprobadas después en el teléfono virtual:
+
+| Corrección | Resultado |
+|---|---|
+| «Exportar» también al llegar desde Reportes, Inicio o un presupuesto, empezando en el mes que se veía | Bien desde Reportes |
+| El «$ 0» de los formularios se selecciona al tocarlo, como en crear cuenta; deslizar o borrar no lo pierde | Bien en gasto y en presupuesto |
+| Botones secundarios de ancho completo bajo el principal | Bien en Unirme a un Hogar, Crear Hogar y Uso de tus datos |
+
+La misma corrección de botones se aplicó, sin verla en pantalla, a Miembros del Hogar, salir o transferir el Hogar, Administrar meta y la recuperación de la autorización de datos.
+
+Pruebas automáticas: 2449 correctas. Tipos y lint sin errores.
+
+**Sin comprobar:** la segunda ronda en el S23, iOS y lector de pantalla.

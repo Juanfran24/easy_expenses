@@ -11,8 +11,8 @@ import { formatMoney } from "@/src/domain/money";
 const findInput = (tree: ReturnType<typeof renderer.create>) => tree.root.findByType(TextInput);
 
 describe("AmountField", () => {
-  it.each([[0, true], [100000, false], [null, false]])(
-    "selecciona al enfocar solo el importe cero existente en un campo hero (%s)",
+  it.each([[0, true], [100000, false], [null, true]])(
+    "hero: al tocarlo selecciona «$ 0», pero no un importe ya escrito (%s)",
     (amountMinor, shouldSelect) => {
       let tree!: ReturnType<typeof renderer.create>;
       act(() => {
@@ -22,7 +22,7 @@ describe("AmountField", () => {
       });
       const input = findInput(tree);
       expect(input.props.selectTextOnFocus).toBe(shouldSelect);
-      expect(input.props.value).toBe(amountMinor === null ? "" : formatMoney(amountMinor, "COP"));
+      expect(input.props.value).toBe(formatMoney(amountMinor ?? 0, "COP"));
       act(() => tree.unmount());
     }
   );
@@ -178,24 +178,27 @@ describe("AmountField", () => {
     act(() => tree.unmount());
   });
 
-  it("hero: muestra el cursor centrado solo cuando el monto enfocado está vacío", () => {
+  it("hero: vacío muestra «$ 0» sin entregar un monto, y lo escrito lo reemplaza", () => {
     let tree!: ReturnType<typeof renderer.create>;
     const onChangeAmount = jest.fn();
     act(() => {
       tree = renderer.create(<AmountField appearance="hero" label="Monto" amountMinor={null} currency="COP" onChangeAmount={onChangeAmount} />);
     });
-    expect(findInput(tree).props.caretHidden).not.toBe(true);
+    const zero = formatMoney(0, "COP");
     act(() => findInput(tree).props.onFocus());
-    expect(findInput(tree).props.caretHidden).toBe(true);
-    expect(JSON.stringify(tree.toJSON())).toContain(formatMoney(0, "COP"));
+    expect(findInput(tree).props.value).toBe(zero);
     expect(onChangeAmount).not.toHaveBeenCalled();
-    act(() => findInput(tree).props.onChangeText("12"));
-    expect(onChangeAmount).toHaveBeenLastCalledWith(12);
-    expect(findInput(tree).props.caretHidden).toBe(false);
+    act(() => findInput(tree).props.onChangeText("5"));
+    expect(onChangeAmount).toHaveBeenLastCalledWith(5);
     act(() => findInput(tree).props.onChangeText(""));
-    expect(findInput(tree).props.caretHidden).toBe(true);
-    act(() => findInput(tree).props.onBlur());
-    expect(findInput(tree).props.caretHidden).toBe(false);
+    expect(onChangeAmount).toHaveBeenLastCalledWith(null);
+    expect(findInput(tree).props.value).toBe(zero);
+    // The cursor can also be placed before or after the zero.
+    act(() => findInput(tree).props.onChangeText(zero.replace("0", "50")));
+    expect(onChangeAmount).toHaveBeenLastCalledWith(5);
+    act(() => findInput(tree).props.onChangeText(""));
+    act(() => findInput(tree).props.onChangeText(`${zero}7`));
+    expect(onChangeAmount).toHaveBeenLastCalledWith(7);
     act(() => tree.unmount());
   });
 });

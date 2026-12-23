@@ -85,7 +85,7 @@ export default function CreateHousehold() {
   return (
     <FinanceFormScaffold scroll footer={<View style={{ gap: 8 }}>
       <AppButton title={saveError ? "Reintentar" : "Crear Hogar"} onPress={submit} loading={busy} disabled={!user} />
-      <AppButton title="Descartar cambios" variant="text" onPress={() => navigation.goBack()} disabled={busy} />
+      <AppButton title="Descartar cambios" variant="secondary" onPress={() => navigation.goBack()} disabled={busy} />
     </View>}>
       {discard.dialog}
       <ScreenBackHeader title="Crear Hogar" onBack={() => navigation.goBack()} />

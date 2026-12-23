@@ -32,7 +32,7 @@ const shiftMonth = (periodKey: string, offset: number) => {
   return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
 };
 
-type Source = { space: Pick<Space, "id" | "baseCurrency" | "timezone">; accounts: Account[]; categories: SpaceCategory[] };
+type Source = { space: Pick<Space, "id" | "baseCurrency" | "timezone">; accounts: Account[]; categories: SpaceCategory[]; /** Month on screen when the list was opened from a report or a budget. */ initialMonth?: string };
 
 /** Button of Movimientos and its panel: a period in, an Excel file out. */
 export function ExportMovements(props: Source) {
@@ -53,14 +53,14 @@ export function ExportMovements(props: Source) {
   );
 }
 
-function ExportSheet({ space, accounts, categories, onClose }: Source & { onClose: () => void }) {
+function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Source & { onClose: () => void }) {
   const { timezone, baseCurrency } = space;
   // With large text each date takes its own row instead of being cut.
   const { fontScale } = useWindowDimensions();
   const dateStyle = { flexGrow: 1, flexBasis: 150 * fontScale };
   const today = dateKeyInTimeZone(new Date(), timezone);
   const [mode, setMode] = useState<Mode>("month");
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const [month, setMonth] = useState(initialMonth ?? today.slice(0, 7));
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   // Noon in UTC is the same day in the space's zone.
   const [from, setFrom] = useState(() => new Date(`${today.slice(0, 7)}-01T12:00:00Z`));

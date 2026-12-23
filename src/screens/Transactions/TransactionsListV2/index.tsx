@@ -969,8 +969,8 @@ const TransactionsListV2 = () => {
           >
             Movimientos
           </Typography.TitleLarge>
-          {!isDrillDown && activeSpace && accountsQuery.data && categoriesQuery.data ? (
-            <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} />
+          {activeSpace && accountsQuery.data && categoriesQuery.data ? (
+            <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} initialMonth={routeMonth?.periodKey} />
           ) : null}
         </View>
         {searchField}

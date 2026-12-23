@@ -66,7 +66,7 @@ export function PrivacyNoticeDialog({ onCancel, onAuthorize }: {
         <ScrollView style={styles.dialog} contentContainerStyle={styles.dialogContent} accessibilityViewIsModal>
           <PrivacyNotice onLinkError={setLinkError} />
           <AppButton title="Autorizar y continuar" disabled={!privacyPolicyUrl() || linkError} onPress={onAuthorize} />
-          <AppButton title="Cancelar" variant="text" onPress={onCancel} />
+          <AppButton title="Cancelar" variant="secondary" onPress={onCancel} />
         </ScrollView>
       </View>
     </Modal>

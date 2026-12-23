@@ -9,6 +9,7 @@ import { AccessibilityInfo, Animated, Dimensions, Platform, Pressable, SectionLi
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import renderer, { act } from "react-test-renderer";
+import { ExportMovements } from "@/src/features/export/ExportMovements";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { Timestamp } from "firebase/firestore";
@@ -379,6 +380,15 @@ describe("TransactionsListV2 — estados de carga", () => {
       warn.mockRestore();
       Object.defineProperty(globalThis, "__DEV__", descriptor);
     }
+  });
+
+  it("también permite exportar al llegar desde Reportes, empezando por ese mes", async () => {
+    mockRouteName = "TransactionsListV2";
+    mockRouteParams = { categoryId: "cat-1", type: "expense", status: "posted", reportMonth: { periodKey: "2026-06", timezone: "America/Bogota" } };
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ExportMovements).props.initialMonth).toBe("2026-06");
+    act(() => tree.unmount());
   });
 
   it('sin movimientos muestra "Aún no tienes movimientos."', async () => {

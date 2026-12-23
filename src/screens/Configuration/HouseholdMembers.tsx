@@ -234,7 +234,7 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
         : `${selected.name} pasará de ${roleLabel[selected.role]} a ${selected.role === "editor" ? "Lector" : "Editor"}.`}</Typography.BodyMedium>
       <AppButton title={removal ? "Confirmar retiro" : "Confirmar cambio de rol"} variant={removal ? "destructive" : "primary"}
         loading={busy} onPress={confirm} />
-      <AppButton title="Cancelar" variant="text" disabled={busy} onPress={() => setSelection(undefined)} />
+      <AppButton title="Cancelar" variant="secondary" disabled={busy} onPress={() => setSelection(undefined)} />
     </> : null}
     {message ? <Typography.Caption accessibilityLiveRegion="polite">{message}</Typography.Caption> : null}
     {isOwner ? <OwnerInvitations user={user} spaceId={spaceId} /> : null}
