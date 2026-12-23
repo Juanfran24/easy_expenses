@@ -47,7 +47,9 @@ export default {
     android: {
       adaptiveIcon: {
         foregroundImage: "./assets/images/adaptive-midnight.png",
-        backgroundColor: "#071D16",
+        backgroundImage: "./assets/images/adaptive-background.png",
+        monochromeImage: "./assets/images/adaptive-monochrome.png",
+        backgroundColor: "#123A2C",
       },
       package: isAlertsQa ? "app.platario.alertsqa" : "app.platario",
     },

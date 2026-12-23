@@ -11,6 +11,7 @@ La v2 aún no está publicada y sus usuarios deben registrarse de nuevo (ADR-001
 
 - La app se llama **Platario**. El nombre visible sale de `src/config/brand.ts`; `app.config.ts` lo repite y una prueba comprueba que coincidan.
 - Identificador de Android: `app.platario` (pruebas: `app.platario.alertsqa`). Esquema de enlaces: `platario`.
+- Logo: una P que rodea una moneda de plata, en volumen. Las notificaciones y los iconos temáticos usan su silueta de un color.
 - No cambian los proyectos de Firebase, el `slug` de EAS, las claves de almacenamiento ni el nombre del repositorio.
 
 ## Consecuencias

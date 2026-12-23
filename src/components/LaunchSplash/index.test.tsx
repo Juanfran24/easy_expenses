@@ -32,6 +32,7 @@ it("conserva logo oficial, gradiente y centro del overlay", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   await act(async () => { tree = renderer.create(renderSplash(false)); });
   expect(intro().props.accessibilityLabel).toBe("Platario, preparando tu sesión");
+  expect(tree!.root.findAll((node) => node.props.children === "Platario").length).toBeGreaterThan(0);
   expect(tree.root.findByType(LinearGradient).props).toMatchObject({
     colors: ["#174D38", "#0E3B2E", "#071D16"],
     locations: [0, 0.5, 1],
