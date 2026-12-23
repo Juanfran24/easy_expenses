@@ -295,7 +295,8 @@ Todo es en `easy-expenses-staging`.
 - **Ya existe** desde la [certificación del 19 de diciembre](qa/2026-12-19-certificacion-oauth-staging.md):
   el plan Blaze, el proveedor Google, el cliente OAuth web y las siete Functions,
   incluida una versión de `recordPrivacyConsent` anterior a las alertas.
-- **Falta:** la app Android, su huella y la versión nueva de `recordPrivacyConsent`.
+- **Registradas el 23 de diciembre de 2026:** la app Android `app.platario.alertsqa` y su huella SHA-1.
+  Google ya creó su cliente OAuth. Los pasos 1 y 2 quedan como referencia.
 
 1. **Registrar la app.** Firebase → Configuración del proyecto → Tus apps → Añadir
    app → Android, con el paquete `app.platario.alertsqa`.
