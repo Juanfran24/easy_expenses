@@ -5,7 +5,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AmountField } from "@/src/components/AmountField";
+import { DateTimeField } from "@/src/components/DateTimeField";
 import { AppButton } from "@/src/components/AppButton";
+import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { SelectField } from "@/src/components/SelectField";
 import { Account } from "@/src/models/Account";
 import { Space } from "@/src/models/Space";
@@ -16,6 +18,7 @@ import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/sp
 import {
   ImportedExpenseValidationError,
   ImportedTransactionAlreadySavedError,
+  listTransactions,
   listTransactionsPage,
   saveImportedTransaction,
 } from "@/src/data/firebase/repositories/transactionsRepository";
@@ -33,6 +36,7 @@ jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({ listUser
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   ImportedExpenseValidationError: class extends Error {},
   ImportedTransactionAlreadySavedError: class extends Error {},
+  listTransactions: jest.fn(async () => []),
   listTransactionsPage: jest.fn(),
   newImportedExpenseId: jest.fn(),
   saveImportedTransaction: jest.fn(),
@@ -84,10 +88,10 @@ const renderReview = async (props: Partial<React.ComponentProps<typeof BankAlert
 };
 const select = (tree: Tree, label: string) => tree.root.findAllByType(SelectField).find((field) => field.props.label === label)!;
 const amount = (tree: Tree) => tree.root.findByType(AmountField);
-const button = (tree: Tree, title: string) => tree.root.findAllByType(AppButton).find((entry) => entry.props.title === title)!;
 const saveButton = (tree: Tree) => tree.root.findAllByType(AppButton)
-  .find((entry) => ["Guardar movimiento", "Reintentar guardado"].includes(entry.props.title))!;
-const chooseType = (tree: Tree, title: string) => act(() => button(tree, title).props.onPress());
+  .find((entry) => /^(Registrar|Reintentar) /.test(entry.props.title))!;
+const types: Record<string, string> = { Gasto: "expense", Ingreso: "income", Transferencia: "transfer" };
+const chooseType = (tree: Tree, title: string) => act(() => tree.root.findByType(SegmentedTabs).props.onChange(types[title]));
 
 beforeEach(() => {
   mockUid = "u1";
@@ -98,6 +102,7 @@ beforeEach(() => {
   (getSpace as jest.Mock).mockReset().mockResolvedValue(personalSpace);
   (listAccounts as jest.Mock).mockReset().mockResolvedValue(accounts);
   (listSpaceCategories as jest.Mock).mockReset().mockResolvedValue(categories);
+  jest.mocked(listTransactions).mockReset().mockResolvedValue([]);
   mockedPage.mockReset().mockResolvedValue({ items: [], nextCursor: null });
   mockedSave.mockReset().mockResolvedValue({ id: "attempt-1" });
   mockedNewId.mockReset().mockReturnValue("attempt-1");
@@ -110,12 +115,10 @@ afterEach(() => queryClient.clear());
 it("prellena monto y fecha y deja el tipo sin seleccionar", async () => {
   const tree = await renderReview();
   expect(amount(tree).props.amountMinor).toBe(48_900);
-  const fields = tree.root.findAll((node) => typeof node.props.placeholder === "string");
-  expect(fields.find((node) => node.props.placeholder === "AAAA-MM-DD")!.props.value).toBe("2026-12-03");
-  expect(fields.find((node) => node.props.placeholder === "HH:mm")!.props.value).toBe("12:12");
-  for (const title of ["Gasto", "Ingreso", "Entre mis cuentas"]) {
-    expect(button(tree, title).props.variant).toBe("secondary");
-  }
+  const text = JSON.stringify(tree.toJSON());
+  expect(text).toContain("3 dic. 2026");
+  expect(text).toContain("12:12 p. m.");
+  expect(tree.root.findByType(SegmentedTabs).props.value).toBeUndefined();
   expect(tree.root.findAllByType(SelectField)).toHaveLength(0);
   expect(saveButton(tree).props.disabled).toBe(true);
   act(() => tree.unmount());
@@ -132,7 +135,7 @@ it("gasto exige cuenta y categoría antes de habilitar Guardar", async () => {
   const tree = await renderReview();
   chooseType(tree, "Gasto");
   expect(saveButton(tree).props.disabled).toBe(true);
-  act(() => select(tree, "Cuenta").props.onChange("acc-1"));
+  act(() => select(tree, "Pagar desde").props.onChange("acc-1"));
   expect(saveButton(tree).props.disabled).toBe(true);
   act(() => select(tree, "Categoría").props.onChange("cat-1"));
   expect(saveButton(tree).props.disabled).toBe(false);
@@ -144,13 +147,13 @@ it("gasto exige cuenta y categoría antes de habilitar Guardar", async () => {
   act(() => tree.unmount());
 });
 
-it("entre mis cuentas exige dos cuentas propias distintas", async () => {
+it("transferencia exige dos cuentas propias distintas", async () => {
   const tree = await renderReview();
-  chooseType(tree, "Entre mis cuentas");
-  act(() => { select(tree, "Cuenta de origen").props.onChange("acc-1"); select(tree, "Cuenta de destino").props.onChange("acc-1"); });
+  chooseType(tree, "Transferencia");
+  act(() => { select(tree, "Desde qué cuenta").props.onChange("acc-1"); select(tree, "Hacia qué cuenta").props.onChange("acc-1"); });
   expect(saveButton(tree).props.disabled).toBe(true);
-  expect(select(tree, "Cuenta de destino").props.errorText).toBe("Elige dos cuentas distintas.");
-  act(() => select(tree, "Cuenta de destino").props.onChange("acc-2"));
+  expect(select(tree, "Hacia qué cuenta").props.errorText).toBe("Elige dos cuentas distintas.");
+  act(() => select(tree, "Hacia qué cuenta").props.onChange("acc-2"));
   expect(saveButton(tree).props.disabled).toBe(false);
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(mockedSave.mock.calls[0][3]).toMatchObject({ type: "transfer", sourceAccountId: "acc-1", destinationAccountId: "acc-2" });
@@ -162,7 +165,7 @@ it("un reintento tras un error reutiliza el mismo attemptId", async () => {
   mockedNewId.mockReturnValueOnce("attempt-1").mockReturnValue("attempt-2");
   const tree = await renderReview();
   chooseType(tree, "Gasto");
-  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(onSaved).not.toHaveBeenCalled();
   expect(saveButton(tree).props.title).toBe("Reintentar guardado");
@@ -184,7 +187,7 @@ it("muestra Posible duplicado y permite Guardar de todos modos", async () => {
   });
   const tree = await renderReview();
   chooseType(tree, "Gasto");
-  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await flush();
   expect(JSON.stringify(tree.toJSON())).toContain("Posible duplicado");
   expect(saveButton(tree).props.disabled).toBe(false);
@@ -208,10 +211,10 @@ it("un error de validación libera el intento y muestra el mensaje", async () =>
   mockedSave.mockRejectedValueOnce(new ImportedExpenseValidationError("Revisa la cuenta y la categoría."));
   const tree = await renderReview();
   chooseType(tree, "Gasto");
-  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(JSON.stringify(tree.toJSON())).toContain("Revisa la cuenta y la categoría.");
-  expect(saveButton(tree).props.title).toBe("Guardar movimiento");
+  expect(saveButton(tree).props.title).toBe("Registrar gasto");
   act(() => tree.unmount());
 });
 
@@ -219,7 +222,7 @@ it("si el borrador ya se registró con otros datos lo da por guardado y lo avisa
   mockedSave.mockRejectedValueOnce(new ImportedTransactionAlreadySavedError());
   const tree = await renderReview({ attemptId: "DraftId0123456789abc" });
   chooseType(tree, "Gasto");
-  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(mockedSave).toHaveBeenCalledTimes(1);
   expect(onSaved).toHaveBeenCalledTimes(1);
@@ -235,11 +238,11 @@ it("un error permanente no bloquea el formulario y conserva el ID de escritura",
   mockedNewId.mockReturnValueOnce("attempt-1").mockReturnValue("attempt-2");
   const tree = await renderReview();
   chooseType(tree, "Gasto");
-  act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(amount(tree).props.disabled).toBe(true);
   await act(async () => { await saveButton(tree).props.onPress(); });
-  expect(saveButton(tree).props.title).toBe("Guardar movimiento");
+  expect(saveButton(tree).props.title).toBe("Registrar gasto");
   expect(amount(tree).props.disabled).toBe(false);
   expect(JSON.stringify(tree.toJSON())).toContain("No tienes permiso para guardar este movimiento");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Reintenta");
@@ -289,7 +292,7 @@ it("abierto fuera de Personal se cierra y no reaparece al volver a Personal", as
 it("con attemptId del borrador, reabrir tras un guardado confirmado sin consumir reutiliza el mismo ID", async () => {
   const fill = async (tree: Tree) => {
     chooseType(tree, "Gasto");
-    act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+    act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
     await act(async () => { await saveButton(tree).props.onPress(); });
   };
   mockedSave.mockResolvedValue({ id: "DraftId0123456789abc" });
@@ -303,4 +306,28 @@ it("con attemptId del borrador, reabrir tras un guardado confirmado sin consumir
   expect(mockedSave.mock.calls.map((call) => call[2])).toEqual(["DraftId0123456789abc", "DraftId0123456789abc"]);
   expect(mockedNewId).not.toHaveBeenCalled();
   act(() => second.unmount());
+});
+
+it("cambiar la fecha guarda el movimiento ese día y conserva la hora detectada", async () => {
+  const tree = await renderReview();
+  chooseType(tree, "Gasto");
+  act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+  act(() => tree.root.findAllByType(DateTimeField).find((field) => field.props.label === "Fecha")!.props.onChange(new Date("2026-12-05T15:00:00Z")));
+  await flush();
+  await act(async () => { await saveButton(tree).props.onPress(); });
+  // 12:12 p. m. in Bogotá.
+  expect(mockedSave.mock.calls[0][3].occurredAt.toISOString()).toBe("2026-12-05T17:12:00.000Z");
+  act(() => tree.unmount());
+});
+
+it("ofrece la cuenta y la categoría recientes sin elegirlas", async () => {
+  jest.mocked(listTransactions).mockResolvedValue([{ type: "expense", status: "posted", accountId: "acc-2", categoryId: "cat-1" }] as never);
+  const tree = await renderReview();
+  chooseType(tree, "Gasto");
+  await flush();
+  expect(select(tree, "Pagar desde").props.value).toBeNull();
+  act(() => select(tree, "Pagar desde").props.suggestion.onPress());
+  expect(select(tree, "Pagar desde").props.value).toBe("acc-2");
+  expect(select(tree, "Categoría").props.suggestion.label).toBe("Mercado");
+  act(() => tree.unmount());
 });

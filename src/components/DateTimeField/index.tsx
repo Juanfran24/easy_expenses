@@ -1,31 +1,23 @@
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import DateTimePicker, { DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import Typography from "../Typography";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { resolveFieldTone } from "@/src/shared/theme/fieldTone";
+import { formatDay, formatTime } from "@/src/utils/dateFormat";
 
-export type DateTimeFieldVariant = "date" | "datetime";
+export type DateTimeFieldVariant = "date" | "time";
 
 export interface DateTimeFieldProps {
   label: string;
   value: Date | null;
   onChange: (date: Date) => void;
   variant?: DateTimeFieldVariant;
-  // Locale explícito en vez del `es-ES` fijo que tenía AppDateField (anexo
-  // §6.4). El modelo `Space` todavía no declara un locale propio (solo
-  // `baseCurrency`/`timezone`, src/models/Space.ts) — ver pendiente en el
-  // cierre de sesión.
-  locale?: string;
-  // IANA (p. ej. "America/Bogota"). Se muestra junto al valor solo cuando
-  // variant="datetime": una fecha sin hora no tiene un instante al que un
-  // huso horario le cambie el valor mostrado.
+  /** IANA zone the field shows and edits. Without it, the device's. */
   timezone?: string;
-  /** Date-only picker follows the space rather than the device when supplied. */
-  dateTimezone?: string;
   placeholder?: string;
   helperText?: string;
   errorText?: string;
@@ -36,34 +28,13 @@ export interface DateTimeFieldProps {
   testID?: string;
 }
 
-const DEFAULT_LOCALE = "es-CO";
-
-type PickerStep = "date" | "time" | null;
-
-const combineDateAndTime = (datePart: Date, timePart: Date): Date =>
-  new Date(
-    datePart.getFullYear(),
-    datePart.getMonth(),
-    datePart.getDate(),
-    timePart.getHours(),
-    timePart.getMinutes()
-  );
-
-// Anexo §6.1/§6.4: fecha, hora, timezone visible cuando sea relevante,
-// validación, y locale real en vez de "es-ES" fijo. `mode="datetime"` de
-// @react-native-community/datetimepicker solo existe en iOS (ver su
-// README) — en vez de bifurcar por `Platform.OS` (no verificable en este
-// entorno de desarrollo, sin simulador iOS), `variant="datetime"` usa
-// siempre el mismo flujo de dos pasos (fecha → hora) en ambas plataformas:
-// un solo camino que implementar, probar y validar.
+// For a date with its time use `DateAndTimeFields`.
 export const DateTimeField = ({
   label,
   value,
   onChange,
   variant = "date",
-  locale = DEFAULT_LOCALE,
   timezone,
-  dateTimezone,
   placeholder,
   helperText,
   errorText,
@@ -73,60 +44,14 @@ export const DateTimeField = ({
   loading = false,
   testID,
 }: DateTimeFieldProps) => {
-  const [pickerStep, setPickerStep] = useState<PickerStep>(null);
-  const [pendingDate, setPendingDate] = useState<Date | null>(null);
+  const [open, setOpen] = useState(false);
   const isInert = disabled || readOnly || loading;
   const hasError = error || Boolean(errorText);
-  const tone = resolveFieldTone({ error: hasError, focused: pickerStep !== null, disabled });
+  const tone = resolveFieldTone({ error: hasError, focused: open, disabled });
   const helperMessage = hasError ? errorText : helperText;
-  const resolvedPlaceholder =
-    placeholder ?? (variant === "datetime" ? "Seleccionar fecha y hora" : "Seleccionar fecha");
-
-  const open = () => {
-    if (isInert) return;
-    setPickerStep("date");
-  };
-
-  const dismiss = useCallback(() => {
-    setPickerStep(null);
-    setPendingDate(null);
-  }, []);
-
-  const handleNativeValueChange = useCallback((_event: DateTimePickerChangeEvent, selected: Date) => {
-    if (variant === "datetime" && pickerStep === "date") {
-      setPendingDate(selected);
-      setPickerStep("time");
-      return;
-    }
-    onChange(variant === "datetime" && pickerStep === "time"
-      ? combineDateAndTime(pendingDate ?? selected, selected)
-      : selected);
-    dismiss();
-  }, [dismiss, onChange, pendingDate, pickerStep, variant]);
-
-  const formatDisplay = (date: Date): string => {
-    const options: Intl.DateTimeFormatOptions = {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      ...(variant === "datetime" ? { hour: "2-digit", minute: "2-digit" } : {}),
-      ...(dateTimezone || timezone ? { timeZone: dateTimezone ?? timezone } : {}),
-    };
-    return new Intl.DateTimeFormat(locale, options).format(date);
-  };
-
-  const timezoneLabel =
-    variant === "datetime" && timezone && value
-      ? new Intl.DateTimeFormat(locale, { timeZone: timezone, timeZoneName: "short" })
-          .formatToParts(value)
-          .find((part) => part.type === "timeZoneName")?.value
-      : undefined;
-
   const displayText = value
-    ? timezoneLabel
-      ? `${formatDisplay(value)} (${timezoneLabel})`
-      : formatDisplay(value)
-    : resolvedPlaceholder;
+    ? (variant === "time" ? formatTime : formatDay)(value, timezone)
+    : placeholder ?? (variant === "time" ? "Seleccionar hora" : "Seleccionar fecha");
 
   return (
     <View>
@@ -135,10 +60,10 @@ export const DateTimeField = ({
       </Typography.LabelMedium>
       <Pressable
         testID={testID}
-        onPress={open}
+        onPress={() => { if (!isInert) setOpen(true); }}
         disabled={isInert}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={value ? `${label}: ${displayText}` : label}
         accessibilityHint={helperMessage}
         accessibilityState={{ disabled }}
         style={({ pressed }) => [
@@ -158,7 +83,7 @@ export const DateTimeField = ({
           <ActivityIndicator size="small" color={tone.icon} />
         ) : (
           <MaterialIcons
-            name={variant === "datetime" ? "event" : "calendar-today"}
+            name={variant === "time" ? "schedule" : "calendar-today"}
             size={20}
             color={tone.icon}
             importantForAccessibility="no"
@@ -174,15 +99,15 @@ export const DateTimeField = ({
         </Typography.Caption>
       ) : null}
 
-      {pickerStep ? (
+      {open ? (
         <DateTimePicker
           testID={testID ? `${testID}-native-picker` : undefined}
-          value={(pickerStep === "time" ? pendingDate : value) ?? new Date()}
-          mode={pickerStep}
-          timeZoneName={dateTimezone}
+          value={value ?? new Date()}
+          mode={variant}
+          timeZoneName={timezone}
           display={Platform.OS === "ios" ? "spinner" : "default"}
-          onValueChange={handleNativeValueChange}
-          onDismiss={dismiss}
+          onValueChange={(_event, selected) => { setOpen(false); onChange(selected); }}
+          onDismiss={() => setOpen(false)}
         />
       ) : null}
     </View>

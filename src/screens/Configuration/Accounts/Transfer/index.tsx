@@ -8,7 +8,7 @@ import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
-import { DateTimeField } from "@/src/components/DateTimeField";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { TextField } from "@/src/components/TextField";
 import { OptionalFields, PlanFormGroup } from "@/src/components/PlanningForm";
 import Typography from "@/src/components/Typography";
@@ -38,6 +38,7 @@ const Transfer = () => {
   const createTransactionMutation = useCreateTransaction();
 
   const currency = activeSpace?.space.baseCurrency ?? "COP";
+  const timezone = activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const options = selectableAccounts(accounts).map((account) => ({ label: account.name, value: account.id }));
 
   const [amountMinor, setAmountMinor] = useState<number | null>(null);
@@ -125,7 +126,7 @@ const Transfer = () => {
           />
         </PlanFormGroup>
 
-        <DateTimeField label="Fecha y hora" value={occurredAt} onChange={setOccurredAt} variant="datetime" />
+        <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={timezone} />
 
         <OptionalFields title="Añadir una nota (opcional)">
           <TextField label="Nota (opcional)" value={note} onChangeText={setNote} placeholder="Ejemplo: Ahorro del mes" />

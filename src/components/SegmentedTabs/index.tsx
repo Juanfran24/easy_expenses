@@ -7,7 +7,8 @@ import Typography from "../Typography";
 export function SegmentedTabs<Value extends string>({ label, options, value, onChange, disabled }: {
   label: string;
   options: readonly { value: Value; label: string; testID?: string }[];
-  value: Value;
+  /** Undefined when nothing has been chosen yet. */
+  value: Value | undefined;
   onChange: (value: Value) => void;
   disabled?: boolean;
 }) {

@@ -30,6 +30,8 @@ export interface SelectFieldProps {
   compact?: boolean;
   wrapValue?: boolean;
   footerAction?: { label: string; onPress: () => void };
+  /** Recent value offered next to the label; it is applied only when tapped. */
+  suggestion?: { label: string; onPress: () => void };
 }
 
 // Anexo §6.1: "Selección única mediante bottom sheet; búsqueda cuando haya
@@ -62,6 +64,7 @@ export const SelectField = ({
   compact = false,
   wrapValue = false,
   footerAction,
+  suggestion,
 }: SelectFieldProps) => {
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
@@ -90,9 +93,21 @@ export const SelectField = ({
 
   return (
     <View>
-      {!compact ? <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
-        {label}
-      </Typography.LabelMedium> : null}
+      {!compact ? <View style={styles.labelRow}>
+        <Typography.LabelMedium styles={{ color: tone.label }}>{label}</Typography.LabelMedium>
+        {suggestion && !isInert ? (
+          <Pressable
+            onPress={suggestion.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={`Usar reciente: ${suggestion.label}`}
+            hitSlop={{ top: 16, bottom: 8, left: 12, right: 12 }}
+            style={({ pressed }) => [styles.suggestion, pressed && styles.pressedOpacity]}
+          >
+            <MaterialIcons name="history" size={16} color={color.brand} importantForAccessibility="no" />
+            <Typography.Caption numberOfLines={1} styles={styles.suggestionText}>Reciente: {suggestion.label}</Typography.Caption>
+          </Pressable>
+        ) : null}
+      </View> : null}
       <Pressable
         testID={testID}
         onPress={() => {
@@ -212,6 +227,9 @@ export const SelectField = ({
 export default SelectField;
 
 const styles = StyleSheet.create({
+  labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[12], marginBottom: spacing[8] },
+  suggestion: { flexDirection: "row", alignItems: "center", gap: spacing[4], flexShrink: 1 },
+  suggestionText: { color: color.brand, flexShrink: 1 },
   box: {
     flexDirection: "row",
     alignItems: "center",

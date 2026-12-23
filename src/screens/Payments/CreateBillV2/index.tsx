@@ -565,7 +565,7 @@ const CreateBillV2 = () => {
           <DateTimeField
             label="Fecha de vencimiento"
             value={dueAt}
-            dateTimezone={household ? timezone : undefined}
+            timezone={household ? timezone : undefined}
             onChange={(date) => setDueAt((prev) => household
               ? combineDateAndTimeInZone(date, prev, timezone)
               : combineDateKeepingTime(date, prev))}
@@ -645,7 +645,7 @@ const CreateBillV2 = () => {
               <DateTimeField
                 label="Fecha de fin"
                 value={endsAt}
-                dateTimezone={household ? timezone : undefined}
+                timezone={household ? timezone : undefined}
                 onChange={(date) => setEndsAt(date)}
               />
             )}

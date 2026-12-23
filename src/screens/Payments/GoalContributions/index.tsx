@@ -6,7 +6,7 @@ import { AmountField } from "@/src/components/AmountField";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
-import { DateTimeField } from "@/src/components/DateTimeField";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { FilterChip } from "@/src/components/FilterChip";
@@ -130,7 +130,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
             ) : null}
           </PlanFormGroup>
           <OptionalFields title="Fecha y nota" hint={dateFormat.format(occurredAt)}>
-            <DateTimeField label="Fecha" value={occurredAt} onChange={setOccurredAt} variant="datetime" />
+            <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={activeSpace.space.timezone} />
             <TextField label="Nota (opcional)" value={note} onChangeText={setNote} />
           </OptionalFields>
         </>

@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Alert, LayoutChangeEvent, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Alert, LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
-import { MaterialIcons } from "@expo/vector-icons";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
@@ -11,8 +10,9 @@ import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { DateTimeField } from "@/src/components/DateTimeField";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { TextField } from "@/src/components/TextField";
-import { OptionalFields, PlanFormGroup } from "@/src/components/PlanningForm";
+import { OptionalFields } from "@/src/components/PlanningForm";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { ErrorState } from "@/src/components/ErrorState";
 import Typography from "@/src/components/Typography";
@@ -414,7 +414,6 @@ const CreateTransactionV2 = () => {
             <SegmentedTabs label="Tipo de movimiento" options={TYPE_OPTIONS} value={type} onChange={changeType} disabled={isSaving} />
           )}
 
-          <Typography.BodyMedium styles={styles.heroHint}>{isTransfer ? "Mueve dinero entre tus cuentas. No se cuenta como ingreso ni gasto." : type === "income" ? "Dinero que entra a una de tus cuentas." : "Dinero que sale de una de tus cuentas."}</Typography.BodyMedium>
           <View ref={fieldNode("amount")} testID="field-amount" onLayout={fieldLayout("amount")}>
             <AmountField
               appearance="hero"
@@ -430,7 +429,7 @@ const CreateTransactionV2 = () => {
               errorText={errors.amount}
             />
           </View>
-        <PlanFormGroup title={isTransfer ? "De dónde sale y a dónde va" : "Los detalles del movimiento"}>
+        <View style={styles.fields}>
           {!accountsQuery.isLoading && accountItems.length < (isTransfer ? 2 : 1) ? <View style={styles.accountHint}>
             <Typography.BodyMedium styles={{ color: color.textSecondary }}>{isTransfer ? "Necesitas dos cuentas distintas para registrar una transferencia." : "Crea una cuenta para indicar dónde se mueve tu dinero."}</Typography.BodyMedium>
             <AppButton variant="text" title="Crear cuenta" onPress={() => navigation.navigate("CreateAccount", {})} />
@@ -441,7 +440,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("sourceAccount")} testID="field-sourceAccount" onLayout={fieldLayout("sourceAccount")}>
                 <SelectField
                   label="Desde qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
                   options={accountItems}
                   value={sourceAccountId}
                   onChange={(value) => {
@@ -449,23 +448,16 @@ const CreateTransactionV2 = () => {
                     clearError("sourceAccount");
                   }}
                   errorText={errors.sourceAccount}
+                  suggestion={sourceSuggestionLabel ? {
+                    label: sourceSuggestionLabel,
+                    onPress: () => applySuggestion(() => setSourceAccountId(recentSuggestion!.sourceAccountId!), "sourceAccount"),
+                  } : undefined}
                 />
               </View>
-              {sourceSuggestionLabel ? (
-                <SuggestionChip
-                  label={sourceSuggestionLabel}
-                  onPress={() =>
-                    applySuggestion(
-                      () => setSourceAccountId(recentSuggestion!.sourceAccountId!),
-                      "sourceAccount"
-                    )
-                  }
-                />
-              ) : null}
               <View ref={fieldNode("destinationAccount")} testID="field-destinationAccount" onLayout={fieldLayout("destinationAccount")}>
                 <SelectField
                   label="Hacia qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
                   options={accountItems}
                   value={destinationAccountId}
                   onChange={(value) => {
@@ -473,26 +465,19 @@ const CreateTransactionV2 = () => {
                     clearError("destinationAccount");
                   }}
                   errorText={errors.destinationAccount}
+                  suggestion={destinationSuggestionLabel ? {
+                    label: destinationSuggestionLabel,
+                    onPress: () => applySuggestion(() => setDestinationAccountId(recentSuggestion!.destinationAccountId!), "destinationAccount"),
+                  } : undefined}
                 />
               </View>
-              {destinationSuggestionLabel ? (
-                <SuggestionChip
-                  label={destinationSuggestionLabel}
-                  onPress={() =>
-                    applySuggestion(
-                      () => setDestinationAccountId(recentSuggestion!.destinationAccountId!),
-                      "destinationAccount"
-                    )
-                  }
-                />
-              ) : null}
             </>
           ) : (
             <>
               <View ref={fieldNode("account")} testID="field-account" onLayout={fieldLayout("account")}>
                 <SelectField
                   label={type === "income" ? "Recibir en" : "Pagar desde"}
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
                   options={accountItems}
                   value={accountId}
                   onChange={(value) => {
@@ -500,16 +485,12 @@ const CreateTransactionV2 = () => {
                     clearError("account");
                   }}
                   errorText={errors.account}
+                  suggestion={accountSuggestionLabel ? {
+                    label: accountSuggestionLabel,
+                    onPress: () => applySuggestion(() => setAccountId(recentSuggestion!.accountId!), "account"),
+                  } : undefined}
                 />
               </View>
-              {accountSuggestionLabel ? (
-                <SuggestionChip
-                  label={accountSuggestionLabel}
-                  onPress={() =>
-                    applySuggestion(() => setAccountId(recentSuggestion!.accountId!), "account")
-                  }
-                />
-              ) : null}
               <View ref={fieldNode("category")} testID="field-category" onLayout={fieldLayout("category")}>
                 <SelectField
                   label="Categoría"
@@ -518,7 +499,7 @@ const CreateTransactionV2 = () => {
                       ? "Cargando categorías..."
                       : categoryItems.length === 0
                         ? "No hay categorías todavía"
-                        : "Seleccionar"
+                        : "Elegir categoría"
                   }
                   options={categoryItems}
                   value={categoryId}
@@ -527,34 +508,22 @@ const CreateTransactionV2 = () => {
                     clearError("category");
                   }}
                   errorText={errors.category}
+                  suggestion={categorySuggestionLabel ? {
+                    label: categorySuggestionLabel,
+                    onPress: () => applySuggestion(() => setCategoryId(recentSuggestion!.categoryId!), "category"),
+                  } : undefined}
                   footerAction={!isSaving && categoriesQuery.isSuccess && activeSpace && activeSpace.role !== "viewer" && (type === "expense" || type === "income") ? {
                     label: "Crear categoría",
                     onPress: () => navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type, lockType: true }),
                   } : undefined}
                 />
               </View>
-              {categorySuggestionLabel ? (
-                <SuggestionChip
-                  label={categorySuggestionLabel}
-                  onPress={() =>
-                    applySuggestion(() => setCategoryId(recentSuggestion!.categoryId!), "category")
-                  }
-                />
-              ) : null}
             </>
           )}
 
-          <DateTimeField
-            label="Fecha y hora"
-            value={occurredAt}
-            onChange={(value) => {
-              setOccurredAt(value);
-            }}
-            variant="datetime"
-            timezone={timezone}
-          />
+          <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={timezone} disabled={isSaving} />
 
-          <OptionalFields title={isTransfer ? "Añadir una nota (opcional)" : "Comercio, nota y clasificación (opcional)"} initiallyOpen={!!(payee || note || costNature)}>
+          <OptionalFields title={isTransfer ? "Nota" : type === "income" ? "Quién te pagó y nota" : "Comercio, nota y tipo de gasto"} initiallyOpen={!!(payee || note || costNature)}>
           {!isTransfer ? (
             <TextField
               label={type === "income" ? "Quién te pagó" : "Dónde gastaste"}
@@ -579,7 +548,7 @@ const CreateTransactionV2 = () => {
           ) : null}
 
             <TextField
-              label="Nota (opcional)"
+              label="Nota"
               placeholder="Ingresar nota"
               value={note}
               onChangeText={(value) => {
@@ -696,55 +665,26 @@ const CreateTransactionV2 = () => {
               ) : null}
             </View>
           ) : null}
-        </PlanFormGroup>
+        </View>
         </View>
     </FinanceFormScaffold>
   );
 };
 
-const SuggestionChip = ({ label, onPress }: { label: string; onPress: () => void }) => (
-  <TouchableOpacity
-    style={styles.suggestionChip}
-    onPress={onPress}
-    accessibilityRole="button"
-    accessibilityLabel={`Usar reciente: ${label}`}
-  >
-    <MaterialIcons name="history" size={16} color={color.brand} importantForAccessibility="no" />
-    <Typography.LabelMedium styles={styles.suggestionText}>
-      Usar reciente: {label}
-    </Typography.LabelMedium>
-  </TouchableOpacity>
-);
-
 export default CreateTransactionV2;
 
 const styles = StyleSheet.create({
-  heroHint: { color: color.textSecondary },
   accountHint: { borderLeftWidth: 2, borderLeftColor: color.brand, paddingLeft: 12, gap: 4 },
   content: { gap: spacing[16] },
+  fields: { gap: spacing[16] },
   readOnlyLabel: {
     color: color.textMuted,
     marginBottom: spacing[8],
-  },
-  textArea: {
-    height: 100,
-    textAlignVertical: "top",
   },
   recurrenceSection: {
     gap: formFieldGap,
   },
   recurrenceFields: {
     gap: formFieldGap,
-  },
-  suggestionChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[4],
-    marginTop: -spacing[12],
-    alignSelf: "flex-start",
-    minHeight: 44,
-  },
-  suggestionText: {
-    color: color.brand,
   },
 });

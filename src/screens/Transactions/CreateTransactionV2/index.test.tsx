@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
-import { DateTimeField } from "@/src/components/DateTimeField";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { TextField } from "@/src/components/TextField";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { ErrorState } from "@/src/components/ErrorState";
@@ -285,7 +285,7 @@ describe("CreateTransactionV2 — recurrencia", () => {
     const fixedNow = new Date("2026-08-16T15:00:00.000Z");
     act(() => {
       validExpense(tree);
-      tree.root.findByType(DateTimeField).props.onChange(fixedNow);
+      tree.root.findByType(DateAndTimeFields).props.onChange(fixedNow);
       tree.root.findByType(AppSwitch).props.onValueChange(true);
     });
     act(() => select(tree, "Día de la semana").props.onChange("0"));
@@ -364,14 +364,14 @@ describe("CreateTransactionV2 — navegación y edición", () => {
     const tree = await renderScreen();
     expect(tree.root.findAllByProps({ testID: "transaction-type-expense" })).toHaveLength(0);
     expect(tree.root.findAllByType(AppSwitch)).toHaveLength(0);
-    expect(tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota (opcional)")?.props.value).toBe("Nota original");
+    expect(tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota")?.props.value).toBe("Nota original");
     act(() => tree.unmount());
   });
 
   it("edición llama updateTransaction y no createTransaction", async () => {
     mockRouteParams = { isEditing: true, transaction: editingTransaction };
     const tree = await renderScreen();
-    act(() => tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota (opcional)")!.props.onChangeText("Nota editada"));
+    act(() => tree.root.findAllByType(TextField).find((field) => field.props.label === "Nota")!.props.onChangeText("Nota editada"));
     await act(async () => submit(tree).props.onPress());
     expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", expect.objectContaining({ note: "Nota editada", accountId: "acc-1", categoryId: "cat-1" }));
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
