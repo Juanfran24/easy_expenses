@@ -75,7 +75,7 @@ const Accounts = () => {
           </Typography.BodyMedium>
         ) : (
           <>
-            <Typography.Display styles={styles.total}>{balanceLabel}</Typography.Display>
+            <Typography.Figure styles={styles.total}>{balanceLabel}</Typography.Figure>
             <Typography.Caption styles={styles.secondary}>
               {`${accountCount} ${accountCount === 1 ? "cuenta activa" : "cuentas activas"} · ${currency}`}
             </Typography.Caption>

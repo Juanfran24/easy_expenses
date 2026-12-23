@@ -1,59 +1,78 @@
 import React from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import { MaterialIcons } from "@expo/vector-icons";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Typography from "@/src/components/Typography";
 import type { CurrencyCode } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
+import { previousPeriodKey } from "@/src/features/home/buildDashboard";
 import type { ReportSummary } from "@/src/features/reports/buildReportSummary";
 import { darkTheme } from "@/src/shared/theme/semantic";
+import { radius } from "@/src/shared/theme/radius";
+import { monthName } from "@/src/utils/dateFormat";
 
 const { colors } = darkTheme;
 
-export function FlowHero({ month, currency, flow }: {
-  month: string; currency: CurrencyCode; flow: ReportSummary["flow"];
+/** Answers «cuánto gasté» first; the chart goes in the middle and the balance closes the card. */
+export function FlowHero({ periodKey, currentYear, currency, flow, children }: {
+  periodKey: string; currentYear: string; currency: CurrencyCode; flow: ReportSummary["flow"]; children: React.ReactNode;
 }) {
   const money = useMoneyFormat();
-  const { current, previous, netDeltaMinor } = flow;
-  const { width, fontScale } = useWindowDimensions();
+  // With large text the two totals go one under the other instead of breaking a figure.
+  const { fontScale } = useWindowDimensions();
+  const { current, previous, expenseDeltaMinor } = flow;
+  const [year] = periodKey.split("-");
+  const previousMonth = monthName(previousPeriodKey(periodKey));
+  const comparison = !previous.incomeMinor && !previous.expenseMinor ? undefined
+    : !previous.expenseMinor ? (current.expenseMinor ? `Sin gastos en ${previousMonth}` : undefined)
+    : expenseDeltaMinor === 0 ? `Igual que en ${previousMonth}`
+    : `${money(Math.abs(expenseDeltaMinor), currency)} ${expenseDeltaMinor > 0 ? "más" : "menos"} que en ${previousMonth}`;
+  const rate = current.savingsRate;
+  const balanceNote = rate === null ? undefined
+    : current.netMinor < 0 ? "Gastaste más de lo que ingresó"
+    : current.netMinor === 0 ? "Gastaste todo lo que ingresó"
+    : `Te quedó ${rate === 0 ? "menos del 1" : `el ${rate}`} % de lo que ingresó`;
+
   return (
-    <LinearGradient colors={[colors.surfaceElevated, colors.surfaceCard]} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={styles.hero}>
-      <View style={styles.head} accessibilityLiveRegion="polite">
-        <Typography.LabelMedium styles={styles.month}>{month}</Typography.LabelMedium>
-        <Typography.TitleMedium accessibilityRole="header">Balance del mes</Typography.TitleMedium>
-        <Typography.Display styles={styles.balance}>{money(current.netMinor, currency)}</Typography.Display>
-        <Typography.BodyMedium styles={styles.sub}>Ingresos menos gastos confirmados</Typography.BodyMedium>
-        {(previous.incomeMinor || previous.expenseMinor) && netDeltaMinor !== 0 ? (
-          <Typography.Caption styles={styles.sub}>{money(Math.abs(netDeltaMinor), currency)} {netDeltaMinor > 0 ? "más" : "menos"} que el mes anterior</Typography.Caption>
-        ) : null}
+    <View style={styles.card}>
+      <View accessibilityLiveRegion="polite">
+        <Typography.Caption styles={styles.muted}>{`Gastaste en ${monthName(periodKey)}${year === currentYear ? "" : ` de ${year}`}`}</Typography.Caption>
+        <Typography.Figure adjustsFontSizeToFit numberOfLines={1} styles={styles.numeric}>{money(current.expenseMinor, currency)}</Typography.Figure>
+        {comparison ? <Typography.Caption styles={styles.text}>{comparison}</Typography.Caption> : null}
       </View>
-      <View style={[styles.tiles, width / fontScale < 350 && { flexDirection: "column" }]}>
+      <View style={styles.legend}>
         {([
-          ["Entradas", "south-west", current.incomeMinor, colors.brandPrimary],
-          ["Salidas", "north-east", current.expenseMinor, colors.warning],
-        ] as const).map(([label, icon, amount, tint]) => (
-          <View key={label} style={styles.tile}>
-            <View style={styles.caption}>
-              <MaterialIcons name={icon} color={tint} size={16} importantForAccessibility="no" />
-              <Typography.LabelMedium styles={styles.sub}>{label}</Typography.LabelMedium>
+          ["Ingresos", current.incomeMinor, colors.income],
+          ["Gastos", current.expenseMinor, colors.expenseFill],
+        ] as const).map(([label, amount, tint]) => (
+          <View key={label} style={[styles.series, { flexBasis: 120 * Math.max(1, fontScale) }]}>
+            <View style={styles.seriesName}>
+              <View style={[styles.swatch, { backgroundColor: tint }]} importantForAccessibility="no" />
+              <Typography.Caption styles={styles.muted}>{label}</Typography.Caption>
             </View>
-            <Typography.TitleSmall styles={styles.numeric}>{money(amount, currency)}</Typography.TitleSmall>
+            <Typography.LabelLarge styles={styles.numeric}>{money(amount, currency)}</Typography.LabelLarge>
           </View>
         ))}
       </View>
-      {current.savingsRate !== null ? <Typography.Caption styles={styles.sub}>Tasa de ahorro · {current.savingsRate} %</Typography.Caption> : null}
-    </LinearGradient>
+      {children}
+      <View style={styles.foot}>
+        <View style={styles.balance}>
+          <Typography.BodyMedium styles={styles.text}>Balance</Typography.BodyMedium>
+          <Typography.LabelLarge styles={styles.numeric}>{money(current.netMinor, currency)}</Typography.LabelLarge>
+        </View>
+        {balanceNote ? <Typography.Caption styles={styles.muted}>{balanceNote}</Typography.Caption> : null}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 28, padding: 20, borderWidth: 1, borderColor: colors.borderDefault, gap: 18 },
-  head: { gap: 5 },
-  month: { color: colors.brandText },
-  balance: { color: colors.textPrimary, fontSize: 40, lineHeight: 52, fontVariant: ["tabular-nums"] },
-  numeric: { color: colors.textPrimary, fontVariant: ["tabular-nums"] },
-  sub: { color: colors.textSecondary, flexShrink: 1 },
-  tiles: { flexDirection: "row", gap: 8 },
-  tile: { flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 12, gap: 6, borderRadius: 14, backgroundColor: colors.surfaceBase },
-  caption: { flexDirection: "row", alignItems: "center", gap: 6 },
+  card: { borderRadius: radius.lg, padding: 16, gap: 16, backgroundColor: colors.surfaceCard },
+  text: { color: colors.textPrimary },
+  muted: { color: colors.textMuted },
+  numeric: { color: colors.textPrimary, fontVariant: ["tabular-nums"], flexShrink: 1 },
+  legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  series: { flexGrow: 1 },
+  seriesName: { flexDirection: "row", alignItems: "center", gap: 6 },
+  swatch: { width: 10, height: 10, borderRadius: 3 },
+  foot: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderDefault, paddingTop: 12 },
+  balance: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
 });

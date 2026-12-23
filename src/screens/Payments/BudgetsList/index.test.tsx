@@ -208,7 +208,7 @@ describe("BudgetsList", () => {
       "Aún no tienes presupuestos para este mes."
     );
     const button = tree.root.findByType(PlanAddButton);
-    expect(button.findAllByProps({ accessibilityLabel: "Crear presupuesto" }).length).toBeGreaterThan(0);
+    expect(button.findAllByProps({ accessibilityLabel: "Nuevo presupuesto" }).length).toBeGreaterThan(0);
     expect(tree.root.findByType(ScrollView).findAllByType(PlanAddButton)).toHaveLength(0);
     act(() => button.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", { initialMonth: { spaceId: SPACE_ID, periodKey: "2026-07" } });

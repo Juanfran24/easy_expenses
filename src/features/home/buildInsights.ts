@@ -66,7 +66,7 @@ const buildObligationsDueSoonInsight = (
   return {
     id: "obligationsDueSoon",
     message: `Tienes ${count} ${
-      count === 1 ? "obligación" : "obligaciones"
+      count === 1 ? "pago programado" : "pagos programados"
     } por ${money(totalMinor, baseCurrency)} ${closingPhrase}.`,
     navigation: { type: "obligations" },
   };

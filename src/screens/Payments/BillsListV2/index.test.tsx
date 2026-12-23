@@ -5,12 +5,12 @@
 import React from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
-import { FilterChip } from "@/src/components/FilterChip";
-import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
+import { SelectField } from "@/src/components/SelectField";
 import { PlanAddButton } from "../PlanAddButton";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -209,7 +209,9 @@ const renderScreen = async (canCreate = true) => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
     tree = renderer.create(withQueryClient(
-      <ThemeProvider><BillsListV2 canCreate={canCreate} /></ThemeProvider>,
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider><BillsListV2 canCreate={canCreate} /></ThemeProvider>
+      </SafeAreaProvider>,
       queryClient
     ));
   });
@@ -227,7 +229,7 @@ const settle = async () => {
 
 const groupHeadingTexts = (tree: renderer.ReactTestRenderer): React.ReactNode[] =>
   tree.root
-    .findAllByType(Typography.TitleSmall)
+    .findAllByType(Typography.TitleMedium)
     .filter((instance) => instance.props.accessibilityRole === "header")
     .map((instance: ReactTestInstance) => instance.props.children);
 
@@ -238,8 +240,13 @@ const findText = (tree: renderer.ReactTestRenderer, value: string) =>
 const findButton = (tree: renderer.ReactTestRenderer, label: string) =>
   tree.root.find(({ props }) => props.accessibilityRole === "button"
     && props.accessibilityLabel === label && typeof props.onPress === "function");
-const select = (tree: renderer.ReactTestRenderer, label: string) =>
-  act(() => findButton(tree, label).props.onPress());
+const filter = (tree: renderer.ReactTestRenderer, label: string) =>
+  tree.root.findAllByType(SelectField).find(({ props }) => props.label === label)!;
+const select = (tree: renderer.ReactTestRenderer, option: string) => act(() => {
+  const field = tree.root.findAllByType(SelectField)
+    .find(({ props }) => props.options.some((item: { label: string }) => item.label === option))!;
+  field.props.onChange(field.props.options.find((item: { label: string }) => item.label === option).value);
+});
 
 describe("BillsListV2 — estados de carga", () => {
   it("muestra skeleton mientras cargan espacio, cuentas, categorías, bills y ocurrencias", async () => {
@@ -272,7 +279,7 @@ describe("BillsListV2 — estados de carga", () => {
 });
 
 describe("BillsListV2 — agrupación", () => {
-  it("muestra la pendiente más antigua por Bill, en Vencidas, Para hoy y Próximas según la zona del espacio", async () => {
+  it("muestra la pendiente más antigua por Bill, en Vencidos, Para hoy y Próximos según la zona del espacio", async () => {
     mockedListBills.mockResolvedValue([
       makeBill({ recurrence: { frequency: "monthly", interval: 2, startsAt: now } }),
       makeBill({ id: "bill-2" }),
@@ -292,31 +299,27 @@ describe("BillsListV2 — agrupación", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(findButton(tree, "✓ Pendientes").props.accessibilityState.selected).toBe(true);
-    expect(findButton(tree, "✓ Todas").props.accessibilityState.selected).toBe(true);
-    expect(groupHeadingTexts(tree)).toEqual(["Vencidas", "Para hoy", "Próximas"]);
+    expect(findButton(tree, "Estado: Pendientes")).toBeDefined();
+    expect(findText(tree, "Repetición: todas")).toBeDefined();
+    expect(groupHeadingTexts(tree)).toEqual(["Vencidos", "Para hoy", "Próximos"]);
     expect(cardIds(tree)).toEqual(["occ-overdue", "occ-due", "occ-scheduled"]);
-    expect(findText(tree, "Pendientes: 3 pagos")).toBeDefined();
     expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
     expect(findText(tree, "Vence hoy")).toBeDefined();
-    expect(findText(tree, "Cada 2 meses")).toBeDefined();
-    expect(findText(tree, "Sin repetición")).toBeDefined();
+    expect(findText(tree, "Nequi · Vivienda · Cada 2 meses")).toBeDefined();
+    expect(findText(tree, "Nequi · Vivienda")).toBeDefined();
 
     select(tree, "Mensual");
-    expect(findButton(tree, "✓ Mensual").props.accessibilityState.selected).toBe(true);
+    expect(findText(tree, "Repetición: mensual")).toBeDefined();
     expect(cardIds(tree)).toEqual(["occ-overdue"]);
-    expect(findText(tree, "Pendientes: 1 pago")).toBeDefined();
     select(tree, "Historial");
-    expect(findButton(tree, "✓ Historial").props.accessibilityState.selected).toBe(true);
-    expect(findButton(tree, "✓ Mensual").props.accessibilityState.selected).toBe(true);
-    expect(groupHeadingTexts(tree)).toEqual(["Pagadas", "Omitidas"]);
+    expect(filter(tree, "Estado").props.value).toBe("history");
+    expect(filter(tree, "Repetición").props.value).toBe("monthly");
+    expect(groupHeadingTexts(tree)).toEqual(["Pagados", "Omitidos"]);
     expect(cardIds(tree)).toEqual(["occ-paid-older", "occ-paid", "occ-skipped-older", "occ-skipped"]);
-    expect(findText(tree, "Historial: 4 pagos")).toBeDefined();
     expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title)).not.toContain("Marcar pagado");
 
     select(tree, "Semanal");
     expect(tree.root.findByType(EmptyState).props.title).toBe("No hay resultados para esta repetición.");
-    expect(findText(tree, "Historial: 0 pagos")).toBeDefined();
     select(tree, "Todas");
     expect(cardIds(tree)).toHaveLength(4);
 
@@ -332,7 +335,7 @@ describe("BillsListV2 — agrupación", () => {
     await settle();
 
     const texts = groupHeadingTexts(tree);
-    expect(texts).toEqual(["Próximas"]);
+    expect(texts).toEqual(["Próximos"]);
     expect(tree.root.findAllByType(BillCard)).toHaveLength(1);
 
     act(() => tree.unmount());
@@ -358,7 +361,6 @@ describe("BillsListV2 — agrupación", () => {
     await settle();
 
     expect(tree.root.findByType(EmptyState).props.title).toBe("No tienes pagos pendientes.");
-    expect(findText(tree, "Pendientes: 0 pagos")).toBeDefined();
     select(tree, "Historial");
     expect(cardIds(tree)).toEqual(["occ-1"]);
     act(() => tree.unmount());
@@ -366,23 +368,21 @@ describe("BillsListV2 — agrupación", () => {
 });
 
 describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
-  it('"Crear pago programado" abre CreateBillV2 sin parámetros', async () => {
+  it('"Nuevo pago" abre CreateBillV2 sin parámetros', async () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findByType(PlanSectionIntro).props.description).toBeTruthy();
-    expect(tree.root.findByType(PlanAddButton).findAllByProps({ accessibilityLabel: "Crear pago programado" }).length).toBeGreaterThan(0);
+    expect(tree.root.findByType(PlanAddButton).findAllByProps({ accessibilityLabel: "Nuevo pago" }).length).toBeGreaterThan(0);
     act(() => tree.root.findByType(PlanAddButton).props.onPress());
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", undefined);
     act(() => tree.unmount());
   });
 
-  it("mantiene la descripción sin CTA cuando no se permite crear", async () => {
+  it("no ofrece el botón cuando no se permite crear", async () => {
     const tree = await renderScreen(false);
     await settle();
 
-    expect(tree.root.findByType(PlanSectionIntro).props.description).toBeTruthy();
     expect(tree.root.findAllByType(PlanAddButton)).toHaveLength(0);
     act(() => tree.unmount());
   });
@@ -535,7 +535,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
 
     expect(alertSpy).toHaveBeenCalledWith(
       "Error",
-      "No se pudo marcar como pagada. Inténtalo de nuevo."
+      "No se pudo marcar como pagado. Inténtalo de nuevo."
     );
     act(() => tree.unmount());
   });
@@ -557,7 +557,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     const dialog = tree.root.findByType(ConfirmDialog);
     expect(dialog.props.visible).toBe(true);
     expect(dialog.props.message).toContain("Arriendo");
-    expect(dialog.props.message).toContain("anulará la transacción vinculada");
+    expect(dialog.props.message).toContain("anulará el movimiento vinculado");
     expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
 
     act(() => tree.unmount());
@@ -593,8 +593,8 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       };
     });
     expect(reviewDates).toEqual([
-      { paid: expect.stringMatching(/^Pagado el 14 de ago de 2026, 08:00/), due: expect.stringMatching(/^Vencimiento original: 20 de may de 2026, 08:00/) },
-      { paid: reviewDates[0].paid, due: expect.stringMatching(/^Vencimiento original: 12 de ago de 2026, 08:00/) },
+      { paid: "Pagado el 14 de ago.", due: "Vencimiento original: 20 may. 2026" },
+      { paid: reviewDates[0].paid, due: "Vencimiento original: 12 ago. 2026" },
     ]);
 
     act(() => reviewButtons[1].props.onPress());
@@ -605,7 +605,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
 
     const undoLabel = (due: string) => `Deshacer pago de ${bill.name}. ${due}`;
     expect(findButton(tree, undoLabel(reviewDates[0].due))).toBeDefined();
-    select(tree, undoLabel(reviewDates[1].due));
+    act(() => findButton(tree, undoLabel(reviewDates[1].due)).props.onPress());
 
     const dialog = tree.root.findByType(ConfirmDialog);
     expect(dialog.props.visible).toBe(true);
@@ -687,16 +687,16 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
 });
 
 describe("BillsListV2 — layout responsivo", () => {
-  it("las filas de vista y filtros permiten wrap y conservan la selección anunciada", async () => {
+  it("los dos filtros caben en una fila que puede partirse y anuncian su selección", async () => {
     const tree = await renderScreen();
     await settle();
 
     const wrappingRows = tree.root.findAllByType(View).filter((view) => (
       StyleSheet.flatten(view.props.style)?.flexWrap === "wrap"
-      && view.findAllByType(FilterChip).length > 0
+      && view.findAllByType(SelectField).length > 0
     ));
-    expect(wrappingRows.map((row) => row.findAllByType(FilterChip).length)).toEqual([2, 5]);
-    expect(findButton(tree, "✓ Todas").props.accessibilityState.selected).toBe(true);
+    expect(wrappingRows.at(-1)!.findAllByType(SelectField)).toHaveLength(2);
+    expect(findButton(tree, "Repetición: Todas").props.accessibilityState.expanded).toBe(false);
 
     act(() => tree.unmount());
   });

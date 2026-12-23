@@ -52,13 +52,13 @@ describe("groupTransactionsByDate", () => {
   it("una fecha del mismo año usa día y mes sin año", () => {
     const sameYear = new Date("2026-08-01T12:00:00Z");
     const sections = groupTransactionsByDate([makeTransaction({ occurredAt: sameYear })], TZ, NOW);
-    expect(sections[0].label).toBe("1 de agosto");
+    expect(sections[0].label).toBe("1 ago.");
   });
 
   it("una fecha de otro año incluye el año", () => {
     const otherYear = new Date("2025-08-01T12:00:00Z");
     const sections = groupTransactionsByDate([makeTransaction({ occurredAt: otherYear })], TZ, NOW);
-    expect(sections[0].label).toBe("1 de agosto de 2025");
+    expect(sections[0].label).toBe("1 ago. 2025");
   });
 
   it("no reagrupa el mismo día si aparece en tramos no consecutivos (input ya viene ordenado)", () => {

@@ -29,7 +29,13 @@ export interface SelectFieldProps {
   testID?: string;
   compact?: boolean;
   wrapValue?: boolean;
+  /** Compact field drawn as a filter chip. */
+  chip?: boolean;
+  /** Text shown instead of the selected option's label (for example «Repetición: todas»). */
+  displayValue?: string;
   footerAction?: { label: string; onPress: () => void };
+  /** Recent value offered next to the label; it is applied only when tapped. */
+  suggestion?: { label: string; onPress: () => void };
 }
 
 // Anexo §6.1: "Selección única mediante bottom sheet; búsqueda cuando haya
@@ -59,10 +65,14 @@ export const SelectField = ({
   loading = false,
   searchPlaceholder = "Buscar...",
   testID,
-  compact = false,
+  compact: compactProp = false,
   wrapValue = false,
+  chip = false,
+  displayValue,
   footerAction,
+  suggestion,
 }: SelectFieldProps) => {
+  const compact = compactProp || chip;
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
   const isInert = disabled || readOnly || loading;
@@ -90,9 +100,21 @@ export const SelectField = ({
 
   return (
     <View>
-      {!compact ? <Typography.LabelMedium styles={{ color: tone.label, marginBottom: spacing[8] }}>
-        {label}
-      </Typography.LabelMedium> : null}
+      {!compact ? <View style={styles.labelRow}>
+        <Typography.LabelMedium styles={{ color: tone.label }}>{label}</Typography.LabelMedium>
+        {suggestion && !isInert ? (
+          <Pressable
+            onPress={suggestion.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={`Usar reciente: ${suggestion.label}`}
+            hitSlop={{ top: 16, bottom: 8, left: 12, right: 12 }}
+            style={({ pressed }) => [styles.suggestion, pressed && styles.pressedOpacity]}
+          >
+            <MaterialIcons name="history" size={16} color={color.brand} importantForAccessibility="no" />
+            <Typography.Caption numberOfLines={1} styles={styles.suggestionText}>Reciente: {suggestion.label}</Typography.Caption>
+          </Pressable>
+        ) : null}
+      </View> : null}
       <Pressable
         testID={testID}
         onPress={() => {
@@ -108,6 +130,7 @@ export const SelectField = ({
           styles.box,
           { borderColor: tone.border },
           compact && styles.compact,
+          chip && styles.chip,
           disabled && styles.disabledBox,
           pressed && !isInert && styles.pressedOpacity,
         ]}
@@ -116,7 +139,7 @@ export const SelectField = ({
           numberOfLines={wrapValue ? undefined : 1}
           styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {displayValue ?? (selectedOption ? selectedOption.label : placeholder)}
         </Typography.BodyLarge>
         {loading ? (
           <ActivityIndicator size="small" color={tone.icon} />
@@ -212,6 +235,9 @@ export const SelectField = ({
 export default SelectField;
 
 const styles = StyleSheet.create({
+  labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[12], marginBottom: spacing[8] },
+  suggestion: { flexDirection: "row", alignItems: "center", gap: spacing[4], flexShrink: 1 },
+  suggestionText: { color: color.brand, flexShrink: 1 },
   box: {
     flexDirection: "row",
     alignItems: "center",
@@ -221,7 +247,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
   },
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
-  compactText: { flexShrink: 1, fontSize: 13 },
+  chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, backgroundColor: color.surface },
+  compactText: { flexShrink: 1, fontSize: 14 },
   disabledBox: {
     opacity: 0.5,
   },
@@ -244,8 +271,8 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: color.textPrimary,
-    fontFamily: "Sora_Regular",
-    fontSize: 15,
+    fontFamily: "Figtree_Regular",
+    fontSize: 16,
   },
   option: {
     flexDirection: "row",

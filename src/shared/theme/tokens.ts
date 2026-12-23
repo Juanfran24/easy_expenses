@@ -89,22 +89,3 @@ export const radii = {
   xl: 20,
   full: 9999,
 } as const;
-
-export const fontSizes = {
-  xs: 12,
-  sm: 14,
-  md: 16,
-  lg: 18,
-  xl: 20,
-  h3: 24,
-  h2: 28,
-  h1: 34,
-  display: 40,
-} as const;
-
-export const fontWeights = {
-  regular: "400",
-  medium: "500",
-  semibold: "600",
-  bold: "700",
-} as const;

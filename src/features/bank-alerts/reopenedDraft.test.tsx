@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { act } from "react-test-renderer";
 import type { NotificationResponse } from "expo-notifications";
 import { AppButton } from "@/src/components/AppButton";
+import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { SelectField } from "@/src/components/SelectField";
 import {
   ImportedTransactionAlreadySavedError,
@@ -103,10 +104,10 @@ it.each([["la bandeja", openFromTray], ["el aviso", openFromNotice]])(
     const client = createTestQueryClient();
     const tree = await open(detected, client);
     expect(hasText(tree, "Revisar movimiento")).toBe(true);
-    await press(tree, "Gasto");
-    act(() => { select(tree, "Cuenta").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
+    act(() => tree.root.findByType(SegmentedTabs).props.onChange("expense"));
+    act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
     await flush();
-    await press(tree, "Guardar movimiento");
+    await press(tree, "Registrar gasto");
 
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][2]).toBe(detected.id);

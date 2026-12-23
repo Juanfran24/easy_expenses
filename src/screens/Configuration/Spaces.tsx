@@ -79,13 +79,13 @@ export function Spaces() {
         onRetry={() => void client.invalidateQueries({ queryKey: queryKeys.spaces(user.uid), exact: true })} /> : null}
       {isLoading && !error ? <Typography.Caption accessibilityLiveRegion="polite">Cargando espacios…</Typography.Caption> : null}
       {personal ? <View style={styles.section}>
-        <Typography.TitleSmall accessibilityRole="header">Personal</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header">Personal</Typography.TitleMedium>
         <View style={styles.group}>
           <SpaceRow entry={personal} active={activeSpaceId === personal.space.id} />
         </View>
       </View> : null}
       <View style={styles.section}>
-        <Typography.TitleSmall accessibilityRole="header">Hogares</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header">Hogares</Typography.TitleMedium>
         {households.length > 0 ? <View style={styles.group}>
           {households.map((entry, index) => (
             <React.Fragment key={entry.space.id}>
@@ -178,15 +178,15 @@ const styles = StyleSheet.create({
   section: { gap: 10, marginTop: 8 },
   actions: { gap: 8 },
   muted: { color: colors.textMuted },
-  group: { borderRadius: 14, borderWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surfaceCard, overflow: "hidden" },
+  group: { borderRadius: 12, borderWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surfaceCard, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "flex-start", minHeight: 64, padding: 14, gap: 12, borderStartWidth: 3, borderStartColor: "transparent" },
   activeRow: { backgroundColor: colors.surfaceElevated, borderStartColor: colors.brandPrimary },
   activeLabel: { color: colors.textPrimary },
   roleLabel: { color: colors.brandPrimary },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderDefault },
-  householdCard: { gap: 4, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.borderDefault, backgroundColor: colors.surfaceCard },
+  householdCard: { gap: 4, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.borderDefault, backgroundColor: colors.surfaceCard },
   copy: { flex: 1, minWidth: 0, gap: 2 },
-  emblem: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
+  emblem: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   chevron: { marginTop: 8 },
   empty: { padding: 16, color: colors.textMuted },
   pressed: { opacity: 0.7 },

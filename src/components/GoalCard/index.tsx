@@ -1,4 +1,5 @@
 import React from "react";
+import { formatDay } from "@/src/utils/dateFormat";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
@@ -27,7 +28,6 @@ const STATUS = {
   completed: { label: "Completada", tone: "positive" as const, icon: "check-circle" as const },
   archived: { label: "Archivada", tone: "neutral" as const, icon: "archive" as const },
 };
-const formatTargetDate = (date: Date) => new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" }).format(date);
 
 export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = false }: GoalCardProps) => {
   const money = useMoneyFormat();
@@ -68,7 +68,7 @@ export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = fals
       ) : null}
       {goal.targetDate ? (
         <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
-          {`Fecha objetivo: ${formatTargetDate(goal.targetDate)}`}
+          {`Fecha objetivo: ${formatDay(goal.targetDate)}`}
         </Typography.Caption>
       ) : null}
     </>

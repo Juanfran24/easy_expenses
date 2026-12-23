@@ -13,9 +13,9 @@ describe("color", () => {
       textSecondary: "#D6F7E8",
       textMuted: "#D6F7E8CC",
       border: "#2E7D5B",
-      positive: "#86EFAC",
-      negative: "#F87171",
-      warning: "#FDA23B",
+      positive: "#34D399",
+      negative: "#FB7185",
+      warning: "#F59E0B",
       onBrand: "#071D16",
     });
   });
@@ -28,8 +28,8 @@ it("comparte Midnight Emerald con el tema oscuro y conserva sus colores financie
     surfaceElevated: color.surfaceElevated,
     brandPrimary: color.brand,
     textInverse: color.onBrand,
-    income: "#10B981",
-    expense: "#F43F5E",
+    income: "#34D399",
+    expense: "#FB7185",
     warning: "#F59E0B",
     transfer: "#3B82F6",
   });

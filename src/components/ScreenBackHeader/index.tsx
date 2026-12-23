@@ -11,6 +11,7 @@ export function ScreenBackHeader({ title, onBack, backLabel = "Volver", compact 
   backLabel?: string;
   compact?: boolean;
 }) {
+  const Title = compact ? Typography.TitleLarge : Typography.TitleMedium;
   return (
     <View style={[styles.header, compact && styles.compact]}>
       <Pressable
@@ -21,9 +22,7 @@ export function ScreenBackHeader({ title, onBack, backLabel = "Volver", compact 
       >
         <Feather name="arrow-left" size={22} color={darkTheme.colors.textPrimary} importantForAccessibility="no" />
       </Pressable>
-      <Typography.TitleMedium accessibilityRole="header" styles={styles.title}>
-        {title}
-      </Typography.TitleMedium>
+      <Title accessibilityRole="header" styles={styles.title}>{title}</Title>
     </View>
   );
 }

@@ -1,12 +1,4 @@
-export const formatBillDate = (date: Date, timezone: string): string =>
-  new Intl.DateTimeFormat("es-CO", {
-    timeZone: timezone,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
+import { formatDay } from "@/src/utils/dateFormat";
 
 export const formatBillOriginalDue = (dueAt: Date, timezone: string): string =>
-  `Vencimiento original: ${formatBillDate(dueAt, timezone)}`;
+  `Vencimiento original: ${formatDay(dueAt, timezone)}`;

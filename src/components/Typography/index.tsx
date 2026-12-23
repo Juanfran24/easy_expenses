@@ -26,6 +26,7 @@ const Typography = {
   // API semántica del anexo §5.2 — usar en código nuevo (U-04.2 en adelante).
   // Compone por arrays de estilos, nunca por spread (anexo §5.2, regla de
   // implementación).
+  Figure: (props: TypographyProps) => <Text style={[typography.figure, semanticColor.default, props.styles]} {...readable(props)} />,
   Display: (props: TypographyProps) => <Text style={[typography.display, semanticColor.default, props.styles]} {...readable(props)} />,
   TitleLarge: (props: TypographyProps) => <Text style={[typography.titleLarge, semanticColor.default, props.styles]} {...readable(props)} />,
   TitleMedium: (props: TypographyProps) => <Text style={[typography.titleMedium, semanticColor.default, props.styles]} {...readable(props)} />,
@@ -35,11 +36,9 @@ const Typography = {
   LabelLarge: (props: TypographyProps) => <Text style={[typography.labelLarge, semanticColor.default, props.styles]} {...readable(props)} />,
   LabelMedium: (props: TypographyProps) => <Text style={[typography.labelMedium, semanticColor.default, props.styles]} {...readable(props)} />,
   Caption: (props: TypographyProps) => <Text style={[typography.caption, semanticColor.default, props.styles]} {...readable(props)} />,
+  Micro: (props: TypographyProps) => <Text style={[typography.micro, semanticColor.default, props.styles]} {...readable(props)} />,
 
-  // API legado (H1..P4): en uso en 46 archivos hoy. Se mantiene funcionando
-  // sin cambio visual — migrar cada pantalla a la API semántica de arriba es
-  // trabajo de la sesión U- que toque esa pantalla, no de U-04.1 (ver
-  // docs/SESIONES_UI_EASY_EXPENSES_DEV.md, U-04.1, "Riesgos y pendientes").
+  // API legado (H1..P4): no usar en código nuevo.
   H1: (props: TypographyProps) => <Text style={[styles.h1, props.styles]} {...readable(props)} />,
   H2: (props: TypographyProps) => <Text style={[styles.h2, props.styles]} {...readable(props)} />,
   H3: (props: TypographyProps) => <Text style={[styles.h3, props.styles]} {...readable(props)} />,

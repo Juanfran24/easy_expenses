@@ -1,10 +1,11 @@
-// Radios del anexo §5.3.
+// Tres curvaturas: campos y botones, tarjetas, y paneles. Los círculos, las
+// píldoras y las barras de una gráfica usan su propia medida.
 export const radius = {
-  control: 8, // inputs y botones
-  surface: 12, // tarjetas y sheets (el anexo acepta 10–12; 12 es el valor por defecto)
+  control: 12,
   md: 12,
+  surface: 16,
   lg: 16,
-  xl: 20,
+  panel: 24,
   full: 9999, // pills y FAB
 } as const;
 

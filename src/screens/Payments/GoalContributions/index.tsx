@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { formatDay, formatDayTime } from "@/src/utils/dateFormat";
 import { Alert, RefreshControl, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
@@ -6,7 +7,7 @@ import { AmountField } from "@/src/components/AmountField";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
-import { DateTimeField } from "@/src/components/DateTimeField";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { FilterChip } from "@/src/components/FilterChip";
@@ -30,7 +31,6 @@ import { classifyLoadError, Navigation } from "@/src/utils";
 import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAccess";
 
 type RouteProps = RouteProp<RootStackParamList, "GoalContributions">;
-const dateFormat = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" });
 
 const GoalContributions = () => {
   const activeSpace = usePlanRouteSpace();
@@ -129,8 +129,8 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
               <SelectField label="Cuenta de origen" value={sourceAccountId} options={sourceOptions} onChange={setSourceAccountId} />
             ) : null}
           </PlanFormGroup>
-          <OptionalFields title="Fecha y nota" hint={dateFormat.format(occurredAt)}>
-            <DateTimeField label="Fecha" value={occurredAt} onChange={setOccurredAt} variant="datetime" />
+          <OptionalFields title="Fecha y nota" hint={formatDayTime(occurredAt, activeSpace.space.timezone)}>
+            <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={activeSpace.space.timezone} />
             <TextField label="Nota (opcional)" value={note} onChangeText={setNote} />
           </OptionalFields>
         </>
@@ -146,7 +146,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
         ) : contributions.map((item) => (
           <View key={item.id} style={styles.row}>
             <View style={styles.rowHeader}>
-              <Typography.BodyMedium>{dateFormat.format(item.occurredAt)}</Typography.BodyMedium>
+              <Typography.BodyMedium>{formatDay(item.occurredAt, activeSpace.space.timezone)}</Typography.BodyMedium>
               <Typography.LabelLarge styles={styles.amount}>{money(item.amountMinor, item.currency)}</Typography.LabelLarge>
             </View>
             <Typography.Caption styles={styles.secondary}>

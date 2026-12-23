@@ -21,24 +21,25 @@ const allTexts = (tree: ReturnType<typeof renderer.create>) =>
 
 describe("BudgetCard", () => {
   it.each([
-    ["healthy", "Saludable", "positive", "check-circle"],
-    ["atRisk", "En riesgo", "warning", "warning"],
-    ["exceeded", "Excedido", "negative", "error"],
+    ["healthy", 500_000, "Te quedan", "positive", "check-circle"],
+    ["atRisk", 0, "Llegaste al límite", "warning", "warning"],
+    ["exceeded", -200_000, "Te pasaste por", "negative", "error"],
   ] as const)(
-    "el estado %s muestra etiqueta, tono e icono accesibles",
-    (status, label, tone, icon) => {
+    "el estado %s dice cuánto queda, con tono e icono",
+    (status, remainingMinor, phrase, tone, icon) => {
       let tree!: ReturnType<typeof renderer.create>;
       act(() => {
         tree = renderer.create(
           <BudgetCard
             title="Alimentación"
-            progress={{ ...baseProgress, status }}
+            progress={{ ...baseProgress, status, remainingMinor }}
             limitMinor={1_000_000}
             currency="COP"
           />
         );
       });
 
+      const label = remainingMinor ? `${phrase} ${formatMoney(Math.abs(remainingMinor), "COP")}` : phrase;
       const badge = tree.root.findByType(StatusBadge);
       expect(badge.props).toMatchObject({ label, tone, icon });
       expect(allTexts(tree)).toContain(label);
@@ -60,10 +61,10 @@ describe("BudgetCard", () => {
     });
 
     const texts = allTexts(tree);
-    expect(texts).toContain(`Gastado: ${formatMoney(500_000, "COP")}`);
+    expect(texts).toContain(`Llevas ${formatMoney(500_000, "COP")}`);
     expect(texts).toContain("50% del límite");
     expect(texts).toContain(
-      `Límite: ${formatMoney(1_000_000, "COP")} - Restante: ${formatMoney(500_000, "COP")}`
+      `Límite: ${formatMoney(1_000_000, "COP")}`
     );
     expect(texts).toContain(
       `Ritmo esperado: 40% - Proyección: ${formatMoney(1_250_000, "COP")}`
@@ -71,7 +72,7 @@ describe("BudgetCard", () => {
     act(() => tree.unmount());
   });
 
-  it("formatea correctamente un restante negativo y limita la barra visual a 100%", () => {
+  it("al pasarse lo dice sin signo negativo y limita la barra visual a 100%", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
@@ -91,7 +92,7 @@ describe("BudgetCard", () => {
     });
 
     expect(allTexts(tree)).toContain(
-      `Límite: ${formatMoney(1_000_000, "COP")} - Restante: ${formatMoney(-200_000, "COP")}`
+      `Te pasaste por ${formatMoney(200_000, "COP")}`
     );
     const clampedFill = tree.root.findAllByType(View).find(
       (node) =>

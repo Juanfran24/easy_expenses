@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Sora_300Light,
-  Sora_400Regular,
-  Sora_600SemiBold,
-  Sora_700Bold,
-  Sora_800ExtraBold,
-  useFonts,
-} from "@expo-google-fonts/sora";
+import { useFonts } from "expo-font";
+// One import per weight: the package index would bundle all fourteen files.
+import { Figtree_400Regular } from "@expo-google-fonts/figtree/400Regular";
+import { Figtree_600SemiBold } from "@expo-google-fonts/figtree/600SemiBold";
+import { Figtree_700Bold } from "@expo-google-fonts/figtree/700Bold";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar, View } from "react-native";
 import { DarkTheme, NavigationContainer } from "@react-navigation/native";
@@ -18,6 +15,7 @@ import { useAuth } from "../context/AuthContext/useAuth";
 import { QueryProvider } from "../data/react-query/QueryProvider";
 import { ThemeProvider } from "../shared/theme/ThemeProvider";
 import { darkTheme } from "../shared/theme/semantic";
+import { fonts } from "../shared/theme/typography";
 import { configureNotificationHandler } from "../features/notifications/notificationSetup";
 import { startHiddenAmounts } from "../features/hidden-amounts/persistence";
 import { LaunchSplash } from "../components/LaunchSplash";
@@ -39,11 +37,9 @@ const navigationTheme = {
 
 export default function App() {
   const [loaded, error] = useFonts({
-    Sora_ExtraBold: Sora_800ExtraBold,
-    Sora_Bold: Sora_700Bold,
-    Sora_SemiBold: Sora_600SemiBold,
-    Sora_Regular: Sora_400Regular,
-    Sora_Light: Sora_300Light,
+    [fonts.regular]: Figtree_400Regular,
+    [fonts.semibold]: Figtree_600SemiBold,
+    [fonts.bold]: Figtree_700Bold,
   });
 
   useEffect(() => {

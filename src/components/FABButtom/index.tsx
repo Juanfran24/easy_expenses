@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   text: {
-    fontSize: 23,
+    fontSize: 20,
     textAlign: "center",
   },
   speedView: {

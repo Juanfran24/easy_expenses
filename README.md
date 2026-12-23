@@ -37,7 +37,6 @@ v2 será la única experiencia de la app, con dos espacios separados: **Personal
 
 ### Qué falta antes de publicar
 
-- **Interfaz:** un repaso general de todas las pantallas.
 - **Google Play:** crear la cuenta de desarrollador, completar las declaraciones y la ficha, y hacer la prueba cerrada. Google exige a las cuentas personales nuevas al menos 12 testers durante 14 días seguidos.
 - **Textos legales:** revisión de un abogado y datos definitivos de la política de privacidad.
 - **Candidata de publicación:** compilación firmada con la configuración de producción, y Functions desplegadas antes que la app.

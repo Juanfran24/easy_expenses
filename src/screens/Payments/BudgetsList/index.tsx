@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import BudgetCard from "@/src/components/BudgetCard";
 import { EmptyState } from "@/src/components/EmptyState";
@@ -159,8 +158,6 @@ const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; 
         />
       }
     >
-      <PlanSectionIntro description="Consulta cuánto llevas gastado frente al límite de cada mes." />
-
       {offline ? <OfflineBanner /> : null}
 
       <View style={styles.periodSelector}>

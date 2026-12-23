@@ -1,6 +1,3 @@
-// U-04.3 — DateTimeField nuevo. Arregla el locale fijo "es-ES" y añade la
-// variante fecha-hora que AppDateField no tenía (anexo §6.4).
-
 import React from "react";
 import { ActivityIndicator, Platform, Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
@@ -25,62 +22,17 @@ describe("DateTimeField", () => {
     act(() => tree.unmount());
   });
 
-  it("variant=datetime usa un placeholder distinto por defecto", () => {
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(
-        <DateTimeField label="Recordatorio" value={null} onChange={jest.fn()} variant="datetime" />
-      );
-    });
-    const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => t.props.children === "Seleccionar fecha y hora")).toBe(true);
-    act(() => tree.unmount());
-  });
-
-  it("formatea con el locale recibido, no con 'es-ES' fijo", () => {
-    const value = new Date("2026-03-15T00:00:00.000Z");
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(
-        <DateTimeField label="Fecha" value={value} onChange={jest.fn()} locale="en-US" />
-      );
-    });
-    const expected = new Intl.DateTimeFormat("en-US", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(value);
-    const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => t.props.children === expected)).toBe(true);
-    act(() => tree.unmount());
-  });
-
-  it("con timezone y variant=datetime muestra la abreviatura del huso junto al valor", () => {
-    const value = new Date("2026-03-15T14:30:00.000Z");
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(
-        <DateTimeField
-          label="Recordatorio"
-          value={value}
-          onChange={jest.fn()}
-          variant="datetime"
-          locale="es-CO"
-          timezone="America/Bogota"
-        />
-      );
-    });
-    const tzLabel = new Intl.DateTimeFormat("es-CO", {
-      timeZone: "America/Bogota",
-      timeZoneName: "short",
-    })
-      .formatToParts(value)
-      .find((part) => part.type === "timeZoneName")?.value;
-    const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => typeof t.props.children === "string" && t.props.children.includes(tzLabel!))).toBe(
-      true
-    );
-    act(() => tree.unmount());
+  it("cada variante muestra su valor en la zona indicada", () => {
+    const value = new Date("2026-12-23T01:07:00Z");
+    const shown = (variant: "date" | "time") => {
+      let tree!: ReturnType<typeof renderer.create>;
+      act(() => {
+        tree = renderer.create(<DateTimeField label="Campo" value={value} onChange={jest.fn()} variant={variant} timezone="America/Bogota" />);
+      });
+      return tree.root.findAllByType(Text).map((node) => node.props.children);
+    };
+    expect(shown("date")).toContain("22 dic. 2026");
+    expect(shown("time")).toContain("8:07 p. m.");
   });
 
   it("el picker nativo no se muestra hasta presionar el campo", () => {
@@ -110,36 +62,17 @@ describe("DateTimeField", () => {
     act(() => tree.unmount());
   });
 
-  it("variant=datetime: encadena paso fecha → paso hora y combina ambos en un solo onChange", () => {
+  it("variant=time abre el reloj en la zona del espacio", () => {
     const onChange = jest.fn();
+    const value = new Date("2026-12-23T01:07:00Z");
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(
-        <DateTimeField label="Recordatorio" value={null} onChange={onChange} variant="datetime" />
-      );
+      tree = renderer.create(<DateTimeField label="Hora" value={value} onChange={onChange} variant="time" timezone="America/Bogota" />);
     });
     act(() => tree.root.findByType(PressableType).props.onPress());
-
-    const datePicker = tree.root.findAllByProps({ mode: "date" })[0];
-    const chosenDate = new Date(2026, 4, 1); // 1 de mayo de 2026, hora local
-    act(() => datePicker.props.onValueChange({}, chosenDate));
-
-    // Tras el paso de fecha, debe mostrarse el paso de hora, no cerrar.
-    expect(onChange).not.toHaveBeenCalled();
-    const timePicker = tree.root.findAllByProps({ mode: "time" })[0];
-    expect(timePicker).toBeTruthy();
-
-    const chosenTime = new Date(2000, 0, 1, 14, 30); // solo importa hora:minuto
-    expect(timePicker.props.value).toEqual(chosenDate);
-    act(() => timePicker.props.onValueChange({}, chosenTime));
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const combined: Date = onChange.mock.calls[0][0];
-    expect(combined.getFullYear()).toBe(2026);
-    expect(combined.getMonth()).toBe(4);
-    expect(combined.getDate()).toBe(1);
-    expect(combined.getHours()).toBe(14);
-    expect(combined.getMinutes()).toBe(30);
+    const picker = tree.root.findAllByProps({ mode: "time" })[0];
+    expect(picker.props.value).toBe(value);
+    expect(picker.props.timeZoneName).toBe("America/Bogota");
     act(() => tree.unmount());
   });
 
@@ -155,23 +88,6 @@ describe("DateTimeField", () => {
 
     expect(onChange).not.toHaveBeenCalled();
     expect(tree.root.findAllByProps({ mode: "date" })).toHaveLength(0);
-    act(() => tree.unmount());
-  });
-
-  it("cancelar la hora descarta la fecha provisional y permite reiniciar desde la fecha original", () => {
-    const onChange = jest.fn();
-    const original = new Date(2026, 4, 1, 9);
-    let tree!: ReturnType<typeof renderer.create>;
-    act(() => {
-      tree = renderer.create(<DateTimeField label="Fecha" value={original} onChange={onChange} variant="datetime" />);
-    });
-    act(() => tree.root.findByType(PressableType).props.onPress());
-    act(() => tree.root.findAllByProps({ mode: "date" })[0].props.onValueChange({}, new Date(2026, 4, 2)));
-    act(() => tree.root.findAllByProps({ mode: "time" })[0].props.onDismiss());
-    expect(onChange).not.toHaveBeenCalled();
-    expect(tree.root.findAllByProps({ mode: "time" })).toHaveLength(0);
-    act(() => tree.root.findByType(PressableType).props.onPress());
-    expect(tree.root.findAllByProps({ mode: "date" })[0].props.value).toEqual(original);
     act(() => tree.unmount());
   });
 

@@ -7,6 +7,25 @@
 
 ---
 
+## Vigente desde el 22 de diciembre de 2026
+
+Lo aprobado en el repaso de la interfaz. Si algo de abajo lo contradice, manda esta sección y,
+por encima de ella, el código de `src/shared/theme/`.
+
+- **Letra:** Figtree en toda la app, en seis tamaños: 12, 14, 16, 20, 28 y 40. El grosor se elige
+  con la familia, nunca con `fontWeight`: Android cambiaría la letra por la del sistema.
+- **Color:** fondo `#071D16`, tarjeta `#0E3B2E`, elevado `#174D38`, borde `#2E7D5B`, acento
+  `#5EBE97`, texto `#D6F7E8`. Ingreso y éxito `#34D399`; gasto, error y peligro `#FB7185`; aviso
+  `#F59E0B`. En barras, el gasto usa `#E8405F` (`expenseFill`): junto al verde, el rojo de los
+  textos no se distingue bien con daltonismo.
+- **Esquinas:** 12 en campos y botones, 16 en tarjetas y 24 en paneles. Los círculos, las píldoras
+  y las barras de una gráfica usan su propia medida.
+- **Fechas:** solo con `src/utils/dateFormat.ts`: «22 dic. 2026», «22 dic.», «8:07 p. m.», «Dic. 2026».
+- **Palabras:** «pago programado», nunca «obligación». Un estado solo se muestra si cambia algo
+  («Pendiente», «Anulado»), no cuando todo está normal.
+
+---
+
 **Project:** Easy Expenses (React Native / Expo, dev-client, dark-only today)
 **Generated:** 2026-08-15, via `ui-ux-pro-max --design-system` (query: "budget expense tracker dashboard mobile app UI")
 **Category (tool-assigned):** Financial Dashboard
@@ -23,8 +42,7 @@ Easy Expenses already has an authoritative visual source of truth that predates 
 2. **`docs/SESIONES_UI_EASY_EXPENSES_DEV.md`** — tracks which of those decisions are already built.
 3. **`src/constants/colors.ts`** — the *only* theme layer that exists in code today (dark palette,
    cyan/teal primary `#67E8F9`, green success, red error, four category-complement colors).
-4. **Typography**: the codebase uses **Sora exclusively** — audited clean in U-00.2 (zero orphan
-   font references, zero migration needed). This is locked.
+4. **Typography**: **Figtree exclusively** since 2026-12-22 (it replaced Sora). See the section above.
 
 `ui-ux-pro-max` is a generic search tool over a database of ~200 web/product design patterns; it
 has no awareness of the anexo, the existing token plan, or that this is a native mobile app 2/3
@@ -50,7 +68,7 @@ same convention the project already uses for every other tool/Figma deviation.
   this is a B2B SaaS marketing-landing pattern. Easy Expenses has no landing/marketing surface in
   scope; its actual auth landing copy is already fixed by **U-02.1** (anexo §8.1).
 - **Typography "Fira Code / Fira Sans"** — a dashboard/technical mood pairing the tool matched;
-  conflicts with the already-audited, zero-debt Sora typeface. Do not introduce a second family.
+  conflicts with the app's single typeface. Do not introduce a second family.
 - **All CSS component specs** (`.btn-primary`, `.card`, `.modal-overlay`, `cursor: pointer`,
   `hover`/`transform` transitions) — this is React Native. There is no cursor, no CSS class, no
   `:hover`. The RN equivalents are `Pressable` states (`pressed`/`disabled`) per U-04.2, not CSS.
@@ -93,7 +111,7 @@ registra, nunca se corrige en silencio").
 actually tokenize.
 
 ### Typography (not applicable — see §0)
-Fira Code / Fira Sans. **Rejected — project uses Sora exclusively.**
+Fira Code / Fira Sans. **Rejected — project uses a single typeface, see the section above.**
 
 ### Spacing scale (tool)
 `4 / 8 / 16 / 24 / 32 / 48 / 64` px — **not applicable**, the anexo already fixes a different scale
@@ -116,7 +134,7 @@ Fira Code / Fira Sans. **Rejected — project uses Sora exclusively.**
 
 ---
 
-## 2. Reconciled color role → anexo token mapping
+## 2. Reconciled color role → anexo token mapping (histórico: los valores vigentes están al principio)
 
 **Filled in by U-04.1 (2026-08-15)** — `src/shared/theme/colors.ts` is now the real source, built
 by re-exporting `constants/colors.ts` under the anexo §5.1 names (no new hex introduced). Two

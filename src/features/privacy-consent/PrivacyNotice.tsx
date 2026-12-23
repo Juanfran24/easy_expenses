@@ -32,7 +32,7 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
 
   return (
     <View style={styles.notice}>
-      <Typography.TitleSmall accessibilityRole="header">Uso de tus datos</Typography.TitleSmall>
+      <Typography.TitleMedium accessibilityRole="header">Uso de tus datos</Typography.TitleMedium>
       <Typography.BodyMedium styles={styles.description}>
         Usamos tus datos de cuenta para darte acceso a Easy Expenses y sincronizar tus registros. Si compartes un Hogar, sus integrantes pueden consultar los datos de ese espacio según su rol.
       </Typography.BodyMedium>
@@ -82,6 +82,6 @@ const styles = StyleSheet.create({
   checkbox: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48 },
   checkboxText: { flex: 1 },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#000B" },
-  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 20, backgroundColor: colors.surfaceBase },
+  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 16, backgroundColor: colors.surfaceBase },
   dialogContent: { padding: 20, gap: 12 },
 });

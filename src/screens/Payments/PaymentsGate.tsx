@@ -113,7 +113,7 @@ export default function PlanWorkspace() {
     >
       {section ? (
         <>
-          <ScreenBackHeader title="Mi plan" onBack={showOverview} backLabel="Volver a Mi plan" compact />
+          <ScreenBackHeader title={sectionTabs.find((tab) => tab.value === section)!.label} onBack={showOverview} backLabel="Volver a Mi plan" compact />
           <SegmentedTabs label="Secciones de Plan" options={sectionTabs} value={section} onChange={selectSection} />
           {section === "bills" ? (
             <BillsListV2 canCreate={canCreate} />
@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
   icon: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: colors.brandSubtle,
     alignItems: "center",
     justifyContent: "center",

@@ -23,7 +23,7 @@ describe("GoalsList", () => {
     act(() => { tree = renderer.create(<GoalsList />); });
     expect(tree.root.findByType(EmptyState).props.title).toContain("metas");
     const button = tree.root.findByType(PlanAddButton);
-    expect(button.findAllByProps({ accessibilityLabel: "Crear meta" }).length).toBeGreaterThan(0);
+    expect(button.findAllByProps({ accessibilityLabel: "Nueva meta" }).length).toBeGreaterThan(0);
     act(() => button.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateGoal", undefined);
     act(() => tree.update(<GoalsList canCreate={false} />));

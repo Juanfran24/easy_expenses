@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { formatDay, formatDayTime } from "@/src/utils/dateFormat";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
@@ -24,9 +25,9 @@ type PendingAlertsSheetProps = {
 };
 
 const civilDateLabel = ({ civilDate, civilTime }: DetectedDraft["draft"]) => {
-  const [year, month, day] = civilDate.split("-");
-  const date = `${day}/${month}/${year}`;
-  return civilTime ? `${date} · ${civilTime}` : date;
+  // Civil date from the bank's text: it has no zone, so it is read and written in UTC.
+  const moment = new Date(`${civilDate}T${civilTime ?? "12:00"}:00Z`);
+  return civilTime ? formatDayTime(moment, "UTC") : formatDay(moment, "UTC");
 };
 
 const amountLabel = ({ amountMinor }: DetectedDraft["draft"]) =>

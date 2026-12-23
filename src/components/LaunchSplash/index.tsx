@@ -69,9 +69,9 @@ const styles = StyleSheet.create({
   overlay: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: launchBrand.background, zIndex: 100 },
   mark: { position: "absolute", top: "50%", left: 0, right: 0, marginTop: -launchBrand.markSize / 2, alignItems: "center" }, image: { width: launchBrand.markSize, height: launchBrand.markSize },
   wordmark: { position: "absolute", top: "50%", left: 24, right: 24, marginTop: 88, alignItems: "center", gap: 16 },
-  name: { color: launchBrand.text, fontFamily: "Sora_SemiBold", fontSize: 30, letterSpacing: -1.4, textAlign: "center" }, nameLight: { fontFamily: "Sora_Regular" },
-  tagline: { color: launchBrand.text, fontFamily: "Sora_Regular", fontSize: 10, letterSpacing: 2.2, textAlign: "center" },
+  name: { color: launchBrand.text, fontFamily: "Figtree_SemiBold", fontSize: 28, letterSpacing: -0.6, textAlign: "center" }, nameLight: { fontFamily: "Figtree_Regular" },
+  tagline: { color: launchBrand.text, fontFamily: "Figtree_Regular", fontSize: 14, textAlign: "center" },
   footer: { position: "absolute", left: 24, right: 24, alignItems: "center" },
   loading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
-  loadingText: { color: launchBrand.text, fontFamily: "Sora_Regular", fontSize: 12 },
+  loadingText: { color: launchBrand.text, fontFamily: "Figtree_Regular", fontSize: 14 },
 });

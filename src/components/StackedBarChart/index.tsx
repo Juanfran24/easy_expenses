@@ -20,13 +20,13 @@ const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {
         {...props}
         xAxisLabelTextStyle={{
           color: colors.textsAndIcons.dark,
-          fontSize: 10,
-          fontFamily: "Sora_Regular",
+          fontSize: 12,
+          fontFamily: "Figtree_Regular",
         }}
         yAxisTextStyle={{
           color: colors.textsAndIcons.dark,
-          fontSize: 10,
-          fontFamily: "Sora_Regular",
+          fontSize: 12,
+          fontFamily: "Figtree_Regular",
         }}
         yAxisLabelContainerStyle={{
           marginRight: 10,

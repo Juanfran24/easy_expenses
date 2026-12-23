@@ -144,7 +144,7 @@ describe("AmountField", () => {
     act(() => tree.unmount());
   });
 
-  it("hero: muestra el código de moneda sobre el label Monto", () => {
+  it("hero: una sola línea dice qué es y en qué moneda", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
@@ -152,8 +152,7 @@ describe("AmountField", () => {
       );
     });
     const texts = tree.root.findAllByType(Text).map((node) => node.props.children);
-    expect(texts).toContain("COP");
-    expect(texts).toContain("Monto");
+    expect(texts).toContainEqual(["Monto", " en ", "COP"]);
     expect(findInput(tree).props.value).toBe(formatMoney(35000, "COP"));
     act(() => tree.unmount());
   });

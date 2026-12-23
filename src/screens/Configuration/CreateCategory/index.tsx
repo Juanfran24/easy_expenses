@@ -164,7 +164,7 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
 const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 20, paddingVertical: 16 },
   footer: { width: "100%", maxWidth: 572, alignSelf: "center", gap: 8 },
-  preview: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 20, backgroundColor: color.brandStrong },
+  preview: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 16, backgroundColor: color.brandStrong },
   emblem: { width: 56, height: 56, borderRadius: 16, backgroundColor: color.canvas, alignItems: "center", justifyContent: "center" },
   previewCopy: { flex: 1, gap: 4 },
   muted: { color: color.textSecondary },

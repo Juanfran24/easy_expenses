@@ -5,6 +5,7 @@ import Typography from "@/src/components/Typography";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { GoalProgress } from "@/src/features/goals";
 import type { SavingsGoal } from "@/src/models/SavingsGoal";
+import { formatDay } from "@/src/utils/dateFormat";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 
 export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
@@ -19,7 +20,7 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
   const percentageLabel = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 }).format(percentage);
   const contributed = money(progress.contributedMinor, goal.currency);
   const target = money(goal.targetAmountMinor, goal.currency);
-  const date = goal.targetDate?.toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" });
+  const date = goal.targetDate ? formatDay(goal.targetDate) : undefined;
 
   return (
     <View style={[styles.panel, { borderColor: colors.borderDefault }]}>
@@ -55,7 +56,7 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
 const styles = StyleSheet.create({
   panel: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8 },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  icon: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  icon: { width: 32, height: 32, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   name: { flex: 1, minWidth: 0, marginVertical: 8 },
   edit: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },

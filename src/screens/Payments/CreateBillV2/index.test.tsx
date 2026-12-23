@@ -291,7 +291,7 @@ describe("CreateBillV2 - creación", () => {
       selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
     });
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      await act(async () => { await buttonByTitle(tree, "Agregar obligación").props.onPress(); });
+      await act(async () => { await buttonByTitle(tree, "Crear pago programado").props.onPress(); });
       await settle();
     }
     expect(call).toHaveBeenCalledTimes(2);
@@ -310,7 +310,7 @@ describe("CreateBillV2 - creación", () => {
     const tree = await renderScreen();
     const form = tree.root.findByType(PlanningForm);
     expect(form.props.amount.props.appearance).toBe("hero");
-    expect(form.props.title).toBe("Nueva obligación");
+    expect(form.props.title).toBe("Nuevo pago programado");
     act(() => form.props.onBack());
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -321,10 +321,10 @@ describe("CreateBillV2 - creación", () => {
     await settle();
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Error", "El nombre de la obligación es obligatorio.");
+    expect(alertSpy).toHaveBeenCalledWith("Error", "El nombre del pago es obligatorio.");
     expect(mockedCreateBill).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     act(() => tree.unmount());
@@ -339,7 +339,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(alertSpy).toHaveBeenCalledWith("Error", "Selecciona una categoría de gasto.");
@@ -361,7 +361,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(mockedCreateBill).toHaveBeenCalledWith(
@@ -398,7 +398,7 @@ describe("CreateBillV2 - creación", () => {
     });
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(alertSpy).toHaveBeenCalledWith(
@@ -425,7 +425,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => selectByLabel(tree, "Día de la semana").props.onChange("1"));
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(mockedCreateBill).toHaveBeenCalledWith(
@@ -460,7 +460,7 @@ describe("CreateBillV2 - creación", () => {
     });
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(mockedCreateBill).toHaveBeenCalledWith(
@@ -493,7 +493,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(mockedReconcileNotifications).toHaveBeenCalledWith(
@@ -518,7 +518,7 @@ describe("CreateBillV2 - creación", () => {
 
     expect(alertSpy).toHaveBeenCalledWith(
       "Recibe un aviso a tiempo",
-      "Actívalas para que te avisemos antes de que venza esta obligación.",
+      "Actívalas para que te avisemos antes de que venza este pago.",
       expect.any(Array)
     );
     const buttons = alertSpy.mock.calls[0][2];
@@ -595,7 +595,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["3"]));
 
     await act(async () => {
-      buttonByTitle(tree, "Agregar obligación").props.onPress();
+      buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
     expect(mockedCreateBill).toHaveBeenCalledWith(
@@ -762,7 +762,7 @@ describe("CreateBillV2 — edición", () => {
         ([title]) => title === "¿Cómo aplicar el cambio?"
       );
       expect(scopeAlert?.[1]).toBe(
-        "La obligación ya tiene ocurrencias futuras generadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?"
+        "Este pago ya tiene cuotas futuras programadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?"
       );
       expect(scopeAlert?.[2]?.map((button) => button.text)).toEqual([
         "Cancelar",

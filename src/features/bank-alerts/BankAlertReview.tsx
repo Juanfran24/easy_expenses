@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, StyleSheet, View } from "react-native";
+import { Keyboard, Modal, StyleSheet, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FirebaseError } from "firebase/app";
-import { civilComponentsInTimeZone, zonedComponentsToUtc } from "../../../functions/recurrenceCalendar";
+import { zonedComponentsToUtc } from "../../../functions/recurrenceCalendar";
 import { AmountField } from "@/src/components/AmountField";
 import { AppButton } from "@/src/components/AppButton";
-import { BottomSheet } from "@/src/components/BottomSheet";
 import { useDiscardConfirmation } from "@/src/components/ConfirmDialog/useDiscardChanges";
-import { KeyboardFormScroll } from "@/src/components/KeyboardForm";
+import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
+import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
+import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
+import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { SelectField } from "@/src/components/SelectField";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { TextField } from "@/src/components/TextField";
@@ -25,32 +29,34 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
+import { useTransactions } from "@/src/features/transactions/hooks/useTransactions";
+import { findRecentSuggestion } from "@/src/features/transactions/recentSuggestions";
 import { Account, UNASSIGNED_ACCOUNT_ID } from "@/src/models/Account";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
+import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
+import { dateKeyInTimeZone } from "@/src/utils";
 import type { BankAlertDraft } from "./parseBankAlert";
 
 const movementTypes = [
-  { type: "expense", label: "Gasto" },
-  { type: "income", label: "Ingreso" },
-  { type: "transfer", label: "Entre mis cuentas" },
+  { value: "expense", label: "Gasto" },
+  { value: "income", label: "Ingreso" },
+  { value: "transfer", label: "Transferencia" },
 ] as const;
-type MovementType = (typeof movementTypes)[number]["type"];
+type MovementType = (typeof movementTypes)[number]["value"];
+const saveLabels = { expense: "Registrar gasto", income: "Registrar ingreso", transfer: "Registrar transferencia" };
+// Same limit as the movement form, so both share the cached query.
+const RECENT_LOOKBACK = 20;
 type Scope = { uid: string; spaceId: string; timezone: string };
 
-const dateInSpace = (date: string, time: string, timezone: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+const instantInSpace = (date: string, time: string, timezone: string) => {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
-  const result = zonedComponentsToUtc({ year, month: month - 1, day, hour, minute, second: 0, ms: 0 }, timezone);
-  const actual = civilComponentsInTimeZone(result, timezone);
-  return actual.year === year && actual.month === month - 1 && actual.day === day
-    && actual.hour === hour && actual.minute === minute ? result : null;
+  return zonedComponentsToUtc({ year, month: month - 1, day, hour, minute, second: 0, ms: 0 }, timezone);
 };
 
 const dayRange = (date: string, timezone: string) => {
-  if (!dateInSpace(date, "12:00", timezone)) return null;
   const [year, month, day] = date.split("-").map(Number);
   const midnight = { year, month: month - 1, day, hour: 0, minute: 0, second: 0, ms: 0 };
   return {
@@ -117,8 +123,14 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState(draft.amountMinor ?? null);
   const [concepts, setConcepts] = useState<Partial<Record<MovementType, string>>>({ expense: draft.merchant });
-  const [date, setDate] = useState(draft.civilDate);
-  const [time, setTime] = useState(draft.civilTime ?? "12:00");
+  const detectedAt = useMemo(
+    () => instantInSpace(draft.civilDate, draft.civilTime ?? "12:00", timezone),
+    [draft.civilDate, draft.civilTime, timezone],
+  );
+  const [occurredAt, setOccurredAt] = useState(detectedAt);
+  const date = dateKeyInTimeZone(occurredAt, timezone);
+  const { data: recentTransactions = [] } = useTransactions(RECENT_LOOKBACK);
+  const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
   const mounted = useRef(false);
@@ -135,11 +147,9 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   }, []);
 
   const range = useMemo(() => dayRange(date, timezone), [date, timezone]);
-  const occurredAt = useMemo(() => dateInSpace(date, time, timezone), [date, time, timezone]);
   const history = useQuery({
     queryKey: ["space", spaceId, "transactions", "bank-alert-day", uid, date, timezone],
-    queryFn: () => listTransactionsPage(spaceId, range!, 100, undefined, "server"),
-    enabled: !!range,
+    queryFn: () => listTransactionsPage(spaceId, range, 100, undefined, "server"),
     retry: false,
     networkMode: "always",
     refetchOnMount: "always",
@@ -148,7 +158,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const normalizedPayee = normalizePayee(payee ?? "");
   const duplicate = !!type && !!account && !!history.data?.items.some((item) => {
     if (item.type !== type || item.status === "void" || item.currency !== "COP" || item.amountMinor !== amount
-      || !range || item.occurredAt < range.startAt || item.occurredAt >= range.endBefore) return false;
+      || item.occurredAt < range.startAt || item.occurredAt >= range.endBefore) return false;
     if (type === "transfer") return item.sourceAccountId === account && item.destinationAccountId === destination;
     const existingPayee = normalizePayee(item.payee ?? "");
     return item.accountId === account && (!existingPayee || !normalizedPayee || existingPayee === normalizedPayee);
@@ -157,7 +167,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const accountOptions = selectableAccounts.map(({ id, name }) => ({ value: id, label: name }));
   const hasAccount = (id: string) => selectableAccounts.some((option) => option.id === id);
   let input: ImportedTransactionInput | undefined;
-  if (type && amount !== null && isSafeAmountMinor(amount) && occurredAt && hasAccount(account)) {
+  if (type && amount !== null && isSafeAmountMinor(amount) && hasAccount(account)) {
     const base = { currency: "COP" as const, amountMinor: amount, occurredAt, payee: payee || undefined };
     if (type === "transfer") {
       if (destination !== account && hasAccount(destination)) {
@@ -169,8 +179,8 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   }
   const isCurrent = () => mounted.current && useStore.getState().activeSpaceId === spaceId;
   const locked = !!attempt.current;
-  const hasEdits = !!type || amount !== (draft.amountMinor ?? null) || date !== draft.civilDate
-    || time !== (draft.civilTime ?? "12:00") || locked;
+  const hasEdits = !!type || amount !== (draft.amountMinor ?? null)
+    || occurredAt.getTime() !== detectedAt.getTime() || locked;
   const discard = useDiscardConfirmation(hasEdits);
   const requestClose = () => {
     if (!saving.current) discard.request(onClose);
@@ -187,6 +197,13 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
       ? suggestion : "");
     setDestination(nextType === "transfer" && hint?.role === "destination" ? suggestion : "");
   };
+
+  const recent = type ? findRecentSuggestion(recentTransactions, type) : undefined;
+  const suggest = (id: string | undefined, current: string, items: { value: string; label: string }[], apply: (id: string) => void) => {
+    const option = id && id !== current ? items.find(({ value }) => value === id) : undefined;
+    return option && { label: option.label, onPress: () => apply(option.value) };
+  };
+  const categoryOptions = selectableCategories.map(({ id, name }) => ({ value: id, label: name }));
 
   const save = async () => {
     if (saving.current || !isCurrent() || (!attempt.current && (!input || history.isFetching))) return;
@@ -232,60 +249,67 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   };
 
   return (
-    <BottomSheet visible title="Revisar movimiento" onClose={requestClose} keyboardAware dismissible={!busy} overlay={discard.dialog}>
-      <KeyboardFormScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
-        <Typography.BodyMedium>Revisa los datos detectados y elige cómo registrar este movimiento en Personal.</Typography.BodyMedium>
+    <Modal visible animationType="slide" onRequestClose={requestClose}>
+      <FinanceFormScaffold scroll style={{ paddingBottom: insets.bottom }} footer={
+        <>
+          {saveError ? <Typography.BodyMedium accessibilityRole="alert" styles={styles.saveError}>{saveError}</Typography.BodyMedium> : null}
+          <AppButton title={saveError && locked ? "Reintentar guardado" : type ? saveLabels[type] : "Registrar movimiento"}
+            loading={busy} disabled={!locked && (!input || history.isFetching)} onPress={save} />
+        </>
+      }>
+        <ScreenBackHeader title="Revisar movimiento" onBack={requestClose} />
+        <View style={styles.note}>
+          <MaterialIcons name="notifications-none" size={20} color={color.brand} importantForAccessibility="no" />
+          <Typography.Caption styles={styles.noteText}>
+            {type ? "Detectado en una alerta de tu banco. Confirma los datos." : "Detectado en una alerta de tu banco. Elige qué tipo de movimiento fue."}
+          </Typography.Caption>
+        </View>
         {duplicate && (
-          <View accessibilityLiveRegion="polite">
+          <View accessibilityLiveRegion="polite" style={styles.warning}>
             <Typography.TitleSmall>Posible duplicado</Typography.TitleSmall>
-            <Typography.BodyMedium>Ya hay un movimiento similar para estas cuentas, monto y fecha.</Typography.BodyMedium>
+            <Typography.Caption>Ya hay un movimiento similar para estas cuentas, monto y fecha.</Typography.Caption>
           </View>
         )}
-        {historyIncomplete && <Typography.BodyMedium>No pudimos comprobar todo el historial de ese día.</Typography.BodyMedium>}
+        {historyIncomplete && <Typography.Caption>No pudimos comprobar todo el historial de ese día.</Typography.Caption>}
+        <SegmentedTabs label="Tipo de movimiento" options={movementTypes} value={type} onChange={chooseType} disabled={locked || busy} />
         <AmountField
-          label="Monto en COP" currency="COP" amountMinor={amount} appearance="hero" onChangeAmount={setAmount}
+          label="Monto" currency="COP" amountMinor={amount} appearance="hero" onChangeAmount={setAmount}
           disabled={locked || busy}
           helperText={draft.amountIssue === "fractionalCOP" && amount === null
             ? "La alerta contiene centavos. Verifica el importe antes de ingresar un valor en pesos enteros."
             : undefined}
         />
-        <TextField label="Fecha" placeholder="AAAA-MM-DD" value={date} onChangeText={setDate} maxLength={10} disabled={locked || busy}
-          error={date.length === 10 && !range} errorText={date.length === 10 && !range ? "Ingresa una fecha válida." : undefined} />
-        <TextField label="Hora" placeholder="HH:mm" value={time} onChangeText={setTime} maxLength={5} disabled={locked || busy}
-          error={!!range && time.length === 5 && !occurredAt}
-          errorText={range && time.length === 5 && !occurredAt ? "Ingresa una hora válida en la zona del espacio." : undefined}
-          helperText={draft.civilTime ? `Hora de ${timezone}.` : `La alerta no incluía hora. Ajusta la hora de ${timezone} si corresponde.`} />
-        <Typography.LabelLarge>Tipo de movimiento</Typography.LabelLarge>
-        <View style={styles.types}>
-          {movementTypes.map(({ type: option, label }) => <AppButton key={option} title={label}
-            variant={option === type ? "primary" : "secondary"} accessibilityState={{ selected: option === type }}
-            onPress={() => chooseType(option)} disabled={locked || busy} />)}
-        </View>
         {type ? <>
-          <SelectField label={type === "transfer" ? "Cuenta de origen" : "Cuenta"} value={account || null} options={accountOptions}
+          <SelectField label={type === "transfer" ? "Desde qué cuenta" : type === "income" ? "Recibir en" : "Pagar desde"}
+            placeholder="Elegir cuenta" value={account || null} options={accountOptions}
             onChange={setAccount} disabled={locked || busy}
+            suggestion={suggest(type === "transfer" ? recent?.sourceAccountId : recent?.accountId, account, accountOptions, setAccount)}
             helperText={!selectableAccounts.length ? "Crea primero una cuenta Personal en COP." : undefined} />
           {type === "transfer"
-            ? <SelectField label="Cuenta de destino" value={destination || null} options={accountOptions}
+            ? <SelectField label="Hacia qué cuenta" placeholder="Elegir cuenta" value={destination || null} options={accountOptions}
               onChange={setDestination} disabled={locked || busy}
+              suggestion={suggest(recent?.destinationAccountId, destination, accountOptions, setDestination)}
               errorText={destination && account === destination ? "Elige dos cuentas distintas." : undefined} />
-            : <SelectField label="Categoría" value={category || null}
-              options={selectableCategories.map(({ id, name }) => ({ value: id, label: name }))}
+            : <SelectField label="Categoría" placeholder="Elegir categoría" value={category || null} options={categoryOptions}
+              suggestion={suggest(recent?.categoryId, category, categoryOptions, setCategory)}
               onChange={setCategory} disabled={locked || busy} />}
-          <TextField label="Concepto (opcional)" value={concepts[type] ?? ""}
+        </> : null}
+        <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={timezone} disabled={locked || busy}
+          helperText={draft.civilTime ? undefined : "La alerta no incluía hora. Ajústala si corresponde."} />
+        {type ? (
+          <TextField label={type === "transfer" ? "Concepto (opcional)" : type === "income" ? "Quién te pagó" : "Dónde gastaste"} value={concepts[type] ?? ""}
             onChangeText={(value) => setConcepts((current) => ({ ...current, [type]: value }))}
             maxLength={80} disabled={locked || busy} />
-        </> : null}
-        {saveError ? <Typography.BodyMedium accessibilityRole="alert">{saveError}</Typography.BodyMedium> : null}
-        <AppButton title={saveError && locked ? "Reintentar guardado" : "Guardar movimiento"}
-          loading={busy} disabled={!locked && (!input || history.isFetching)} onPress={save} />
-        <AppButton title="Descartar cambios" variant="secondary" disabled={busy} onPress={requestClose} />
-      </KeyboardFormScroll>
-    </BottomSheet>
+        ) : null}
+      </FinanceFormScaffold>
+      {discard.dialog}
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { padding: spacing[20], gap: spacing[12] },
-  types: { flexDirection: "row", flexWrap: "wrap", gap: spacing[8] },
+  note: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
+  noteText: { flex: 1, color: color.textMuted },
+  warning: { padding: spacing[12], gap: spacing[4], borderRadius: 12, borderWidth: 1, borderColor: color.warning },
+  saveError: { marginBottom: spacing[12] },
 });

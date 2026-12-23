@@ -86,10 +86,7 @@ export const AmountField = ({
   const showCenteredCaret = isFocused && editable && draftText === "";
 
   if (appearance === "hero") return <View ref={keyboardField.fieldRef} collapsable={false} style={styles.hero}>
-    <View style={styles.heroLabel}>
-      <Typography.Caption importantForAccessibility="no" accessibilityElementsHidden styles={styles.currency}>{currency}</Typography.Caption>
-      <Typography.BodyMedium styles={styles.label}>{label}</Typography.BodyMedium>
-    </View>
+    <Typography.Caption importantForAccessibility="no" accessibilityElementsHidden styles={styles.label}>{label} en {currency}</Typography.Caption>
     <View>
       <TextInput
         ref={keyboardField.inputRef}
@@ -145,11 +142,9 @@ export const AmountField = ({
 export default AmountField;
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "stretch", gap: 8, paddingVertical: 20 },
-  heroLabel: { alignItems: "center", gap: 2 },
-  currency: { color: color.textSecondary, fontSize: 11, letterSpacing: 1.6, textAlign: "center" },
+  hero: { alignItems: "stretch", gap: 0, paddingVertical: 4 },
   label: { color: color.textSecondary, textAlign: "center" },
-  amount: { minHeight: 72, color: color.textPrimary, fontFamily: "Sora_SemiBold", fontSize: 38, lineHeight: 52, letterSpacing: -1.2, textAlign: "center", fontVariant: ["tabular-nums"], paddingVertical: 8, paddingHorizontal: 0 },
+  amount: { minHeight: 64, color: color.textPrimary, fontFamily: "Figtree_Bold", fontSize: 40, lineHeight: 48, letterSpacing: -0.8, textAlign: "center", fontVariant: ["tabular-nums"], paddingVertical: 8, paddingHorizontal: 0 },
   caretOverlay: { alignItems: "center", justifyContent: "center" },
   caret: { width: 2, height: 40, backgroundColor: color.brand },
 });

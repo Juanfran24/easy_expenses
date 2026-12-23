@@ -252,7 +252,7 @@ export default function BankAlertDetection() {
 const styles = StyleSheet.create({
   screen: { gap: 16, paddingBottom: 32, width: "100%", maxWidth: 640, alignSelf: "center" },
   card: {
-    gap: 12, padding: 16, borderRadius: 14, borderWidth: 1,
+    gap: 12, padding: 16, borderRadius: 16, borderWidth: 1,
     borderColor: colors.borderSubtle, backgroundColor: colors.surfaceCard,
   },
   switchRow: { minHeight: 48, justifyContent: "center" },

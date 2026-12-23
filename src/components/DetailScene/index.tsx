@@ -20,8 +20,8 @@ export function DetailScene({ title, onBack, onMore, moreLabel = "Más opciones"
   return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.screen} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
     <View style={styles.header}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="arrow-left" size={22} color={colors.textPrimary} /></Pressable>
-      <Typography.LabelLarge styles={styles.headerTitle}>{title}</Typography.LabelLarge>
-      {onMore ? <Pressable onPress={onMore} accessibilityRole="button" accessibilityLabel={moreLabel} style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="more-horizontal" size={22} color={colors.textPrimary} /></Pressable> : <View style={styles.placeholder} />}
+      <Typography.TitleMedium accessibilityRole="header" styles={styles.headerTitle}>{title}</Typography.TitleMedium>
+      {onMore ? <Pressable onPress={onMore} accessibilityRole="button" accessibilityLabel={moreLabel} style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="more-horizontal" size={22} color={colors.textPrimary} /></Pressable> : null}
     </View>
     <View style={styles.hero}>{hero}</View>
     <View style={styles.surface}>{children}</View>
@@ -30,8 +30,8 @@ export function DetailScene({ title, onBack, onMore, moreLabel = "Más opciones"
 
 export const detailStyles = StyleSheet.create({
   eyebrow: { color: colors.textSecondary, textAlign: "center" },
-  name: { color: colors.textPrimary, textAlign: "center", fontSize: 24, lineHeight: 34 },
-  amount: { color: colors.textPrimary, textAlign: "center", fontSize: 38, lineHeight: 52, letterSpacing: -1.2, fontVariant: ["tabular-nums"] },
+  name: { color: colors.textPrimary, textAlign: "center", fontSize: 28, lineHeight: 36 },
+  amount: { color: colors.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 28, marginTop: 12 },
   heroIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
@@ -44,14 +44,13 @@ export const detailStyles = StyleSheet.create({
 });
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 16, paddingTop: 8, flexGrow: 1 },
-  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  header: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 8 },
   back: { width: 48, height: 48, borderRadius: 24, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
-  placeholder: { width: 48 },
-  headerTitle: { flex: 1, textAlign: "center", color: colors.textPrimary },
+  headerTitle: { flex: 1, color: colors.textPrimary },
   hero: { alignItems: "center", gap: 10, paddingTop: 24, paddingBottom: 32 },
-  surface: { backgroundColor: colors.surfaceBase, borderTopLeftRadius: 32, borderTopRightRadius: 32, marginHorizontal: -16, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, gap: 24, flexGrow: 1 },
+  surface: { backgroundColor: colors.surfaceBase, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginHorizontal: -16, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, gap: 24, flexGrow: 1 },
   action: { alignItems: "center", gap: 8, minWidth: 76, maxWidth: 120 },
   circle: { width: 52, height: 52, borderRadius: 26, backgroundColor: immersiveChrome.surface, borderWidth: 1, borderColor: immersiveChrome.border, alignItems: "center", justifyContent: "center" },
-  actionLabel: { color: colors.textPrimary, textAlign: "center", fontSize: 12 },
+  actionLabel: { color: colors.textPrimary, textAlign: "center" },
   pressed: { opacity: 0.6 },
 });

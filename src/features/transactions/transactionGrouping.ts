@@ -1,3 +1,4 @@
+import { formatDay, formatShortDay } from "../../utils/dateFormat";
 import { dateKeyInTimeZone } from "../../utils";
 import { FinanceTransaction } from "../../models/FinanceTransaction";
 
@@ -19,14 +20,8 @@ const formatSectionLabel = (dateKey: string, timezone: string, now: Date): strin
   const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   if (dateKey === dateKeyInTimeZone(yesterday, timezone)) return "Ayer";
 
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const sameYear = year === Number(todayKey.slice(0, 4));
-  return new Intl.DateTimeFormat("es-CO", {
-    day: "numeric",
-    month: "long",
-    year: sameYear ? undefined : "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(year, month - 1, day)));
+  const date = new Date(`${dateKey}T12:00:00Z`);
+  return dateKey.slice(0, 4) === todayKey.slice(0, 4) ? formatShortDay(date, "UTC") : formatDay(date, "UTC");
 };
 
 // Anexo §8.4: "lista virtualizada y agrupada por fecha". Asume que

@@ -31,6 +31,7 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { formatTime } from "@/src/utils/dateFormat";
 import SpeedFabView from "@/src/components/FABButtom";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
@@ -186,11 +187,7 @@ const TransactionRow = React.memo(
           : theme.colors.expense;
     const amountPrefix = isTransfer ? "" : isIncome ? "+" : "-";
     const formattedAmount = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
-    const timeLabel = new Intl.DateTimeFormat("es-CO", {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: timezone,
-    }).format(transaction.occurredAt);
+    const timeLabel = formatTime(transaction.occurredAt, timezone);
 
     return (
       <Pressable
@@ -238,7 +235,7 @@ const TransactionRow = React.memo(
             <Typography.BodyMedium
               styles={{
                 color: amountTone,
-                fontFamily: "Sora_SemiBold",
+                fontFamily: "Figtree_SemiBold",
                 fontVariant: ["tabular-nums"],
               }}
             >
@@ -781,7 +778,7 @@ const TransactionsListV2 = () => {
                   type === option.value
                     ? theme.colors.brandText
                     : theme.colors.textSecondary,
-                fontSize: 12,
+                fontSize: 14,
               }}
             >
               {option.label}
@@ -964,9 +961,6 @@ const TransactionsListV2 = () => {
             accessibilityRole="header"
             styles={{
               color: theme.colors.textPrimary,
-              fontSize: 32,
-              lineHeight: 42,
-              letterSpacing: -1,
               paddingTop: spacing[8],
               paddingBottom: spacing[16],
               flexShrink: 1,
@@ -992,7 +986,7 @@ const TransactionsListV2 = () => {
           <View style={styles.skeletonList}>
             {[0, 1, 2, 3].map((i) => (
               <View key={i} style={styles.skeletonRow}>
-                <Skeleton width={40} height={40} borderRadius={20} />
+                <Skeleton width={40} height={40} borderRadius={16} />
                 <View style={{ flex: 1, gap: spacing[8] }}>
                   <Skeleton width="60%" height={14} />
                   <Skeleton width="40%" height={12} />
@@ -1083,7 +1077,7 @@ const styles = StyleSheet.create({
   hero: { paddingBottom: 20, gap: 8 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
   backButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
+  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
   periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
   loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },
   floatingClearance: {
@@ -1097,7 +1091,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     paddingLeft: 12,
     paddingRight: 4,
@@ -1106,7 +1100,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     minHeight: 48,
-    fontFamily: "Sora_Regular",
+    fontFamily: "Figtree_Regular",
     fontSize: 14,
     paddingVertical: 8,
   },
@@ -1174,7 +1168,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     paddingTop: spacing[16],
     paddingBottom: spacing[8],
-    fontSize: 12,
+    fontSize: 14,
     letterSpacing: 0.3,
   },
   emptyWrap: {
@@ -1227,7 +1221,7 @@ const styles = StyleSheet.create({
   },
   sheetSearchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
   },
   sheetOption: {
     flexDirection: "row",

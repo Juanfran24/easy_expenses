@@ -3,11 +3,8 @@ import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import { FilterChip } from "@/src/components/FilterChip";
 import OfflineBanner from "@/src/components/OfflineBanner";
-import ReportTrendChart, { reportMetricLabels, type ReportMetric } from "@/src/components/ReportTrendChart";
-import { monthLabel } from "@/src/components/ReportTrendChart/monthLabel";
-import { SelectField } from "@/src/components/SelectField";
+import ReportTrendChart from "@/src/components/ReportTrendChart";
 import Skeleton from "@/src/components/Skeleton";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Typography from "@/src/components/Typography";
@@ -15,21 +12,26 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useBudgets } from "@/src/features/budgets";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { previousPeriodKey } from "@/src/features/home/buildDashboard";
-import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
+import { resolveActivePeriodKey } from "@/src/features/period";
 import { buildReportSummary } from "@/src/features/reports/buildReportSummary";
 import { useUserSpaces } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { useTransactions } from "@/src/features/transactions";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { useStore } from "@/src/store";
-import { classifyLoadError, dateKeyInTimeZone, Navigation } from "@/src/utils";
+import { classifyLoadError, dateKeyInTimeZone, Navigation, periodKeyInTimeZone } from "@/src/utils";
 import { BudgetCheck, SpendingBreakdown } from "./ReportBreakdown";
 import { FlowHero } from "./FlowHero";
+import { MonthStepper } from "./MonthStepper";
 import { accessDenied, useReportAccess } from "./useReportAccess";
 
 const { colors } = darkTheme;
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const metrics: ReportMetric[] = ["compare", "income", "expense", "net"];
+const TREND_MONTHS = 6;
+const shiftMonth = (periodKey: string, offset: number) => {
+  const [year, month] = periodKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
+};
 
 export default function ReportsV2() {
   const navigation = Navigation();
@@ -43,8 +45,7 @@ export default function ReportsV2() {
   const storedPeriodKey = useStore((state) => state.periodKey);
   const setPeriodKey = useStore((state) => state.setPeriodKey);
   const [refreshing, setRefreshing] = useState(false);
-  const [metric, setMetric] = useState<ReportMetric>("compare");
-  const [preview, setPreview] = useState<{ windowKey: string; periodKey: string }>();
+  const [chart, setChart] = useState<{ spaceId: string; lastMonth: string }>();
   const transactions = transactionsQuery.data;
   const budgets = budgetsQuery.data;
   const categories = categoriesQuery.data;
@@ -54,15 +55,24 @@ export default function ReportsV2() {
   const civilDay = dateKeyInTimeZone(new Date(), timezone);
   const clock = useMemo(() => ({ civilDay, timezone, now: new Date() }), [civilDay, timezone]);
   const { now } = clock;
-  const anchor = resolveActivePeriodKey(storedPeriodKey, timezone, now);
-  const windowKey = `${activeSpace?.space.id ?? ""}:${anchor}`;
-  const periodKey = preview?.windowKey === windowKey ? preview.periodKey : anchor;
-  const periodOptions = buildPeriodOptions(timezone, now);
-  const anchorOptions = periodOptions.some((option) => option.value === anchor)
-    ? periodOptions
-    : [{ label: monthLabel(anchor), value: anchor }, ...periodOptions];
-  const activeMonth = monthLabel(periodKey);
   const currentPeriod = resolveActivePeriodKey(null, timezone, now);
+  // Inicio can choose future months; a report of them would always be empty.
+  const storedMonth = resolveActivePeriodKey(storedPeriodKey, timezone, now);
+  const periodKey = storedMonth > currentPeriod ? currentPeriod : storedMonth;
+  // The chart stays still while the chosen month is in it. Going further back moves
+  // it just enough, with that month at the start.
+  const inWindow = (lastMonth: string) => periodKey <= lastMonth && periodKey > shiftMonth(lastMonth, -TREND_MONTHS);
+  const lastChartMonth = chart && chart.spaceId === activeSpaceId && inWindow(chart.lastMonth) ? chart.lastMonth
+    : inWindow(currentPeriod) ? currentPeriod : shiftMonth(periodKey, TREND_MONTHS - 1);
+  const oldestMonth = useMemo(() => (transactions ?? []).reduce((oldest, { occurredAt }) => {
+    const month = periodKeyInTimeZone(occurredAt, timezone);
+    return month < oldest ? month : oldest;
+  }, shiftMonth(currentPeriod, 1 - TREND_MONTHS)), [transactions, timezone, currentPeriod]);
+  const selectMonth = (month: string) => {
+    if (activeSpaceId) setChart({ spaceId: activeSpaceId, lastMonth: lastChartMonth });
+    // Without a stored month the app follows the calendar when the month changes.
+    setPeriodKey(month === currentPeriod ? null : month);
+  };
   // The existing movement detail supports these two periods, not arbitrary months.
   const detailPeriod = periodKey === currentPeriod ? "thisMonth" : periodKey === previousPeriodKey(currentPeriod) ? "lastMonth" : null;
   const sources = [spacesQuery, transactionsQuery, budgetsQuery, categoriesQuery];
@@ -85,8 +95,8 @@ export default function ReportsV2() {
   const inputs = useMemo(() => ready && transactions && budgets && categories
     ? { timezone: clock.timezone, now: clock.now, transactions, budgets, categories }
     : null, [ready, clock, transactions, budgets, categories]);
-  const anchorReport = useMemo(() => inputs && buildReportSummary({ ...inputs, periodKey: anchor }), [inputs, anchor]);
-  const report = useMemo(() => !inputs || periodKey === anchor ? anchorReport : buildReportSummary({ ...inputs, periodKey, trendMonths: 0 }), [inputs, periodKey, anchor, anchorReport]);
+  const trend = useMemo(() => inputs && buildReportSummary({ ...inputs, periodKey: lastChartMonth, trendMonths: TREND_MONTHS }).trend, [inputs, lastChartMonth]);
+  const report = useMemo(() => inputs && buildReportSummary({ ...inputs, periodKey, trendMonths: 0 }), [inputs, periodKey]);
 
   const refetchAll = useCallback(async () => {
     if (denied && activeSpaceId) {
@@ -115,31 +125,17 @@ export default function ReportsV2() {
   if (hasBlockingError) {
     body = <ErrorState message={denied || missingMembership ? "No pudimos confirmar tu acceso a este reporte." : message} onRetry={refetchAll} />;
   } else if (isInitialLoading) {
-    body = <View style={styles.sections}><Skeleton width="100%" height={300} borderRadius={24} /><Skeleton width="100%" height={100} borderRadius={16} /></View>;
+    body = <View style={styles.sections}><Skeleton width="100%" height={300} borderRadius={16} /><Skeleton width="100%" height={100} borderRadius={16} /></View>;
   } else if (offlineWithoutData) {
     body = <><OfflineBanner /><EmptyState icon="cloud-off" title="No hay un reporte completo guardado para este espacio." description="Conéctate para cargar tus reportes." /></>;
-  } else if (report && anchorReport) {
-    const { current } = report.flow;
-    const trend = anchorReport.trend;
+  } else if (report && trend) {
     const hasTrend = trend.some((point) => point.expenseMinor > 0 || point.incomeMinor > 0);
     body = (
       <>
-        <FlowHero month={activeMonth} currency={currency} flow={report.flow} />
-        {hasTrend && !current.incomeMinor && !current.expenseMinor ? <Typography.BodyMedium styles={styles.secondary}>Sin ingresos ni gastos confirmados en este mes.</Typography.BodyMedium> : null}
         {hasTrend ? (
-          <View style={styles.studio}>
-            <Typography.TitleMedium accessibilityRole="header">{metric === "compare" ? "Ingresos vs. gastos" : reportMetricLabels[metric]}</Typography.TitleMedium>
-            <View style={styles.metrics}>
-              {metrics.map((key) => <FilterChip key={key} appearance="subtle" label={reportMetricLabels[key]} selected={key === metric} onPress={() => setMetric(key)} />)}
-            </View>
-            <ReportTrendChart
-              data={trend}
-              metric={metric}
-              currency={currency}
-              selectedKey={periodKey}
-              onMonthPress={(point) => setPreview({ windowKey, periodKey: point.periodKey })}
-            />
-          </View>
+          <FlowHero periodKey={periodKey} currentYear={currentPeriod.slice(0, 4)} currency={currency} flow={report.flow}>
+            <ReportTrendChart data={trend} currency={currency} selectedKey={periodKey} onMonthPress={(point) => selectMonth(point.periodKey)} />
+          </FlowHero>
         ) : (
           <View style={styles.studio}>
             <MaterialIcons name="insert-chart-outlined" size={28} color={colors.brandText} importantForAccessibility="no" />
@@ -153,11 +149,8 @@ export default function ReportsV2() {
           </View>
         )}
         <View style={styles.sections}>
-          <SpendingBreakdown key={`${windowKey}:${periodKey}`} report={report} currency={currency} onDrillDown={navigateToExpenses} />
-          <BudgetCheck entries={report.budgetComparison} onPlan={openPlan} onDrillDown={navigateToExpenses} />
-          <Typography.Caption styles={styles.secondary}>
-            Solo se incluyen ingresos y gastos confirmados. La tasa de ahorro no representa aportes a metas.
-          </Typography.Caption>
+          <SpendingBreakdown key={`${activeSpaceId}:${periodKey}`} report={report} currency={currency} onDrillDown={navigateToExpenses} />
+          <BudgetCheck periodKey={periodKey} entries={report.budgetComparison} onPlan={openPlan} onDrillDown={navigateToExpenses} />
         </View>
       </>
     );
@@ -174,12 +167,13 @@ export default function ReportsV2() {
       refreshControl={isInitialLoading ? undefined : <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.brandPrimary]} progressBackgroundColor={colors.surfaceCard} />}
     >
       <View style={styles.heading}>
-        <Typography.Display accessibilityRole="header">Reportes</Typography.Display>
+        <Typography.Display accessibilityRole="header" styles={{ flexShrink: 1 }}>Reportes</Typography.Display>
         {!hasBlockingError && !isInitialLoading && !offlineWithoutData ? (
-          <View style={styles.period}>
-            <Typography.Caption styles={styles.secondary}>Evolución hasta</Typography.Caption>
-            <SelectField compact wrapValue label="Último mes de la evolución" value={anchor} options={anchorOptions} onChange={(key) => { setPreview(undefined); setPeriodKey(key); }} testID="reports-period-select" />
-          </View>
+          <MonthStepper
+            periodKey={periodKey}
+            onPrevious={periodKey > oldestMonth ? () => selectMonth(previousPeriodKey(periodKey)) : undefined}
+            onNext={periodKey < currentPeriod ? () => selectMonth(shiftMonth(periodKey, 1)) : undefined}
+          />
         ) : null}
       </View>
       {offline && !hasBlockingError && !offlineWithoutData ? <OfflineBanner /> : null}
@@ -192,9 +186,7 @@ export default function ReportsV2() {
 const styles = StyleSheet.create({
   content: { paddingTop: 8, paddingBottom: 100, gap: 20 },
   heading: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  period: { maxWidth: "100%", alignItems: "flex-start" },
-  studio: { backgroundColor: colors.surfaceCard, borderRadius: 24, padding: 16, gap: 14 },
-  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  studio: { backgroundColor: colors.surfaceCard, borderRadius: 16, padding: 16, gap: 12 },
   secondary: { color: colors.textSecondary },
   accent: { color: colors.brandText },
   sections: { gap: 28 },

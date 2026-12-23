@@ -6,7 +6,7 @@
 // botones de acción del batch atómico de pago/deshacer.
 
 import React from "react";
-import { Text, TouchableOpacity } from "react-native";
+import { Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "../AppButton";
 import { BillOccurrenceWithBill } from "@/src/features/bills";
@@ -36,7 +36,7 @@ const allTexts = (tree: ReturnType<typeof renderer.create>) =>
 const createCard = (card: React.ReactElement) => renderer.create(<ThemeProvider>{card}</ThemeProvider>);
 
 describe("BillCard", () => {
-  it("muestra el nombre, el monto en negativo, la cuenta y la categoría", () => {
+  it("muestra el nombre, el monto sin signo, la cuenta y la categoría", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = createCard(
@@ -51,7 +51,8 @@ describe("BillCard", () => {
 
     const texts = allTexts(tree);
     expect(texts).toContain("Arriendo");
-    expect(texts.flat().join("")).toContain("-");
+    expect(texts.flat().join("")).toContain("800.000");
+    expect(texts.flat().join("")).not.toContain("-");
     expect(texts).toContain("Nequi · Vivienda");
     act(() => tree.unmount());
   });
@@ -73,9 +74,9 @@ describe("BillCard", () => {
   });
 
   it.each([
-    ["scheduled", "Programado"],
+    ["scheduled", "Vence el 20 de ago."],
     ["due", "Vence hoy"],
-    ["overdue", "Vencido"],
+    ["overdue", "Venció el 20 de ago."],
     ["paid", "Pagado"],
     ["skipped", "Omitido"],
   ] as const)(
@@ -96,7 +97,7 @@ describe("BillCard", () => {
     }
   );
 
-  it("una ocurrencia pagada muestra la fecha de pago, no el vencimiento", () => {
+  it("una ocurrencia pagada muestra la fecha de pago y cuándo vencía", () => {
     const paidOccurrence: BillOccurrenceWithBill = {
       ...baseOccurrence,
       status: "paid",
@@ -110,8 +111,8 @@ describe("BillCard", () => {
 
     const texts = allTexts(tree).flat().join(" ");
     expect(texts).toContain("Pagado el");
-    expect(texts).not.toContain("Vence:");
-    expect(texts).not.toContain("Vencimiento original:");
+    expect(texts).toContain("Vencimiento original: 20 ago. 2026");
+    expect(texts).not.toContain("Vence el");
     act(() => tree.unmount());
   });
 
@@ -134,7 +135,7 @@ describe("BillCard", () => {
       tree = createCard(<BillCard occurrence={baseOccurrence} timezone={TZ} />);
     });
 
-    expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
+    expect(tree.root.findAll(({ props }) => typeof props.onPress === "function")).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -148,7 +149,7 @@ describe("BillCard", () => {
     });
 
     act(() => {
-      tree.root.findByType(TouchableOpacity).props.onPress();
+      tree.root.find(({ props }) => props.accessibilityHint === "Revisa este pago programado" && typeof props.onPress === "function").props.onPress();
     });
     expect(onPress).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
@@ -265,7 +266,7 @@ describe("BillCard", () => {
       );
     });
 
-    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 cuotas vencidas", "Vencido"]));
+    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 cuotas vencidas", "Venció el 20 de ago."]));
     const title = tree.root.findAllByType(Text).find(({ props }) => props.children === name);
     expect(title).toBeDefined();
     expect(title?.props.numberOfLines).toBeUndefined();

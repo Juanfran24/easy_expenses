@@ -19,7 +19,9 @@ interface AppButtonProps {
   loading?: boolean;
   // Solo tiene efecto en la variante compacta "text".
   textAndIconColor?: string;
-  nameIcon?: string;
+  nameIcon?: keyof typeof MaterialIcons.glyphMap;
+  /** Variante "text" sin caja y centrada, para la acción menos frecuente de una pantalla. */
+  borderless?: boolean;
   accessibilityLabel?: string;
   accessibilityState?: Pick<AccessibilityState, "expanded" | "selected">;
 }
@@ -57,6 +59,7 @@ export const AppButton = ({
   loading = false,
   textAndIconColor,
   nameIcon,
+  borderless = false,
   accessibilityLabel,
   accessibilityState,
 }: AppButtonProps) => {
@@ -80,6 +83,7 @@ export const AppButton = ({
          // sencillos" — un cambio de opacidad inmediato da feedback al tocar.
         style={({ pressed }) => [
           styles.textVariant,
+          borderless && styles.borderless,
           (pressed || isInert) && styles.pressedOpacity,
         ]}
       >
@@ -88,7 +92,7 @@ export const AppButton = ({
           <Typography.LabelLarge styles={[styles.compactLabel, { color: textColor }]}>{title}</Typography.LabelLarge>
           {!loading && nameIcon ? (
             <MaterialIcons
-              name={nameIcon as unknown as keyof typeof MaterialIcons.glyphMap}
+              name={nameIcon}
               size={20}
               color={textColor}
             />
@@ -118,7 +122,7 @@ export const AppButton = ({
         const { text } = resolveColors(variant, pressed);
         return (
           <FlexBox style={styles.textIconRow}>
-            {loading ? <ActivityIndicator size="small" color={text} /> : null}
+            {loading ? <ActivityIndicator size="small" color={text} /> : nameIcon ? <MaterialIcons name={nameIcon} size={20} color={text} /> : null}
             <Typography.LabelLarge styles={{ color: text }}>{title}</Typography.LabelLarge>
           </FlexBox>
         );
@@ -130,7 +134,7 @@ export const AppButton = ({
 const styles = StyleSheet.create({
   filledBase: {
     borderWidth: 1,
-    borderRadius: radius.surface,
+    borderRadius: radius.control,
     minHeight: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
@@ -144,10 +148,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 1,
     borderColor: color.brand,
-    borderRadius: radius.surface,
+    borderRadius: radius.control,
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
+  borderless: { borderWidth: 0, alignSelf: "center" },
   textIconRow: {
     flexDirection: "row",
     alignItems: "center",

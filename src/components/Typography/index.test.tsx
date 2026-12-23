@@ -20,7 +20,7 @@ describe("Typography — API legado (H1..P4)", () => {
     });
     const text = tree.root.findByType(Text);
     expect(Array.isArray(text.props.style)).toBe(true);
-    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ fontFamily: "Sora_SemiBold", fontSize: 16 });
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ fontFamily: "Figtree_SemiBold", fontSize: 16 });
   });
 
   it("sobrescribe el estilo base con el prop styles", () => {
@@ -56,15 +56,17 @@ describe("Typography — API semántica (anexo §5.2, U-04.1)", () => {
   });
 
   it.each([
-    ["Display", "display", { fontFamily: "Sora_ExtraBold", fontSize: 32, lineHeight: 40 }],
-    ["TitleLarge", "titleLarge", { fontFamily: "Sora_Bold", fontSize: 24, lineHeight: 32 }],
-    ["TitleMedium", "titleMedium", { fontFamily: "Sora_SemiBold", fontSize: 20, lineHeight: 28 }],
-    ["TitleSmall", "titleSmall", { fontFamily: "Sora_SemiBold", fontSize: 18, lineHeight: 24 }],
-    ["BodyLarge", "bodyLarge", { fontFamily: "Sora_Regular", fontSize: 16, lineHeight: 24 }],
-    ["BodyMedium", "bodyMedium", { fontFamily: "Sora_Regular", fontSize: 15, lineHeight: 22 }],
-    ["LabelLarge", "labelLarge", { fontFamily: "Sora_SemiBold", fontSize: 14, lineHeight: 20 }],
-    ["LabelMedium", "labelMedium", { fontFamily: "Sora_SemiBold", fontSize: 13, lineHeight: 18 }],
-    ["Caption", "caption", { fontFamily: "Sora_Regular", fontSize: 12, lineHeight: 16 }],
+    ["Figure", "figure", { fontFamily: "Figtree_Bold", fontSize: 40, lineHeight: 48 }],
+    ["Display", "display", { fontFamily: "Figtree_Bold", fontSize: 28, lineHeight: 36 }],
+    ["TitleLarge", "titleLarge", { fontFamily: "Figtree_Bold", fontSize: 28, lineHeight: 36 }],
+    ["TitleMedium", "titleMedium", { fontFamily: "Figtree_SemiBold", fontSize: 20, lineHeight: 28 }],
+    ["TitleSmall", "titleSmall", { fontFamily: "Figtree_SemiBold", fontSize: 16, lineHeight: 24 }],
+    ["BodyLarge", "bodyLarge", { fontFamily: "Figtree_Regular", fontSize: 16, lineHeight: 24 }],
+    ["BodyMedium", "bodyMedium", { fontFamily: "Figtree_Regular", fontSize: 16, lineHeight: 24 }],
+    ["LabelLarge", "labelLarge", { fontFamily: "Figtree_SemiBold", fontSize: 16, lineHeight: 24 }],
+    ["LabelMedium", "labelMedium", { fontFamily: "Figtree_SemiBold", fontSize: 14, lineHeight: 20 }],
+    ["Caption", "caption", { fontFamily: "Figtree_Regular", fontSize: 14, lineHeight: 20 }],
+    ["Micro", "micro", { fontFamily: "Figtree_SemiBold", fontSize: 12, lineHeight: 16 }],
   ] as const)("%s aplica el estilo del token typography.%s por array de estilos", (Variant, _token, expected) => {
     const Component = Typography[Variant];
     let tree!: ReturnType<typeof renderer.create>;

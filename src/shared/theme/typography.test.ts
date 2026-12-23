@@ -1,32 +1,30 @@
-import { typography } from "./typography";
+import { readdirSync, readFileSync } from "fs";
+import { join } from "path";
+import { fonts, fontScale, typography } from "./typography";
+
+const sources = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+const files = sources(join(__dirname, "../..")).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+const offenders = (find: (text: string) => boolean) => files.filter(({ text }) => find(text)).map(({ path }) => path);
 
 describe("typography", () => {
-  it("fija los nueve estilos del anexo §5.2", () => {
-    expect(typography).toEqual({
-      display: { fontFamily: "Sora_ExtraBold", fontSize: 32, lineHeight: 40, fontWeight: "800" },
-      titleLarge: { fontFamily: "Sora_Bold", fontSize: 24, lineHeight: 32, fontWeight: "700" },
-      titleMedium: { fontFamily: "Sora_SemiBold", fontSize: 20, lineHeight: 28, fontWeight: "600" },
-      titleSmall: { fontFamily: "Sora_SemiBold", fontSize: 18, lineHeight: 24, fontWeight: "600" },
-      bodyLarge: { fontFamily: "Sora_Regular", fontSize: 16, lineHeight: 24, fontWeight: "400" },
-      bodyMedium: { fontFamily: "Sora_Regular", fontSize: 15, lineHeight: 22, fontWeight: "400" },
-      labelLarge: { fontFamily: "Sora_SemiBold", fontSize: 14, lineHeight: 20, fontWeight: "600" },
-      labelMedium: { fontFamily: "Sora_SemiBold", fontSize: 13, lineHeight: 18, fontWeight: "600" },
-      caption: { fontFamily: "Sora_Regular", fontSize: 12, lineHeight: 16, fontWeight: "400" },
-    });
+  it.each(Object.entries(typography))("%s usa una familia propia, un tamaño de la escala y ningún fontWeight", (_name, style) => {
+    expect(Object.values(fonts)).toContain(style.fontFamily);
+    expect(fontScale).toContain(style.fontSize);
+    // On Android a weight of 700 or more falls back to Roboto.
+    expect(style).not.toHaveProperty("fontWeight");
   });
 
-  const soraWeightByFamily: Record<string, string> = {
-    Sora_ExtraBold: "800",
-    Sora_Bold: "700",
-    Sora_SemiBold: "600",
-    Sora_Regular: "400",
-    Sora_Light: "300",
-  };
+  it("ninguna pantalla usa fontWeight ni familias ajenas", () => {
+    expect(offenders((text) => /fontWeight:/.test(text))).toEqual([]);
+    expect(offenders((text) => [...text.matchAll(/fontFamily: ?"([^"]+)"/g)].some(([, family]) => !Object.values<string>(fonts).includes(family)))).toEqual([]);
+  });
 
-  it.each(Object.entries(typography))(
-    "%s no combina fontFamily con un fontWeight incompatible",
-    (_name, style) => {
-      expect(style.fontWeight).toBe(soraWeightByFamily[style.fontFamily]);
-    }
-  );
+  it("ninguna pantalla usa un tamaño fuera de la escala", () => {
+    expect(offenders((text) => [...text.matchAll(/fontSize: ?(\d+)/g)].some(([, size]) => !(fontScale as readonly number[]).includes(Number(size))))).toEqual([]);
+  });
 });

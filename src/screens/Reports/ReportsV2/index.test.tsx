@@ -6,10 +6,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import { FilterChip } from "@/src/components/FilterChip";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import ReportTrendChart from "@/src/components/ReportTrendChart";
-import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { listBudgets } from "@/src/data/firebase/repositories/budgetsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
@@ -32,6 +30,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import ReportsV2 from "./index";
 import { BudgetCheck } from "./ReportBreakdown";
 import { FlowHero } from "./FlowHero";
+import { MonthStepper } from "./MonthStepper";
 import { formatMoney } from "@/src/domain/money";
 import { useStore } from "@/src/store";
 import * as summaries from "@/src/features/reports/buildReportSummary";
@@ -203,7 +202,7 @@ describe("ReportsV2", () => {
       expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos confirmar tu acceso a este reporte.");
       expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
       expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
-      expect(tree.root.findAllByType(SelectField)).toHaveLength(0);
+      expect(tree.root.findAllByType(MonthStepper)).toHaveLength(0);
       expect(tree.root.findAllByType(BudgetCheck)).toHaveLength(0);
       expect(screenCopy(tree)).not.toMatch(/CATEGORIA-CENTINELA|NO-EXPONER|Espacio activo:|Ver movimientos/);
     };
@@ -298,7 +297,8 @@ describe("ReportsV2", () => {
     mockedListTransactions.mockRejectedValue(new FirebaseError("unavailable", "sin red"));
     await act(async () => { await tree.root.findByType(RefreshControl).props.onRefresh(); });
     expect(tree.root.findByType(OfflineBanner)).toBeTruthy();
-    expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(empty ? 0 : 20_000);
+    if (empty) expect(screenCopy(tree)).toContain("Sin ingresos ni gastos en estos seis meses");
+    else expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(20_000);
     expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
     act(() => tree.unmount());
   });
@@ -333,27 +333,20 @@ describe("ReportsV2", () => {
     act(() => tree.unmount());
   });
 
-  it("reutiliza ancla y exploración al cambiar métrica; invalida al cambiar de día civil", async () => {
+  it("al volver a pintar no recalcula el reporte; al cambiar de día civil sí", async () => {
     const build = jest.spyOn(summaries, "buildReportSummary");
     try {
-      mockedListTransactions.mockResolvedValue([makeTransaction(), makeTransaction({
-        id: "income", type: "income", occurredAt: new Date("2026-07-12T12:00:00Z"), amountMinor: 40000,
-      })]);
+      mockedListTransactions.mockResolvedValue([makeTransaction()]);
       const tree = await renderScreen();
-      const chart = () => tree.root.findByType(ReportTrendChart);
-      act(() => chart().props.onMonthPress(chart().props.data.at(-2)));
       build.mockClear();
-      const metric = (label: string) => tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === label)!;
-      act(() => metric("Balance").props.onPress());
+      act(() => useHiddenAmounts.setState({ hidden: true }));
+      act(() => seedStore({ periodKey: "2026-08" }));
       expect(build).not.toHaveBeenCalled();
-      const bar = (month: string) => StyleSheet.flatten(chart().findAllByProps({ testID: `bar-${month}-net` })[0].props.style);
-      expect(bar("2026-07").top + bar("2026-07").height).toBe(bar("2026-08").top);
-      expect(bar("2026-08").height * 2).toBe(bar("2026-07").height);
       jest.setSystemTime(new Date("2026-08-16T05:01:00Z"));
-      act(() => metric("Comparar").props.onPress());
+      act(() => seedStore({ periodKey: null }));
       expect(build).toHaveBeenCalledTimes(2);
       act(() => tree.unmount());
-    } finally { build.mockRestore(); }
+    } finally { build.mockRestore(); act(() => useHiddenAmounts.setState({ hidden: false })); }
   });
 
   it("actualiza el mes civil con la zona del espacio aunque el periodo compartido sea implícito", async () => {
@@ -369,7 +362,7 @@ describe("ReportsV2", () => {
     await act(async () => { await queryClient.refetchQueries(); });
     expect(month()).toBe("2026-08");
     jest.setSystemTime(new Date("2026-09-01T05:00:00Z"));
-    act(() => tree.root.findAllByType(FilterChip).find(({ props }) => props.label === "Balance")!.props.onPress());
+    await act(async () => { await queryClient.refetchQueries(); });
     expect(month()).toBe("2026-09");
     act(() => tree.unmount());
   });
@@ -423,16 +416,17 @@ describe("ReportsV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findByType(SelectField).props.value).toBe("2026-07");
+    expect(tree.root.findByType(MonthStepper).props.periodKey).toBe("2026-07");
     expect(tree.root.findByType(BudgetCheck).props.entries[0].budget.limitMinor).toBe(900_000);
     const chart = tree.root.findByType(ReportTrendChart);
     expect(chart.props.data).toHaveLength(6);
-    expect(chart.props.data.at(-1).periodKey).toBe("2026-07");
+    expect(chart.props.selectedKey).toBe("2026-07");
+    expect(chart.props.data.at(-1).periodKey).toBe("2026-08");
     act(() => tree.unmount());
   });
 
   it("navega desde categoría y naturaleza de costo con filtros exactos", async () => {
-    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListTransactions.mockResolvedValue([makeTransaction(), makeTransaction({ id: "tx-variable", categoryId: undefined, costNature: "variable" })]);
     const tree = await renderScreen();
     await settle();
 
@@ -470,7 +464,7 @@ describe("ReportsV2", () => {
     expect(tree.root.findAllByType(ReportTrendChart)).toHaveLength(0);
     const budgetEmpty = tree.root
       .findAllByType(Text)
-      .find((node) => node.props.children === "Sin presupuestos para este periodo.");
+      .find((node) => node.props.children === "Sin presupuestos en agosto.");
     expect(budgetEmpty).toBeTruthy();
     act(() => tree.unmount());
   });
@@ -491,7 +485,8 @@ describe("ReportsV2", () => {
     act(() => june.props.onPress());
     expect(chart().props.selectedKey).toBe("2026-06");
     expect(chart().props.data.at(-1).periodKey).toBe("2026-08");
-    expect(tree.root.findByType(SelectField).props.value).toBe("2026-08");
+    expect(tree.root.findByType(MonthStepper).props.periodKey).toBe("2026-06");
+    expect(useStore.getState().periodKey).toBe("2026-06");
     expect(tree.root.findByType(BudgetCheck).props.entries[0].progress.spentMinor).toBe(50_000);
     expect(tree.root.findByType(BudgetCheck).props.onDrillDown).toBeUndefined();
     const sharedPeriod = useStore.getState().periodKey;
@@ -499,14 +494,72 @@ describe("ReportsV2", () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan", params: { section: "budgets", budgetPreview: { spaceId: SPACE_ID, periodKey: "2026-06" } } });
     expect(useStore.getState().periodKey).toBe(sharedPeriod);
 
-    const netChip = tree.root.findAllByType(FilterChip).find((node) => node.props.label === "Balance")!;
-    act(() => netChip.props.onPress());
-    expect(chart().props.metric).toBe("net");
-    expect(chart().props.selectedKey).toBe("2026-06");
-    expect(StyleSheet.flatten(chart().findAllByProps({ testID: "bar-2026-06-net" })[0].props.style))
-      .toMatchObject({ top: 0, height: 126 });
-    expect(chart().findAllByProps({ testID: "bar-2026-07-net" })).toHaveLength(0);
-    expect(chart().findAllByProps({ accessibilityLabel: `Junio de 2026, Balance: ${formatMoney(-50000, "COP")}` }).length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it("las flechas recorren todo el historial, la gráfica solo se mueve si hace falta y no se pasa del mes actual", async () => {
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction(),
+      makeTransaction({ id: "old", occurredAt: new Date("2026-02-05T15:00:00Z") }),
+    ]);
+    const tree = await renderScreen();
+    await settle();
+    const stepper = () => tree.root.findByType(MonthStepper).props;
+    const months = () => tree.root.findByType(ReportTrendChart).props.data.map((point: { periodKey: string }) => point.periodKey);
+    const initial = months();
+    expect(stepper().onNext).toBeUndefined();
+    for (let step = 0; step < 5; step += 1) act(() => stepper().onPrevious());
+    expect(stepper().periodKey).toBe("2026-03");
+    expect(months()).toEqual(initial);
+    act(() => stepper().onPrevious());
+    expect(stepper().periodKey).toBe("2026-02");
+    expect(months()[0]).toBe("2026-02");
+    expect(stepper().onPrevious).toBeUndefined();
+    act(() => stepper().onNext());
+    for (let step = 0; step < 5; step += 1) act(() => stepper().onNext());
+    expect(stepper().periodKey).toBe("2026-08");
+    expect(useStore.getState().periodKey).toBeNull();
+    act(() => tree.unmount());
+  });
+
+  it("si Inicio tenía elegido un mes futuro, el reporte abre en el actual", async () => {
+    act(() => seedStore({ periodKey: "2026-11" }));
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(MonthStepper).props.periodKey).toBe("2026-08");
+    act(() => tree.unmount());
+  });
+
+  it("dice cuánto cambió el gasto, en total y por categoría, frente al mes anterior", async () => {
+    mockedListSpaceCategories.mockResolvedValue([category, { ...category, id: "cat-2", name: "Transporte" }]);
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({ amountMinor: 50_000 }),
+      makeTransaction({ id: "new", categoryId: "cat-2", amountMinor: 10_000 }),
+      makeTransaction({ id: "july", amountMinor: 20_000, occurredAt: new Date("2026-07-10T15:00:00Z") }),
+      makeTransaction({ id: "income", type: "income", amountMinor: 100_000 }),
+    ]);
+    const tree = await renderScreen();
+    await settle();
+    const copy = screenCopy(tree);
+    expect(copy).toContain("Gastaste en agosto");
+    expect(copy).toContain(`${formatMoney(40_000, "COP")} más que en julio`);
+    expect(copy).toContain(`${formatMoney(30_000, "COP")} más que en jul.`);
+    expect(copy).toContain("Sin gastos en jul.");
+    expect(copy).toContain("Te quedó el 40 % de lo que ingresó");
+    expect(copy).toContain("Todo fijo");
+    act(() => tree.unmount());
+  });
+
+  it("al pasarse del presupuesto la barra corta donde estaba el límite", async () => {
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 100_000 })]);
+    mockedListBudgets.mockResolvedValue([makeBudget({ limitMinor: 75_000 })]);
+    const tree = await renderScreen();
+    await settle();
+    const copy = screenCopy(tree);
+    expect(copy).toContain(`Te pasaste por ${formatMoney(25_000, "COP")}`);
+    expect(copy).toContain(`Límite: ${formatMoney(75_000, "COP")}`);
+    expect(StyleSheet.flatten(tree.root.findAllByProps({ testID: "budget-limit-budget-1" })[0].props.style).width).toBe("75%");
     act(() => tree.unmount());
   });
 
@@ -536,11 +589,9 @@ describe("ReportsV2", () => {
     const heroText = () => tree.root.findByType(FlowHero).findAllByType(Text).map((n) => n.props.children);
     expect(heroText()).toEqual(expect.arrayContaining([-12001, 24002, 12001].map((v) => formatMoney(v, currency))));
     const chart = tree.root.findByType(ReportTrendChart);
-    expect(chart.props.metric).toBe("compare");
     const bar = (key: string) => StyleSheet.flatten(chart.findAllByProps({ testID: `bar-2026-08-${key}` })[0].props.style);
     expect(bar("expense").height).toBe(2 * bar("income").height);
-    expect(bar("income").top + bar("income").height).toBe(bar("expense").top + bar("expense").height);
-    expect(chart.findAllByProps({ testID: "bar-2026-07-income" })).toHaveLength(0);
+    expect(StyleSheet.flatten(chart.findAllByProps({ testID: "bar-2026-07-income" })[0].props.style).height).toBe(0);
     expect(chart.findAllByProps({ accessibilityLabel: `Agosto de 2026, Ingresos: ${formatMoney(12001, currency)}, Gastos: ${formatMoney(24002, currency)}` }).length).toBeGreaterThan(0);
     act(() => chart.props.onMonthPress(chart.props.data.at(-2)));
     expect(heroText()).toContain(formatMoney(0, currency));

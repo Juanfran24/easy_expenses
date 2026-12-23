@@ -171,7 +171,7 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
     return (
       <ScrollView style={styles.scene} contentContainerStyle={[styles.privacyRecovery, { paddingTop: 24 + insets.top }]}>
         {needsAuthorization ? <PrivacyNotice onLinkError={setPolicyLinkError} /> : (
-          <Typography.TitleSmall accessibilityRole="header">Confirma el registro de tu autorización</Typography.TitleSmall>
+          <Typography.TitleMedium accessibilityRole="header">Confirma el registro de tu autorización</Typography.TitleMedium>
         )}
         <Typography.BodyMedium>Continúa con la misma cuenta para terminar este paso.</Typography.BodyMedium>
         {error ? <Typography.BodyMedium accessibilityRole="alert">{error}</Typography.BodyMedium> : null}

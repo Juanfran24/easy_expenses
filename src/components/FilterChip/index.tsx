@@ -34,7 +34,7 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID, a
       accessibilityState={{ selected }}
       style={({ pressed }) => [styles.chip, selected && styles.chipSelected, subtle && { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: selected ? darkTheme.colors.brandText : darkTheme.colors.borderSubtle, backgroundColor: selected ? darkTheme.colors.brandSubtle : darkTheme.colors.surfaceCard }, pressed && styles.pressedOpacity]}
     >
-      <Typography.LabelMedium styles={{ color: textColor, ...(subtle ? { fontSize: 12, flexShrink: 1 } : {}) }}>
+      <Typography.LabelMedium styles={{ color: textColor, ...(subtle ? { flexShrink: 1 } : {}) }}>
         {displayLabel}
       </Typography.LabelMedium>
       {selected && onClear ? (
