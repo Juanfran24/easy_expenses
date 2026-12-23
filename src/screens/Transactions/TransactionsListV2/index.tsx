@@ -43,6 +43,7 @@ import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { DetectionInvite } from "@/src/features/bank-alerts/DetectionInvite";
 import { PendingAlertsEntry } from "@/src/features/bank-alerts/PendingAlertsEntry";
+import { ExportMovements } from "@/src/features/export/ExportMovements";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { useTransactionsList } from "@/src/features/transactions/hooks/useTransactionsList";
@@ -963,11 +964,14 @@ const TransactionsListV2 = () => {
               color: theme.colors.textPrimary,
               paddingTop: spacing[8],
               paddingBottom: spacing[16],
-              flexShrink: 1,
+              flex: 1,
             }}
           >
             Movimientos
           </Typography.TitleLarge>
+          {!isDrillDown && activeSpace && accountsQuery.data && categoriesQuery.data ? (
+            <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} />
+          ) : null}
         </View>
         {searchField}
         {isDrillDown ? null : <PendingAlertsEntry traySpaceId={bankAlertTray} onTrayHandled={clearBankAlertTray} />}
