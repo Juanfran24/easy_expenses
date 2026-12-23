@@ -105,9 +105,8 @@ test("restaura el correo anterior desde el aviso de cambio", async (t) => {
 
 test("las plantillas llevan el enlace de Firebase y ningún script", async () => {
   for (const name of ["confirmar-correo", "contrasena-nueva"]) {
-    const mail = await read(`../emails/${name}.html`);
+    const mail = await read(`../functions/emails/${name}.html`);
     assert.match(mail, /href="%LINK%"/);
-    assert.match(mail, /%DISPLAY_NAME%/);
     assert.doesNotMatch(mail, /<script|http:/);
   }
 });

@@ -16,6 +16,7 @@ import { useGoogleAuth } from "../../hooks/useGoogleAuth";
 import { ensurePrivacyPolicyAvailable, privacyNoticeVersion, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { beginPrivacyConsent, bindPrivacyConsent, clearPendingConsent, clearUnboundConsent, readPendingConsent, type PendingConsent } from "../../features/privacy-consent/pending";
 import { recordPrivacyConsent } from "../../features/privacy-consent/repository";
+import { sendPasswordReset, sendVerification } from "../../features/account-email/repository";
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
@@ -25,8 +26,6 @@ import {
   User,
   onAuthStateChanged,
   fetchSignInMethodsForEmail,
-  sendEmailVerification,
-  sendPasswordResetEmail,
 } from "firebase/auth";
 
 const getErrorMessage = (error: unknown) =>
@@ -194,7 +193,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     await recordPrivacyConsent(version, candidate.uid);
     if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
     if (!candidate.emailVerified) {
-      await sendEmailVerification(candidate);
+      await sendVerification(candidate);
       if (currentAuthUid() !== candidate.uid) throw new Error(consentError);
       await signOut(auth);
       setUnverifiedEmail(candidate.email ?? null);
@@ -305,8 +304,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       if (!user.emailVerified) {
-        // The first link may have expired. Firebase limits repeated sends; an earlier email still works.
-        await sendEmailVerification(user).catch(() => undefined);
+        // The first link may have expired. Repeated sends are limited; an earlier email still works.
+        await sendVerification(user).catch(() => undefined);
         await signOut(auth);
         setUnverifiedEmail(email);
         throw new FirebaseError(
@@ -392,13 +391,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const handleResetPassword = async (email: string) => {
     try {
       setError(null);
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordReset(email);
     } catch (error) {
       const code = error instanceof FirebaseError ? error.code : undefined;
-      if (code === "auth/user-not-found") {
-        setError("No existe una cuenta con este correo electrónico");
-      } else if (code === "auth/invalid-email") {
+      if (code === "auth/invalid-email" || code === "functions/invalid-argument") {
         setError("Formato de correo electrónico inválido");
+      } else if (code === "auth/too-many-requests" || code === "functions/resource-exhausted") {
+        setError("Pediste varios correos seguidos. Espera una hora e inténtalo de nuevo.");
       } else if (code === "auth/network-request-failed") {
         setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
       } else {

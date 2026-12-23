@@ -11,11 +11,13 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { Text } from "react-native";
-import { createUserWithEmailAndPassword, fetchSignInMethodsForEmail, onAuthStateChanged, sendEmailVerification, signInWithEmailAndPassword, signOut, updateProfile, User } from "firebase/auth";
+import { createUserWithEmailAndPassword, fetchSignInMethodsForEmail, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile, User } from "firebase/auth";
+import { FirebaseError } from "firebase/app";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./useAuth";
 import { useGoogleAuth } from "../../hooks/useGoogleAuth";
+import { sendPasswordReset, sendVerification } from "../../features/account-email/repository";
 import { ensurePrivacyPolicyAvailable, privacyPolicyUnavailable } from "../../features/privacy-consent/notice";
 import { getUserTransactions } from "../../services/transactions";
 import { getUserPayments } from "../../services/payments";
@@ -31,6 +33,10 @@ import { syncPendingNotice } from "../../features/bank-alerts/notification";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
+jest.mock("../../features/account-email/repository", () => ({
+  sendVerification: jest.fn(),
+  sendPasswordReset: jest.fn(),
+}));
 jest.mock("@react-native-async-storage/async-storage", () => ({
   getItem: jest.fn(),
   setItem: jest.fn().mockResolvedValue(undefined),
@@ -105,8 +111,6 @@ jest.mock("firebase/auth", () => ({
   signInWithEmailAndPassword: jest.fn(),
   updateProfile: jest.fn(),
   fetchSignInMethodsForEmail: jest.fn(),
-  sendEmailVerification: jest.fn(),
-  sendPasswordResetEmail: jest.fn(),
 }));
 
 const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
@@ -613,7 +617,7 @@ it("reintenta la autorización por correo sin repetir el alta ni adelantar la ve
     return jest.fn();
   });
   const newUser = makeUser({ emailVerified: false });
-  const verify = jest.mocked(sendEmailVerification);
+  const verify = jest.mocked(sendVerification);
   const logout = jest.mocked(signOut);
   verify.mockClear();
   logout.mockClear();
@@ -693,7 +697,7 @@ it("si cambia el UID mientras se envía la verificación, no cierra la cuenta nu
     await notifyAuth(newUser);
     return { user: newUser } as Awaited<ReturnType<typeof createUserWithEmailAndPassword>>;
   });
-  jest.mocked(sendEmailVerification).mockImplementationOnce(async () => {
+  jest.mocked(sendVerification).mockImplementationOnce(async () => {
     auth.currentUser = differentUser;
     await notifyAuth(differentUser);
   });
@@ -751,7 +755,7 @@ it("tras autenticar un correo sin verificar, recupera un intento sin UID solo co
   expect(AsyncStorage.removeItem).toHaveBeenCalledWith("easy-expenses:privacy-consent:unbound");
   await act(async () => { await press("autorizar"); });
   expect(mockRecordConsent).toHaveBeenCalledWith("v1", candidate.uid);
-  expect(sendEmailVerification).toHaveBeenCalledWith(candidate);
+  expect(sendVerification).toHaveBeenCalledWith(candidate);
   act(() => tree.unmount());
 });
 
@@ -1118,7 +1122,7 @@ it.each([["envía otro enlace", undefined], ["conserva el aviso si Firebase limi
       (jest.requireMock("@/src/database").auth as { currentUser?: User }).currentUser = candidate;
       return { user: candidate } as Awaited<ReturnType<typeof signInWithEmailAndPassword>>;
     });
-    const send = jest.mocked(sendEmailVerification);
+    const send = jest.mocked(sendVerification);
     send.mockClear();
     if (failure) send.mockRejectedValueOnce(failure); else send.mockResolvedValueOnce(undefined);
     function Probe() {
@@ -1132,3 +1136,20 @@ it.each([["envía otro enlace", undefined], ["conserva el aviso si Firebase limi
     expect(tree.root.findByType(Text).props.children).toBe("a@a.com");
     act(() => tree.unmount());
   });
+
+it.each([
+  ["functions/resource-exhausted", "Pediste varios correos seguidos. Espera una hora e inténtalo de nuevo."],
+  ["functions/invalid-argument", "Formato de correo electrónico inválido"],
+  ["auth/network-request-failed", "Sin conexión. Verifica tu internet e inténtalo de nuevo"],
+])("al recuperar la contraseña explica %s", async (code, message) => {
+  jest.mocked(sendPasswordReset).mockRejectedValueOnce(new FirebaseError(code, code));
+  function Probe() {
+    const { handleResetPassword, error } = useAuth();
+    return <Text onPress={() => handleResetPassword("a@a.com").catch(() => undefined)}>{String(error)}</Text>;
+  }
+  let tree!: renderer.ReactTestRenderer;
+  await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+  await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+  expect(tree.root.findByType(Text).props.children).toBe(message);
+  act(() => tree.unmount());
+});

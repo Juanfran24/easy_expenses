@@ -67,3 +67,4 @@ modules/*/android/build/
 web/account-deletion/config.json
 # Parámetros de Functions por proyecto (ver docs/qa/2026-12-19-certificacion-oauth-staging.md)
 functions/.env.*
+functions/.secret.local

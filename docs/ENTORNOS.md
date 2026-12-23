@@ -389,3 +389,8 @@ la app. Requiere el plan Blaze. Ver
 [«Publicación y operación»](qa/2026-12-05-privacidad-y-tiendas.md#publicación-y-operación).
 
 Cada despliegue requiere autorización.
+
+## Correos de cuenta y dominio
+
+- `platario.app` queda reservado para producción; las pruebas usarán `staging.platario.app`.
+- La configuración del envío está en [`functions/emails/README.md`](../functions/emails/README.md).
