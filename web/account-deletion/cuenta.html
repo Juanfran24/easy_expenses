@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#174D38">
+  <title>Tu cuenta de Platario</title>
+  <link rel="icon" href="./marca.png">
+  <link rel="stylesheet" href="./cuenta.css">
+  <script type="module" src="./cuenta.mjs"></script>
+</head>
+<body>
+  <main>
+    <p class="brand"><img src="./marca.png" alt="" width="40" height="40">Platario</p>
+    <svg id="done" class="done" viewBox="0 0 64 64" aria-hidden="true" hidden><circle cx="32" cy="32" r="31"/><path d="M20 33l8 8 16-17"/></svg>
+    <h1 id="title" tabindex="-1">Abriendo tu enlace…</h1>
+    <p id="text"></p>
+    <form id="password-form" hidden>
+      <input id="email" type="email" autocomplete="username" hidden readonly>
+      <label for="password">Contraseña nueva</label>
+      <div class="field">
+        <input id="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="hint" required>
+        <button id="reveal" type="button" aria-pressed="false" aria-controls="password">Mostrar</button>
+      </div>
+      <p id="hint">Usa al menos 6 caracteres.</p>
+    </form>
+    <p id="error" class="error" role="alert"></p>
+    <button id="submit" class="primary" type="button" hidden></button>
+    <a id="open-app" class="primary" hidden>Abrir Platario</a>
+    <noscript><p>Activa JavaScript en tu navegador para continuar.</p></noscript>
+  </main>
+</body>
+</html>

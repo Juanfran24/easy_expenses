@@ -1,4 +1,4 @@
-// Configuración de pruebas de Easy Expenses (S-00.1).
+// Configuración de pruebas de Platario (S-00.1).
 //
 // Se separan dos proyectos para que una prueba de dominio no arrastre el runtime
 // de React Native y para que un fallo se atribuya al proyecto correcto:

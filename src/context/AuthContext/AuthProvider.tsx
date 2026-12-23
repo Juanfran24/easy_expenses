@@ -305,6 +305,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       if (!user.emailVerified) {
+        // The first link may have expired. Firebase limits repeated sends; an earlier email still works.
+        await sendEmailVerification(user).catch(() => undefined);
         await signOut(auth);
         setUnverifiedEmail(email);
         throw new FirebaseError(

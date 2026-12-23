@@ -40,7 +40,7 @@
         ]
       },
       {
-        "regex": "^/(config\\.json|index\\.mjs|index\\.html)?$",
+        "regex": "^/(config\\.json|index\\.mjs|index\\.html|cuenta(\\.(html|css|mjs))?)?$",
         "headers": [
           {
             "key": "Cache-Control",

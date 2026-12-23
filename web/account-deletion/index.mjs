@@ -177,7 +177,7 @@ function prepareGoogleLogin() {
   googleButton("google-login", { action: "beginPreview" }, async (nonce, credential) => {
     const data = await googleCall({ action: "preview", nonce, credential });
     renderPreview(data);
-  }, "No pudimos verificar una cuenta de Easy Expenses con Google. Elige la cuenta que usaste en la app.");
+  }, "No pudimos verificar una cuenta de Platario con Google. Elige la cuenta que usaste en la app.");
 }
 
 async function loadPreview() {

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import type { User } from "firebase/auth";
@@ -239,7 +240,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
         <View style={styles.section}>
           <Typography.TitleMedium accessibilityRole="header">Qué se eliminará</Typography.TitleMedium>
           <View style={styles.card}>
-            <Typography.BodyMedium>Tu cuenta y el acceso a Easy Expenses.</Typography.BodyMedium>
+            <Typography.BodyMedium>{`Tu cuenta y el acceso a ${APP_NAME}.`}</Typography.BodyMedium>
             <Typography.BodyMedium>{data.personalCount
               ? formatCount(data.personalCount, "espacio Personal y sus datos", "espacios Personales y sus datos")
               : "No hay espacios Personales."}</Typography.BodyMedium>

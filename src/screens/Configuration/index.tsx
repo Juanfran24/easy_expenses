@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useState } from "react";
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -55,7 +56,7 @@ export default function Configuration() {
     catch { setNameError("No pudimos guardar el nombre. Inténtalo de nuevo."); }
     finally { setSaving(false); }
   };
-  const openSettings = async () => { try { await Linking.openSettings(); } catch { Alert.alert("No pudimos abrir Ajustes", "Abre los ajustes de tu dispositivo y busca Easy Expenses."); } };
+  const openSettings = async () => { try { await Linking.openSettings(); } catch { Alert.alert("No pudimos abrir Ajustes", `Abre los ajustes de tu dispositivo y busca ${APP_NAME}.`); } };
   const notificationLabel = permission.isLoading ? "Comprobando permiso…" : permission.isError ? "No se pudo consultar el permiso" : permission.data?.status === "granted" ? "Activadas" : permission.data?.status === "denied" ? "Desactivadas" : "Permiso no solicitado";
 
   return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>

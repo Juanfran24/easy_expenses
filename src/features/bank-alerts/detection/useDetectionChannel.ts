@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
@@ -17,8 +18,8 @@ import { disableChannel, enableChannel, holdForAccess, readDetection, setBankCho
 const CONSENT_FAILED = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const ENABLE_FAILED = "No pudimos activar la detección en este teléfono. Inténtalo de nuevo.";
 const ACCESS_FAILED: Record<BankAlertChannel, string> = {
-  push: "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.",
-  sms: "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Easy Expenses.",
+  push: `No pudimos abrir Ajustes. Busca ${APP_NAME} en el acceso a notificaciones de Android.`,
+  sms: `No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de ${APP_NAME}.`,
 };
 const DISABLE_FAILED = "No pudimos desactivar la detección. Inténtalo de nuevo.";
 const BANKS_UNREADABLE = "No pudimos consultar tus bancos. Inténtalo de nuevo.";

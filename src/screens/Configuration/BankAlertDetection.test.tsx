@@ -94,8 +94,8 @@ jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => 
 jest.mock("@/src/utils", () => ({ Navigation: () => ({ goBack: jest.fn() }) }));
 jest.mock("@/src/features/bank-alerts/BankAlertReview", () => ({ BankAlertReview: () => null }));
 
-const PUSH_TEXT = "Easy Expenses leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
-const SMS_TEXT = "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
+const PUSH_TEXT = "Platario leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
+const SMS_TEXT = "Platario recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Platario descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
 const CONSENT_ERROR = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
 const NO_NOTICES = "Las alertas aparecerán en Por revisar, pero no recibirás avisos.";
 const MISSING = "Falta el permiso de Android";
@@ -308,13 +308,13 @@ describe("«Permitir avisos»", () => {
     await press(tree, "Permitir avisos");
     expect(mockRequestPermission).not.toHaveBeenCalled();
     expect(openSettings).toHaveBeenCalledTimes(1);
-    expect(hasText(tree, "No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Easy Expenses.")).toBe(true);
+    expect(hasText(tree, "No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Platario.")).toBe(true);
   });
 });
 
 it.each([
-  [["push"], "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y los deja en Por revisar. Tú decides cuáles registrar."],
-  [["push", "sms"], "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."],
+  [["push"], "Cuando la activas, Platario detecta movimientos en las notificaciones de tus apps bancarias y los deja en Por revisar. Tú decides cuáles registrar."],
+  [["push", "sms"], "Cuando la activas, Platario detecta movimientos en las notificaciones de tus apps bancarias y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."],
 ])("la introducción describe los canales de la versión (%s)", async (available, intro) => {
   mockNative.available = available;
   await mount();
@@ -327,7 +327,7 @@ describe("activar", () => {
     await toggle(true);
     expect(hasText(tree, "Detecta tus movimientos")).toBe(true);
     expect(hasText(tree, PUSH_TEXT)).toBe(true);
-    expect(hasText(tree, "Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de las apps que no elijas.")).toBe(true);
+    expect(hasText(tree, "Android te pedirá acceso a todas las notificaciones. Platario ignora las de las apps que no elijas.")).toBe(true);
     await press(tree, "Ahora no");
     expect(hasText(tree, PUSH_TEXT)).toBe(false);
     expect(mockRecord).not.toHaveBeenCalled();
@@ -513,7 +513,7 @@ describe("activar", () => {
     mockNative.openSettings.mockRejectedValue(new Error("no activity"));
     await mount();
     await press(tree, "Abrir Ajustes");
-    const message = "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.";
+    const message = "No pudimos abrir Ajustes. Busca Platario en el acceso a notificaciones de Android.";
     expect(hasText(tree, message)).toBe(true);
     mockNative.access = true;
     await foreground();
@@ -587,7 +587,7 @@ describe("activar", () => {
     mockNative.openSettings.mockRejectedValue(new Error("no activity"));
     await mount();
     await press(tree, "Abrir Ajustes");
-    expect(hasText(tree, "No pudimos abrir Ajustes. Busca Easy Expenses en el acceso a notificaciones de Android.")).toBe(true);
+    expect(hasText(tree, "No pudimos abrir Ajustes. Busca Platario en el acceso a notificaciones de Android.")).toBe(true);
   });
 
   it.each([["un Hogar", { type: "household" }], ["un Personal en otra moneda", { baseCurrency: "USD" }]] as const)(

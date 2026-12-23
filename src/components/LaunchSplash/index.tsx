@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Image, StatusBar, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -48,7 +49,7 @@ export function LaunchSplash({ ready, onLayout, onFinished }: LaunchSplashProps)
     return () => animation.stop();
   }, [ready, brandReadable, reduceMotion, opacity, onFinished]);
 
-  return <Animated.View onLayout={() => { setLaidOut(true); onLayout(); }} style={[styles.overlay, { opacity }]} accessibilityViewIsModal accessible accessibilityLabel={ready ? "Easy Expenses, listo" : "Easy Expenses, preparando tu sesión"}>
+  return <Animated.View onLayout={() => { setLaidOut(true); onLayout(); }} style={[styles.overlay, { opacity }]} accessibilityViewIsModal accessible accessibilityLabel={ready ? `${APP_NAME}, listo` : `${APP_NAME}, preparando tu sesión`}>
     <StatusBar barStyle="light-content" backgroundColor={launchBrand.background} />
     <LinearGradient colors={launchBrand.gradient} locations={launchBrand.locations} style={StyleSheet.absoluteFill} />
     <View style={styles.mark}><Image source={launchBrand.mark} style={styles.image} resizeMode="contain" accessible={false} /></View>

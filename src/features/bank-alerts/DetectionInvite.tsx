@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useCallback, useState } from "react";
 import { AppState, Platform, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
@@ -89,7 +90,7 @@ function Invite({ uid, spaceId, hidden }: Scope & { hidden: boolean }) {
     <View style={styles.card}>
       <Typography.LabelLarge accessibilityRole="header">Detecta tus movimientos automáticamente</Typography.LabelLarge>
       <Typography.BodyMedium styles={styles.text}>
-        Easy Expenses puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.
+        {`${APP_NAME} puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.`}
       </Typography.BodyMedium>
       <View style={styles.actions}>
         <AppButton title="Activar" onPress={activate} />

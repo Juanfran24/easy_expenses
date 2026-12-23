@@ -41,7 +41,7 @@ Firestore Security Rules, que es exactamente el motivo de ser de PR-03).
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | [`src/hooks/useGoogleAuth.tsx`](../src/hooks/useGoogleAuth.tsx) | ID del cliente OAuth web. El inicio de sesión con Google lo usa como `webClientId` para obtener el token que valida Firebase |
 | `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores. [`build.gradle`](../modules/bank-alerts/android/build.gradle) del módulo también la lee, pero solo de la terminal, no de `.env`: con `true`, el build acepta además notificaciones de prueba enviadas por adb. Gradle rechaza esa opción en el perfil `production` de EAS |
 | `EXPO_PUBLIC_BANK_ALERTS_SMS` | [`app.config.ts`](../app.config.ts), [`plugins/withBankAlertSms.js`](../plugins/withBankAlertSms.js) | Interruptor de compilación del canal SMS. Con `true` (valor exacto) **al ejecutar prebuild**, el manifiesto declara `RECEIVE_SMS` y el receptor, y la app ofrece «SMS del banco». Sin ella no se declaran, y un prebuild sin la variable retira lo que añadió uno anterior. No definirla en builds para Google Play hasta que Google apruebe el uso del permiso; el perfil `production` de `eas.json` la fija en `false`. Ver «Cambiar el canal SMS», debajo |
-| `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Easy Expenses Alertas QA»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
+| `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Platario Alertas QA»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
 
 ### Cambiar el canal SMS
 
@@ -257,16 +257,16 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 ```
 Opcional `-- --email=<email> --password=<password>` (por defecto `v2.demo@easyexpenses.test` / `EasyExpenses2026!`, documentados en el propio script). Como los demás scripts de este apartado, exige `FIRESTORE_EMULATOR_HOST` (vía `getAdminApp()`) — nunca corre contra staging o producción sin `GOOGLE_APPLICATION_CREDENTIALS`, y sembrar datos ficticios ahí no tiene ningún caso de uso legítimo en este proyecto.
 
-## 7. Variante de pruebas «Easy Expenses Alertas QA»
+## 7. Variante de pruebas «Platario Alertas QA»
 
 `APP_VARIANT=alertsqa` genera una app que se instala junto a la normal, para probar
 la detección de alertas bancarias contra **staging, nunca contra producción**.
 
 | | App normal | `alertsqa` |
 | --- | --- | --- |
-| Nombre | Easy expenses | Easy Expenses Alertas QA |
-| Paquete | `com.easyexpenses.app` | `com.easyexpenses.app.alertsqa` |
-| Esquema de enlaces | `myapp` | `easyexpensesalertsqa` |
+| Nombre | Platario | Platario Alertas QA |
+| Paquete | `app.platario` | `app.platario.alertsqa` |
+| Esquema de enlaces | `platario` | `platarioalertsqa` |
 
 El esquema cambia para que las dos apps no compitan por los mismos enlaces. El
 código actual no recibe enlaces, y el inicio de sesión con Google no usa el esquema.
@@ -298,7 +298,7 @@ Todo es en `easy-expenses-staging`.
 - **Falta:** la app Android, su huella y la versión nueva de `recordPrivacyConsent`.
 
 1. **Registrar la app.** Firebase → Configuración del proyecto → Tus apps → Añadir
-   app → Android, con el paquete `com.easyexpenses.app.alertsqa`.
+   app → Android, con el paquete `app.platario.alertsqa`.
 2. **Añadir la huella SHA-1** del APK. Este paso se hace **después** de
    [generar el APK](#generar-el-apk). Desde la raíz del repositorio, con una versión
    instalada en `build-tools` en lugar de `<versión>`:
@@ -361,8 +361,8 @@ entrar y al salir de la variante: sin él quedan los esquemas de la app anterior
 
 Antes de instalar, comprobar en el APK:
 
-- `apkanalyzer manifest application-id` devuelve `com.easyexpenses.app.alertsqa`. Si
-  devuelve `com.easyexpenses.app`, no instalarlo: podría reemplazar la app en uso.
+- `apkanalyzer manifest application-id` devuelve `app.platario.alertsqa`. Si
+  devuelve `app.platario`, no instalarlo: podría reemplazar la app en uso.
 - `assets/index.android.bundle` contiene `easy-expenses-staging` y no
   `easy-expenses-api`.
 - `RECEIVE_SMS` aparece solo si se pidió.

@@ -1,0 +1,78 @@
+@font-face { font-family: Figtree; font-weight: 400; font-display: swap; src: url("./fonts/Figtree_400Regular.ttf"); }
+@font-face { font-family: Figtree; font-weight: 600; font-display: swap; src: url("./fonts/Figtree_600SemiBold.ttf"); }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: #071d16; color-scheme: dark; }
+body {
+  margin: 0;
+  background: linear-gradient(168deg, #174d38, #0e3b2e 45%, #071d16) no-repeat;
+  color: #d6f7e8;
+  font: 16px/1.5 Figtree, system-ui, sans-serif;
+}
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 440px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: auto;
+  padding: 24px 20px max(24px, env(safe-area-inset-bottom));
+}
+h1, p { margin: 0; }
+h1 { font-size: 28px; font-weight: 600; line-height: 1.2; outline: none; }
+p { color: #afd8c7; overflow-wrap: anywhere; }
+.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; color: #d6f7e8; font-weight: 600; }
+.brand img { border-radius: 10px; }
+.done { width: 64px; fill: none; stroke: #5ebe97; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.done path { stroke-width: 4; }
+form { margin-top: 12px; }
+label, #hint { font-size: 14px; }
+label { font-weight: 600; }
+.field { position: relative; margin: 6px 0; }
+.field input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 96px 0 14px;
+  border: 1px solid #5ebe97;
+  border-radius: 12px;
+  background: #071d1666;
+  color: inherit;
+  font: inherit;
+}
+.field button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  min-width: 48px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: #d6f7e8;
+  font: 600 14px Figtree, system-ui, sans-serif;
+  cursor: pointer;
+}
+.primary {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin-top: auto;
+  padding: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #5ebe97;
+  color: #071d16;
+  font: 600 16px/24px Figtree, system-ui, sans-serif;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primary:disabled { opacity: .65; cursor: default; }
+.error { color: #ff9aa8; }
+.error:empty { display: none; }
+:focus-visible { outline: 3px solid #d6f7e8; outline-offset: 3px; }
+@media (min-width: 600px) {
+  main { justify-content: center; }
+  .primary { margin-top: 20px; }
+}
