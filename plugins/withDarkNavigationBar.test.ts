@@ -1,9 +1,9 @@
 import type { ExpoConfig } from "expo/config";
 
-const withDarkNavigationBar = require("./withDarkNavigationBar");
+import withDarkNavigationBar from "./withDarkNavigationBar";
 
 it("deja la barra de navegación sin capa clara y con botones claros, sin duplicar al repetir prebuild", async () => {
-  const config = withDarkNavigationBar({ name: "app", slug: "app" } as ExpoConfig);
+  const config: any = withDarkNavigationBar({ name: "app", slug: "app" } as ExpoConfig);
   let modResults: any = { resources: { style: [{ $: { name: "AppTheme", parent: "x" }, item: [] }] } };
   for (let run = 0; run < 2; run += 1) {
     ({ modResults } = await config.mods.android.styles({ ...config, modRequest: {}, modResults }));
