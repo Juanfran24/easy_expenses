@@ -146,8 +146,8 @@ const styles = StyleSheet.create({
   panel: {
     marginTop: "auto",
     backgroundColor: color.surfaceElevated,
-    borderTopLeftRadius: radius.surface,
-    borderTopRightRadius: radius.surface,
+    borderTopLeftRadius: radius.panel,
+    borderTopRightRadius: radius.panel,
     maxHeight: "80%",
   },
   handle: {

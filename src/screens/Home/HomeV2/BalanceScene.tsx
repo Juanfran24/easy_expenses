@@ -58,11 +58,11 @@ export function BalanceScene({ balance, currency, accountCount, readOnly, onAcco
 }
 
 const styles = StyleSheet.create({
-  scene: { paddingTop: 24, paddingBottom: 28, gap: 28 },
-  balanceBlock: { alignItems: "center", gap: 8, paddingHorizontal: 8 },
+  scene: { paddingTop: 24, paddingBottom: 28, gap: 16 },
+  balanceBlock: { alignItems: "center", gap: 4, paddingHorizontal: 8 },
   caption: { color: homeArt.secondary },
   balance: { color: homeArt.foreground, textAlign: "center", fontVariant: ["tabular-nums"] },
-  accounts: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 48, paddingHorizontal: 16, borderRadius: 24, backgroundColor: homeArt.glass },
+  accounts: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 48, paddingHorizontal: 16 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: 12 },
   action: { alignItems: "center", gap: 10, minWidth: 60, maxWidth: 120 },
   circle: { width: 56, height: 56, borderRadius: 28, backgroundColor: homeArt.glass, borderWidth: 1, borderColor: homeArt.glassBorder, alignItems: "center", justifyContent: "center" },

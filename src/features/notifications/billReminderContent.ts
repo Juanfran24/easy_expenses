@@ -1,3 +1,4 @@
+import { formatDay } from "../../utils/dateFormat";
 import { formatMoney } from "../../domain/money";
 import type { Bill } from "../../models/Bill";
 import type { BillOccurrence } from "../../models/BillOccurrence";
@@ -24,8 +25,5 @@ export const buildNotificationContent = (
   occurrence: Pick<BillOccurrence, "dueAt" | "amountMinor">,
 ) => ({
   title: `⚠︎ Vencimiento: ${bill.name}`,
-  body: `${new Intl.DateTimeFormat("es-CO", {
-    dateStyle: "long",
-    timeZone: bill.timezone,
-  }).format(occurrence.dueAt)} · ${formatMoney(occurrence.amountMinor, bill.currency)}`,
+  body: `${formatDay(occurrence.dueAt, bill.timezone)} · ${formatMoney(occurrence.amountMinor, bill.currency)}`,
 });

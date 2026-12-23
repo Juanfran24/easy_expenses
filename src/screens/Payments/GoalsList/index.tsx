@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
@@ -35,7 +34,6 @@ const GoalsList = ({ canCreate = true }: { canCreate?: boolean }) => {
     contentContainerStyle={styles.content}
     refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[darkTheme.colors.brandPrimary]} progressBackgroundColor={darkTheme.colors.surfaceCard} />}
   >
-    <PlanSectionIntro description="Sigue cuánto has ahorrado para cada objetivo." />
     {offline ? <View style={styles.offline}><OfflineBanner /></View> : null}
     {hasNoData ? (
       <EmptyState icon="savings" title="Aún no tienes metas de ahorro." description={canCreate ? "Agrega una para seguir tu progreso." : undefined} />

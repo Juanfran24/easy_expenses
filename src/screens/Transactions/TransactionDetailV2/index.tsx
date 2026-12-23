@@ -3,6 +3,7 @@ import { useActiveSpace } from "@/src/features/spaces";
 import { Alert, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { Feather } from "@expo/vector-icons";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
 import { DetailScene, detailStyles } from "@/src/components/DetailScene";
@@ -31,6 +32,7 @@ import { RootStackParamList } from "@/src/navigation";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
+import { formatDayTime } from "@/src/utils/dateFormat";
 import { classifyLoadError, Navigation } from "@/src/utils";
 
 type TransactionDetailV2RouteProp = RouteProp<RootStackParamList, "TransactionDetailV2">;
@@ -41,23 +43,19 @@ const TYPE_LABELS: Record<TransactionType, string> = {
   transfer: "Transferencia",
 };
 
+// Las mismas flechas que la lista de movimientos.
 const TYPE_ICONS = {
-  income: "arrow-upward",
-  expense: "arrow-downward",
-  transfer: "swap-horiz",
+  income: { icon: "arrow-down-left", color: color.positive },
+  expense: { icon: "arrow-up-right", color: color.negative },
+  transfer: { icon: "repeat", color: color.textPrimary },
 } as const;
 
-const STATUS_LABELS: Record<TransactionStatus, string> = {
-  pending: "Pendiente",
-  posted: "Publicada",
-  void: "Anulada",
-};
-
-const STATUS_PRESENTATION = {
-  pending: { tone: "warning", icon: "schedule" },
-  posted: { tone: "positive", icon: "check-circle" },
-  void: { tone: "negative", icon: "block" },
-} as const;
+// «Publicada» es lo normal y no se anuncia.
+const STATUS_BADGES = {
+  pending: { label: "Pendiente", tone: "warning", icon: "schedule" },
+  posted: null,
+  void: { label: "Anulado", tone: "negative", icon: "block" },
+} as const satisfies Record<TransactionStatus, React.ComponentProps<typeof StatusBadge> | null>;
 
 // S-05.7: detalle de una transacción v2 — plan §8.2/anexo §8.4 ("mostrar
 // tipo, estado, monto, cuenta, categoría, fecha, autor y entidad vinculada";
@@ -115,22 +113,19 @@ const TransactionDetailV2 = () => {
   // The confirmation always shows the real amount.
   const formattedAmount = formatMoney(transaction.amountMinor, transaction.currency);
   const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
-  const formattedDate = transaction.occurredAt.toLocaleString("es-CO", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: activeSpace?.space.timezone,
-  });
+  const formattedDate = formatDayTime(transaction.occurredAt, activeSpace?.space.timezone);
 
   const linkedEntityLabel = transaction.billOccurrenceId
-    ? "Vinculada a una obligación"
+    ? "Un pago programado"
     : transaction.recurringOccurrenceId
-    ? "Vinculada a una recurrencia"
+    ? "Un movimiento recurrente"
     : undefined;
 
-  const authorLabel = transaction.createdBy === user?.uid ? "Tú" : transaction.createdBy;
+  const isHousehold = activeSpace?.space.type === "household";
+  const authorLabel = transaction.createdBy === user?.uid ? "Tú" : "Otra persona del Hogar";
 
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
-  const managedInPlan = activeSpace?.space.type === "household" && !!transaction.billOccurrenceId;
+  const managedInPlan = isHousehold && !!transaction.billOccurrenceId;
   const canEdit = canWrite && !managedInPlan && transaction.status !== "void";
   const canVoid = canWrite && !managedInPlan && (transaction.status === "pending" || transaction.status === "posted");
   const canConfirm = canWrite && !managedInPlan && transaction.status === "pending";
@@ -192,7 +187,7 @@ const TransactionDetailV2 = () => {
     const { message } = classifyLoadError(loadError);
     return (
       <ScreenScaffold scroll>
-        <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
+        <AppTopBar title="Detalle del movimiento" onBack={() => navigation.goBack()} />
         <ErrorState
           message={inScope ? message : "Este movimiento no está disponible en el espacio activo."}
           retryLabel={inScope ? undefined : "Volver"}
@@ -209,7 +204,7 @@ const TransactionDetailV2 = () => {
   if (isLoading) {
     return (
       <ScreenScaffold scroll contentContainerStyle={styles.screenContent}>
-        <AppTopBar title="Detalle de movimiento" onBack={() => navigation.goBack()} />
+        <AppTopBar title="Detalle del movimiento" onBack={() => navigation.goBack()} />
         <View style={styles.loadingContent}>
           <Skeleton width="55%" height={24} borderRadius={radius.full} />
           <Skeleton width="70%" height={40} borderRadius={radius.control} />
@@ -221,17 +216,19 @@ const TransactionDetailV2 = () => {
     );
   }
 
-  const statusPresentation = STATUS_PRESENTATION[transaction.status];
+  const typeIcon = TYPE_ICONS[transaction.type];
+  const statusBadge = STATUS_BADGES[transaction.status];
 
   return (
     <DetailScene
-      title="Detalle de movimiento"
+      title="Detalle del movimiento"
       onBack={() => navigation.goBack()}
       hero={
         <>
-          <Typography.BodyLarge styles={detailStyles.eyebrow}>
-            {transaction.payee || TYPE_LABELS[transaction.type]}
-          </Typography.BodyLarge>
+          <View style={styles.type}>
+            <Feather name={typeIcon.icon} size={16} color={typeIcon.color} importantForAccessibility="no" />
+            <Typography.Caption styles={detailStyles.eyebrow}>{TYPE_LABELS[transaction.type]}</Typography.Caption>
+          </View>
           <Typography.Figure
             styles={[detailStyles.amount, {
               textDecorationLine: transaction.status === "void" ? "line-through" : "none",
@@ -239,23 +236,12 @@ const TransactionDetailV2 = () => {
           >
             {amountLabel}
           </Typography.Figure>
-          <View style={styles.badgeRow}>
-            <StatusBadge
-              label={TYPE_LABELS[transaction.type]}
-              tone="neutral"
-              icon={TYPE_ICONS[transaction.type]}
-            />
-            <StatusBadge
-              label={STATUS_LABELS[transaction.status]}
-              tone={statusPresentation.tone}
-              icon={statusPresentation.icon}
-            />
-          </View>
+          {transaction.payee ? <Typography.LabelLarge styles={styles.payee}>{transaction.payee}</Typography.LabelLarge> : null}
+          {statusBadge ? <StatusBadge {...statusBadge} /> : null}
         </>
       }
     >
         <View>
-          <Typography.TitleMedium>Datos del movimiento</Typography.TitleMedium>
           {isTransfer ? (
             <DetailRow
               label="Cuentas"
@@ -268,10 +254,9 @@ const TransactionDetailV2 = () => {
             </>
           )}
           <DetailRow label="Fecha" value={formattedDate} />
-          <DetailRow label="Autor" value={authorLabel} />
-          {transaction.payee ? <DetailRow label="Comercio/pagador" value={transaction.payee} /> : null}
+          {isHousehold ? <DetailRow label="Autor" value={authorLabel} /> : null}
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
-          {linkedEntityLabel ? <DetailRow label="Entidad relacionada" value={linkedEntityLabel} /> : null}
+          {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
           {managedInPlan && transaction.status !== "void"
             ? <Typography.BodyMedium>Para deshacer este pago, ve a Plan › Pagos.</Typography.BodyMedium>
             : null}
@@ -286,15 +271,17 @@ const TransactionDetailV2 = () => {
               variant="primary"
             />
           ) : null}
-          {canEdit ? <AppButton title="Editar" onPress={handleEdit} variant="secondary" /> : null}
-          {canWrite ? <AppButton title="Duplicar" onPress={handleDuplicate} variant="secondary" /> : null}
+          <View style={styles.pair}>
+            {canEdit ? <View style={styles.half}><AppButton title="Editar" nameIcon="edit" onPress={handleEdit} variant="secondary" /></View> : null}
+            <View style={styles.half}><AppButton title="Duplicar" nameIcon="content-copy" onPress={handleDuplicate} variant="secondary" /></View>
+          </View>
           {canVoid ? (
             <AppButton
-              title={updateTransactionMutation.isPending ? "Anulando..." : "Anular"}
+              title={updateTransactionMutation.isPending ? "Anulando..." : "Anular movimiento"}
               onPress={handleVoid}
               loading={updateTransactionMutation.isPending}
               variant="text"
-              nameIcon="block"
+              borderless
               textAndIconColor={color.negative}
             />
           ) : null}
@@ -331,12 +318,10 @@ const styles = StyleSheet.create({
     marginTop: spacing[24],
     gap: spacing[12],
   },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: spacing[12],
-  },
+  type: { flexDirection: "row", alignItems: "center", gap: spacing[6] },
+  payee: { textAlign: "center" },
+  pair: { flexDirection: "row", flexWrap: "wrap", gap: spacing[12] },
+  half: { flexGrow: 1, flexBasis: 140 },
   actions: {
     gap: spacing[12],
   },

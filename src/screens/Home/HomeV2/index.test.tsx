@@ -530,7 +530,7 @@ describe("HomeV2", () => {
       weekday: "long",
       timeZone: TIMEZONE,
     }).format(upcoming.dueAt);
-    const message = `Tienes 1 obligación por ${formatMoney(
+    const message = `Tienes 1 pago programado por ${formatMoney(
       100_000,
       "COP"
     )} antes del ${weekday}.`;

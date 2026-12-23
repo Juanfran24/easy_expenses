@@ -9,7 +9,7 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
 import { PrivacyNoticeDialog } from "@/src/features/privacy-consent/PrivacyNotice";
 import { privacyNoticeVersion, privacyPolicyUrl } from "@/src/features/privacy-consent/notice";
-import { AuthLink, AuthMessage, AuthShell, GoogleButton, authStyles } from "../AuthShell";
+import { AuthLink, AuthMessage, AuthShell, DeletionStatusLink, GoogleButton, authStyles } from "../AuthShell";
 
 export default function Login() {
   const navigation = useAuthNavigation();
@@ -53,5 +53,6 @@ export default function Login() {
     <GoogleButton onPress={() => setGoogleNotice(true)} loading={busy === "google"} disabled={!!busy} />
     {googleNotice ? <PrivacyNoticeDialog onCancel={() => setGoogleNotice(false)} onAuthorize={google} /> : null}
     <AuthLink prompt="¿Primera vez aquí?" label="Crear cuenta" onPress={() => navigation.navigate("Register")} disabled={!!busy} />
+    <DeletionStatusLink />
   </AuthShell>;
 }

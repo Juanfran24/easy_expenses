@@ -261,7 +261,7 @@ describe("buildInsights", () => {
       expect(insights).toEqual([
         {
           id: "obligationsDueSoon",
-          message: `Tienes 2 obligaciones por ${formatMoney(180_000, "COP")} antes del ${expectedWeekday}.`,
+          message: `Tienes 2 pagos programados por ${formatMoney(180_000, "COP")} antes del ${expectedWeekday}.`,
           navigation: { type: "obligations" },
         },
       ]);
@@ -282,7 +282,7 @@ describe("buildInsights", () => {
 
       const expectedWeekday = weekdayLabel(occ.dueAt);
       expect(insights[0].message).toBe(
-        `Tienes 1 obligación por ${formatMoney(80_000, "COP")} antes del ${expectedWeekday}.`
+        `Tienes 1 pago programado por ${formatMoney(80_000, "COP")} antes del ${expectedWeekday}.`
       );
     });
 
@@ -300,7 +300,7 @@ describe("buildInsights", () => {
       );
 
       expect(insights[0].message).toBe(
-        `Tienes 1 obligación por ${formatMoney(50_000, "COP")} que vence hoy.`
+        `Tienes 1 pago programado por ${formatMoney(50_000, "COP")} que vence hoy.`
       );
     });
 

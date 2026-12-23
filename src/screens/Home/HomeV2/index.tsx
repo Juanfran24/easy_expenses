@@ -43,6 +43,7 @@ import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
+import { formatMonth, formatShortDay } from "@/src/utils/dateFormat";
 import { classifyLoadError, Navigation } from "@/src/utils";
 
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -54,7 +55,7 @@ const INSIGHT_TONE: Record<Insight["id"], StatusBadgeTone> = {
 };
 
 const INSIGHT_CTA: Record<Insight["id"], string> = {
-  obligationsDueSoon: "Ver obligaciones",
+  obligationsDueSoon: "Ver pagos",
   budgetPace: "Ver movimientos",
   variableExpenseTrend: "Ver movimientos",
 };
@@ -168,7 +169,6 @@ const HomeV2 = () => {
   );
 
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
-  const recentDateFormat = useMemo(() => new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", timeZone: timezone }), [timezone]);
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const now = new Date();
   const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
@@ -393,18 +393,18 @@ const HomeV2 = () => {
           deltaLabel={dashboard.flow.netDeltaMinor !== 0 ? netDeltaLabel : ""}
           currency={currency}
           onRegister={activeSpace?.role === "viewer" ? undefined : () => navigation.navigate("CreateTransactionV2", undefined)}
-          periodSelector={<SelectField compact label="Mes del resumen" value={periodKey} options={buildPeriodOptions(timezone, now)} onChange={setPeriodKey} testID="home-period-select" />}
+          periodSelector={<SelectField compact label="Mes del resumen" displayValue={formatMonth(periodKey)} value={periodKey} options={buildPeriodOptions(timezone, now)} onChange={setPeriodKey} testID="home-period-select" />}
         />
 
         {hasObligations ? (
           <View style={styles.section}>
             <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
-              Obligaciones
+              Pagos programados
             </Typography.TitleMedium>
             {dashboard.obligations.overdue.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.danger }}>
-                  {`Vencidas (${dashboard.obligations.overdue.length})`}
+                  {`Vencidos (${dashboard.obligations.overdue.length})`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.overdue.map(renderBillCard)}
@@ -414,7 +414,7 @@ const HomeV2 = () => {
             {dashboard.obligations.upcoming.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.warning }}>
-                  {`Próximas (${dashboard.obligations.upcoming.length})`}
+                  {`Próximos (${dashboard.obligations.upcoming.length})`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.upcoming.map(renderBillCard)}
@@ -427,7 +427,7 @@ const HomeV2 = () => {
         {dashboard.budgetsAtRisk.length > 0 ? (
           <View style={styles.section}>
             <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
-              Presupuestos en Riesgo
+              Presupuestos en riesgo
             </Typography.TitleMedium>
             <View style={styles.rows}>
               {dashboard.budgetsAtRisk.map(({ budget, progress }) => (
@@ -488,7 +488,7 @@ const HomeV2 = () => {
                   transaction={transaction}
                   accountName={transaction.type === "transfer" ? `${accountNameById[transaction.sourceAccountId ?? ""] ?? "Cuenta"} → ${accountNameById[transaction.destinationAccountId ?? ""] ?? "Cuenta"}` : accountNameById[transaction.accountId ?? ""]}
                   categoryName={categoryNameById[transaction.categoryId ?? ""]}
-                  dateLabel={recentDateFormat.format(transaction.occurredAt)}
+                  dateLabel={formatShortDay(transaction.occurredAt, timezone)}
                 />
               ))}
             </View>
@@ -510,7 +510,7 @@ const HomeV2 = () => {
         {insights.length > 0 ? (
           <View style={styles.section}>
             <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
-              Insights Financieros
+              Para tener en cuenta
             </Typography.TitleMedium>
             <View style={styles.rows}>
               {insights.map((insight) => (
@@ -567,7 +567,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 0,
   },
-  lowerSurface: { marginHorizontal: -16, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 100, gap: 28, flexGrow: 1 },
+  lowerSurface: { marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 100, gap: 28, flexGrow: 1 },
   card: {
     gap: spacing[16],
     paddingTop: spacing[16],
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing[12],
   },
-  transactionIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  transactionIcon: { width: 42, height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   transactionDetails: {
     flex: 1,
     gap: spacing[4],

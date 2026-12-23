@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
   emblem: { alignSelf: "center", width: 36, height: 36, borderRadius: 18, backgroundColor: colors.brandSubtle, alignItems: "center", justifyContent: "center" },
   body: { gap: 24 },
   group: { gap: 14, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderDefault },
-  optional: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderDefault, borderRadius: 18, backgroundColor: colors.surfaceCard },
+  optional: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderDefault, borderRadius: 16, backgroundColor: colors.surfaceCard },
   trigger: { minHeight: 56, flexDirection: "row", alignItems: "center", padding: 14, gap: 12 },
   triggerCopy: { flex: 1, gap: 4 },
   fields: { gap: 16, paddingHorizontal: 14, paddingBottom: 16 },

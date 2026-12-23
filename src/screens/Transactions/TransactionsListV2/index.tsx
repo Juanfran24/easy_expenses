@@ -31,6 +31,7 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { formatTime } from "@/src/utils/dateFormat";
 import SpeedFabView from "@/src/components/FABButtom";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
@@ -186,11 +187,7 @@ const TransactionRow = React.memo(
           : theme.colors.expense;
     const amountPrefix = isTransfer ? "" : isIncome ? "+" : "-";
     const formattedAmount = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
-    const timeLabel = new Intl.DateTimeFormat("es-CO", {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: timezone,
-    }).format(transaction.occurredAt);
+    const timeLabel = formatTime(transaction.occurredAt, timezone);
 
     return (
       <Pressable
@@ -989,7 +986,7 @@ const TransactionsListV2 = () => {
           <View style={styles.skeletonList}>
             {[0, 1, 2, 3].map((i) => (
               <View key={i} style={styles.skeletonRow}>
-                <Skeleton width={40} height={40} borderRadius={20} />
+                <Skeleton width={40} height={40} borderRadius={16} />
                 <View style={{ flex: 1, gap: spacing[8] }}>
                   <Skeleton width="60%" height={14} />
                   <Skeleton width="40%" height={12} />
@@ -1080,7 +1077,7 @@ const styles = StyleSheet.create({
   hero: { paddingBottom: 20, gap: 8 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
   backButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
+  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
   periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
   loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },
   floatingClearance: {
@@ -1094,7 +1091,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     paddingLeft: 12,
     paddingRight: 4,

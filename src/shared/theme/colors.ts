@@ -1,4 +1,3 @@
-import colors from "@/src/constants/colors";
 import { darkTheme } from "./semantic";
 
 const { colors: dark } = darkTheme;
@@ -15,9 +14,9 @@ export const color = {
   textSecondary: dark.textSecondary,
   textMuted: dark.textMuted,
   border: dark.borderDefault,
-  positive: colors.success,
-  negative: colors.error.main,
-  warning: colors.complements.yellow,
+  positive: dark.income,
+  negative: dark.expense,
+  warning: dark.warning,
   onBrand: dark.textInverse,
 } as const;
 

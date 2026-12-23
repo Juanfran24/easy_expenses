@@ -1,12 +1,11 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Alert, RefreshControl, SectionList, StyleSheet, View } from "react-native";
-import { PlanSectionIntro } from "@/src/components/PlanSectionIntro";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
-import { FilterChip } from "@/src/components/FilterChip";
+import { SelectField } from "@/src/components/SelectField";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
@@ -42,8 +41,9 @@ import { canWritePlan, usePlanWriteGuard } from "../planAccess";
 import { useHouseholdBillSync } from "@/src/features/bills/hooks/useHouseholdBillSync";
 
 const VIEW_LABELS = { pending: "Pendientes", history: "Historial" } satisfies Record<BillListView, string>;
-const viewOptions = Object.keys(VIEW_LABELS) as BillListView[];
-const frequencyOptions = Object.keys(FREQUENCY_FILTERS) as FrequencyFilter[];
+const toOptions = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+const viewOptions = toOptions(VIEW_LABELS);
+const frequencyOptions = toOptions(FREQUENCY_FILTERS);
 const billRowKey = ({ occurrence }: BillListRow) => occurrence.id;
 
 // Sin Space cargado todavía (primer render, antes de que useUserSpaces
@@ -56,7 +56,7 @@ const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // S-06.3/U-06.1: reemplaza la pantalla `Payments` (v1) para usuarios con
 // `dataVersion === "v2"` (ver PaymentsGate.tsx). Separa definitivamente
-// listado y formulario (anexo §8.5): "Agregar obligación" y tocar una
+// listado y formulario (anexo §8.5): "Nuevo pago" y tocar una
 // tarjeta (S-06.4) navegan a `CreateBillV2`. "Marcar pagado" (S-06.5) ejecuta
 // el batch atómico directo al tocar el botón de la tarjeta — no es una
 // acción destructiva, no pasa por `ConfirmDialog` (anexo/U-06.3 solo lo pide
@@ -142,7 +142,6 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
     () => filterBillListSections(sectionsByView[view], frequency),
     [sectionsByView, view, frequency]
   );
-  const visibleCount = sections.reduce((count, section) => count + section.data.length, 0);
   const hasItemsInView = sectionsByView[view].some((section) => section.data.length > 0);
 
   const loadError =
@@ -199,7 +198,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         {
           onError: (error) => {
             if (household && stillAllowed()) void refetchAll();
-            if (stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo marcar como pagada. Inténtalo de nuevo.");
+            if (stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
           },
         }
       );
@@ -322,9 +321,6 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         }
         ListHeaderComponent={
           <>
-            <PlanSectionIntro
-              description="Consulta tus vencimientos y los pagos que ya realizaste."
-            />
             {offline ? <OfflineBanner /> : null}
             {household && canWrite && billsWithSyncError.length > 0 ? (
               <ErrorState
@@ -333,35 +329,24 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
               />
             ) : null}
             {!isEmptyPlan ? (
-              <View style={styles.controls}>
-                <View style={styles.chipRow}>
-                  {viewOptions.map((option) => (
-                    <View key={option} style={styles.chip}>
-                      <FilterChip
-                        appearance="subtle"
-                        label={view === option ? `✓ ${VIEW_LABELS[option]}` : VIEW_LABELS[option]}
-                        selected={view === option}
-                        onPress={() => setView(option)}
-                      />
-                    </View>
-                  ))}
-                </View>
-                <Typography.LabelMedium styles={styles.secondaryText}>Filtrar por repetición</Typography.LabelMedium>
-                <View style={styles.chipRow}>
-                  {frequencyOptions.map((option) => (
-                    <View key={option} style={styles.chip}>
-                      <FilterChip
-                        appearance="subtle"
-                        label={frequency === option ? `✓ ${FREQUENCY_FILTERS[option]}` : FREQUENCY_FILTERS[option]}
-                        selected={frequency === option}
-                        onPress={() => setFrequency(option)}
-                      />
-                    </View>
-                  ))}
-                </View>
-                <Typography.Caption accessibilityLiveRegion="polite" styles={styles.secondaryText}>
-                  {`${VIEW_LABELS[view]}: ${visibleCount} ${visibleCount === 1 ? "pago" : "pagos"}`}
-                </Typography.Caption>
+              <View style={styles.chipRow}>
+                <SelectField
+                  chip
+                  label="Estado"
+                  value={view}
+                  options={viewOptions}
+                  onChange={(value) => setView(value as BillListView)}
+                  testID="bills-view-select"
+                />
+                <SelectField
+                  chip
+                  label="Repetición"
+                  displayValue={frequency === "none" ? FREQUENCY_FILTERS.none : `Repetición: ${FREQUENCY_FILTERS[frequency].toLowerCase()}`}
+                  value={frequency}
+                  options={frequencyOptions}
+                  onChange={(value) => setFrequency(value as FrequencyFilter)}
+                  testID="bills-frequency-select"
+                />
               </View>
             ) : null}
           </>
@@ -382,7 +367,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
             ? `¿Deshacer el pago de "${undoTarget.billName}" por ${formatMoney(
                 undoTarget.amountMinor,
                 undoTarget.currency
-              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará la transacción vinculada y la obligación volverá a estar programada.`
+              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el movimiento vinculado y el pago volverá a quedar pendiente.`
             : ""
         }
         confirmLabel="Deshacer pago"
@@ -408,20 +393,11 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: planAddListPadding,
   },
-  controls: {
-    gap: spacing[8],
-    paddingTop: spacing[8],
-  },
   chipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing[6],
-  },
-  chip: {
-    maxWidth: "100%",
-  },
-  secondaryText: {
-    color: darkTheme.colors.textSecondary,
+    gap: spacing[8],
+    paddingTop: spacing[4],
   },
   groupHeading: {
     color: darkTheme.colors.textPrimary,

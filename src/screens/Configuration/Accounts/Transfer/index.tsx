@@ -96,7 +96,7 @@ const Transfer = () => {
 
       <View style={{ marginTop: spacing[16], marginBottom: spacing[32], gap: formFieldGap }}>
         <Typography.BodyMedium styles={{ color: color.textSecondary }}>Mueve dinero entre tus cuentas sin registrar un ingreso ni un gasto.</Typography.BodyMedium>
-        <View style={{ backgroundColor: color.brandStrong, borderRadius: 20, padding: spacing[16] }}>
+        <View style={{ backgroundColor: color.brandStrong, borderRadius: 16, padding: spacing[16] }}>
           <AmountField
             label="Monto"
             appearance="prominent"

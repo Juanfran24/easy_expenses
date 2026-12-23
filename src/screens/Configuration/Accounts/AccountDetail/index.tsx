@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { formatDay } from "@/src/utils/dateFormat";
 import { View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
@@ -37,14 +38,11 @@ import { Navigation } from "@/src/utils";
 
 type AccountDetailRouteProp = RouteProp<RootStackParamList, "AccountDetail">;
 
-const formatOccurredAt = (date: Date): string =>
-  new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" }).format(date);
-
 // Fila mínima local — NO es el `TransactionListItem` financiero del anexo
 // §6.2 (esa primitiva reutilizable, con segmentos/chips completos, es
 // alcance explícito de U-05.2 "Lista de Movimientos"). Aquí solo se
 // necesita mostrar el historial filtrado por cuenta que pide §8.3.
-const HistoryRow = ({ transaction, accountId }: { transaction: FinanceTransaction; accountId: string }) => {
+const HistoryRow = ({ transaction, accountId, timezone }: { transaction: FinanceTransaction; accountId: string; timezone?: string }) => {
   const money = useMoneyFormat();
   const isTransferOut = transaction.type === "transfer" && transaction.sourceAccountId === accountId;
   const isIncoming = transaction.type === "income" || (transaction.type === "transfer" && !isTransferOut);
@@ -62,7 +60,7 @@ const HistoryRow = ({ transaction, accountId }: { transaction: FinanceTransactio
       <View style={{ flex: 1, gap: 2 }}>
         <Typography.BodyMedium numberOfLines={1}>{label}</Typography.BodyMedium>
         <Typography.Caption styles={{ color: color.textMuted }}>
-          {formatOccurredAt(transaction.occurredAt)}
+          {formatDay(transaction.occurredAt, timezone)}
           {transaction.note ? ` · ${transaction.note}` : ""}
         </Typography.Caption>
       </View>
@@ -122,7 +120,7 @@ const AccountDetail = () => {
       <ScreenScaffold>
         <AppTopBar title="Cuenta" onBack={() => navigation.goBack()} />
         <View style={{ marginTop: spacing[24], gap: spacing[12] }}>
-          <Skeleton height={32} borderRadius={8} />
+          <Skeleton height={32} borderRadius={12} />
           <Skeleton height={72} borderRadius={12} />
         </View>
       </ScreenScaffold>
@@ -211,14 +209,14 @@ const AccountDetail = () => {
 
       {isLoadingTransactions ? (
         <View style={{ gap: spacing[12] }}>
-          <Skeleton height={48} borderRadius={8} />
-          <Skeleton height={48} borderRadius={8} />
+          <Skeleton height={48} borderRadius={12} />
+          <Skeleton height={48} borderRadius={12} />
         </View>
       ) : history.length === 0 ? (
         <EmptyState icon="receipt-long" title="Sin movimientos en este periodo." />
       ) : (
         history.map((transaction) => (
-          <HistoryRow key={transaction.id} transaction={transaction} accountId={account.id} />
+          <HistoryRow key={transaction.id} transaction={transaction} accountId={account.id} timezone={activeSpace?.space.timezone} />
         ))
       )}
       </View>

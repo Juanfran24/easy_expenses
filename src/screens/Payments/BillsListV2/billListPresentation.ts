@@ -29,7 +29,7 @@ export const formatBillFrequency = (recurrence: Bill["recurrence"]): string => {
 export interface BillListRow {
   occurrence: BillOccurrenceWithBill;
   frequencyFamily: FrequencyFamily;
-  frequencyLabel: string;
+  frequencyLabel?: string;
   overdueCount: number;
 }
 
@@ -50,7 +50,7 @@ export const buildBillListSections = (
     return {
       occurrence,
       frequencyFamily: recurrence?.frequency ?? "none",
-      frequencyLabel: formatBillFrequency(recurrence),
+      frequencyLabel: recurrence ? formatBillFrequency(recurrence) : undefined,
       overdueCount,
     };
   };
@@ -75,13 +75,13 @@ export const buildBillListSections = (
 
   return {
     pending: [
-      pendingSection("overdue", "Vencidas"),
+      pendingSection("overdue", "Vencidos"),
       pendingSection("due", "Para hoy"),
-      pendingSection("scheduled", "Próximas"),
+      pendingSection("scheduled", "Próximos"),
     ],
     history: [
-      { key: "paid", title: "Pagadas", data: groups.paid.map((occurrence) => toRow(occurrence)) },
-      { key: "skipped", title: "Omitidas", data: groups.skipped.map((occurrence) => toRow(occurrence)) },
+      { key: "paid", title: "Pagados", data: groups.paid.map((occurrence) => toRow(occurrence)) },
+      { key: "skipped", title: "Omitidos", data: groups.skipped.map((occurrence) => toRow(occurrence)) },
     ],
   };
 };

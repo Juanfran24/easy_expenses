@@ -29,6 +29,10 @@ export interface SelectFieldProps {
   testID?: string;
   compact?: boolean;
   wrapValue?: boolean;
+  /** Compact field drawn as a filter chip. */
+  chip?: boolean;
+  /** Text shown instead of the selected option's label (for example «Repetición: todas»). */
+  displayValue?: string;
   footerAction?: { label: string; onPress: () => void };
   /** Recent value offered next to the label; it is applied only when tapped. */
   suggestion?: { label: string; onPress: () => void };
@@ -61,11 +65,14 @@ export const SelectField = ({
   loading = false,
   searchPlaceholder = "Buscar...",
   testID,
-  compact = false,
+  compact: compactProp = false,
   wrapValue = false,
+  chip = false,
+  displayValue,
   footerAction,
   suggestion,
 }: SelectFieldProps) => {
+  const compact = compactProp || chip;
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
   const isInert = disabled || readOnly || loading;
@@ -123,6 +130,7 @@ export const SelectField = ({
           styles.box,
           { borderColor: tone.border },
           compact && styles.compact,
+          chip && styles.chip,
           disabled && styles.disabledBox,
           pressed && !isInert && styles.pressedOpacity,
         ]}
@@ -131,7 +139,7 @@ export const SelectField = ({
           numberOfLines={wrapValue ? undefined : 1}
           styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {displayValue ?? (selectedOption ? selectedOption.label : placeholder)}
         </Typography.BodyLarge>
         {loading ? (
           <ActivityIndicator size="small" color={tone.icon} />
@@ -239,6 +247,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
   },
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
+  chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, backgroundColor: color.surface },
   compactText: { flexShrink: 1, fontSize: 14 },
   disabledBox: {
     opacity: 0.5,

@@ -43,6 +43,8 @@ export interface SemanticTheme {
     income: string;
     incomeSubtle: string;
     expense: string;
+    /** Same red, one step deeper: tells apart from the green in bars for colour-blind people. Not for text. */
+    expenseFill: string;
     expenseSubtle: string;
     warning: string;
     warningSubtle: string;
@@ -78,9 +80,10 @@ export const darkTheme: SemanticTheme = {
     brandSubtle: midnightEmerald.surface,
     brandText: midnightEmerald.text,
 
-    income: palette.emerald500,
+    income: palette.emerald400,
     incomeSubtle: palette.emerald950,
-    expense: palette.rose500,
+    expense: palette.rose400,
+    expenseFill: "#E8405F",
     expenseSubtle: palette.rose950,
     warning: palette.amber500,
     warningSubtle: palette.amber950,
@@ -88,8 +91,8 @@ export const darkTheme: SemanticTheme = {
     transferSubtle: palette.blue950,
 
     overlay: `${midnightEmerald.canvas}CC`,
-    success: palette.emerald500,
-    danger: palette.rose500,
+    success: palette.emerald400,
+    danger: palette.rose400,
   },
 };
 
@@ -118,6 +121,7 @@ export const lightTheme: SemanticTheme = {
     income: palette.emerald600,
     incomeSubtle: palette.emerald500,
     expense: palette.rose600,
+    expenseFill: palette.rose600,
     expenseSubtle: palette.rose500,
     warning: palette.amber600,
     warningSubtle: palette.amber500,

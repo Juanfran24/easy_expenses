@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   profileCopy: { flex: 1, gap: 6 },
   heroSecondary: { color: colors.textSecondary },
   edit: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  surface: { flexGrow: 1, backgroundColor: colors.surfaceBase, borderTopLeftRadius: 32, borderTopRightRadius: 32, marginHorizontal: -16, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40, gap: 28 },
+  surface: { flexGrow: 1, backgroundColor: colors.surfaceBase, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginHorizontal: -16, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40, gap: 28 },
   section: { gap: 12 },
   sectionLabel: { color: colors.textMuted, fontSize: 14, fontFamily: "Figtree_SemiBold" },
   secondary: { color: colors.textSecondary },

@@ -38,7 +38,7 @@ export function SegmentedTabs<Value extends string>({ label, options, value, onC
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4, borderRadius: 28, backgroundColor: immersiveChrome.surface },
+  track: { flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4, borderRadius: 24, backgroundColor: immersiveChrome.surface },
   tab: { flexGrow: 1, flexShrink: 1, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   selected: { backgroundColor: color.brand },
   pressed: { opacity: 0.65 },

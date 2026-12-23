@@ -56,10 +56,10 @@ it("lista monto, fecha y comercio de cada borrador", async () => {
   const tree = await render(<PendingAlertsSheet uid="u1" spaceId="space-1" drafts={drafts}
     onClose={jest.fn()} onChanged={jest.fn()} />);
   expect(hasText(tree, formatMoney(4_000, "COP"))).toBe(true);
-  expect(hasText(tree, "03/12/2026 · 10:15")).toBe(true);
+  expect(hasText(tree, "3 dic. 2026, 10:15 a. m.")).toBe(true);
   expect(hasText(tree, "TIENDA QA")).toBe(true);
   expect(hasText(tree, formatMoney(9_000, "COP"))).toBe(true);
-  expect(hasText(tree, "04/12/2026")).toBe(true);
+  expect(hasText(tree, "4 dic. 2026")).toBe(true);
   expect(hasText(tree, "Comercio sin identificar")).toBe(true);
   act(() => tree.unmount());
 });
@@ -87,7 +87,7 @@ it("Descartar pide confirmación y cancelar conserva el borrador", async () => {
     onClose={jest.fn()} onChanged={onChanged} />);
   await press(tree, "Descartar", 0);
   expect(hasText(tree, "Descartar alerta")).toBe(true);
-  expect(hasText(tree, `Se quitará la alerta de ${formatMoney(4_000, "COP")} del 03/12/2026 · 10:15 y no se registrará ningún movimiento. No podrás recuperarla.`)).toBe(true);
+  expect(hasText(tree, `Se quitará la alerta de ${formatMoney(4_000, "COP")} del 3 dic. 2026, 10:15 a. m. y no se registrará ningún movimiento. No podrás recuperarla.`)).toBe(true);
   await press(tree, "Conservar");
   expect(hasText(tree, "Descartar alerta")).toBe(false);
   expect(await listDetectedDrafts("u1", "space-1")).toHaveLength(2);

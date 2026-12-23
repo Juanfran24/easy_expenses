@@ -27,8 +27,8 @@ const BottomTabStack = () => {
           position: "absolute",
           backgroundColor: darkTheme.colors.surfaceCard,
           borderTopWidth: 0,
-          borderTopLeftRadius: 10,
-          borderTopRightRadius: 10,
+          borderTopLeftRadius: 12,
+          borderTopRightRadius: 12,
           height: 64,
           // El SafeAreaView raíz (src/app/index.tsx) ya reserva el inset inferior
           // para toda la app; react-navigation suma su propio paddingBottom:

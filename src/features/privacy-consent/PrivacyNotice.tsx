@@ -82,6 +82,6 @@ const styles = StyleSheet.create({
   checkbox: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48 },
   checkboxText: { flex: 1 },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#000B" },
-  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 20, backgroundColor: colors.surfaceBase },
+  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 16, backgroundColor: colors.surfaceBase },
   dialogContent: { padding: 20, gap: 12 },
 });

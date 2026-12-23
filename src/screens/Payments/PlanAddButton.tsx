@@ -7,11 +7,11 @@ import { planSections, type PlanSection } from "@/src/components/PlanningForm/se
 
 const { colors } = darkTheme;
 const bottom = 95;
-const height = 56;
+const height = 48;
 export const planAddListPadding = bottom + height + 16;
 
 export function PlanAddButton({ section, onPress }: { section: PlanSection; onPress: () => void }) {
-  const label = planSections[section].action;
+  const label = planSections[section].add;
   return (
     <Pressable
       accessibilityRole="button"
@@ -19,7 +19,7 @@ export function PlanAddButton({ section, onPress }: { section: PlanSection; onPr
       onPress={onPress}
       style={({ pressed }) => [styles.button, pressed && styles.pressed]}
     >
-      <MaterialIcons name="add" size={24} color={colors.textInverse} importantForAccessibility="no" />
+      <MaterialIcons name="add" size={20} color={colors.textInverse} importantForAccessibility="no" />
       <Typography.LabelMedium styles={styles.label}>{label}</Typography.LabelMedium>
     </Pressable>
   );
@@ -36,7 +36,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 100,
     backgroundColor: colors.brandPrimary,
     elevation: 5,

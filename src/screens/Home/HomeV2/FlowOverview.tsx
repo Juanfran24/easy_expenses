@@ -31,7 +31,7 @@ export function FlowOverview({
   const scale = Math.max(1, income, expense, previousIncome, previousExpense);
   const entries = [
     { label: "Ingresos", amount: income, previous: previousIncome, tint: colors.income },
-    { label: "Gastos", amount: expense, previous: previousExpense, tint: colors.expense },
+    { label: "Gastos", amount: expense, previous: previousExpense, tint: colors.expenseFill },
   ];
   const panelStyle = [styles.panel, { backgroundColor: colors.surfaceCard, borderColor: colors.borderSubtle }];
 
@@ -39,7 +39,7 @@ export function FlowOverview({
     <View style={styles.section}>
       <View style={styles.heading}>
         <Typography.TitleMedium accessibilityRole="header" styles={{ color: colors.textPrimary }}>Resumen mensual</Typography.TitleMedium>
-        <View style={[styles.period, { backgroundColor: colors.surfaceCard }]}>{periodSelector}</View>
+        <View style={styles.period}>{periodSelector}</View>
       </View>
       {!hasFlow ? (
         <View style={panelStyle}>
@@ -59,7 +59,6 @@ export function FlowOverview({
           <View style={styles.balance} accessible accessibilityLabel={describeMaskedMoney(`Balance del mes, ingresos menos gastos: ${money(net, currency)}`)}>
             <Typography.LabelMedium styles={{ color: colors.textSecondary }}>Balance del mes</Typography.LabelMedium>
             <Typography.Display styles={[styles.amount, { color: colors.textPrimary }]}>{money(net, currency)}</Typography.Display>
-            <Typography.Caption styles={{ color: colors.textMuted }}>Ingresos menos gastos</Typography.Caption>
           </View>
           <View style={styles.chart}>
             {entries.map(({ label, amount, previous, tint }) => (
@@ -79,7 +78,7 @@ export function FlowOverview({
             {hasComparison ? (
               <View style={styles.legend}>
                 <View style={[styles.legendMarker, { backgroundColor: colors.textPrimary }]} />
-                <Typography.Caption styles={{ color: colors.textMuted }}>Total del mes anterior</Typography.Caption>
+                <Typography.Caption styles={{ color: colors.textMuted }}>La marca indica el mes anterior</Typography.Caption>
               </View>
             ) : null}
           </View>
@@ -103,8 +102,8 @@ export function FlowOverview({
 const styles = StyleSheet.create({
   section: { gap: 12 },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  period: { maxWidth: "100%", borderRadius: 12 },
-  panel: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 16 },
+  period: { maxWidth: "100%", marginRight: -8 },
+  panel: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 16 },
   balance: { gap: 4 },
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
   chart: { gap: 12 },

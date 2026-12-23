@@ -2,6 +2,7 @@ export const planSections = {
   bills: {
     title: "Pagos programados",
     action: "Crear pago programado",
+    add: "Nuevo pago",
     caption: "Anticipa",
     description: "Ten a la vista lo que viene por pagar.",
     icon: "event-available",
@@ -10,6 +11,7 @@ export const planSections = {
   budgets: {
     title: "Presupuestos",
     action: "Crear presupuesto",
+    add: "Nuevo presupuesto",
     caption: "Pon un límite",
     description: "Decide cuánto gastar este mes.",
     icon: "tune",
@@ -18,6 +20,7 @@ export const planSections = {
   goals: {
     title: "Metas de ahorro",
     action: "Crear meta",
+    add: "Nueva meta",
     caption: "Ahorra",
     description: "Avanza hacia algo que te importa.",
     icon: "flag",

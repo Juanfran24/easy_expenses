@@ -1,4 +1,5 @@
 import React from "react";
+import { formatDayTime } from "@/src/utils/dateFormat";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { FlexBox } from "../FlexBox";
@@ -29,7 +30,7 @@ export const OfflineBanner = ({
         alignItems: "center",
         gap: 8,
         backgroundColor: color.surfaceElevated,
-        borderRadius: 8,
+        borderRadius: 12,
         padding: 12,
         marginHorizontal: 16,
         marginBottom: 12,
@@ -46,7 +47,7 @@ export const OfflineBanner = ({
         </Typography.P4.Regular>
         {lastUpdatedAt ? (
           <Typography.P4.Regular styles={{ color: color.textMuted }}>
-            {`Última actualización: ${lastUpdatedAt.toLocaleString()}`}
+            {`Última actualización: ${formatDayTime(lastUpdatedAt)}`}
           </Typography.P4.Regular>
         ) : null}
       </FlexBox>

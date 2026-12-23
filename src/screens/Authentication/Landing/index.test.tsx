@@ -7,6 +7,7 @@ import { Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "@/src/components/AppButton";
 import Landing from "./index";
+import { DeletionStatusLink } from "../AuthShell";
 import { withAuthSafeArea } from "../authTestScreen";
 import { AccountDeletionEntry } from "@/src/features/account-deletion/entry";
 
@@ -63,11 +64,10 @@ describe("Landing", () => {
       "Crear cuenta",
       "Iniciar sesión",
     ]);
-    const card = tree.root.findAllByType(PressableType).find(
-      (node) => node.props.accessibilityLabel === "Consultar estado de eliminación",
-    )!;
-    expect(card.props.accessibilityRole).toBe("button");
-    expect(card.findAllByType(Text).map((node) => node.props.children)).toContain("Con tu comprobante, sin iniciar sesión.");
+    // La consulta de una eliminación es un enlace discreto, no una tarjeta.
+    const link = tree.root.findByType(DeletionStatusLink).findByType(PressableType);
+    expect(link.props.accessibilityRole).toBe("button");
+    expect(link.props.accessibilityHint).toBe("Con tu comprobante, sin iniciar sesión.");
 
     act(() => {
       buttons[0].props.onPress();
@@ -79,7 +79,7 @@ describe("Landing", () => {
     });
     expect(mockNavigate).toHaveBeenCalledWith("Login");
 
-    act(() => card.props.onPress());
+    act(() => link.props.onPress());
     expect(openDeletion).toHaveBeenCalledWith("status");
 
     act(() => tree.unmount());

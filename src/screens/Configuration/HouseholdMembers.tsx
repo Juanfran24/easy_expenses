@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { formatDayTime } from "@/src/utils/dateFormat";
 import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +26,6 @@ const guestRoles = [
   { role: "viewer", description: "Puede consultar. No puede editar." },
   { role: "editor", description: "Puede consultar y registrar movimientos." },
 ] as const;
-const expiryFormat = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 type CreatedInvite = Extract<HouseholdMembershipResult, { kind: "invite-created" }>;
 type Selection = { member: HouseholdMember; action: "changeRole" | "removeMember" };
 
@@ -131,14 +131,14 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
             {invites.isError ? <AppButton title="Reintentar lista de invitaciones" variant="text" onPress={() => void invites.refetch()} /> : null}
             {invites.isSuccess && invites.data.length === 0 ? <Typography.Caption>No hay invitaciones pendientes.</Typography.Caption> : null}
             {invites.isSuccess ? invites.data.map((invite) => <View key={invite.inviteId} style={styles.inviteRow}>
-              <Typography.BodyMedium>{`${roleLabel[invite.role]} · vence ${expiryFormat.format(invite.expiresAt)}`}</Typography.BodyMedium>
+              <Typography.BodyMedium>{`${roleLabel[invite.role]} · vence ${formatDayTime(new Date(invite.expiresAt))}`}</Typography.BodyMedium>
               <AppButton title="Revocar invitación" variant="text" disabled={busy}
-                accessibilityLabel={`Revocar invitación de ${roleLabel[invite.role]} que vence ${expiryFormat.format(invite.expiresAt)}`}
+                accessibilityLabel={`Revocar invitación de ${roleLabel[invite.role]} que vence ${formatDayTime(new Date(invite.expiresAt))}`}
                 onPress={() => perform({ action: "revokeInvite", spaceId, inviteId: invite.inviteId })} />
             </View>) : null}
           </>}
           {panel === "create" ? <Typography.Caption styles={styles.muted}>
-            {created ? `Un solo uso · Vence ${expiryFormat.format(created.expiresAt)}` : "El código se puede usar una vez y vence en 7 días."}
+            {created ? `Un solo uso · Vence ${formatDayTime(new Date(created.expiresAt))}` : "El código se puede usar una vez y vence en 7 días."}
           </Typography.Caption> : null}
           {message ? <Typography.Caption accessibilityLiveRegion="polite">{message}</Typography.Caption> : null}
         </ScrollView> : null}
@@ -248,7 +248,7 @@ export function HouseholdMembers({ user, entry }: { user: User; entry: UserSpace
 const styles = StyleSheet.create({
   section: { gap: 12 },
   sheet: { padding: 16, gap: 12 },
-  group: { backgroundColor: colors.surfaceCard, borderRadius: 18, overflow: "hidden" },
+  group: { backgroundColor: colors.surfaceCard, borderRadius: 16, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", minHeight: 60, gap: 12, padding: 12 },
   member: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderDefault },
   memberActions: { paddingHorizontal: 12 },

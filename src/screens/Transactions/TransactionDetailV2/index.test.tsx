@@ -16,6 +16,8 @@ import { DetailScene } from "@/src/components/DetailScene";
 import { ErrorState } from "@/src/components/ErrorState";
 import { Skeleton } from "@/src/components/Skeleton";
 import { Account } from "@/src/models/Account";
+import type { Space } from "@/src/models/Space";
+import { getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { SpaceCategory } from "@/src/models/SpaceCategory";
 import { deserializeFinanceTransaction, FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
@@ -187,7 +189,7 @@ it("cierra la confirmación y retira las acciones si el Editor se convierte en L
   mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ status: "pending" })) };
   const tree = await renderScreen();
   await settle();
-  act(() => buttonByTitle(tree, "Anular").props.onPress());
+  act(() => buttonByTitle(tree, "Anular movimiento").props.onPress());
   expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
   const setRole = (role: "editor" | "viewer") => {
     queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role }]);
@@ -237,21 +239,31 @@ describe("TransactionDetailV2 — contenido", () => {
     const tree = await renderScreen();
     await settle();
     const scene = tree.root.findByType(DetailScene);
-    expect(scene.props.title).toBe("Detalle de movimiento");
+    expect(scene.props.title).toBe("Detalle del movimiento");
     expect(typeof scene.props.onBack).toBe("function");
     act(() => tree.unmount());
   });
-  it("muestra tipo, estado, monto, cuenta, categoría, fecha y autor", async () => {
+  it("muestra tipo, monto, cuenta, categoría y fecha, sin decir que está publicado ni el autor en un espacio personal", async () => {
+    jest.mocked(getSpace).mockResolvedValueOnce({ id: "space-1", type: "personal", timezone: "America/Bogota" } as Space);
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
     await settle();
 
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain("Gasto");
-    expect(text).toContain("Publicada");
+    expect(text).not.toContain("Publicad");
+    expect(text).not.toContain("Autor");
     expect(text).toContain("Nequi");
     expect(text).toContain("Mercado");
-    expect(text).toContain("Tú");
+    act(() => tree.unmount());
+  });
+
+  it("en un Hogar dice quién lo registró", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    const tree = await renderScreen();
+    await settle();
+    expect(JSON.stringify(tree.toJSON())).toContain("Autor");
+    expect(JSON.stringify(tree.toJSON())).toContain("Tú");
     act(() => tree.unmount());
   });
 
@@ -261,10 +273,7 @@ describe("TransactionDetailV2 — contenido", () => {
     const tree = await renderScreen();
     await settle();
 
-    const dateInBogota = new Intl.DateTimeFormat("es-CO", {
-      timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short",
-    }).format(occurredAt);
-    expect(JSON.stringify(tree.toJSON())).toContain(dateInBogota);
+    expect(JSON.stringify(tree.toJSON())).toContain("3 dic. 2026, 11:59 p. m.");
     act(() => tree.unmount());
   });
 
@@ -292,7 +301,7 @@ describe("TransactionDetailV2 — contenido", () => {
     act(() => tree.unmount());
   });
 
-  it("una transacción vinculada a una obligación muestra el vínculo", async () => {
+  it("una transacción vinculada a un pago programado muestra el vínculo", async () => {
     mockRouteParams = {
       transaction: serializeFinanceTransaction(
         makeTransaction({ billOccurrenceId: "occ-1" })
@@ -301,7 +310,7 @@ describe("TransactionDetailV2 — contenido", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(JSON.stringify(tree.toJSON())).toContain("Vinculada a una obligación");
+    expect(JSON.stringify(tree.toJSON())).toContain("Un pago programado");
     act(() => tree.unmount());
   });
 
@@ -324,7 +333,7 @@ describe("TransactionDetailV2 — contenido", () => {
 
     expect(tree.root.findAllByType(Skeleton)).toHaveLength(5);
     const text = JSON.stringify(tree.toJSON());
-    expect(text).toContain("Detalle de movimiento");
+    expect(text).toContain("Detalle del movimiento");
     expect(text).not.toContain("Sin cuenta");
     expect(text).not.toContain("Sin categoría");
     act(() => tree.unmount());
@@ -433,7 +442,7 @@ describe("TransactionDetailV2 - acciones", () => {
     await settle();
 
     act(() => {
-      buttonByTitle(tree, "Anular").props.onPress();
+      buttonByTitle(tree, "Anular movimiento").props.onPress();
     });
 
     expect(mockedUpdateTransaction).not.toHaveBeenCalled();
@@ -453,7 +462,7 @@ describe("TransactionDetailV2 - acciones", () => {
     });
     // Tras anular, ya no se ofrece "Anular" de nuevo (estado terminal) y
     // "Editar" desaparece.
-    expect(tree.root.findAllByType(AppButton).some((b) => b.props.title === "Anular")).toBe(
+    expect(tree.root.findAllByType(AppButton).some((b) => b.props.title === "Anular movimiento")).toBe(
       false
     );
     expect(tree.root.findAllByType(AppButton).some((b) => b.props.title === "Editar")).toBe(
@@ -482,7 +491,7 @@ describe("TransactionDetailV2 - acciones", () => {
     expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", {
       status: "posted",
     });
-    expect(JSON.stringify(tree.toJSON())).toContain("Publicada");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Pendiente");
     act(() => tree.unmount());
   });
 
@@ -496,7 +505,8 @@ describe("TransactionDetailV2 - acciones", () => {
     const titles = tree.root.findAllByType(AppButton).map((b) => b.props.title);
     expect(titles).toContain("Duplicar");
     expect(titles).not.toContain("Editar");
-    expect(titles).not.toContain("Anular");
+    expect(titles).not.toContain("Anular movimiento");
+    expect(JSON.stringify(tree.toJSON())).toContain("Anulado");
     expect(titles).not.toContain("Confirmar");
     act(() => tree.unmount());
   });
@@ -511,7 +521,7 @@ it("con los montos ocultos no enseña el del movimiento, pero sí al confirmar q
   act(() => useHiddenAmounts.setState({ hidden: true }));
   expect(detail()).not.toContain("12.000");
   expect(detail()).toContain("••••••");
-  act(() => buttonByTitle(tree, "Anular").props.onPress());
+  act(() => buttonByTitle(tree, "Anular movimiento").props.onPress());
   expect(tree.root.findByType(ConfirmDialog).props.message).toContain("12.000");
   act(() => tree.unmount());
 });

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { formatDayTime } from "@/src/utils/dateFormat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Linking, StyleSheet, View } from "react-native";
 import { RouteProp, useRoute } from "@react-navigation/native";
@@ -211,7 +212,7 @@ const CreateBillV2 = () => {
     ) {
       Alert.alert(
         "Recibe un aviso a tiempo",
-        "Actívalas para que te avisemos antes de que venza esta obligación.",
+        "Actívalas para que te avisemos antes de que venza este pago.",
         [
           { text: "Ahora no", style: "cancel" },
           {
@@ -263,7 +264,7 @@ const CreateBillV2 = () => {
     const stillAllowed = household ? beginHouseholdWrite() : null;
     if (!canWrite || isSaving || (household && !stillAllowed)) return;
     if (!name.trim()) {
-      Alert.alert("Error", "El nombre de la obligación es obligatorio.");
+      Alert.alert("Error", "El nombre del pago es obligatorio.");
       return;
     }
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
@@ -339,7 +340,7 @@ const CreateBillV2 = () => {
           if (result.recovered) {
             Alert.alert(
               "Envío anterior recuperado",
-              "La obligación anterior ya estaba guardada. Si quieres guardar estos datos como otra obligación, pulsa Agregar obligación de nuevo.",
+              "El pago anterior ya estaba guardado. Si quieres guardar estos datos como otro pago, pulsa Crear pago programado de nuevo.",
             );
             return;
           }
@@ -424,15 +425,15 @@ const CreateBillV2 = () => {
           }
         }
         notifySuccess(synchronizationFailed
-          ? "Obligación guardada. Abre Pagos para sincronizar las cuotas y los recordatorios."
-          : isEditing ? "Obligación actualizada" : "Obligación creada");
+          ? "Pago programado guardado. Abre Pagos para sincronizar las cuotas y los recordatorios."
+          : isEditing ? "Pago programado actualizado" : "Pago programado creado");
         discard.leaveAfterSave(() => navigation.goBack());
       } catch (error) {
         if (household && !stillAllowed?.()) return;
         console.error("Error al guardar la obligación:", error);
         const message = household && error instanceof Error && error.message
           ? error.message
-          : "No se pudo guardar la obligación. Inténtalo de nuevo.";
+          : "No se pudo guardar el pago programado. Inténtalo de nuevo.";
         Alert.alert("Error", message);
       }
     };
@@ -471,7 +472,7 @@ const CreateBillV2 = () => {
         "¿Cómo aplicar el cambio?",
         removingRecurrence
           ? "Al quitar la repetición, ¿quieres conservar la próxima cuota o también omitirla?"
-          : "La obligación ya tiene ocurrencias futuras generadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?",
+          : "Este pago ya tiene cuotas futuras programadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?",
         [
           { text: "Cancelar", style: "cancel" },
           { text: "Solo futuras", onPress: () => void saveWithScope("onlyFuture") },
@@ -484,11 +485,11 @@ const CreateBillV2 = () => {
     await saveWithScope();
   };
 
-  const title = isEditing ? "Editar obligación" : "Nueva obligación";
+  const title = isEditing ? "Editar pago programado" : "Nuevo pago programado";
   const onBack = () => navigation.goBack();
   if (membership && !canWrite) {
     return (
-      <PlanningForm title="Detalle de obligación" description="Pagos programados en modo de solo lectura." onBack={onBack}>
+      <PlanningForm title="Detalle del pago programado" description="Solo puedes consultarlo." onBack={onBack}>
         {editingBill ? <Typography.BodyMedium>{editingBill.name}</Typography.BodyMedium> : null}
       </PlanningForm>
     );
@@ -529,7 +530,7 @@ const CreateBillV2 = () => {
       }
       submit={
         <AppButton
-          title={isSaving ? "Guardando..." : isEditing ? "Guardar cambios" : "Agregar obligación"}
+          title={isSaving ? "Guardando..." : isEditing ? "Guardar cambios" : "Crear pago programado"}
           onPress={handleSave}
           loading={isSaving}
           variant="primary"
@@ -554,11 +555,7 @@ const CreateBillV2 = () => {
               Fecha de vencimiento
             </Typography.H6.Regular>
             <Typography.H6.Regular>
-              {new Intl.DateTimeFormat("es-CO", {
-                timeZone: timezone,
-                dateStyle: "long",
-                timeStyle: "short",
-              }).format(dueAt)}
+              {formatDayTime(dueAt, timezone)}
             </Typography.H6.Regular>
           </View>
         ) : (

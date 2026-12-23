@@ -37,7 +37,7 @@ it.each([darkTheme, lightTheme])("usa los colores del tema $mode sin alterar la 
   expect(income).toContainEqual(expect.objectContaining({ backgroundColor: colors.textPrimary, left: "100%" }));
 
   const expense = rowStyles("Gastos");
-  expect(expense).toContainEqual(expect.objectContaining({ backgroundColor: colors.expense, width: "50%" }));
+  expect(expense).toContainEqual(expect.objectContaining({ backgroundColor: colors.expenseFill, width: "50%" }));
   expect(expense).toContainEqual(expect.objectContaining({ backgroundColor: colors.textPrimary, left: "25%" }));
 
   act(() => tree.update(overview(0, 50)));
