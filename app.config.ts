@@ -70,6 +70,7 @@ export default {
       "expo-status-bar",
       // Keeps the secure store out of Android backups.
       "expo-secure-store",
+      "./plugins/withDarkNavigationBar",
       // Always listed: without the switch it removes what an earlier prebuild added.
       ["./plugins/withBankAlertSms", { enabled: bankAlertsSms }],
       // Sin objeto de opciones a propósito: esa variante del plugin exige
