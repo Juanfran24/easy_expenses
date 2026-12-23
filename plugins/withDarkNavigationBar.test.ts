@@ -8,9 +8,9 @@ it("deja la barra de navegación sin capa clara y con botones claros, sin duplic
   for (let run = 0; run < 2; run += 1) {
     ({ modResults } = await config.mods.android.styles({ ...config, modRequest: {}, modResults }));
   }
-  const items = modResults.resources.style[0].item.map((item: any) => [item.$.name, item._]);
+  const items = modResults.resources.style.map((style: any) => [style.$.name, style.item.map((item: any) => [item.$.name, item._])]);
   expect(items).toEqual([
-    ["android:enforceNavigationBarContrast", "false"],
-    ["android:windowLightNavigationBar", "false"],
+    ["AppTheme", [["android:enforceNavigationBarContrast", "false"], ["android:windowLightNavigationBar", "false"]]],
+    ["Theme.App.SplashScreen", [["android:windowLightNavigationBar", "false"]]],
   ]);
 });

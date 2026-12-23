@@ -2,7 +2,6 @@ import React from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { AppButton } from "@/src/components/AppButton";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Typography from "@/src/components/Typography";
 import { useOpenAccountDeletion } from "@/src/features/account-deletion/entry";
@@ -36,19 +35,17 @@ export function GoogleButton({ onPress, loading, disabled }: { onPress: () => vo
   </View>;
 }
 
-export function AuthLink({ prompt, label, onPress, disabled = false }: { prompt?: string; label: string; onPress: () => void; disabled?: boolean }) {
-  return <View style={styles.linkRow}>
-    {prompt ? <Typography.BodyMedium styles={{ color: authColors.textMuted }}>{prompt}</Typography.BodyMedium> : null}
-    <AppButton title={label} variant="text" onPress={onPress} disabled={disabled} />
-  </View>;
+/** Secondary step of an access screen, as a line of text with its action underlined. */
+export function AuthLink({ prompt, label, hint, onPress, disabled = false }: { prompt?: string; label: string; hint?: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityHint={hint} accessibilityState={{ disabled }} style={({ pressed }) => [styles.link, (pressed || disabled) && styles.pressed]}>
+    <Typography.Caption styles={styles.linkText}>{prompt ? `${prompt} ` : null}<Typography.Caption styles={styles.linkAction}>{label}</Typography.Caption></Typography.Caption>
+  </Pressable>;
 }
 
 /** Discreet entry for people who already deleted their account; it needs no session. */
 export function DeletionStatusLink() {
   const openAccountDeletion = useOpenAccountDeletion();
-  return <Pressable onPress={() => openAccountDeletion("status")} accessibilityRole="button" accessibilityHint="Con tu comprobante, sin iniciar sesión." style={({ pressed }) => [styles.deletion, pressed && styles.pressed]}>
-    <Typography.Caption styles={styles.deletionText}>¿Eliminaste tu cuenta? <Typography.Caption styles={styles.deletionAction}>Consulta el estado</Typography.Caption></Typography.Caption>
-  </Pressable>;
+  return <AuthLink prompt="¿Eliminaste tu cuenta?" label="Consulta el estado" hint="Con tu comprobante, sin iniciar sesión." onPress={() => openAccountDeletion("status")} />;
 }
 
 export const authStyles = StyleSheet.create({ fields: { gap: 20 }, actions: { gap: 12 }, confirmation: { gap: 16 }, confirmationIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: authColors.brandSubtle, alignItems: "center", justifyContent: "center" }, email: { color: authColors.brandText, fontFamily: "Figtree_SemiBold" }, secondary: { color: authColors.textSecondary } });
@@ -68,9 +65,8 @@ const styles = StyleSheet.create({
   separator: { flexDirection: "row", alignItems: "center", gap: 12 },
   rule: { height: StyleSheet.hairlineWidth, flex: 1, backgroundColor: authColors.borderDefault },
   google: { minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: authColors.borderDefault, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 16 },
-  linkRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 6 },
-  deletion: { minHeight: 48, justifyContent: "center", alignSelf: "center" },
-  deletionText: { color: authColors.textMuted, textAlign: "center" },
-  deletionAction: { color: authColors.textPrimary, textDecorationLine: "underline" },
+  link: { minHeight: 48, justifyContent: "center", alignSelf: "center" },
+  linkText: { color: authColors.textMuted, textAlign: "center" },
+  linkAction: { color: authColors.textPrimary, textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
 });

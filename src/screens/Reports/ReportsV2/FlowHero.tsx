@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Typography from "@/src/components/Typography";
 import type { CurrencyCode } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
@@ -16,6 +16,8 @@ export function FlowHero({ periodKey, currentYear, currency, flow, children }: {
   periodKey: string; currentYear: string; currency: CurrencyCode; flow: ReportSummary["flow"]; children: React.ReactNode;
 }) {
   const money = useMoneyFormat();
+  // With large text the two totals go one under the other instead of breaking a figure.
+  const { fontScale } = useWindowDimensions();
   const { current, previous, expenseDeltaMinor } = flow;
   const [year] = periodKey.split("-");
   const previousMonth = monthName(previousPeriodKey(periodKey));
@@ -41,7 +43,7 @@ export function FlowHero({ periodKey, currentYear, currency, flow, children }: {
           ["Ingresos", current.incomeMinor, colors.income],
           ["Gastos", current.expenseMinor, colors.expenseFill],
         ] as const).map(([label, amount, tint]) => (
-          <View key={label} style={styles.series}>
+          <View key={label} style={[styles.series, { flexBasis: 120 * Math.max(1, fontScale) }]}>
             <View style={styles.seriesName}>
               <View style={[styles.swatch, { backgroundColor: tint }]} importantForAccessibility="no" />
               <Typography.Caption styles={styles.muted}>{label}</Typography.Caption>
@@ -68,7 +70,7 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted },
   numeric: { color: colors.textPrimary, fontVariant: ["tabular-nums"], flexShrink: 1 },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  series: { flexGrow: 1, flexBasis: 120 },
+  series: { flexGrow: 1 },
   seriesName: { flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 3 },
   foot: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderDefault, paddingTop: 12 },

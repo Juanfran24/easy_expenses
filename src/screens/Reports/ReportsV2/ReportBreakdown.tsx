@@ -15,13 +15,13 @@ type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 const { colors } = darkTheme;
 const INITIAL_CATEGORY_COUNT = 5;
 
-function Row({ children, onPress, hint }: { children: React.ReactNode; onPress?: () => void; hint?: string }) {
+function Row({ children, onPress, hint, last }: { children: React.ReactNode; onPress?: () => void; hint?: string; last?: boolean }) {
   return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityHint={hint} onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityHint={hint} onPress={onPress} style={({ pressed }) => [styles.row, last && styles.last, pressed && styles.pressed]}>
       {children}
       <MaterialIcons name="chevron-right" size={20} color={colors.textMuted} importantForAccessibility="no" />
     </Pressable>
-  ) : <View style={styles.row}>{children}</View>;
+  ) : <View style={[styles.row, last && styles.last]}>{children}</View>;
 }
 
 export function SpendingBreakdown({ report, currency, onDrillDown }: {
@@ -172,12 +172,12 @@ export function BudgetCheck({ periodKey, entries, onPlan, onDrillDown }: {
       <Typography.TitleMedium accessibilityRole="header">Presupuestos</Typography.TitleMedium>
       {entries.length ? (
         <View style={styles.card}>
-          {entries.map((entry) => {
+          {entries.map((entry, index) => {
             const { budget } = entry;
             const open = onDrillDown && (budget.scope === "total" || budget.categoryId)
               ? () => onDrillDown(budget.scope === "category" ? { categoryId: budget.categoryId } : {})
               : undefined;
-            return <Row key={budget.id} onPress={open} hint="Ver movimientos de este presupuesto"><BudgetEntry entry={entry} /></Row>;
+            return <Row key={budget.id} last={index === entries.length - 1} onPress={open} hint="Ver movimientos de este presupuesto"><BudgetEntry entry={entry} /></Row>;
           })}
         </View>
       ) : (
@@ -195,6 +195,7 @@ const styles = StyleSheet.create({
   section: { gap: 8 },
   card: { backgroundColor: colors.surfaceCard, paddingHorizontal: 16, borderRadius: radius.lg },
   row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.borderDefault },
+  last: { borderBottomWidth: 0 },
   icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface },
   copy: { flex: 1, minWidth: 0, gap: 6 },
   line: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 12, rowGap: 2 },
@@ -207,7 +208,7 @@ const styles = StyleSheet.create({
   rail: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: immersiveChrome.surface },
   fill: { height: "100%", borderRadius: 3, backgroundColor: colors.brandPrimary },
   overBar: { height: 8, flexDirection: "row", gap: 2, borderRadius: 4, overflow: "hidden" },
-  nature: { minHeight: 56 },
+  nature: { minHeight: 56, alignContent: "center" },
   ribbon: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", gap: 2 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   action: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", minHeight: 48, gap: 4 },

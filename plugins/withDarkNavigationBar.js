@@ -6,17 +6,19 @@ const { AndroidConfig, withAndroidStyles } = require("expo/config-plugins");
  * always dark: without the system's contrast layer the bar shows the app behind
  * it, with light buttons.
  *
+ * The button colour also goes in the splash theme: Android reads it when it
+ * creates the window, before switching to the app's theme.
+ *
  * @type {import("expo/config-plugins").ConfigPlugin}
  */
 const withDarkNavigationBar = (config) =>
   withAndroidStyles(config, (mod) => {
-    const parent = AndroidConfig.Styles.getAppThemeGroup();
-    const values = [
-      { name: "android:enforceNavigationBarContrast", targetApi: "29" },
-      { name: "android:windowLightNavigationBar", targetApi: "27" },
-    ];
-    for (const { name, targetApi } of values) {
-      mod.modResults = AndroidConfig.Styles.assignStylesValue(mod.modResults, { add: true, parent, name, targetApi, value: "false" });
+    const app = AndroidConfig.Styles.getAppThemeGroup();
+    const splash = { name: "Theme.App.SplashScreen", parent: "Theme.SplashScreen" };
+    const contrast = { name: "android:enforceNavigationBarContrast", targetApi: "29" };
+    const lightBar = { name: "android:windowLightNavigationBar", targetApi: "27" };
+    for (const [parent, item] of [[app, contrast], [app, lightBar], [splash, lightBar]]) {
+      mod.modResults = AndroidConfig.Styles.assignStylesValue(mod.modResults, { add: true, parent, ...item, value: "false" });
     }
     return mod;
   });

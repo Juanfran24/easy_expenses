@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import type { ReportTrendPoint } from "@/src/features/reports/buildReportSummary";
 import { darkTheme, lightTheme } from "@/src/shared/theme/semantic";
@@ -32,4 +32,23 @@ it.each([darkTheme, lightTheme])("dibuja ingresos y gastos en la misma escala y 
   act(() => selected.props.onPress());
   expect(onMonthPress).toHaveBeenCalledWith(data[1]);
   act(() => tree.unmount());
+});
+
+it("si los meses no caben, muestra el elegido", () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as any, "scrollTo").mockImplementation(() => undefined);
+  let tree!: renderer.ReactTestRenderer;
+  act(() => {
+    tree = renderer.create(
+      <ThemeProvider initialMode="dark">
+        <ReportTrendChart data={data} currency="COP" selectedKey="2026-07" onMonthPress={jest.fn()} />
+      </ThemeProvider>,
+    );
+  });
+  const { onLayout, onContentSizeChange } = tree.root.findByType(ScrollView).props;
+  act(() => { onLayout({ nativeEvent: { layout: { width: 200 } } }); onContentSizeChange(200, 130); });
+  expect(scrollTo).not.toHaveBeenCalled();
+  act(() => onContentSizeChange(400, 130));
+  expect(scrollTo).toHaveBeenCalledWith({ x: 200, animated: false });
+  act(() => tree.unmount());
+  scrollTo.mockRestore();
 });

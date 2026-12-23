@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Typography from "@/src/components/Typography";
 import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
@@ -25,10 +25,20 @@ export function ReportTrendChart({ data, currency, selectedKey, onMonthPress }: 
   const money = useMoneyFormat();
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
+  // With large text the months do not fit: keep the chosen one in view.
+  const scroll = useRef<ScrollView>(null);
+  const [viewport, setViewport] = useState(0);
+  const [content, setContent] = useState(0);
+  const selectedIndex = data.findIndex(({ periodKey }) => periodKey === selectedKey);
+  useEffect(() => {
+    if (!viewport || content <= viewport || selectedIndex < 0) return;
+    const width = content / data.length;
+    scroll.current?.scrollTo({ x: Math.max(0, (selectedIndex + 0.5) * width - viewport / 2), animated: false });
+  }, [viewport, content, selectedIndex, data.length]);
   const highest = Math.max(1, ...data.flatMap((point) => [point.incomeMinor, point.expenseMinor]));
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.track}>
+    <ScrollView ref={scroll} onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout.width)} onContentSizeChange={setContent} horizontal showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.track}>
       <View style={[styles.plot, { minWidth: data.length * 48 * Math.max(1, fontScale) }]}>
         <View style={[styles.baseline, { backgroundColor: colors.textMuted }]} pointerEvents="none" importantForAccessibility="no" />
         {data.map((point) => {
