@@ -21,7 +21,7 @@ import {
   useAccounts,
 } from "@/src/features/accounts";
 import { useTransactions } from "@/src/features/transactions";
-import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
@@ -43,6 +43,7 @@ const Accounts = () => {
   // transacciones v2 — `calculateAccountBalance`/`calculateSpaceBalance`
   // pliegan el historial completo del espacio sobre ese punto de partida.
   const { data: transactions = [] } = useTransactions();
+  const money = useMoneyFormat();
   const [showArchived, setShowArchived] = useState(false);
 
   const currency = activeSpace?.space.baseCurrency ?? "COP";
@@ -51,7 +52,7 @@ const Accounts = () => {
   const visibleAccounts = showArchived ? archivedAccounts : activeAccounts;
   const groups = groupAccountsByType(visibleAccounts);
   const spaceBalanceMinor = calculateSpaceBalance(accounts, transactions);
-  const balanceLabel = formatMoney(spaceBalanceMinor, currency);
+  const balanceLabel = money(spaceBalanceMinor, currency);
   const accountCount = activeAccounts.length;
 
   const openAccount = (accountId: string) => navigation.navigate("AccountDetail", { accountId });

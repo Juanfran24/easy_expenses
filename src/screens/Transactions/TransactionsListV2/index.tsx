@@ -36,7 +36,8 @@ import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
-import { formatMoney } from "@/src/domain/money";
+import { describeMaskedMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { DetectionInvite } from "@/src/features/bank-alerts/DetectionInvite";
@@ -161,6 +162,7 @@ const TransactionRow = React.memo(
     onPress: (transaction: FinanceTransaction) => void;
   }) => {
     const theme = useTheme();
+    const money = useMoneyFormat();
     const isTransfer = transaction.type === "transfer";
     const isIncome = transaction.type === "income";
     const isVoid = transaction.status === "void";
@@ -183,7 +185,7 @@ const TransactionRow = React.memo(
           ? theme.colors.income
           : theme.colors.expense;
     const amountPrefix = isTransfer ? "" : isIncome ? "+" : "-";
-    const formattedAmount = `${amountPrefix}${formatMoney(transaction.amountMinor, transaction.currency)}`;
+    const formattedAmount = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
     const timeLabel = new Intl.DateTimeFormat("es-CO", {
       hour: "numeric",
       minute: "2-digit",
@@ -194,9 +196,9 @@ const TransactionRow = React.memo(
       <Pressable
         onPress={() => onPress(transaction)}
         accessibilityRole="button"
-        accessibilityLabel={`${title}, ${subtitle}, ${timeLabel}, ${formattedAmount}${
+        accessibilityLabel={describeMaskedMoney(`${title}, ${subtitle}, ${timeLabel}, ${formattedAmount}${
           isVoid ? ", anulada" : transaction.status === "pending" ? ", pendiente" : ""
-        }`}
+        }`)}
         style={({ pressed }) => [
           styles.row,
           { borderBottomColor: theme.colors.borderSubtle },

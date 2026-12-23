@@ -28,13 +28,16 @@ export interface BuildInsightsParams {
   baseCurrency: CurrencyCode;
   categoryNameById: Record<string, string>;
   maxInsights?: number;
+  /** How to write an amount; the real one by default. */
+  money?: typeof formatMoney;
 }
 
 const buildObligationsDueSoonInsight = (
   dashboard: Dashboard,
   baseCurrency: CurrencyCode,
   timezone: string,
-  now: Date
+  now: Date,
+  money: typeof formatMoney
 ): Insight | null => {
   const upcoming = dashboard.obligations.upcoming.filter(
     (occurrence) => occurrence.currency === baseCurrency
@@ -64,7 +67,7 @@ const buildObligationsDueSoonInsight = (
     id: "obligationsDueSoon",
     message: `Tienes ${count} ${
       count === 1 ? "obligación" : "obligaciones"
-    } por ${formatMoney(totalMinor, baseCurrency)} ${closingPhrase}.`,
+    } por ${money(totalMinor, baseCurrency)} ${closingPhrase}.`,
     navigation: { type: "obligations" },
   };
 };
@@ -172,11 +175,12 @@ export const buildInsights = (params: BuildInsightsParams): Insight[] => {
     baseCurrency,
     categoryNameById,
     maxInsights = 2,
+    money = formatMoney,
   } = params;
 
   // Prioridad fija: fecha límite de obligación > riesgo de presupuesto > dato informativo.
   return [
-    buildObligationsDueSoonInsight(dashboard, baseCurrency, timezone, now),
+    buildObligationsDueSoonInsight(dashboard, baseCurrency, timezone, now, money),
     buildBudgetPaceInsight(dashboard, categoryNameById, timezone, now),
     buildVariableExpenseTrendInsight(
       dashboard,

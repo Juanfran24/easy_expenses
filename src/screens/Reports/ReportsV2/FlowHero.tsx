@@ -3,7 +3,8 @@ import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { formatMoney, type CurrencyCode } from "@/src/domain/money";
+import type { CurrencyCode } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { ReportSummary } from "@/src/features/reports/buildReportSummary";
 import { darkTheme } from "@/src/shared/theme/semantic";
 
@@ -12,6 +13,7 @@ const { colors } = darkTheme;
 export function FlowHero({ month, currency, flow }: {
   month: string; currency: CurrencyCode; flow: ReportSummary["flow"];
 }) {
+  const money = useMoneyFormat();
   const { current, previous, netDeltaMinor } = flow;
   const { width, fontScale } = useWindowDimensions();
   return (
@@ -19,10 +21,10 @@ export function FlowHero({ month, currency, flow }: {
       <View style={styles.head} accessibilityLiveRegion="polite">
         <Typography.LabelMedium styles={styles.month}>{month}</Typography.LabelMedium>
         <Typography.TitleMedium accessibilityRole="header">Balance del mes</Typography.TitleMedium>
-        <Typography.Display styles={styles.balance}>{formatMoney(current.netMinor, currency)}</Typography.Display>
+        <Typography.Display styles={styles.balance}>{money(current.netMinor, currency)}</Typography.Display>
         <Typography.BodyMedium styles={styles.sub}>Ingresos menos gastos confirmados</Typography.BodyMedium>
         {(previous.incomeMinor || previous.expenseMinor) && netDeltaMinor !== 0 ? (
-          <Typography.Caption styles={styles.sub}>{formatMoney(Math.abs(netDeltaMinor), currency)} {netDeltaMinor > 0 ? "más" : "menos"} que el mes anterior</Typography.Caption>
+          <Typography.Caption styles={styles.sub}>{money(Math.abs(netDeltaMinor), currency)} {netDeltaMinor > 0 ? "más" : "menos"} que el mes anterior</Typography.Caption>
         ) : null}
       </View>
       <View style={[styles.tiles, width / fontScale < 350 && { flexDirection: "column" }]}>
@@ -35,7 +37,7 @@ export function FlowHero({ month, currency, flow }: {
               <MaterialIcons name={icon} color={tint} size={16} importantForAccessibility="no" />
               <Typography.LabelMedium styles={styles.sub}>{label}</Typography.LabelMedium>
             </View>
-            <Typography.TitleSmall styles={styles.numeric}>{formatMoney(amount, currency)}</Typography.TitleSmall>
+            <Typography.TitleSmall styles={styles.numeric}>{money(amount, currency)}</Typography.TitleSmall>
           </View>
         ))}
       </View>

@@ -1,3 +1,4 @@
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // S-09.2+U-09.1: pantalla nueva sobre `buildDashboard` (S-09.1). A
 // diferencia de la v1 (donut + Transaction legado, sin pruebas por el
 // bloqueo de gifted-charts documentado en U-00.1), esta v2 no importa
@@ -690,4 +691,24 @@ describe("HomeV2", () => {
       act(() => tree.unmount());
     });
   });
+});
+
+/** Every text and accessibility label, visible or not. */
+const allCopy = (tree: ReturnType<typeof renderer.create>) => tree.root
+  .findAll((node) => typeof node.type === "string")
+  .flatMap(({ props }) => [props.accessibilityLabel, ...React.Children.toArray(props.children)])
+  .filter((part) => typeof part === "string" || typeof part === "number")
+  .join(" ");
+
+it("con los montos ocultos no queda ninguno en Inicio", async () => {
+  mockedListAccounts.mockResolvedValue([account]);
+  mockedListTransactions.mockResolvedValue([makeTransaction()]);
+  const tree = await renderScreen();
+  await settle();
+  expect(allCopy(tree)).toMatch(/\$\s\d/);
+  act(() => useHiddenAmounts.setState({ hidden: true }));
+  const screen = allCopy(tree);
+  expect(screen).not.toMatch(/\$\s\d/);
+  expect(screen).toContain("Saldo actual en cuentas, monto oculto");
+  act(() => tree.unmount());
 });

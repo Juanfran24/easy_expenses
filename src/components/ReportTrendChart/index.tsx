@@ -1,7 +1,8 @@
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Typography from "@/src/components/Typography";
-import { CurrencyCode, formatMoney, getCurrencyExponent } from "@/src/domain/money";
+import { CurrencyCode, describeMaskedMoney, getCurrencyExponent } from "@/src/domain/money";
+import { useAmountsHidden, useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { ReportTrendPoint } from "@/src/features/reports/buildReportSummary";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
@@ -23,6 +24,8 @@ interface ReportTrendChartProps {
 
 // Months share the same scale; a signed balance starts at zero in either direction.
 export function ReportTrendChart({ data, currency, metric, selectedKey, onMonthPress }: ReportTrendChartProps) {
+  const money = useMoneyFormat();
+  const amountsHidden = useAmountsHidden();
   const seriesColors = useTheme().colors;
   const { fontScale } = useWindowDimensions();
   const series = metric === "compare" ? compareSeries : [metric] as const;
@@ -39,7 +42,7 @@ export function ReportTrendChart({ data, currency, metric, selectedKey, onMonthP
     <View style={styles.container}>
       <View style={styles.guide}>
         <Typography.Caption styles={styles.muted}>{data.length} meses · Toca un mes</Typography.Caption>
-        {range ? (
+        {range && !amountsHidden ? (
           <Typography.Caption styles={styles.muted}>{axisLabel(lower)} a {axisLabel(upper)} {currency}</Typography.Caption>
         ) : null}
       </View>
@@ -68,7 +71,7 @@ export function ReportTrendChart({ data, currency, metric, selectedKey, onMonthP
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 accessibilityHint="Actualiza el reporte de este mes"
-                accessibilityLabel={`${monthLabel(point.periodKey)}, ${series.map((key) => `${reportMetricLabels[key]}: ${formatMoney(point[metricKeys[key]], currency)}`).join(", ")}`}
+                accessibilityLabel={describeMaskedMoney(`${monthLabel(point.periodKey)}, ${series.map((key) => `${reportMetricLabels[key]}: ${money(point[metricKeys[key]], currency)}`).join(", ")}`)}
                 onPress={() => onMonthPress(point)}
                 style={({ pressed }) => [styles.month, selected && styles.selected, pressed && styles.pressed]}
               >

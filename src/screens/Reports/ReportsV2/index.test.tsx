@@ -1,3 +1,4 @@
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { RefreshControl, StyleSheet, Text } from "react-native";
@@ -554,4 +555,24 @@ describe("ReportsV2", () => {
     expect(tree.root.findByType(BudgetCheck)).toBeTruthy();
     act(() => tree.unmount());
   });
+});
+
+/** Every text and accessibility label, visible or not. */
+const allCopy = (tree: ReturnType<typeof renderer.create>) => tree.root
+  .findAll((node) => typeof node.type === "string")
+  .flatMap(({ props }) => [props.accessibilityLabel, ...React.Children.toArray(props.children)])
+  .filter((part) => typeof part === "string" || typeof part === "number")
+  .join(" ");
+
+it("con los montos ocultos no queda ninguno, tampoco en la escala ni en las etiquetas de la gráfica", async () => {
+  mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 42_000 })]);
+  const tree = await renderScreen();
+  await settle();
+  expect(allCopy(tree)).toContain("42.000");
+  act(() => useHiddenAmounts.setState({ hidden: true }));
+  const screen = allCopy(tree);
+  expect(screen).not.toMatch(/42\.000|42 mil|\$\s\d/);
+  expect(screen).toContain("monto oculto");
+  expect(screen).toContain("100 %");
+  act(() => tree.unmount());
 });

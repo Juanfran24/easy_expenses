@@ -15,6 +15,7 @@ import Typography from "@/src/components/Typography";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { getTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
 import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDuplicateTransactionDraft } from "@/src/features/transactions/duplicateTransaction";
@@ -65,6 +66,7 @@ const STATUS_PRESENTATION = {
 // desde la lista v2. La ruta permite mostrar el movimiento mientras llega
 // la lectura que se refresca tras editar, confirmar o anular.
 const TransactionDetailV2 = () => {
+  const money = useMoneyFormat();
   const navigation = Navigation();
   const route = useRoute<TransactionDetailV2RouteProp>();
   const { user } = useAuth();
@@ -110,8 +112,9 @@ const TransactionDetailV2 = () => {
     : undefined;
 
   const amountPrefix = isTransfer ? "" : transaction.type === "income" ? "+" : "-";
+  // The confirmation always shows the real amount.
   const formattedAmount = formatMoney(transaction.amountMinor, transaction.currency);
-  const amountLabel = `${amountPrefix}${formattedAmount}`;
+  const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
   const formattedDate = transaction.occurredAt.toLocaleString("es-CO", {
     dateStyle: "medium",
     timeStyle: "short",

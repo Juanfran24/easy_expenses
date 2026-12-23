@@ -18,7 +18,8 @@ import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
-import { formatMoney, isSafeAmountMinor } from "@/src/domain/money";
+import { isSafeAmountMinor } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
 import { calculateGoalProgress, useContributeToGoal, useGoalContributions, useGoals } from "@/src/features/goals";
 import type { UserSpace } from "@/src/features/spaces";
@@ -44,6 +45,7 @@ const GoalContributions = () => {
 };
 
 const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
+  const money = useMoneyFormat();
   const navigation = Navigation(); const { params } = useRoute<RouteProps>(); const [refreshing, setRefreshing] = useState(false);
   const canWrite = canWritePlan(activeSpace.role);
   const beginWrite = usePlanWriteGuard(activeSpace.space.id, canWrite);
@@ -145,7 +147,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
           <View key={item.id} style={styles.row}>
             <View style={styles.rowHeader}>
               <Typography.BodyMedium>{dateFormat.format(item.occurredAt)}</Typography.BodyMedium>
-              <Typography.LabelLarge styles={styles.amount}>{formatMoney(item.amountMinor, item.currency)}</Typography.LabelLarge>
+              <Typography.LabelLarge styles={styles.amount}>{money(item.amountMinor, item.currency)}</Typography.LabelLarge>
             </View>
             <Typography.Caption styles={styles.secondary}>
               {item.source === "transfer" ? `Transferencia desde ${accountNames[item.sourceAccountId ?? ""] ?? "Cuenta"}` : "Aporte manual"}

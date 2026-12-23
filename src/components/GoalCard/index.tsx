@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { formatMoney } from "@/src/domain/money";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { GoalProgress } from "@/src/features/goals";
 import { SavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
@@ -30,6 +30,7 @@ const STATUS = {
 const formatTargetDate = (date: Date) => new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "short", year: "numeric" }).format(date);
 
 export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = false }: GoalCardProps) => {
+  const money = useMoneyFormat();
   const theme = useTheme();
   const barWidth = `${Math.min(Math.max(progress.progressRatio, 0), 1) * 100}%` as `${number}%`;
   const contributionsLabel = readOnly ? "Ver aportes" : "Ver y añadir aportes";
@@ -58,11 +59,11 @@ export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = fals
         <View style={[styles.progressFill, { width: barWidth, backgroundColor: theme.colors.brandPrimary }]} />
       </View>
       <Typography.Caption styles={[styles.detail, { color: theme.colors.textSecondary }]}>
-        {`Aportado: ${formatMoney(progress.contributedMinor, goal.currency)} de ${formatMoney(goal.targetAmountMinor, goal.currency)}`}
+        {`Aportado: ${money(progress.contributedMinor, goal.currency)} de ${money(goal.targetAmountMinor, goal.currency)}`}
       </Typography.Caption>
       {!progress.isComplete ? (
         <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
-          {`Faltan: ${formatMoney(progress.remainingMinor, goal.currency)}`}
+          {`Faltan: ${money(progress.remainingMinor, goal.currency)}`}
         </Typography.Caption>
       ) : null}
       {goal.targetDate ? (
