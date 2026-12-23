@@ -238,7 +238,7 @@ const TransactionRow = React.memo(
             <Typography.BodyMedium
               styles={{
                 color: amountTone,
-                fontFamily: "Sora_SemiBold",
+                fontFamily: "Figtree_SemiBold",
                 fontVariant: ["tabular-nums"],
               }}
             >
@@ -781,7 +781,7 @@ const TransactionsListV2 = () => {
                   type === option.value
                     ? theme.colors.brandText
                     : theme.colors.textSecondary,
-                fontSize: 12,
+                fontSize: 14,
               }}
             >
               {option.label}
@@ -964,9 +964,6 @@ const TransactionsListV2 = () => {
             accessibilityRole="header"
             styles={{
               color: theme.colors.textPrimary,
-              fontSize: 32,
-              lineHeight: 42,
-              letterSpacing: -1,
               paddingTop: spacing[8],
               paddingBottom: spacing[16],
               flexShrink: 1,
@@ -1106,7 +1103,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     minHeight: 48,
-    fontFamily: "Sora_Regular",
+    fontFamily: "Figtree_Regular",
     fontSize: 14,
     paddingVertical: 8,
   },
@@ -1174,7 +1171,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     paddingTop: spacing[16],
     paddingBottom: spacing[8],
-    fontSize: 12,
+    fontSize: 14,
     letterSpacing: 0.3,
   },
   emptyWrap: {
@@ -1227,7 +1224,7 @@ const styles = StyleSheet.create({
   },
   sheetSearchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
   },
   sheetOption: {
     flexDirection: "row",

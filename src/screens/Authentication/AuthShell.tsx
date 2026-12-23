@@ -16,7 +16,7 @@ export function AuthShell({ title, description, onBack, children }: { title: str
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="arrow-left" size={22} color={authColors.textPrimary} /></Pressable>
       <View style={styles.brand}><Image source={require("../../../assets/images/splash-mark.png")} style={styles.mark} /><Typography.LabelMedium styles={styles.brandText}>easy expenses</Typography.LabelMedium></View>
     </View>
-    <View style={styles.intro}><Typography.TitleLarge accessibilityRole="header" styles={styles.title}>{title}</Typography.TitleLarge><Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium></View>
+    <View style={styles.intro}><Typography.TitleLarge accessibilityRole="header">{title}</Typography.TitleLarge><Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium></View>
     <View style={styles.surface}><View style={styles.form}>{children}</View></View>
   </ScreenScaffold>;
 }
@@ -42,7 +42,7 @@ export function AuthLink({ prompt, label, onPress, disabled = false }: { prompt?
   </View>;
 }
 
-export const authStyles = StyleSheet.create({ fields: { gap: 20 }, actions: { gap: 12 }, confirmation: { gap: 16 }, confirmationIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: authColors.brandSubtle, alignItems: "center", justifyContent: "center" }, email: { color: authColors.brandText, fontFamily: "Sora_SemiBold" }, secondary: { color: authColors.textSecondary } });
+export const authStyles = StyleSheet.create({ fields: { gap: 20 }, actions: { gap: 12 }, confirmation: { gap: 16 }, confirmationIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: authColors.brandSubtle, alignItems: "center", justifyContent: "center" }, email: { color: authColors.brandText, fontFamily: "Figtree_SemiBold" }, secondary: { color: authColors.textSecondary } });
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 8, flexGrow: 1 },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
@@ -51,7 +51,6 @@ const styles = StyleSheet.create({
   mark: { width: 32, height: 32 },
   brandText: { color: authColors.textSecondary },
   intro: { gap: 12, paddingTop: 32, paddingBottom: 28, maxWidth: 520, width: "100%", alignSelf: "center" },
-  title: { fontSize: 32, lineHeight: 42, letterSpacing: -1 },
   description: { color: authColors.textSecondary },
   surface: { backgroundColor: authColors.surfaceBase, borderTopLeftRadius: 32, borderTopRightRadius: 32, marginHorizontal: -20, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
   form: { gap: 24, width: "100%", maxWidth: 520, alignSelf: "center" },

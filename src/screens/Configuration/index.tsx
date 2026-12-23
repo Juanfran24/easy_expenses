@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   edit: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   surface: { flexGrow: 1, backgroundColor: colors.surfaceBase, borderTopLeftRadius: 32, borderTopRightRadius: 32, marginHorizontal: -16, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40, gap: 28 },
   section: { gap: 12 },
-  sectionLabel: { color: colors.textMuted, fontSize: 11, letterSpacing: 1.2, fontFamily: "Sora_SemiBold" },
+  sectionLabel: { color: colors.textMuted, fontSize: 14, fontFamily: "Figtree_SemiBold" },
   secondary: { color: colors.textSecondary },
   muted: { color: colors.textMuted },
   metadata: { flexDirection: "row", flexWrap: "wrap", gap: 20, paddingVertical: 4 },

@@ -41,6 +41,6 @@ const styles = StyleSheet.create({
   tab: { flexGrow: 1, flexShrink: 1, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   selected: { backgroundColor: color.brand },
   pressed: { opacity: 0.65 },
-  label: { textAlign: "center", color: color.textSecondary, fontSize: 12 },
+  label: { textAlign: "center", color: color.textSecondary },
   selectedLabel: { color: color.onBrand },
 });

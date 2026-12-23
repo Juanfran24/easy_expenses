@@ -35,7 +35,7 @@ const DonutChartHome = ({ data }: DonutChartHomeProps) => {
             showText={false}
             radius={100}
             data={data}
-            font="Sora_Regular"
+            font="Figtree_Regular"
             innerCircleColor={colors.backgrounds.base}
             innerRadius={70}
             initialAngle={45}

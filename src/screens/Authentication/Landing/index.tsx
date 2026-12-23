@@ -18,8 +18,8 @@ export default function Landing() {
     <View style={styles.brand}><Image source={require("../../../../assets/images/splash-mark.png")} style={styles.smallMark} /><Typography.LabelMedium styles={styles.secondary}>easy expenses</Typography.LabelMedium></View>
     <View style={styles.hero}>
       <Image source={require("../../../../assets/images/splash-mark.png")} style={styles.mark} accessible={false} />
-      <Typography.Display accessibilityRole="header" styles={styles.headline}>Tu dinero.</Typography.Display>
-      <Typography.Display styles={[styles.headline, styles.accent]}>Tus decisiones.</Typography.Display>
+      <Typography.Figure accessibilityRole="header" styles={styles.headline}>Tu dinero.</Typography.Figure>
+      <Typography.Figure styles={[styles.headline, styles.accent]}>Tus decisiones.</Typography.Figure>
       <Typography.BodyLarge styles={styles.description}>Ten claro dónde está tu dinero, en qué se va y hacia dónde quieres llevarlo.</Typography.BodyLarge>
     </View>
     <View style={styles.actions}>
@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
   secondary: { color: colors.textSecondary },
   hero: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, maxWidth: 520, width: "100%", alignSelf: "center" },
   mark: { width: 120, height: 120, marginLeft: -16, marginBottom: 24 },
-  headline: { fontSize: 38, lineHeight: 50, letterSpacing: -1.5, color: colors.textPrimary },
+  headline: { color: colors.textPrimary },
   accent: { color: colors.brandPrimary },
   description: { color: colors.textSecondary, marginTop: 20, lineHeight: 27 },
   actions: { gap: 12, width: "100%", maxWidth: 520, alignSelf: "center" },

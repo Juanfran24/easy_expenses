@@ -232,13 +232,13 @@ const TransactionDetailV2 = () => {
           <Typography.BodyLarge styles={detailStyles.eyebrow}>
             {transaction.payee || TYPE_LABELS[transaction.type]}
           </Typography.BodyLarge>
-          <Typography.Display
+          <Typography.Figure
             styles={[detailStyles.amount, {
               textDecorationLine: transaction.status === "void" ? "line-through" : "none",
             }]}
           >
             {amountLabel}
-          </Typography.Display>
+          </Typography.Figure>
           <View style={styles.badgeRow}>
             <StatusBadge
               label={TYPE_LABELS[transaction.type]}
@@ -255,7 +255,7 @@ const TransactionDetailV2 = () => {
       }
     >
         <View>
-          <Typography.TitleSmall>Datos del movimiento</Typography.TitleSmall>
+          <Typography.TitleMedium>Datos del movimiento</Typography.TitleMedium>
           {isTransfer ? (
             <DetailRow
               label="Cuentas"

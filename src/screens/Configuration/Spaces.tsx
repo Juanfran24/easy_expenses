@@ -79,13 +79,13 @@ export function Spaces() {
         onRetry={() => void client.invalidateQueries({ queryKey: queryKeys.spaces(user.uid), exact: true })} /> : null}
       {isLoading && !error ? <Typography.Caption accessibilityLiveRegion="polite">Cargando espacios…</Typography.Caption> : null}
       {personal ? <View style={styles.section}>
-        <Typography.TitleSmall accessibilityRole="header">Personal</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header">Personal</Typography.TitleMedium>
         <View style={styles.group}>
           <SpaceRow entry={personal} active={activeSpaceId === personal.space.id} />
         </View>
       </View> : null}
       <View style={styles.section}>
-        <Typography.TitleSmall accessibilityRole="header">Hogares</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header">Hogares</Typography.TitleMedium>
         {households.length > 0 ? <View style={styles.group}>
           {households.map((entry, index) => (
             <React.Fragment key={entry.space.id}>

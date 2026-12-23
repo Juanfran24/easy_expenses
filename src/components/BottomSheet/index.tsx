@@ -123,7 +123,7 @@ export const BottomSheet = ({ visible, onClose, onDismiss, title, children, over
           {title ? (
             <View style={styles.header}>
               <View ref={titleRef} accessible accessibilityRole="header" style={styles.headerTitle}>
-                <Typography.TitleSmall>{title}</Typography.TitleSmall>
+                <Typography.TitleMedium>{title}</Typography.TitleMedium>
               </View>
               {dismissible ? <IconButton name="close" onPress={handleRequestClose} accessibilityLabel="Cerrar" /> : null}
             </View>

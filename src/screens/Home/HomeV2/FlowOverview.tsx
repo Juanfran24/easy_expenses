@@ -38,7 +38,7 @@ export function FlowOverview({
   return (
     <View style={styles.section}>
       <View style={styles.heading}>
-        <Typography.TitleSmall accessibilityRole="header" styles={{ color: colors.textPrimary }}>Resumen mensual</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header" styles={{ color: colors.textPrimary }}>Resumen mensual</Typography.TitleMedium>
         <View style={[styles.period, { backgroundColor: colors.surfaceCard }]}>{periodSelector}</View>
       </View>
       {!hasFlow ? (

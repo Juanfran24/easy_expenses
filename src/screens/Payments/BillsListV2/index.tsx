@@ -306,9 +306,9 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         keyExtractor={billRowKey}
         renderItem={renderBill}
         renderSectionHeader={({ section }) => (
-          <Typography.TitleSmall accessibilityRole="header" styles={styles.groupHeading}>
+          <Typography.TitleMedium accessibilityRole="header" styles={styles.groupHeading}>
             {section.title}
-          </Typography.TitleSmall>
+          </Typography.TitleMedium>
         )}
         ItemSeparatorComponent={BillSeparator}
         stickySectionHeadersEnabled={false}

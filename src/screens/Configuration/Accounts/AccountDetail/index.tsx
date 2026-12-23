@@ -186,7 +186,7 @@ const AccountDetail = () => {
             {ACCOUNT_TYPE_LABELS[account.type]}
             {archived ? " · Archivada" : ""}
           </Typography.Caption>
-          <Typography.Display styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Display>
+          <Typography.Figure styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Figure>
           {canWrite ? (
             <View style={detailStyles.actions}>
               <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} />
@@ -197,7 +197,7 @@ const AccountDetail = () => {
       }
     >
       <View style={detailStyles.section}>
-      <Typography.TitleSmall>Historial</Typography.TitleSmall>
+      <Typography.TitleMedium>Historial</Typography.TitleMedium>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8] }}>
         {TRANSACTION_PERIOD_OPTIONS.map((option) => (
           <FilterChip

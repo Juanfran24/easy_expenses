@@ -42,7 +42,7 @@ export function BalanceScene({ balance, currency, accountCount, readOnly, onAcco
   return <View style={styles.scene}>
     <View style={styles.balanceBlock}>
       <Typography.BodyMedium styles={styles.caption}>Saldo en cuentas</Typography.BodyMedium>
-      <Typography.Display accessibilityLabel={describeMaskedMoney(`Saldo actual en cuentas, ${money(balance, currency)}`)} styles={styles.balance}>{money(balance, currency)}</Typography.Display>
+      <Typography.Figure accessibilityLabel={describeMaskedMoney(`Saldo actual en cuentas, ${money(balance, currency)}`)} styles={styles.balance}>{money(balance, currency)}</Typography.Figure>
       <Pressable onPress={onAccounts} accessibilityRole="button" accessibilityLabel="Ver todas las cuentas y sus saldos" style={({ pressed }) => [styles.accounts, pressed && styles.pressed]}>
         <Typography.Caption styles={styles.caption}>{accountCount} {accountCount === 1 ? "cuenta" : "cuentas"} · {currency}</Typography.Caption>
         <MaterialIcons name="chevron-right" size={16} color={homeArt.secondary} importantForAccessibility="no" />
@@ -61,12 +61,12 @@ const styles = StyleSheet.create({
   scene: { paddingTop: 24, paddingBottom: 28, gap: 28 },
   balanceBlock: { alignItems: "center", gap: 8, paddingHorizontal: 8 },
   caption: { color: homeArt.secondary },
-  balance: { color: homeArt.foreground, fontSize: 42, lineHeight: 56, letterSpacing: -1.6, textAlign: "center", fontVariant: ["tabular-nums"] },
+  balance: { color: homeArt.foreground, textAlign: "center", fontVariant: ["tabular-nums"] },
   accounts: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 48, paddingHorizontal: 16, borderRadius: 24, backgroundColor: homeArt.glass },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: 12 },
   action: { alignItems: "center", gap: 10, minWidth: 60, maxWidth: 120 },
   circle: { width: 56, height: 56, borderRadius: 28, backgroundColor: homeArt.glass, borderWidth: 1, borderColor: homeArt.glassBorder, alignItems: "center", justifyContent: "center" },
   primary: { backgroundColor: homeArt.accent, borderColor: homeArt.accent },
-  actionText: { color: homeArt.foreground, textAlign: "center", fontSize: 12 },
+  actionText: { color: homeArt.foreground, textAlign: "center" },
   pressed: { opacity: 0.65 },
 });

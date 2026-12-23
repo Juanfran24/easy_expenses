@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
   },
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
-  compactText: { flexShrink: 1, fontSize: 13 },
+  compactText: { flexShrink: 1, fontSize: 14 },
   disabledBox: {
     opacity: 0.5,
   },
@@ -244,8 +244,8 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: color.textPrimary,
-    fontFamily: "Sora_Regular",
-    fontSize: 15,
+    fontFamily: "Figtree_Regular",
+    fontSize: 16,
   },
   option: {
     flexDirection: "row",

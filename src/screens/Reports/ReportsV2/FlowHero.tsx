@@ -21,7 +21,7 @@ export function FlowHero({ month, currency, flow }: {
       <View style={styles.head} accessibilityLiveRegion="polite">
         <Typography.LabelMedium styles={styles.month}>{month}</Typography.LabelMedium>
         <Typography.TitleMedium accessibilityRole="header">Balance del mes</Typography.TitleMedium>
-        <Typography.Display styles={styles.balance}>{money(current.netMinor, currency)}</Typography.Display>
+        <Typography.Figure styles={styles.balance}>{money(current.netMinor, currency)}</Typography.Figure>
         <Typography.BodyMedium styles={styles.sub}>Ingresos menos gastos confirmados</Typography.BodyMedium>
         {(previous.incomeMinor || previous.expenseMinor) && netDeltaMinor !== 0 ? (
           <Typography.Caption styles={styles.sub}>{money(Math.abs(netDeltaMinor), currency)} {netDeltaMinor > 0 ? "más" : "menos"} que el mes anterior</Typography.Caption>
@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
   hero: { borderRadius: 28, padding: 20, borderWidth: 1, borderColor: colors.borderDefault, gap: 18 },
   head: { gap: 5 },
   month: { color: colors.brandText },
-  balance: { color: colors.textPrimary, fontSize: 40, lineHeight: 52, fontVariant: ["tabular-nums"] },
+  balance: { color: colors.textPrimary, fontVariant: ["tabular-nums"] },
   numeric: { color: colors.textPrimary, fontVariant: ["tabular-nums"] },
   sub: { color: colors.textSecondary, flexShrink: 1 },
   tiles: { flexDirection: "row", gap: 8 },

@@ -5,6 +5,7 @@ import HomeV2 from "@/src/screens/Home/HomeV2";
 import PlanWorkspace from "@/src/screens/Payments/PaymentsGate";
 import ReportsV2 from "@/src/screens/Reports/ReportsV2";
 import TransactionsListV2 from "@/src/screens/Transactions/TransactionsListV2";
+import { typography } from "@/src/shared/theme/typography";
 import { darkTheme } from "@/src/shared/theme/semantic";
 
 export type BottomTabParamList = {
@@ -37,10 +38,7 @@ const BottomTabStack = () => {
           // probó primero) deja un hueco muerto igual de grande debajo (S-01.4).
           paddingBottom: 0,
         },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: "400",
-        },
+        tabBarLabelStyle: typography.micro,
         tabBarActiveTintColor: darkTheme.colors.brandPrimary,
         tabBarInactiveTintColor: darkTheme.colors.textSecondary,
       }}

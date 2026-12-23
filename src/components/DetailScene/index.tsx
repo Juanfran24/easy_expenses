@@ -30,8 +30,8 @@ export function DetailScene({ title, onBack, onMore, moreLabel = "Más opciones"
 
 export const detailStyles = StyleSheet.create({
   eyebrow: { color: colors.textSecondary, textAlign: "center" },
-  name: { color: colors.textPrimary, textAlign: "center", fontSize: 24, lineHeight: 34 },
-  amount: { color: colors.textPrimary, textAlign: "center", fontSize: 38, lineHeight: 52, letterSpacing: -1.2, fontVariant: ["tabular-nums"] },
+  name: { color: colors.textPrimary, textAlign: "center", fontSize: 28, lineHeight: 36 },
+  amount: { color: colors.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 28, marginTop: 12 },
   heroIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
@@ -52,6 +52,6 @@ const styles = StyleSheet.create({
   surface: { backgroundColor: colors.surfaceBase, borderTopLeftRadius: 32, borderTopRightRadius: 32, marginHorizontal: -16, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, gap: 24, flexGrow: 1 },
   action: { alignItems: "center", gap: 8, minWidth: 76, maxWidth: 120 },
   circle: { width: 52, height: 52, borderRadius: 26, backgroundColor: immersiveChrome.surface, borderWidth: 1, borderColor: immersiveChrome.border, alignItems: "center", justifyContent: "center" },
-  actionLabel: { color: colors.textPrimary, textAlign: "center", fontSize: 12 },
+  actionLabel: { color: colors.textPrimary, textAlign: "center" },
   pressed: { opacity: 0.6 },
 });

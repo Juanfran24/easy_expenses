@@ -114,7 +114,7 @@ const RecentTransactionRow = ({
           <Typography.BodyMedium styles={{ color: theme.colors.textPrimary, flexGrow: 1, flexBasis: 100 }}>
             {title}
           </Typography.BodyMedium>
-          <Typography.BodyMedium styles={{ color: amountColor, flexShrink: 1, fontFamily: "Sora_SemiBold", fontVariant: ["tabular-nums"] }}>
+          <Typography.BodyMedium styles={{ color: amountColor, flexShrink: 1, fontFamily: "Figtree_SemiBold", fontVariant: ["tabular-nums"] }}>
             {amountLabel}
           </Typography.BodyMedium>
         </View>
@@ -398,9 +398,9 @@ const HomeV2 = () => {
 
         {hasObligations ? (
           <View style={styles.section}>
-            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
               Obligaciones
-            </Typography.TitleSmall>
+            </Typography.TitleMedium>
             {dashboard.obligations.overdue.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.danger }}>
@@ -426,9 +426,9 @@ const HomeV2 = () => {
 
         {dashboard.budgetsAtRisk.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
               Presupuestos en Riesgo
-            </Typography.TitleSmall>
+            </Typography.TitleMedium>
             <View style={styles.rows}>
               {dashboard.budgetsAtRisk.map(({ budget, progress }) => (
                 <BudgetCard
@@ -467,9 +467,9 @@ const HomeV2 = () => {
           ]}
         >
           <View style={styles.sectionHeader}>
-            <Typography.TitleSmall accessibilityRole="header" styles={[styles.sectionHeaderTitle, { color: theme.colors.textPrimary }]}>
+            <Typography.TitleMedium accessibilityRole="header" styles={[styles.sectionHeaderTitle, { color: theme.colors.textPrimary }]}>
               Últimos movimientos
-            </Typography.TitleSmall>
+            </Typography.TitleMedium>
             <AppButton
               variant="text"
               title="Ver todos"
@@ -497,7 +497,7 @@ const HomeV2 = () => {
 
         {dashboard.priorityGoal ? (
           <View style={styles.section}>
-            <Typography.TitleSmall accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>Tu meta</Typography.TitleSmall>
+            <Typography.TitleMedium accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>Tu meta</Typography.TitleMedium>
             <GoalSnapshot
               goal={dashboard.priorityGoal.goal}
               progress={dashboard.priorityGoal.progress}
@@ -509,9 +509,9 @@ const HomeV2 = () => {
 
         {insights.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleSmall styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
               Insights Financieros
-            </Typography.TitleSmall>
+            </Typography.TitleMedium>
             <View style={styles.rows}>
               {insights.map((insight) => (
                 <AttentionCard

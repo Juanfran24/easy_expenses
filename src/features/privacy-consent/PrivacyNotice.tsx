@@ -32,7 +32,7 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
 
   return (
     <View style={styles.notice}>
-      <Typography.TitleSmall accessibilityRole="header">Uso de tus datos</Typography.TitleSmall>
+      <Typography.TitleMedium accessibilityRole="header">Uso de tus datos</Typography.TitleMedium>
       <Typography.BodyMedium styles={styles.description}>
         Usamos tus datos de cuenta para darte acceso a Easy Expenses y sincronizar tus registros. Si compartes un Hogar, sus integrantes pueden consultar los datos de ese espacio según su rol.
       </Typography.BodyMedium>

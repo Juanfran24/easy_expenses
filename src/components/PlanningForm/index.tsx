@@ -62,7 +62,7 @@ export function PlanningForm({ title, description, onBack, amount, amountError, 
 export function PlanFormGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={styles.group}>
-      <Typography.TitleSmall accessibilityRole="header" styles={styles.title}>{title}</Typography.TitleSmall>
+      <Typography.TitleMedium accessibilityRole="header" styles={styles.title}>{title}</Typography.TitleMedium>
       {children}
     </View>
   );

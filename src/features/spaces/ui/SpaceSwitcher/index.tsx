@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
     backgroundColor: darkTheme.colors.surfaceElevated,
   },
   homeText: { flex: 1, minWidth: 0, gap: 2 },
-  homeLabel: { color: color.brand, letterSpacing: 1.1, fontSize: 10 },
+  homeLabel: { color: color.brand },
   homeName: { color: color.textPrimary },
   homeReadOnly: { color: color.textSecondary },
   readOnlyPill: {

@@ -66,7 +66,7 @@ export const BillCard = ({
             {subtitle}
           </Typography.Caption>
         </FlexBox>
-        <Typography.BodyMedium styles={{ color: expenseText, fontWeight: "600" }}>
+        <Typography.BodyMedium styles={{ color: expenseText, fontFamily: "Figtree_SemiBold" }}>
           -{money(occurrence.amountMinor, occurrence.currency)}
         </Typography.BodyMedium>
       </CardRow>

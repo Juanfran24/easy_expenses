@@ -227,7 +227,7 @@ const settle = async () => {
 
 const groupHeadingTexts = (tree: renderer.ReactTestRenderer): React.ReactNode[] =>
   tree.root
-    .findAllByType(Typography.TitleSmall)
+    .findAllByType(Typography.TitleMedium)
     .filter((instance) => instance.props.accessibilityRole === "header")
     .map((instance: ReactTestInstance) => instance.props.children);
 

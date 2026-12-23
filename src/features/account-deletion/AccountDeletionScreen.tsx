@@ -73,16 +73,16 @@ function ReceiptStatus({ initialReceipt = "", initialStatus, onClose }: {
 
   const status = lookup.data ?? initialStatus;
   const statusCard = status ? <View style={[styles.card, styles.notice]} accessibilityLiveRegion="polite">
-    <Typography.TitleSmall accessibilityRole="header">
+    <Typography.TitleMedium accessibilityRole="header">
       {initialReceipt && !lookup.data && status === "pending" ? "Solicitud recibida" : statusCopy[status].label}
-    </Typography.TitleSmall>
+    </Typography.TitleMedium>
     <Typography.BodyMedium>{statusCopy[status].description}</Typography.BodyMedium>
   </View> : null;
   return <>
     {initialReceipt ? <>
       {statusCard}
       <View style={styles.section}>
-        <Typography.TitleSmall accessibilityRole="header">Tu comprobante</Typography.TitleSmall>
+        <Typography.TitleMedium accessibilityRole="header">Tu comprobante</Typography.TitleMedium>
         <Typography.BodyMedium styles={styles.muted}>Guárdalo para consultar el estado después de cerrar sesión.</Typography.BodyMedium>
         <View style={styles.code}>
           <Typography.BodyMedium selectable textBreakStrategy="simple">{initialReceipt}</Typography.BodyMedium>
@@ -236,7 +236,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
       </> : null}
       {data && !verifying ? <>
         <View style={styles.section}>
-          <Typography.TitleSmall accessibilityRole="header">Qué se eliminará</Typography.TitleSmall>
+          <Typography.TitleMedium accessibilityRole="header">Qué se eliminará</Typography.TitleMedium>
           <View style={styles.card}>
             <Typography.BodyMedium>Tu cuenta y el acceso a Easy Expenses.</Typography.BodyMedium>
             <Typography.BodyMedium>{data.personalCount
@@ -248,7 +248,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
           </View>
         </View>
         {data.households.length > 0 ? <View style={styles.section}>
-          <Typography.TitleSmall accessibilityRole="header">Qué pasa con tus Hogares</Typography.TitleSmall>
+          <Typography.TitleMedium accessibilityRole="header">Qué pasa con tus Hogares</Typography.TitleMedium>
           <View style={styles.impactList}>
             {data.households.map((household, index) => <Fragment key={household.spaceId}>
               {index > 0 ? <View style={styles.divider} /> : null}
