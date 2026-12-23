@@ -622,16 +622,6 @@ const TransactionsListV2 = () => {
     [accountNameById, categoryNameById, timezone, handleOpenDetail],
   );
 
-  // The tab and its title share a name. Opened from elsewhere, the title says which part is on screen.
-  const title = !isDrillDown ? "Historial"
-    : categoryId && categoryNameById[categoryId] ? categoryNameById[categoryId]
-    : type !== "expense" ? "Movimientos"
-    : costNature === "fixed" ? "Gastos fijos"
-    : costNature === "variable" ? "Gastos variables"
-    : "Gastos";
-  // Same size as every screen with a back button: a long category name fits beside «Exportar».
-  const Title = isDrillDown ? Typography.TitleMedium : Typography.TitleLarge;
-
   const renderSectionHeader = useCallback(
     ({ section }: { section: TransactionListSection }) => (
       <Typography.LabelMedium
@@ -968,7 +958,7 @@ const TransactionsListV2 = () => {
               <Feather name="arrow-left" size={22} color={theme.colors.textPrimary} />
             </Pressable>
           ) : null}
-          <Title
+          <Typography.TitleLarge
             accessibilityRole="header"
             styles={{
               color: theme.colors.textPrimary,
@@ -977,8 +967,8 @@ const TransactionsListV2 = () => {
               flex: 1,
             }}
           >
-            {title}
-          </Title>
+            Historial
+          </Typography.TitleLarge>
           {activeSpace && accountsQuery.data && categoriesQuery.data ? (
             <ExportMovements key={activeSpace.space.id} space={activeSpace.space} accounts={accounts} categories={categories} initialMonth={routeMonth?.periodKey} />
           ) : null}

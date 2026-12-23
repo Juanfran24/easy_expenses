@@ -403,19 +403,14 @@ describe("TransactionsListV2 — estados de carga", () => {
 });
 
 describe("TransactionsListV2 — drill-down por presupuesto", () => {
-  it.each([
-    [{ categoryId: "cat-1", type: "expense" }, "Mercado"],
-    [{ costNature: "fixed", type: "expense" }, "Gastos fijos"],
-    [{ costNature: "variable", type: "expense" }, "Gastos variables"],
-    [{ type: "expense" }, "Gastos"],
-  ] as const)("el título dice qué parte se ve y el mes se lee como fecha (%j)", async (params, title) => {
+  it("desde Reportes conserva el título, porque exportar incluye todo, y el mes se lee como fecha", async () => {
     mockedListSpaceCategories.mockResolvedValue([{ id: "cat-1", name: "Mercado", type: "expense" }]);
     mockRouteName = "TransactionsListV2";
-    mockRouteParams = { ...params, reportMonth: { periodKey: "2026-06", timezone: "America/Bogota" } };
+    mockRouteParams = { categoryId: "cat-1", type: "expense", reportMonth: { periodKey: "2026-06", timezone: "America/Bogota" } };
     const tree = await renderScreen();
     await settle();
     const texts = tree.root.findAllByType(Text);
-    expect(texts.filter(({ props }) => props.accessibilityRole === "header" && props.children === title)).toHaveLength(1);
+    expect(texts.filter(({ props }) => props.accessibilityRole === "header" && props.children === "Historial")).toHaveLength(1);
     expect(texts.some(({ props }) => props.children === "Jun. 2026")).toBe(true);
     act(() => tree.unmount());
   });
@@ -427,7 +422,7 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
       const tree = await renderScreen();
       await settle();
       expect(tree.root.findAllByType(Text).filter((node) =>
-        node.props.accessibilityRole === "header" && node.props.children === (name === "Movimientos" ? "Historial" : "Movimientos"),
+        node.props.accessibilityRole === "header" && node.props.children === "Historial",
       )).toHaveLength(1);
       const back = tree.root.findAllByType(PressableType).filter((node) =>
         node.props.accessibilityLabel === "Atrás" && node.props.accessibilityRole === "button",

@@ -32,8 +32,8 @@ Con los índices publicados en staging, Reportes › En qué gastaste ya abre lo
 
 La misma corrección de botones se aplicó, sin verla en pantalla, a Miembros del Hogar, salir o transferir el Hogar, Administrar meta y la recuperación de la autorización de datos.
 
-Después se aprobó y comprobó allí también: título «Historial» igual que la pestaña; al llegar desde Reportes, el título dice la categoría y el mes se lee «Dic. 2026». Con letra al 200 %, «Entretenimiento» parte su última letra: pendiente.
+Después se aprobó y comprobó allí también: el título es «Historial», igual que la pestaña, incluso al llegar desde Reportes, porque «Exportar» incluye todos los movimientos; el mes se lee «Dic. 2026».
 
-Pruebas automáticas: 2453 correctas. Tipos y lint sin errores.
+Pruebas automáticas: 2450 correctas (dos archivos se repitieron solos: con el emulador abierto habían agotado el tiempo de espera). Tipos y lint sin errores.
 
 **Sin comprobar:** la segunda ronda en el S23, iOS y lector de pantalla.
