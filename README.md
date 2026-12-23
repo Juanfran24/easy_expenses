@@ -1,14 +1,14 @@
-# Easy Expenses
+# Platario
 
-Easy Expenses es una app móvil para organizar las finanzas del día a día: saber cuánto hay en cada cuenta, en qué se gasta y qué pagos están por vencer. El proyecto nació en el curso de **Computación Móvil** y forma parte de nuestro portafolio profesional.
+Platario (antes Easy Expenses) es una app móvil para organizar las finanzas del día a día: saber cuánto hay en cada cuenta, en qué se gasta y qué pagos están por vencer. El proyecto nació en el curso de **Computación Móvil** y forma parte de nuestro portafolio profesional.
 
 ## Estado actual
 
 *Actualizado el 22 de diciembre de 2026.*
 
-**Easy Expenses v2 todavía no está publicada.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
+**Platario todavía no está publicada.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
 
-v2 será la única experiencia de la app, con un espacio **Personal** y, si los necesitas, **otros espacios** para tu casa, un viaje o un negocio. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
+Platario reemplaza a la v1 de Easy Expenses, con un espacio **Personal** y, si los necesitas, **otros espacios** para tu casa, un viaje o un negocio. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
 
 ### Qué incluye
 
@@ -120,7 +120,8 @@ Las verificaciones automatizadas no sustituyen las pruebas en dispositivo; regis
 - [Decisiones de arquitectura (ADR)](docs/adr/).
 - [Publicaciones del repositorio](https://github.com/Juanfran24/easy_expenses/releases).
 
-## Autores
+## Autoría
 
-- Juan Esteban Franco Estacio — [LinkedIn](https://www.linkedin.com/in/juanfran24)
-- Arnol Meneses — [LinkedIn](https://www.linkedin.com/in/arnol-meneses-782374197)
+Creado y desarrollado por **Juan Esteban Franco Estacio** — [LinkedIn](https://www.linkedin.com/in/juanfran24).
+
+Arnol Meneses colaboró en la v1 (2025) — [LinkedIn](https://www.linkedin.com/in/arnol-meneses-782374197).

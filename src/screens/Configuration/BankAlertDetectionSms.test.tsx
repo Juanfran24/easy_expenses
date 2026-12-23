@@ -130,6 +130,6 @@ describe("canal SMS", () => {
     openSettings.mockRejectedValue(new Error("no activity"));
     await press(tree, "Abrir Ajustes");
     await flush();
-    expect(hasText(tree, "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Easy Expenses.")).toBe(true);
+    expect(hasText(tree, "No pudimos pedir el permiso de SMS. Actívalo en Ajustes de Android, en los permisos de Platario.")).toBe(true);
   });
 });

@@ -29,7 +29,7 @@ export default function Landing() {
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 16, paddingBottom: 12, gap: 24 },
   hero: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, maxWidth: 520, width: "100%", alignSelf: "center" },
-  mark: { width: 120, height: 120, marginLeft: -16, marginBottom: 24 },
+  mark: { width: 120, height: 120, marginLeft: -18, marginBottom: 24 },
   headline: { color: colors.textPrimary },
   accent: { color: colors.brandPrimary },
   description: { color: colors.textSecondary, marginTop: 20, lineHeight: 27 },

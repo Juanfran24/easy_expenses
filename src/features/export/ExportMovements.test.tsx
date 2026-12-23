@@ -43,7 +43,7 @@ it("guarda el mes actual leyendo todo el historial del servidor, y avisa", async
   expect(tree.root.findByType(PeriodStepper).props.onNext).toBeUndefined();
   await press("Guardar en el teléfono");
   expect(listTransactions).toHaveBeenCalledWith("space-1", undefined, "server");
-  expect(saveWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "easy-expenses-2026-08.xlsx");
+  expect(saveWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "platario-2026-08.xlsx");
   expect(mockNotify).toHaveBeenCalledWith("Archivo guardado");
   expect(tree.root.findAllByType(SegmentedTabs)).toHaveLength(0);
 });
@@ -63,7 +63,7 @@ it("comparte un rango propio y no deja exportarlo al revés", async () => {
   expect(copy()).toContain("«Desde» debe ser anterior a «Hasta».");
   act(() => field("Desde").props.onChange(new Date("2026-08-02T15:00:00Z")));
   await press("Compartir");
-  expect(shareWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "easy-expenses-2026-08-02-a-2026-08-15.xlsx");
+  expect(shareWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "platario-2026-08-02-a-2026-08-15.xlsx");
 });
 
 it("dice si el año no tiene movimientos, sin crear el archivo", async () => {

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import { getCurrencyExponent, type CurrencyCode } from "../../domain/money";
 import type { Account } from "../../models/Account";
 import type { FinanceTransaction } from "../../models/FinanceTransaction";
@@ -143,9 +144,9 @@ export const buildMovementsExport = ({ transactions, accounts, categories, curre
       ...(balances.length ? [[bold("Total en cuentas"), money(balances.reduce((sum, { minor }) => sum + minor, 0), true)]] : []),
       [],
       [{ value: "Las transferencias entre tus cuentas no suman como ingreso ni como gasto.", style: "note" }],
-      [{ value: "Calculado con lo registrado en Easy Expenses. No reemplaza los certificados de tus bancos.", style: "note" }],
+      [{ value: `Calculado con lo registrado en ${APP_NAME}. No reemplaza los certificados de tus bancos.`, style: "note" }],
     ],
   };
 
-  return { sheets: [movements, summary], decimals, count: included.length, fileName: `easy-expenses-${rangeName(range)}.xlsx` };
+  return { sheets: [movements, summary], decimals, count: included.length, fileName: `platario-${rangeName(range)}.xlsx` };
 };

@@ -1,3 +1,5 @@
+import { APP_NAME } from "../src/config/brand";
+
 const STAGING = {
   APP_VARIANT: "alertsqa",
   EXPO_NO_DOTENV: "1",
@@ -12,8 +14,8 @@ type Env = Partial<Record<keyof typeof STAGING, string>>;
 const NAMES = Object.keys(STAGING) as (keyof typeof STAGING)[];
 
 const PRODUCTION_ID = "easy-expenses-api";
-const NORMAL_APP = ["Easy expenses", "myapp", "com.easyexpenses.app"];
-const QA_APP = ["Easy Expenses Alertas QA", "easyexpensesalertsqa", "com.easyexpenses.app.alertsqa"];
+const NORMAL_APP = [APP_NAME, "platario", "app.platario"];
+const QA_APP = [`${APP_NAME} Alertas QA`, "platarioalertsqa", "app.platario.alertsqa"];
 
 /** Name, scheme and package that app.config.ts resolves with exactly `env`. */
 function resolveApp(env: Env) {

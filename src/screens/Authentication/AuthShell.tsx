@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -14,7 +15,7 @@ export function AuthShell({ title, description, onBack, children }: { title: str
   return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
     <View style={styles.top}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="arrow-left" size={22} color={authColors.textPrimary} /></Pressable>
-      <View style={styles.brand}><Image source={require("../../../assets/images/splash-mark.png")} style={styles.mark} /><Typography.LabelMedium styles={styles.brandText}>easy expenses</Typography.LabelMedium></View>
+      <View style={styles.brand}><Image source={require("../../../assets/images/splash-mark.png")} style={styles.mark} /><Typography.LabelMedium styles={styles.brandText}>{APP_NAME}</Typography.LabelMedium></View>
     </View>
     <View style={styles.intro}><Typography.TitleLarge accessibilityRole="header">{title}</Typography.TitleLarge><Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium></View>
     <View style={styles.surface}><View style={styles.form}>{children}</View></View>

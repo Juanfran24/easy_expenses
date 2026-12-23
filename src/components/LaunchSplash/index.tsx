@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Image, StatusBar, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -48,12 +49,12 @@ export function LaunchSplash({ ready, onLayout, onFinished }: LaunchSplashProps)
     return () => animation.stop();
   }, [ready, brandReadable, reduceMotion, opacity, onFinished]);
 
-  return <Animated.View onLayout={() => { setLaidOut(true); onLayout(); }} style={[styles.overlay, { opacity }]} accessibilityViewIsModal accessible accessibilityLabel={ready ? "Easy Expenses, listo" : "Easy Expenses, preparando tu sesión"}>
+  return <Animated.View onLayout={() => { setLaidOut(true); onLayout(); }} style={[styles.overlay, { opacity }]} accessibilityViewIsModal accessible accessibilityLabel={ready ? `${APP_NAME}, listo` : `${APP_NAME}, preparando tu sesión`}>
     <StatusBar barStyle="light-content" backgroundColor={launchBrand.background} />
     <LinearGradient colors={launchBrand.gradient} locations={launchBrand.locations} style={StyleSheet.absoluteFill} />
     <View style={styles.mark}><Image source={launchBrand.mark} style={styles.image} resizeMode="contain" accessible={false} /></View>
     <Animated.View style={[styles.wordmark, { transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
-      <Text style={styles.name}>easy<Text style={styles.nameLight}> expenses</Text></Text>
+      <Text style={styles.name}>{APP_NAME}</Text>
       <Text style={styles.tagline}>TU DINERO, EN CLARO.</Text>
     </Animated.View>
     <View style={[styles.footer, { bottom: Math.max(insets.bottom, 20) + 20 }]}>
@@ -69,7 +70,7 @@ const styles = StyleSheet.create({
   overlay: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: launchBrand.background, zIndex: 100 },
   mark: { position: "absolute", top: "50%", left: 0, right: 0, marginTop: -launchBrand.markSize / 2, alignItems: "center" }, image: { width: launchBrand.markSize, height: launchBrand.markSize },
   wordmark: { position: "absolute", top: "50%", left: 24, right: 24, marginTop: 88, alignItems: "center", gap: 16 },
-  name: { color: launchBrand.text, fontFamily: "Figtree_SemiBold", fontSize: 28, letterSpacing: -0.6, textAlign: "center" }, nameLight: { fontFamily: "Figtree_Regular" },
+  name: { color: launchBrand.text, fontFamily: "Figtree_SemiBold", fontSize: 28, letterSpacing: -0.6, textAlign: "center" },
   tagline: { color: launchBrand.text, fontFamily: "Figtree_Regular", fontSize: 14, textAlign: "center" },
   footer: { position: "absolute", left: 24, right: 24, alignItems: "center" },
   loading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },

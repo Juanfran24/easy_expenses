@@ -31,7 +31,8 @@ afterEach(() => {
 it("conserva logo oficial, gradiente y centro del overlay", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   await act(async () => { tree = renderer.create(renderSplash(false)); });
-  expect(intro().props.accessibilityLabel).toBe("Easy Expenses, preparando tu sesión");
+  expect(intro().props.accessibilityLabel).toBe("Platario, preparando tu sesión");
+  expect(tree!.root.findAll((node) => node.props.children === "Platario").length).toBeGreaterThan(0);
   expect(tree.root.findByType(LinearGradient).props).toMatchObject({
     colors: ["#174D38", "#0E3B2E", "#071D16"],
     locations: [0, 0.5, 1],
@@ -58,6 +59,6 @@ it("conserva el fin de la intro ligado al layout y la disponibilidad de la sesi�
   act(() => jest.advanceTimersByTime(1400));
   expect(onFinished).not.toHaveBeenCalled();
   act(() => tree.update(renderSplash(true)));
-  expect(intro().props.accessibilityLabel).toBe("Easy Expenses, listo");
+  expect(intro().props.accessibilityLabel).toBe("Platario, listo");
   expect(onFinished).toHaveBeenCalledTimes(1);
 });

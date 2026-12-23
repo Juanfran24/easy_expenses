@@ -28,7 +28,7 @@ const plain = (rows: Cell[][]) => rows.map((row) => row.map((cell) => typeof cel
 
 it("exporta el mes civil del espacio, en orden y sin anulados", () => {
   const { sheets: [movements], count, fileName } = build(monthRange("2026-12"));
-  expect(fileName).toBe("easy-expenses-2026-12.xlsx");
+  expect(fileName).toBe("platario-2026-12.xlsx");
   expect(count).toBe(2);
   expect(plain(movements.rows).slice(1)).toEqual([
     [46_366, 600 / 1440, "Transferencia", undefined, undefined, "Nequi", "Efectivo", 200_000, undefined],
@@ -38,7 +38,7 @@ it("exporta el mes civil del espacio, en orden y sin anulados", () => {
 
 it("el resumen del año trae meses, categorías y el saldo de cada cuenta al cierre", () => {
   const { sheets: [, summary], fileName } = build(yearRange(2026));
-  expect(fileName).toBe("easy-expenses-2026.xlsx");
+  expect(fileName).toBe("platario-2026.xlsx");
   const rows = plain(summary.rows);
   expect(rows).toEqual(expect.arrayContaining([
     ["Ingresos", 900_000], ["Gastos", 40_000], ["Balance", 860_000],
@@ -51,7 +51,7 @@ it("el resumen del año trae meses, categorías y el saldo de cada cuenta al cie
 
 it("un rango propio incluye los dos días y nombra lo que ya no existe", () => {
   const { sheets: [movements], fileName } = build({ from: "2026-12-31", to: "2027-01-10" });
-  expect(fileName).toBe("easy-expenses-2026-12-31-a-2027-01-10.xlsx");
+  expect(fileName).toBe("platario-2026-12-31-a-2027-01-10.xlsx");
   expect(plain(movements.rows).slice(1).map((row) => [row[4], row[7]])).toEqual([["Mercado", -40_000], ["Sin categoría", -5_000]]);
 });
 

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useRef, useState } from "react";
 import { formatDayTime } from "@/src/utils/dateFormat";
 import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
@@ -82,7 +83,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   async function shareCode(invite: CreatedInvite) {
     if (auth.currentUser !== user) return;
     try {
-      await Share.share({ message: `Usa este código en Easy Expenses → Configuración → Espacios → Unirme a un espacio:\n${invite.code}` });
+      await Share.share({ message: `Usa este código en ${APP_NAME} → Configuración → Espacios → Unirme a un espacio:\n${invite.code}` });
     } catch {
       if (auth.currentUser === user) setMessage("No pudimos abrir las opciones para compartir.");
     }

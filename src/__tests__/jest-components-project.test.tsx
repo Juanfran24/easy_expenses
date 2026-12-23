@@ -12,7 +12,7 @@ describe("proyecto de pruebas de componentes", () => {
   it("renderiza un componente de React Native", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
-      tree = renderer.create(<Text>Easy Expenses</Text>);
+      tree = renderer.create(<Text>Platario</Text>);
     });
 
     expect(tree.toJSON()).toBeTruthy();

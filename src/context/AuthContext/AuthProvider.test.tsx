@@ -1109,3 +1109,26 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     delete auth.currentUser;
   });
 });
+
+it.each([["envía otro enlace", undefined], ["conserva el aviso si Firebase limita el envío", new Error("too many requests")]])(
+  "al entrar con el correo sin confirmar %s", async (_name, failure) => {
+    const candidate = { uid: "sin-confirmar", email: "a@a.com", emailVerified: false } as User;
+    jest.mocked(AsyncStorage.getItem).mockResolvedValue(null);
+    jest.mocked(signInWithEmailAndPassword).mockImplementationOnce(async () => {
+      (jest.requireMock("@/src/database").auth as { currentUser?: User }).currentUser = candidate;
+      return { user: candidate } as Awaited<ReturnType<typeof signInWithEmailAndPassword>>;
+    });
+    const send = jest.mocked(sendEmailVerification);
+    send.mockClear();
+    if (failure) send.mockRejectedValueOnce(failure); else send.mockResolvedValueOnce(undefined);
+    function Probe() {
+      const { handleLogin, unverifiedEmail } = useAuth();
+      return <Text onPress={() => handleLogin("a@a.com", "password").catch(() => undefined)}>{String(unverifiedEmail)}</Text>;
+    }
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<AuthProvider><Probe /></AuthProvider>); });
+    await act(async () => { await tree.root.findByType(Text).props.onPress(); });
+    expect(send).toHaveBeenCalledWith(candidate);
+    expect(tree.root.findByType(Text).props.children).toBe("a@a.com");
+    act(() => tree.unmount());
+  });

@@ -29,13 +29,13 @@ if (process.env.EAS_BUILD_PROFILE === "production" && bankAlertsSms) {
 export default {
   expo: {
     owner: "easy_expenses",
-    name: isAlertsQa ? "Easy Expenses Alertas QA" : "Easy expenses",
+    name: isAlertsQa ? "Platario Alertas QA" : "Platario",
     slug: "easy-expenses-app",
     version: "1.0.0",
     orientation: "portrait",
     icon: "./assets/images/icon-midnight.png",
     // Two installed apps with the same scheme would compete for its links.
-    scheme: isAlertsQa ? "easyexpensesalertsqa" : "myapp",
+    scheme: isAlertsQa ? "platarioalertsqa" : "platario",
     // Fijo en dark: la app solo tiene paleta dark (anexo §5.1, decisión de
     // U-04.1). "automatic" heredaría el light mode del sistema sin que
     // exista ningún token light — no publicar con "automatic" hasta que
@@ -47,9 +47,11 @@ export default {
     android: {
       adaptiveIcon: {
         foregroundImage: "./assets/images/adaptive-midnight.png",
-        backgroundColor: "#071D16",
+        backgroundImage: "./assets/images/adaptive-background.png",
+        monochromeImage: "./assets/images/adaptive-monochrome.png",
+        backgroundColor: "#123A2C",
       },
-      package: isAlertsQa ? "com.easyexpenses.app.alertsqa" : "com.easyexpenses.app",
+      package: isAlertsQa ? "app.platario.alertsqa" : "app.platario",
     },
     web: {
       bundler: "metro",

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/src/config/brand";
 import React, { useEffect, useState } from "react";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -30,15 +31,15 @@ const CHANNEL_COPY: Record<BankAlertChannel, { title: string; summary: string; d
     title: "Notificaciones de apps bancarias",
     summary: "Detecta los movimientos que avisan las apps bancarias que elijas.",
     disclosure: [
-      "Easy Expenses leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
-      "Android te pedirá acceso a todas las notificaciones. Easy Expenses ignora las de las apps que no elijas.",
+      `${APP_NAME} leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.`,
+      `Android te pedirá acceso a todas las notificaciones. ${APP_NAME} ignora las de las apps que no elijas.`,
     ],
   },
   sms: {
     title: "SMS del banco",
     summary: "Detecta los movimientos que tu banco avisa por SMS.",
     disclosure: [
-      "Easy Expenses recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Easy Expenses descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.",
+      `${APP_NAME} recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; ${APP_NAME} descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.`,
     ],
   },
 };
@@ -79,7 +80,7 @@ function MissingNotices() {
     <AppButton title="Permitir avisos" variant="secondary" onPress={() => void allow()} />
     {failed ? (
       <Typography.BodyMedium accessibilityRole="alert">
-        No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Easy Expenses.
+        {`No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca ${APP_NAME}.`}
       </Typography.BodyMedium>
     ) : null}
   </>;
@@ -236,8 +237,8 @@ export default function BankAlertDetection() {
       ) : <>
         <Typography.BodyMedium styles={styles.muted}>
           {channels.includes("sms")
-            ? "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar."
-            : "Cuando la activas, Easy Expenses detecta movimientos en las notificaciones de tus apps bancarias y los deja en Por revisar. Tú decides cuáles registrar."}
+            ? `Cuando la activas, ${APP_NAME} detecta movimientos en las notificaciones de tus apps bancarias y en los SMS de tu banco, y los deja en Por revisar. Tú decides cuáles registrar.`
+            : `Cuando la activas, ${APP_NAME} detecta movimientos en las notificaciones de tus apps bancarias y los deja en Por revisar. Tú decides cuáles registrar.`}
         </Typography.BodyMedium>
         {/* The uid in the key: another account starts with no open disclosure, error or answer in flight. */}
         {channels.map((channel) => (

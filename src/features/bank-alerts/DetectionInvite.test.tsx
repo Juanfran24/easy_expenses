@@ -52,7 +52,7 @@ jest.mock("@/src/features/spaces", () => ({
 }));
 
 const TITLE = "Detecta tus movimientos automáticamente";
-const TEXT = "Easy Expenses puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.";
+const TEXT = "Platario puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.";
 const DETECTION_KEY = "bankAlertDetection.v1";
 const DISMISSED_KEY = "easy-expenses:bank-alert-invite:u1";
 
