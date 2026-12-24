@@ -8,6 +8,7 @@ export type {
   DashboardObligations,
   DashboardPeriodFlow,
 } from "./buildDashboard";
+export { shouldWelcome } from "./shouldWelcome";
 export { buildInsights } from "./buildInsights";
 export type {
   BuildInsightsParams,

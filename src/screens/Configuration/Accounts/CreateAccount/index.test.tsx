@@ -24,6 +24,7 @@ import {
 } from "@/src/data/firebase/repositories/accountsRepository";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { Space } from "@/src/models/Space";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import CreateAccount from "./index";
 
 jest.setTimeout(15000);
@@ -46,7 +47,7 @@ type RouteAccountParam = {
   includeInTotal: boolean;
   sortOrder: number;
 };
-let mockRouteParams: { account?: RouteAccountParam } = {};
+let mockRouteParams: { account?: RouteAccountParam; preset?: Pick<Account, "name" | "type"> } = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   usePreventRemove: jest.fn(),
@@ -144,6 +145,37 @@ const settle = async () => {
 };
 
 describe("CreateAccount — creación", () => {
+  it("desde la bienvenida trae nombre y tipo, editables, y deja listo el saldo", async () => {
+    mockRouteParams = { preset: { name: "Nequi", type: "wallet" } };
+    mockedCreateAccount.mockResolvedValue({ id: "acc-new" });
+    const tree = await renderScreen();
+    await settle();
+    const nameField = () => tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+    const typeSelect = () => tree.root.findByType(SelectField);
+    const submit = () => tree.root.findAllByType(AppButton).find((b) => b.props.title === "Crear cuenta")!;
+
+    expect(tree.root.findByType(AmountField).props).toMatchObject({ autoFocus: true, amountMinor: 0 });
+    expect(nameField().props.value).toBe("Nequi");
+    expect(typeSelect().props.value).toBe("wallet");
+    act(() => nameField().props.onChangeText("Nequi personal"));
+    act(() => typeSelect().props.onChange("savings"));
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(150_000));
+    await act(async () => { submit().props.onPress(); });
+
+    expect(mockedCreateAccount).toHaveBeenCalledWith("space-1", "u1", expect.objectContaining({
+      name: "Nequi personal", type: "savings", openingBalanceMinor: 150_000,
+    }));
+    act(() => tree.unmount());
+  });
+
+  it("sin datos puestos abre vacía y no levanta el teclado", async () => {
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!.props.value).toBe("");
+    expect(tree.root.findByType(AmountField).props.autoFocus).toBe(false);
+    act(() => tree.unmount());
+  });
+
   it("bloquea un nombre vacío y no llama al repositorio", async () => {
     const tree = await renderScreen();
     await settle();
@@ -224,6 +256,49 @@ describe("CreateAccount — creación", () => {
     });
 
     expect(mockedCreateAccount).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateAccount — sin confirmación del servidor", () => {
+  const never = () => new UnconfirmedWriteError(new Promise(() => {}));
+  const press = (tree: renderer.ReactTestRenderer, title: string) =>
+    act(async () => { tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!.props.onPress(); });
+  const nameField = (tree: renderer.ReactTestRenderer) =>
+    tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+
+  it("avisa, conserva lo escrito y reintenta con el mismo intento", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockedCreateAccount.mockRejectedValueOnce(never()).mockResolvedValue({ id: "acc-new" });
+    const tree = await renderScreen();
+    await settle();
+    act(() => nameField(tree).props.onChangeText("Nequi"));
+    await press(tree, "Crear cuenta");
+
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.stringContaining("No pudimos confirmar"));
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    expect(nameField(tree).props.value).toBe("Nequi");
+    // El tipo no se puede cambiar en una cuenta que quizá ya existe.
+    expect(tree.root.findByType(SelectField).props.disabled).toBe(true);
+
+    await press(tree, "Crear cuenta");
+    const [first, second] = mockedCreateAccount.mock.calls.map(([, , input]) => input.attempt);
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("al editar tampoco afirma que no se guardó", async () => {
+    mockRouteParams = { account: { id: "acc-1", name: "Nequi", type: "wallet", openingBalanceMinor: 0, includeInTotal: true, sortOrder: 1 } };
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockedUpdateAccount.mockRejectedValue(never());
+    const tree = await renderScreen();
+    await settle();
+    await press(tree, "Guardar cambios");
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.not.stringContaining("No se pudo guardar"));
     act(() => tree.unmount());
   });
 });

@@ -51,6 +51,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import HomeV2 from "./index";
 import { FlowOverview } from "./FlowOverview";
+import { Welcome } from "./Welcome";
 
 const mockNavigation = createNavigationMock();
 jest.mock("react-native-reanimated", () => ({
@@ -322,7 +323,46 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
-  it("sin cuentas muestra el empty state y navega a crear cuenta", async () => {
+  describe("bienvenida", () => {
+    const automatic: Account = { ...account, id: "unassigned", name: "Sin asignar", openingBalanceMinor: 0 };
+
+    it("con solo la cuenta automática pregunta dónde está la plata y abre la cuenta elegida", async () => {
+      mockedListAccounts.mockResolvedValue([automatic]);
+      const tree = await renderScreen();
+      await settle();
+
+      const welcome = tree.root.findByType(Welcome);
+      expect(findByText(tree, "Saldo en cuentas")).toHaveLength(0);
+      act(() => welcome.props.onAccount({ name: "Nequi", type: "wallet" }));
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAccount", { preset: { name: "Nequi", type: "wallet" } });
+      act(() => welcome.props.onAccount());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAccount", undefined);
+      act(() => welcome.props.onExpense());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "expense" });
+      act(() => tree.unmount());
+    });
+
+    it.each([
+      ["hay una cuenta propia", () => mockedListAccounts.mockResolvedValue([automatic, account])],
+      ["la cuenta automática tiene movimientos", () => mockedListTransactions.mockResolvedValue([makeTransaction({ accountId: "unassigned" })])],
+      ["es un espacio compartido", () => mockedGetSpace.mockResolvedValue({ ...space, type: "household" })],
+      ["solo puede mirar", () => mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: SPACE_ID, role: "viewer" }])],
+      ["las cuentas siguen cargando", () => mockedListAccounts.mockReturnValue(new Promise(() => {}))],
+      ["los movimientos siguen cargando", () => mockedListTransactions.mockReturnValue(new Promise(() => {}))],
+      ["las cuentas fallaron", () => mockedListAccounts.mockRejectedValue(new Error("boom"))],
+      ["los movimientos fallaron", () => mockedListTransactions.mockRejectedValue(new Error("boom"))],
+    ])("no aparece si %s", async (_case, arrange) => {
+      mockedListAccounts.mockResolvedValue([automatic]);
+      arrange();
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findAllByType(Welcome)).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+  });
+
+  it("un espacio compartido sin cuentas muestra el empty state y navega a crear cuenta", async () => {
+    mockedGetSpace.mockResolvedValue({ ...space, type: "household" });
     const tree = await renderScreen();
     await settle();
 
@@ -492,61 +532,59 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
-  it("insight de presupuesto navega a los movimientos con filtros exactos", async () => {
+  it("los pagos próximos y los presupuestos en riesgo se dicen una sola vez", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     mockedListBudgets.mockResolvedValue([makeBudget({ limitMinor: 310_000 })]);
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 180_000, categoryId: "cat-1" })]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ dueAt: new Date("2026-08-18T15:00:00.000Z") })]);
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findAllByType(BillCard)).toHaveLength(1);
+    expect(tree.root.findAllByType(BudgetCard)).toHaveLength(1);
+    expect(tree.root.findAllByType(AttentionCard)).toHaveLength(0);
+    expect(findByText(tree, "Para tener en cuenta")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("la tendencia del gasto del día a día abre sus movimientos", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
     mockedListTransactions.mockResolvedValue([
-      makeTransaction({ amountMinor: 180_000, categoryId: "cat-1" }),
+      makeTransaction({ amountMinor: 80_000 }),
+      makeTransaction({ id: "tx-2", amountMinor: 100_000, occurredAt: new Date("2026-07-10T15:00:00.000Z") }),
     ]);
     const tree = await renderScreen();
     await settle();
 
-    const message =
-      "Mercado está 20% por encima del ritmo esperado para el día 15.";
-    expect(findByText(tree, message)).toHaveLength(1);
-
-    const insightCard = tree.root
-      .findAllByType(AttentionCard)
-      .find((node) => node.props.title === message)!;
-    expect(insightCard.props.tone).toBe("warning");
-    act(() => insightCard.props.onPress());
+    const card = tree.root.findByType(AttentionCard);
+    expect(card.props).toMatchObject({ tone: "neutral", title: "Tu gasto del día a día bajó 20% frente al mes anterior.", ctaLabel: "Ver movimientos" });
+    act(() => card.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
-      categoryId: "cat-1",
-      period: "thisMonth",
-      type: "expense",
-      status: "posted",
-      costNature: undefined,
+      period: "thisMonth", type: "expense", status: "posted", costNature: "variable",
     });
     act(() => tree.unmount());
   });
 
-  it("insight de obligación próxima navega al plan", async () => {
+  it("los títulos de «Pagos programados» llevan el total, y «Ver todos» abre Pagos", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     mockedListBills.mockResolvedValue([bill]);
-    const upcoming = makeOccurrence({
-      id: "occ-upcoming",
-      dueAt: new Date("2026-08-18T15:00:00.000Z"),
-      amountMinor: 100_000,
-    });
-    mockedListBillOccurrences.mockResolvedValue([upcoming]);
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ id: "vencida", amountMinor: 80_000 }),
+      makeOccurrence({ id: "proxima-1", dueAt: new Date("2026-08-18T15:00:00.000Z"), amountMinor: 900_000 }),
+      makeOccurrence({ id: "proxima-2", dueAt: new Date("2026-08-19T15:00:00.000Z"), amountMinor: 85_000 }),
+    ]);
     const tree = await renderScreen();
     await settle();
 
-    const weekday = new Intl.DateTimeFormat("es-CO", {
-      weekday: "long",
-      timeZone: TIMEZONE,
-    }).format(upcoming.dueAt);
-    const message = `Tienes 1 pago programado por ${formatMoney(
-      100_000,
-      "COP"
-    )} antes del ${weekday}.`;
-    expect(findByText(tree, message)).toHaveLength(1);
-
-    const insightCard = tree.root
-      .findAllByType(AttentionCard)
-      .find((node) => node.props.title === message)!;
-    act(() => insightCard.props.onPress());
+    expect(findByText(tree, `Vencidos (1) · ${formatMoney(80_000, "COP")}`)).toHaveLength(1);
+    expect(findByText(tree, `Próximos (2) · ${formatMoney(985_000, "COP")}`)).toHaveLength(1);
+    act(() => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Ver todos")!.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan", params: { section: "bills" } });
+
+    act(() => useHiddenAmounts.setState({ hidden: true }));
+    expect(allCopy(tree)).not.toMatch(/\$\s\d/);
+    expect(tree.root.findAll(({ props }) => props.accessibilityLabel === "Próximos (2) · monto oculto").length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -681,19 +719,36 @@ describe("HomeV2", () => {
       act(() => tree.unmount());
     });
 
-    it("sin nada guardado en el dispositivo muestra OfflineBanner y un estado honesto, no 'Crea tu primera cuenta'", async () => {
-      const offlineError = new FirebaseError(
-        "unavailable",
-        "The service is currently unavailable."
-      );
-      mockedListAccounts.mockRejectedValueOnce(offlineError);
+    it.each([
+      ["cuentas", mockedListAccounts],
+      ["movimientos", mockedListTransactions],
+      ["aportes", mockedListGoalContributions],
+      ["pagos", mockedListBills],
+    ])("si faltan %s dice que no hay conexión y deja reintentar, sin saldo parcial ni «no tienes…»", async (_label, source) => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListTransactions.mockResolvedValue([makeTransaction()]);
+      source.mockRejectedValueOnce(new FirebaseError("unavailable", "The service is currently unavailable."));
       const tree = await renderScreen();
       await settle();
 
-      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
-      const empty = tree.root.findByType(EmptyState);
-      expect(empty.props.title).not.toBe("Aún no tienes cuentas.");
-      expect(empty.props.actionLabel).toBeUndefined();
+      expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+      expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
+      expect(allCopy(tree)).not.toMatch(/\$/);
+
+      await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+      await settle();
+      expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("mientras faltan los movimientos no enseña el saldo inicial como si fuera el actual", async () => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListTransactions.mockReturnValue(new Promise(() => {}));
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
+      expect(allCopy(tree)).not.toMatch(/\$/);
       act(() => tree.unmount());
     });
   });
@@ -715,7 +770,7 @@ describe("HomeV2 — cálculo del resumen", () => {
     mockedListBillOccurrences.mockResolvedValue([dueToday]);
     const tree = await renderScreen();
     await settle();
-    expect(findByText(tree, "Próximos (1)")).toHaveLength(1);
+    expect(findByTextIncluding(tree, "Próximos (1)")).toHaveLength(1);
     return tree;
   };
 
@@ -742,8 +797,8 @@ describe("HomeV2 — cálculo del resumen", () => {
   it("se actualiza al pasar la medianoche del espacio con Inicio abierto", async () => {
     const tree = await openHome();
     act(() => { jest.advanceTimersByTime(14 * 60 * 60_000 + 60_000); }); // 00:01 en Bogota
-    expect(findByText(tree, "Vencidos (1)")).toHaveLength(1);
-    expect(findByText(tree, "Próximos (1)")).toHaveLength(0);
+    expect(findByTextIncluding(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(findByTextIncluding(tree, "Próximos (1)")).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -756,7 +811,7 @@ describe("HomeV2 — cálculo del resumen", () => {
     const tree = await openHome();
     jest.setSystemTime(new Date("2026-09-02T15:00:00.000Z"));
     act(() => listeners.forEach((listener) => listener("active")));
-    expect(findByText(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(findByTextIncluding(tree, "Vencidos (1)")).toHaveLength(1);
     expect(tree.root.findByType(SelectField).props.value).toBe("2026-09");
     act(() => tree.unmount());
   });

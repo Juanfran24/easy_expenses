@@ -60,6 +60,7 @@ export type RootStackParamList = {
       includeInTotal: boolean;
       sortOrder: number;
     };
+    preset?: { name: string; type: AccountType };
   } | undefined;
   // U-04.5: primer módulo completo sobre ScreenScaffold/AppTopBar — estas
   // cuatro rutas (Accounts/CreateAccount arriba + las dos de abajo) llevan

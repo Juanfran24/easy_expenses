@@ -17,7 +17,6 @@ import { FlowOverview } from "./FlowOverview";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
-import { StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
 import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { describeMaskedMoney } from "@/src/domain/money";
@@ -34,6 +33,7 @@ import { useGoalContributions, useGoals } from "@/src/features/goals";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
+import { shouldWelcome } from "@/src/features/home/shouldWelcome";
 import { useCivilDay } from "@/src/features/home/useCivilDay";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
@@ -42,26 +42,15 @@ import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { BalanceScene, homeArt } from "./BalanceScene";
+import { Welcome } from "./Welcome";
 import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
 import { formatMonth, formatShortDay } from "@/src/utils/dateFormat";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
 
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-const INSIGHT_TONE: Record<Insight["id"], StatusBadgeTone> = {
-  obligationsDueSoon: "warning",
-  budgetPace: "warning",
-  variableExpenseTrend: "neutral",
-};
-
-const INSIGHT_CTA: Record<Insight["id"], string> = {
-  obligationsDueSoon: "Ver pagos",
-  budgetPace: "Ver movimientos",
-  variableExpenseTrend: "Ver movimientos",
-};
 
 interface RecentTransactionRowProps {
   transaction: FinanceTransaction;
@@ -136,7 +125,7 @@ const HomeV2 = () => {
   const navigation = Navigation();
   const money = useMoneyFormat();
   const { activeSpace } = useActiveSpace();
-  const canManageBills = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
+  const canEditPersonal = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
   const accountsQuery = useAccounts();
   const transactionsQuery = useTransactions();
   const budgetsQuery = useBudgets();
@@ -208,43 +197,25 @@ const HomeV2 = () => {
   const insights = useMemo(
     () =>
       buildInsights({
-        money,
         dashboard,
         transactions,
         timezone: clock.timezone,
-        now: clock.now,
         baseCurrency: currency,
-        categoryNameById,
       }),
-    [money, dashboard, transactions, clock, currency, categoryNameById]
+    [dashboard, transactions, clock, currency]
   );
 
-  const loadError =
-    accountsQuery.error ??
-    transactionsQuery.error ??
-    budgetsQuery.error ??
-    goalsQuery.error ??
-    goalContributionsQuery.error ??
-    billsQuery.error ??
-    occurrencesQuery.error ??
-    categoriesQuery.error;
   const hasNoAccounts = accounts.length === 0;
-  const isInitialLoading =
-    (accountsQuery.isLoading ||
-      transactionsQuery.isLoading ||
-      budgetsQuery.isLoading ||
-      goalsQuery.isLoading ||
-      goalContributionsQuery.isLoading ||
-      billsQuery.isLoading ||
-      occurrencesQuery.isLoading ||
-      categoriesQuery.isLoading) &&
-    hasNoAccounts &&
-    !loadError;
-  const { offline, message } = loadError
-    ? classifyLoadError(loadError)
-    : { offline: false, message: "" };
-  const hasBlockingError = !!loadError && !offline && hasNoAccounts;
-  const offlineWithoutData = offline && hasNoAccounts;
+  const { blockingMessage, isInitialLoading, offline } = summarizeLoad([
+    accountsQuery,
+    transactionsQuery,
+    budgetsQuery,
+    goalsQuery,
+    goalContributionsQuery,
+    billsQuery,
+    occurrencesQuery,
+    categoriesQuery,
+  ]);
   const hasObligations =
     dashboard.obligations.overdue.length + dashboard.obligations.upcoming.length > 0;
   const refetchAll = useCallback(async () => {
@@ -277,7 +248,7 @@ const HomeV2 = () => {
 
   const handleBillPress = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
-      if (!canManageBills) return;
+      if (!canEditPersonal) return;
       const bill = bills.find((candidate) => candidate.id === occurrence.billId);
       const rawOccurrence = occurrences.find(
         (candidate) => candidate.id === occurrence.id
@@ -289,12 +260,12 @@ const HomeV2 = () => {
         occurrence: serializeBillOccurrence(rawOccurrence),
       });
     },
-    [bills, canManageBills, navigation, occurrences]
+    [bills, canEditPersonal, navigation, occurrences]
   );
 
   const handleMarkPaid = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
-      if (!canManageBills) return;
+      if (!canEditPersonal) return;
       payMutation.mutate(
         { occurrenceId: occurrence.id },
         {
@@ -304,18 +275,12 @@ const HomeV2 = () => {
         }
       );
     },
-    [canManageBills, payMutation]
+    [canEditPersonal, payMutation]
   );
 
   const handleInsightPress = useCallback(
     (insight: Insight) => {
-      if (insight.navigation.type === "obligations") {
-        navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } });
-        return;
-      }
-
       navigation.navigate("TransactionsListV2", {
-        categoryId: insight.navigation.categoryId,
         period: insight.navigation.period,
         type: insight.navigation.transactionType,
         status: insight.navigation.status,
@@ -341,8 +306,8 @@ const HomeV2 = () => {
           : undefined
       }
       categoryName={categoryNameById[occurrence.categoryId]}
-      onPress={canManageBills ? () => handleBillPress(occurrence) : undefined}
-      onMarkPaid={canManageBills ? () => handleMarkPaid(occurrence) : undefined}
+      onPress={canEditPersonal ? () => handleBillPress(occurrence) : undefined}
+      onMarkPaid={canEditPersonal ? () => handleMarkPaid(occurrence) : undefined}
       isMutating={
         payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id
       }
@@ -350,8 +315,8 @@ const HomeV2 = () => {
   );
 
   let body: React.ReactNode;
-  if (hasBlockingError) {
-    body = <ErrorState message={message} onRetry={refetchAll} />;
+  if (blockingMessage) {
+    body = <ErrorState message={blockingMessage} onRetry={refetchAll} />;
   } else if (isInitialLoading) {
     body = (
       <FlexBox style={styles.skeletonList}>
@@ -361,16 +326,12 @@ const HomeV2 = () => {
         ))}
       </FlexBox>
     );
-  } else if (offlineWithoutData) {
+  } else if (canEditPersonal && shouldWelcome({ accounts, transactions, dashboard })) {
     body = (
-      <>
-        <OfflineBanner />
-        <EmptyState
-          icon="cloud-off"
-          title="Sin datos guardados en este dispositivo."
-          description="Conéctate para cargar tu panorama financiero."
-        />
-      </>
+      <Welcome
+        onAccount={(preset) => navigation.navigate("CreateAccount", preset && { preset })}
+        onExpense={() => navigation.navigate("CreateTransactionV2", { type: "expense" })}
+      />
     );
   } else if (hasNoAccounts) {
     body = (
@@ -414,13 +375,21 @@ const HomeV2 = () => {
 
         {hasObligations ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
-              Pagos programados
-            </Typography.TitleMedium>
+            <View style={styles.sectionHeader}>
+              <Typography.TitleMedium accessibilityRole="header" styles={[styles.sectionHeaderTitle, { color: theme.colors.textPrimary }]}>
+                Pagos programados
+              </Typography.TitleMedium>
+              <AppButton
+                variant="text"
+                title="Ver todos"
+                accessibilityLabel="Ver todos los pagos programados"
+                onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })}
+              />
+            </View>
             {dashboard.obligations.overdue.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.danger }}>
-                  {`Vencidos (${dashboard.obligations.overdue.length})`}
+                  {`Vencidos (${dashboard.obligations.overdue.length}) · ${money(dashboard.obligations.overdueTotalMinor, currency)}`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.overdue.map(renderBillCard)}
@@ -430,7 +399,7 @@ const HomeV2 = () => {
             {dashboard.obligations.upcoming.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.warning }}>
-                  {`Próximos (${dashboard.obligations.upcoming.length})`}
+                  {`Próximos (${dashboard.obligations.upcoming.length}) · ${money(dashboard.obligations.upcomingTotalMinor, currency)}`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.upcoming.map(renderBillCard)}
@@ -532,9 +501,9 @@ const HomeV2 = () => {
               {insights.map((insight) => (
                 <AttentionCard
                   key={insight.id}
-                  tone={INSIGHT_TONE[insight.id]}
+                  tone="neutral"
                   title={insight.message}
-                  ctaLabel={INSIGHT_CTA[insight.id]}
+                  ctaLabel="Ver movimientos"
                   onPress={() => handleInsightPress(insight)}
                 />
               ))}
@@ -565,7 +534,7 @@ const HomeV2 = () => {
           )
         }
       >
-        {offline && !offlineWithoutData ? <OfflineBanner /> : null}
+        {offline && !blockingMessage ? <OfflineBanner /> : null}
         {body}
       </SpaceScreen>
     </>

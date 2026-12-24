@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { AppDialog } from "@/src/components/AppDialog";
@@ -15,6 +15,7 @@ import { SelectField } from "@/src/components/SelectField";
 import Typography from "@/src/components/Typography";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { RootStackParamList } from "@/src/navigation";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { AccountType } from "@/src/models/Account";
 import { isSafeBalanceMinor } from "@/src/domain/money";
 import { ACCOUNT_TYPE_OPTIONS, useAccounts, useCreateAccount, useUpdateAccount } from "@/src/features/accounts";
@@ -55,6 +56,7 @@ const CreateAccount = () => {
   const route = useRoute<CreateAccountRouteProp>();
   const editingAccount = route.params?.account;
   const isEditing = !!editingAccount;
+  const preset = route.params?.preset;
 
   // ADR-0004: la moneda de una cuenta siempre es la del espacio activo, sin
   // selector propio.
@@ -69,13 +71,15 @@ const CreateAccount = () => {
   const updateAccountMutation = useUpdateAccount();
   const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending;
 
-  const [type, setType] = useState<AccountType>(editingAccount?.type ?? "cash");
-  const [name, setName] = useState(editingAccount?.name ?? "");
+  const [type, setType] = useState<AccountType>(editingAccount?.type ?? preset?.type ?? "cash");
+  const [name, setName] = useState(editingAccount?.name ?? preset?.name ?? "");
   const [amountMinor, setAmountMinor] = useState<number | null>(editingAccount?.openingBalanceMinor ?? 0);
   const [accountColor, setAccountColor] = useState(editingAccount?.color ?? COLOR_PALETTE[0]);
   const [includeInTotal, setIncludeInTotal] = useState(editingAccount?.includeInTotal ?? true);
   const [nameError, setNameError] = useState<string | undefined>();
   const [amountError, setAmountError] = useState<string | undefined>();
+  const attempt = useRef<WriteAttempt>({});
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const discard = useDiscardChanges(navigation, [type, name, amountMinor, accountColor, includeInTotal]);
 
   const handleSave = async () => {
@@ -112,6 +116,7 @@ const CreateAccount = () => {
           includeInTotal,
           sortOrder: accounts.length,
           color: accountColor,
+          attempt: attempt.current,
         });
       }
 
@@ -119,6 +124,11 @@ const CreateAccount = () => {
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
       console.error("Error al guardar la cuenta:", error);
+      if (error instanceof UnconfirmedWriteError) {
+        setUnconfirmed(true);
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
       AppDialog.alert("Error", "No se pudo guardar la cuenta");
     }
   };
@@ -136,6 +146,8 @@ const CreateAccount = () => {
         amountMinor={amountMinor}
         currency={currency}
         onChangeAmount={setAmountMinor}
+        // Con nombre y tipo puestos, solo falta el saldo.
+        autoFocus={!!preset}
         error={!!amountError}
         errorText={amountError}
       />
@@ -155,6 +167,8 @@ const CreateAccount = () => {
             value={type}
             options={ACCOUNT_TYPE_OPTIONS}
             onChange={(value) => setType(value as AccountType)}
+            // La cuenta quizá ya existe, y el tipo no cambia después de crearla.
+            disabled={unconfirmed}
           />
         )}
 

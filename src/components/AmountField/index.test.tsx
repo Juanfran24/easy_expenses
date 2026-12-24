@@ -27,6 +27,17 @@ describe("AmountField", () => {
     }
   );
 
+  it.each([[true], [undefined]])("hero: solo abre con el teclado si se le pide (%s)", (autoFocus) => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <AmountField label="Saldo inicial" appearance="hero" amountMinor={0} currency="COP" onChangeAmount={jest.fn()} autoFocus={autoFocus} />
+      );
+    });
+    expect(findInput(tree).props.autoFocus).toBe(autoFocus);
+    act(() => tree.unmount());
+  });
+
   it("muestra el monto formateado cuando no está enfocado", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {

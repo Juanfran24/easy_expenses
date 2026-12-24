@@ -28,6 +28,8 @@ export interface AmountFieldProps {
   loading?: boolean;
   testID?: string;
   appearance?: "default" | "hero" | "prominent";
+  /** Only for `hero`. */
+  autoFocus?: boolean;
 }
 
 const DEFAULT_LOCALE = "es-CO";
@@ -53,6 +55,7 @@ export const AmountField = ({
   loading,
   testID,
   appearance = "default",
+  autoFocus,
 }: AmountFieldProps) => {
   const keyboardField = useKeyboardField();
   const [isFocused, setIsFocused] = useState(false);
@@ -105,6 +108,7 @@ export const AmountField = ({
         keyboardType="decimal-pad"
         inputMode="decimal"
         editable={editable}
+        autoFocus={autoFocus}
         onFocus={() => { keyboardField.onFocus(); handleFocus(); }}
         onBlur={() => setIsFocused(false)}
         accessibilityLabel={`${label}, ${currency}`}

@@ -255,6 +255,22 @@ describe("buildDashboard account balances", () => {
 });
 
 describe("buildDashboard obligations", () => {
+  it("suma por separado lo vencido y lo próximo, sin lo pagado ni lo que está más lejos", () => {
+    const { obligations } = buildDashboard(makeParams({
+      bills: [makeBill()],
+      billOccurrences: [
+        makeOccurrence({ id: "vencida-1", dueAt: new Date("2020-01-10T17:00:00Z"), amountMinor: 80_000 }),
+        makeOccurrence({ id: "vencida-2", dueAt: new Date("2020-02-10T17:00:00Z"), amountMinor: 1 }),
+        makeOccurrence({ id: "hoy", dueAt: NOW, amountMinor: 900_000 }),
+        makeOccurrence({ id: "pagada", dueAt: NOW, amountMinor: 7, status: "paid" }),
+        makeOccurrence({ id: "lejana", dueAt: new Date("2099-01-10T17:00:00Z"), amountMinor: 9 }),
+      ],
+    }));
+
+    expect(obligations.overdueTotalMinor).toBe(80_001);
+    expect(obligations.upcomingTotalMinor).toBe(900_000);
+  });
+
   it("selects and orders overdue and seven-day upcoming occurrences", () => {
     const billOccurrences = [
       makeOccurrence({ id: "day-8", dueAt: new Date("2026-08-18T17:00:00.000Z") }),

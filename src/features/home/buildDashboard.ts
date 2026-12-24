@@ -44,7 +44,9 @@ export interface DashboardFlow {
 
 export interface DashboardObligations {
   overdue: BillOccurrenceWithBill[];
+  overdueTotalMinor: number;
   upcoming: BillOccurrenceWithBill[];
+  upcomingTotalMinor: number;
 }
 
 export interface DashboardBudgetAttention {
@@ -127,6 +129,9 @@ const dateKeyToUtcTimestamp = (dateKey: string): number => {
   const [year, month, day] = dateKey.split("-").map(Number);
   return Date.UTC(year, month - 1, day);
 };
+
+const totalMinor = (occurrences: BillOccurrenceWithBill[]): number =>
+  occurrences.reduce((total, { amountMinor }) => total + amountMinor, 0);
 
 export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
   const {
@@ -235,7 +240,12 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
       previous,
       netDeltaMinor: current.netMinor - previous.netMinor,
     },
-    obligations: { overdue, upcoming },
+    obligations: {
+      overdue,
+      overdueTotalMinor: totalMinor(overdue),
+      upcoming,
+      upcomingTotalMinor: totalMinor(upcoming),
+    },
     budgetsAtRisk,
     priorityGoal: selectPriorityGoal(savingsGoals, goalContributions),
     recentTransactions,
