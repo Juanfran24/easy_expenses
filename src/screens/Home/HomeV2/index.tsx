@@ -16,6 +16,7 @@ import { FlexBox } from "@/src/components/FlexBox";
 import { FlowOverview } from "./FlowOverview";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
 import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
@@ -136,6 +137,7 @@ const HomeV2 = () => {
   const occurrencesQuery = useBillOccurrences();
   const categoriesQuery = useSpaceCategories();
   const payMutation = usePayBillOccurrence();
+  const notifySuccess = useSuccessNotice();
   const storedPeriodKey = useStore((state) => state.periodKey);
   const setPeriodKey = useStore((state) => state.setPeriodKey);
   const [refreshing, setRefreshing] = useState(false);
@@ -270,6 +272,7 @@ const HomeV2 = () => {
       payMutation.mutate(
         { occurrenceId: occurrence.id },
         {
+          onSuccess: () => notifySuccess("Pago registrado"),
           onError: (error) => {
             if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
             AppDialog.alert("No se marcó como pagado", error instanceof ArchivedBillReferenceError ? error.message : "Revisa tu conexión e inténtalo de nuevo.");
@@ -277,7 +280,7 @@ const HomeV2 = () => {
         }
       );
     },
-    [canEditPersonal, payMutation]
+    [canEditPersonal, notifySuccess, payMutation]
   );
 
   const handleInsightPress = useCallback(

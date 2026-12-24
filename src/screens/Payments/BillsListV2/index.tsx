@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { SelectField } from "@/src/components/SelectField";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
@@ -105,6 +106,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
   } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const paying = useRef(new Map<string, Promise<unknown>>());
+  const notifySuccess = useSuccessNotice();
 
   const userSpacesQuery = useUserSpaces();
   const accountsQuery = useAccounts();
@@ -193,7 +195,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
 
   // Único camino para pagar, desde la fila y desde la hoja: un pago que se está guardando no se envía otra vez.
   const pay = useCallback(
-    (occurrence: BillOccurrence, stillAllowed: () => boolean) => {
+    async (occurrence: BillOccurrence, stillAllowed: () => boolean) => {
       let saving = paying.current.get(occurrence.id);
       if (!saving) {
         saving = payMutation.mutateAsync({ occurrenceId: occurrence.id, ...(household ? {
@@ -206,9 +208,11 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         paying.current.set(occurrence.id, saving);
       }
       // Sin conexión el guardado no termina: sin límite, la hoja se quedaría bloqueada.
-      return confirmWrite(saving);
+      await confirmWrite(saving);
+      // La tarjeta pasa al siguiente vencimiento: sin aviso parece que no se pagó y se toca otra vez.
+      if (stillAllowed()) notifySuccess("Pago registrado");
     },
-    [bills, household, payMutation, refetchAll]
+    [bills, household, notifySuccess, payMutation, refetchAll]
   );
 
   const handleMarkPaid = useCallback(
@@ -244,7 +248,10 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         transactionId: pendingUndo.occurrence.linkedTransactionId ?? undefined,
       } : {}) },
       {
-        onSuccess: () => setPendingUndo((current) => current === pendingUndo ? null : current),
+        onSuccess: () => {
+          setPendingUndo((current) => current === pendingUndo ? null : current);
+          if (pendingUndo.stillAllowed()) notifySuccess("Pago deshecho");
+        },
         onError: (error) => {
           if (!pendingUndo.stillAllowed()) return;
           setPendingUndo((current) => current === pendingUndo ? null : current);
@@ -252,7 +259,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         },
       }
     );
-  }, [household, undoMutation, pendingUndo]);
+  }, [household, notifySuccess, undoMutation, pendingUndo]);
 
   const renderBill = useCallback(({ item }: { item: BillListRow }) => {
     const { occurrence, frequencyLabel, overdueCount } = item;
@@ -414,7 +421,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
               )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el gasto que se registró y el pago quedará pendiente.`
             : ""
         }
-        confirmLabel="Deshacer pago"
+        confirmLabel="Deshacer"
         tone="destructive"
         loading={undoMutation.isPending}
         onConfirm={handleConfirmUndo}

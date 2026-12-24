@@ -47,6 +47,8 @@ import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import BillsListV2 from "./index";
 
 const mockNavigation = createNavigationMock();
+const mockNotify = jest.fn();
+jest.mock("@/src/components/SuccessNotice", () => ({ useSuccessNotice: () => mockNotify }));
 jest.mock("@/src/utils", () => ({
   ...jest.requireActual("@/src/utils"),
   Navigation: () => mockNavigation,
@@ -190,6 +192,7 @@ const paidSameMinute = [
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
+  mockNotify.mockClear();
   jest.useFakeTimers({ now });
   act(() => {
     resetStore();
@@ -582,6 +585,7 @@ describe("BillsListV2 - un solo camino para pagar", () => {
     await act(async () => save.reject(new Error("boom")));
     act(() => sheet(tree).findByType(Modal).props.onDismiss());
     expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(["No se marcó como pagado"]);
+    expect(mockNotify).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
@@ -640,6 +644,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       occurrenceId: "occ-1",
     });
     expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    expect(mockNotify).toHaveBeenLastCalledWith("Pago registrado");
     act(() => tree.unmount());
   });
 
@@ -790,6 +795,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       occurrenceId: second.id,
     });
     expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    expect(mockNotify).toHaveBeenLastCalledWith("Pago deshecho");
     expect(cardIds(tree)).toEqual([first.id]);
     expect(findText(tree, reviewDates[0].due)).toBeDefined();
 

@@ -56,6 +56,8 @@ import { BalanceScene } from "./BalanceScene";
 import { Welcome } from "./Welcome";
 
 const mockNavigation = createNavigationMock();
+const mockNotify = jest.fn();
+jest.mock("@/src/components/SuccessNotice", () => ({ useSuccessNotice: () => mockNotify }));
 jest.mock("react-native-reanimated", () => ({
   __esModule: true,
   default: { View: jest.requireActual("react-native").View },
@@ -486,6 +488,8 @@ describe("HomeV2", () => {
       "u1",
       expect.objectContaining({ occurrenceId: "occ-overdue" })
     );
+    await settle();
+    expect(mockNotify).toHaveBeenLastCalledWith("Pago registrado");
 
     act(() => cards[0].props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", {
