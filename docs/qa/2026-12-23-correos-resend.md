@@ -19,6 +19,13 @@ Implementado en local y luego publicado en staging.
 - Una dirección sin cuenta recibe la misma respuesta que una con cuenta.
 - El correo de contraseña llegó a la bandeja Principal de Gmail, marcado como importante. El diseño se ve bien y el botón abre `/cuenta` (confirmado por el responsable).
 
-Sin comprobar: correo de confirmación real, Outlook, respaldo de Firebase con credenciales reales, contador por conexión en Google Cloud, y el recorrido en la app instalada.
+## Galaxy S23
+
+Platario Alertas QA contra staging, probada por el responsable:
+
+- Funcionan la confirmación del correo, la recuperación de la contraseña y el inicio con Google.
+- «Abrir Platario» no hacía nada: la web de staging llamaba a `platario://`, de la app oficial. Con `platarioalertsqa://` el teléfono abre la app de pruebas (comprobado por adb).
+
+Sin comprobar: el botón corregido desde el navegador, icono de notificación, Outlook, respaldo de Firebase con credenciales reales y contador por conexión en Google Cloud.
 
 [Configuración y límites](../../functions/emails/README.md)
