@@ -99,7 +99,7 @@ Tampoco deben aparecer nombres ni logos de bancos en las capturas.
 
 ## Capturas
 
-Google acepta entre 2 y 8 por tipo de dispositivo, en PNG o JPEG de hasta 8 MB. Para que pueda recomendar la app pide al menos 4 de 1080 × 1920 en vertical. El texto añadido no debería ocupar más del 20 % de la imagen ([gráficos][graficos]). La plantilla está en `docs/tienda/graficos/`.
+Google acepta entre 2 y 8 por tipo de dispositivo, en PNG o JPEG de hasta 8 MB. Para que pueda recomendar la app pide al menos 4 de 1080 × 1920 en vertical. El texto añadido no debería ocupar más del 20 % de la imagen ([gráficos][graficos]). Las seis están hechas en `docs/tienda/graficos/captura-N.png` (24 de diciembre de 2026, con la app en el emulador); si cambia una pantalla, se rehacen con la plantilla de esa carpeta.
 
 | N.º | Texto | Pantalla real | Qué debe verse |
 | --- | --- | --- | --- |
