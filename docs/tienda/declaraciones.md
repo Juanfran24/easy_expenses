@@ -154,12 +154,12 @@ La política cubre contenido visible para al menos una parte de los usuarios ([c
 
 | Lo que pide Google | Hoy |
 | --- | --- |
-| Aceptar los términos antes de crear contenido | **Falta.** La app no los muestra ni pide aceptarlos |
+| Aceptar los términos antes de crear contenido | El registro dice «Al crear tu cuenta aceptas los Términos de uso», con enlace. No hay casilla ni queda registrado |
 | Decir qué contenido está prohibido | Está en `terminos.html`, sin publicar |
-| Reportar contenido y personas desde la app | **Falta.** Los términos solo ofrecen el correo de soporte |
+| Reportar contenido y personas desde la app | «Reportar un problema» en la hoja de cada persona del espacio: abre un correo a soporte |
 | Retirar a quien incumple | El propietario puede retirar integrantes (`functions/householdMembers.js`) |
 
-**Decidir antes de pedir el acceso a producción.** Lo mínimo sería enlazar los términos en el registro, con su aceptación, y añadir «Reportar un problema» en la pantalla de integrantes. Es un cambio de interfaz: necesita boceto y aprobación.
+**Antes de pedir el acceso a producción:** publicar `terminos.html` y revisar el correo de soporte a diario mientras dure la revisión.
 
 ## Datos públicos del desarrollador
 

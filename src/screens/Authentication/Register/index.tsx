@@ -9,7 +9,7 @@ import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import Typography from "@/src/components/Typography";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
-import { PrivacyNotice, PrivacyNoticeDialog } from "@/src/features/privacy-consent/PrivacyNotice";
+import { PrivacyNotice, PrivacyNoticeDialog, TermsNotice } from "@/src/features/privacy-consent/PrivacyNotice";
 import { privacyNoticeVersion, privacyPolicyUnavailable, privacyPolicyUrl } from "@/src/features/privacy-consent/notice";
 import { AuthLink, AuthMessage, AuthShell, GoogleButton, authColors, authStyles } from "../AuthShell";
 
@@ -72,6 +72,7 @@ export default function Register() {
       </View>
       <PrivacyNotice checked={authorized} onToggle={() => setAuthorized((value) => !value)}
         disabled={!!busy} onLinkError={setPolicyLinkError} />
+      <TermsNotice />
       <AppButton title="Crear cuenta" onPress={onRegister} loading={busy === "email"} disabled={busy === "google" || !authorized || policyLinkError} />
       <GoogleButton onPress={() => setGoogleNotice(true)} loading={busy === "google"} disabled={!!busy} />
       {googleNotice ? <PrivacyNoticeDialog onCancel={() => setGoogleNotice(false)} onAuthorize={google} /> : null}

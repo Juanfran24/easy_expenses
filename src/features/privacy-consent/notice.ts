@@ -16,6 +16,14 @@ export function privacyPolicyUrl() {
   return undefined;
 }
 
+/** The terms are published next to the policy, so they need no variable of their own. */
+export function termsUrl() {
+  const policy = privacyPolicyUrl();
+  if (!policy) return undefined;
+  // Hosting serves clean addresses; the local pages keep their extension.
+  return new URL(new URL(policy).pathname.endsWith(".html") ? "terminos.html" : "/terminos", policy).href;
+}
+
 export async function ensurePrivacyPolicyAvailable() {
   const url = privacyPolicyUrl();
   if (!url) throw new Error(privacyPolicyUnavailable);

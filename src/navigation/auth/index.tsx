@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { darkTheme } from "@/src/shared/theme/semantic";
+import { screenErrorLayout } from "@/src/components/ErrorBoundary";
 import Landing from "../../screens/Authentication/Landing";
 import Register from "../../screens/Authentication/Register";
 import Login from "../../screens/Authentication/Login";
@@ -21,7 +22,7 @@ interface AuthStackProps {
 function AuthStack({ initialRouteName = "Landing" }: AuthStackProps) {
   return (
     // Each auth screen now owns its safe area and keyboard avoidance via ScreenScaffold.
-      <Stack.Navigator initialRouteName={initialRouteName} screenOptions={{ contentStyle: { backgroundColor: darkTheme.colors.surfaceBase } }}>
+      <Stack.Navigator screenLayout={screenErrorLayout} initialRouteName={initialRouteName} screenOptions={{ contentStyle: { backgroundColor: darkTheme.colors.surfaceBase } }}>
         <Stack.Screen
           name="Landing"
           component={Landing}

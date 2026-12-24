@@ -19,6 +19,8 @@ import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import AppBarMenu from "@/src/components/AppBarMenu";
+import { AppDialog } from "@/src/components/AppDialog";
+import { contactSupport } from "@/src/features/support/contactSupport";
 import { rememberHouseholdRejoin } from "@/src/features/spaces/hooks/useUserSpaces";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import Configuration from "./index";
@@ -59,6 +61,7 @@ jest.mock("@/src/features/spaces", () => ({ useActiveSpace: jest.fn() }));
 jest.mock("@/src/features/account-deletion/entry", () => ({
   useOpenAccountDeletion: () => mockOpenAccountDeletion,
 }));
+jest.mock("@/src/features/support/contactSupport", () => ({ contactSupport: jest.fn() }));
 jest.mock("@/src/features/spaces/ui/SpaceSwitcher", () => ({ SpaceSwitcher: () => null }));
 jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => ({
   useNotificationPermission: jest.fn(),
@@ -147,6 +150,23 @@ it("abre la vista previa de eliminación desde Acceso y datos", () => {
   expect(mockOpenAccountDeletion).toHaveBeenCalledTimes(1);
 });
 
+it("ofrece soporte, política y términos en Ayuda y privacidad", async () => {
+  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL = "https://example.test/privacidad";
+  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+  const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+  mount();
+  expect(text("Cuéntanos qué falló o qué no se entiende")).toBeDefined();
+  act(() => row("Escribir a soporte").props.onPress());
+  expect(contactSupport).toHaveBeenCalledWith("help");
+  await act(async () => row("Política de privacidad").props.onPress());
+  await act(async () => row("Términos de uso").props.onPress());
+  expect(openURL.mock.calls).toEqual([["https://example.test/privacidad"], ["https://example.test/terminos"]]);
+  expect(alert).not.toHaveBeenCalled();
+  openURL.mockRejectedValueOnce(new Error("No hay navegador"));
+  await act(async () => row("Términos de uso").props.onPress());
+  expect(alert).toHaveBeenCalledWith("No pudimos abrir los Términos de uso", expect.any(String));
+});
+
 it("muestra el selector actual y los datos de solo lectura del espacio", () => {
   mount();
   expect(tree.root.findByType(SpaceSwitcher).props.variant).toBe("home");
@@ -186,14 +206,14 @@ it.each([["personal", "Mis finanzas"], ["home", "Hogar Luna"]])(
     const markers = tree.root.findAllByType(Text).filter((node) => node.props.children === "Espacio activo");
     expect(markers).toHaveLength(1);
     expect(markers[0].parent?.parent?.findAllByType(Text).map((node) => node.props.children)).toContain(expectedName);
-    expect(text("Editor · COP")).toBeDefined();
+    expect(text("Registrar y editar · COP")).toBeDefined();
   },
 );
 
 it("muestra moneda y zona en el detalle tras confirmar el acceso", async () => {
   jest.mocked(manageHouseholdMembership).mockResolvedValue({ kind: "members", members: [] });
   await act(async () => { mountDetail("viewer"); });
-  expect(text("Tu rol: Lector")).toBeDefined();
+  expect(text("Tu rol: Solo mirar")).toBeDefined();
   expect(text("COP · America/Bogota")).toBeDefined();
 });
 
@@ -318,7 +338,7 @@ it("ignora un canje confirmado para una cuenta que ya cambió de sesión", async
   expect(text("Ya puedes elegirlo en el selector de espacios.")).toBeUndefined();
 });
 
-it.each(["editor", "viewer"] as const)("lista miembros sin controles de gestión para %s", async (role) => {
+it.each(["editor", "viewer"] as const)("a quien no es propietario (%s) solo le deja reportar", async (role) => {
   const joinedAt = { seconds: 1, nanoseconds: 0 };
   jest.mocked(manageHouseholdMembership).mockResolvedValueOnce({
     kind: "members", members: [{ uid: "ana", name: "Ana", role: "owner", joinedAt, version: joinedAt }],
@@ -327,9 +347,40 @@ it.each(["editor", "viewer"] as const)("lista miembros sin controles de gestión
   expect(text("Ana")).toBeDefined();
   expect(text("Propietario")).toBeDefined();
   expect(text("Crear invitación")).toBeUndefined();
-  expect(text("Retirar a Ana")).toBeUndefined();
   expect(text("Invitar a alguien")).toBeUndefined();
   expect(text("Gestionar invitaciones")).toBeUndefined();
+  act(() => row("Ana").props.onPress());
+  expect(tree.root.findByType(BottomSheet).props).toMatchObject({ visible: true, title: "Ana" });
+  expect(text("Cambiar lo que puede hacer")).toBeUndefined();
+  expect(text("Quitar de Hogar Luna")).toBeUndefined();
+  act(() => row("Reportar un problema").props.onPress());
+  expect(jest.mocked(contactSupport).mock.calls).toEqual([["report"]]);
+  expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
+});
+
+it("la propia persona no se puede tocar en la lista", async () => {
+  const joinedAt = { seconds: 1, nanoseconds: 0 };
+  jest.mocked(manageHouseholdMembership).mockResolvedValueOnce({
+    kind: "members", members: [{ uid: "u1", name: "Juan", role: "owner", joinedAt, version: joinedAt }],
+  });
+  await act(async () => mountDetail("owner"));
+  expect(() => row("Juan (tú)")).toThrow();
+});
+
+it("dice qué puede hacer la persona y desde cuándo está en el espacio", async () => {
+  const joined = (date: Date) => ({ seconds: date.getTime() / 1000, nanoseconds: 0 });
+  const year = new Date().getFullYear();
+  const [recent, old] = [joined(new Date(year, 0, 3, 12)), joined(new Date(2025, 11, 3, 12))];
+  jest.mocked(manageHouseholdMembership).mockResolvedValueOnce({ kind: "members", members: [
+    { uid: "ana", name: "Ana", role: "editor", joinedAt: recent, version: recent },
+    { uid: "luz", name: "Luz", role: "viewer", joinedAt: old, version: old },
+  ] });
+  await act(async () => mountDetail("owner"));
+  act(() => row("Ana").props.onPress());
+  expect(text("Registrar y editar · en Hogar Luna desde el 3 de enero")).toBeDefined();
+  act(() => tree.root.findAllByType(BottomSheet).find((sheet) => sheet.props.title === "Ana")!.props.onClose());
+  act(() => row("Luz").props.onPress());
+  expect(text("Solo mirar · en Hogar Luna desde el 3 de diciembre de 2025")).toBeDefined();
 });
 
 it("cierra la hoja y oculta datos si se pierde acceso al Hogar consultado", async () => {
@@ -359,7 +410,7 @@ describe("salir de la pantalla con una invitación a medias", () => {
 
   it("pregunta con cambios sin guardar", async () => {
     await open(async () => created);
-    act(() => row("Editor").props.onPress());
+    act(() => row("Registrar y editar").props.onPress());
     expect(guard()[0]).toBe(true);
     tryToLeave();
     expect(text("Descartar cambios")).toBeDefined();
@@ -369,6 +420,7 @@ describe("salir de la pantalla con una invitación a medias", () => {
   it("pregunta mientras la invitación se está creando", async () => {
     let resolve!: (value: typeof created) => void;
     await open(() => new Promise((done) => { resolve = done; }));
+    act(() => row("Solo mirar").props.onPress());
     act(() => row("Crear invitación").props.onPress());
     expect(guard()[0]).toBe(true);
     tryToLeave();
@@ -379,6 +431,7 @@ describe("salir de la pantalla con una invitación a medias", () => {
 
   it("pregunta con el código recién creado, pero cerrar la hoja a mano sigue siendo directo", async () => {
     await open(async () => created);
+    act(() => row("Solo mirar").props.onPress());
     await act(async () => row("Crear invitación").props.onPress());
     expect(text(invitation)).toBeDefined();
     expect(guard()[0]).toBe(true);
@@ -411,7 +464,15 @@ it("permite crear, compartir y revocar una invitación y exige confirmación par
   const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction });
   await act(async () => mountDetail("owner"));
   act(() => row("Invitar a alguien").props.onPress());
-  expect(row("Lector").props.accessibilityState.checked).toBe(true);
+  const options = () => tree.root.findAllByType(PressableType)
+    .filter(({ props }) => props.accessibilityRole === "radio").map(({ props }) => props);
+  // Nobody is invited with a permission that was not chosen.
+  expect(options().map(({ accessibilityRole, accessibilityState }) => [accessibilityRole, accessibilityState.checked]))
+    .toEqual([["radio", false], ["radio", false]]);
+  expect(row("Crear invitación").props.accessibilityState.disabled).toBe(true);
+  act(() => options()[1].onPress());
+  expect(options().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([false, true]);
+  expect(row("Crear invitación").props.accessibilityState.disabled).toBe(false);
   await act(async () => row("Crear invitación").props.onPress());
   expect(manage).toHaveBeenCalledWith({ action: "createInvite", spaceId: "home", role: "viewer" });
   expect(text(invitation)).toBeDefined();
@@ -424,18 +485,19 @@ it("permite crear, compartir y revocar una invitación y exige confirmación par
   expect(manage).toHaveBeenCalledWith({ action: "revokeInvite", spaceId: "home", inviteId: invite.inviteId });
   act(() => tree.root.findByType(BottomSheet).props.onClose());
   act(() => row("Ana").props.onPress());
-  act(() => row("Cambiar rol de Ana").props.onPress());
-  expect(text("Ana pasará de Editor a Lector.")).toBeDefined();
+  act(() => row("Cambiar lo que puede hacer").props.onPress());
+  expect(text("Ana pasará de «Registrar y editar» a «Solo mirar».")).toBeDefined();
   expect(manage.mock.calls.some(([input]) => input.action === "changeRole")).toBe(false);
-  await act(async () => row("Confirmar cambio de rol").props.onPress());
+  await act(async () => row("Sí, cambiar").props.onPress());
   expect(manage).toHaveBeenCalledWith({
     action: "changeRole", spaceId: "home", memberUid: "ana", role: "viewer",
     expected: { role: "editor", joinedAt: timestamp, version: timestamp },
   });
-  act(() => row("Retirar a Ana").props.onPress());
-  expect(text("Ana perderá el acceso. El historial del espacio se conservará.")).toBeDefined();
+  act(() => row("Ana").props.onPress());
+  act(() => row("Quitar de Hogar Luna").props.onPress());
+  expect(text("Ana perderá el acceso. Lo que registró se queda en el espacio.")).toBeDefined();
   expect(manage.mock.calls.some(([input]) => input.action === "removeMember")).toBe(false);
-  await act(async () => row("Confirmar retiro").props.onPress());
+  await act(async () => row("Sí, quitar").props.onPress());
   expect(manage).toHaveBeenCalledWith({
     action: "removeMember", spaceId: "home", memberUid: "ana",
     expected: { role: "editor", joinedAt: timestamp, version: timestamp },

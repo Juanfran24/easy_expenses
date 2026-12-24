@@ -129,9 +129,9 @@ describe("SpaceSwitcher", () => {
       try {
         const trigger = tree.root.findAllByType(PressableType)[0];
         expect(trigger.props.accessibilityLabel).toBe(
-          role === "viewer" ? "Espacio activo: Casa, solo lectura" : "Espacio activo: Casa"
+          role === "viewer" ? "Espacio activo: Casa, solo mirar" : "Espacio activo: Casa"
         );
-        expect(tree.root.findAllByType(Text).some((t) => t.props.children === "Solo lectura")).toBe(role === "viewer");
+        expect(tree.root.findAllByType(Text).some((t) => t.props.children === "Solo mirar")).toBe(role === "viewer");
       } finally {
         act(() => tree.unmount());
       }

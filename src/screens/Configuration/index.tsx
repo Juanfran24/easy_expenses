@@ -17,6 +17,8 @@ import { useActiveSpace } from "@/src/features/spaces";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useOpenAccountDeletion } from "@/src/features/account-deletion/entry";
+import { privacyPolicyUrl, termsUrl } from "@/src/features/privacy-consent/notice";
+import { contactSupport } from "@/src/features/support/contactSupport";
 import { useLogoutConfirmation } from "@/src/context/AuthContext/useLogoutConfirmation";
 import { auth } from "@/src/database";
 import { darkTheme, immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
@@ -58,6 +60,10 @@ export default function Configuration() {
     finally { setSaving(false); }
   };
   const openSettings = async () => { try { await Linking.openSettings(); } catch { AppDialog.alert("No pudimos abrir Ajustes", `Abre los ajustes de tu dispositivo y busca ${APP_NAME}.`); } };
+  const openPage = async (url: string | undefined, name: string) => {
+    try { if (!url) throw new Error("Sin dirección"); await Linking.openURL(url); }
+    catch { AppDialog.alert(`No pudimos abrir ${name}`, "Inténtalo de nuevo en un momento."); }
+  };
   const notificationLabel = permission.isLoading ? "Comprobando permiso…" : permission.isError ? "No se pudo consultar el permiso" : permission.data?.status === "granted" ? "Activadas" : permission.data?.status === "denied" ? "Desactivadas" : "Permiso no solicitado";
 
   return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
@@ -111,6 +117,15 @@ export default function Configuration() {
         <View style={styles.group}>
           <SettingsRow icon="log-out" title={logout.loggingOut ? "Cerrando sesión…" : "Cerrar sesión"} onPress={logout.requestLogout} disabled={logout.loggingOut} />
           <SettingsRow icon="trash-2" title="Eliminar cuenta" subtitle="Revisa qué se eliminará y qué pasa con tus otros espacios." onPress={() => openAccountDeletion()} />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Typography.Caption styles={styles.sectionLabel}>AYUDA Y PRIVACIDAD</Typography.Caption>
+        <View style={styles.group}>
+          <SettingsRow icon="mail" title="Escribir a soporte" subtitle="Cuéntanos qué falló o qué no se entiende" onPress={() => void contactSupport("help")} />
+          <SettingsRow icon="lock" title="Política de privacidad" onPress={() => void openPage(privacyPolicyUrl(), "la política de privacidad")} />
+          <SettingsRow icon="file-text" title="Términos de uso" onPress={() => void openPage(termsUrl(), "los Términos de uso")} />
         </View>
       </View>
     </View>

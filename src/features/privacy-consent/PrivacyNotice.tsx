@@ -6,7 +6,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { ExternalLink } from "@/src/components/ExternalLink";
 import Typography from "@/src/components/Typography";
 import { darkTheme } from "@/src/shared/theme/semantic";
-import { privacyPolicyUrl } from "./notice";
+import { privacyPolicyUrl, termsUrl } from "./notice";
 
 const colors = darkTheme.colors;
 const authorization = "Autorizo el tratamiento de mis datos para estas finalidades.";
@@ -56,6 +56,36 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
   );
 }
 
+/** Accepted by creating the account: unlike the data authorization, it has no checkbox and is not recorded. */
+export function TermsNotice() {
+  const [linkError, setLinkError] = useState(false);
+  const url = termsUrl();
+
+  const open = async () => {
+    if (!url) return;
+    try {
+      await Linking.openURL(url);
+      setLinkError(false);
+    } catch {
+      setLinkError(true);
+    }
+  };
+
+  return (
+    <View>
+      <Pressable accessibilityRole="link" accessibilityLabel="Al crear tu cuenta aceptas los Términos de uso" accessibilityHint="Se abre en el navegador"
+        accessibilityState={{ disabled: !url }} disabled={!url} onPress={open} style={({ pressed }) => [styles.terms, pressed && styles.pressed]}>
+        <Typography.BodyMedium styles={styles.description}>
+          Al crear tu cuenta aceptas los <Typography.BodyMedium styles={styles.termsLink}>Términos de uso</Typography.BodyMedium>
+        </Typography.BodyMedium>
+      </Pressable>
+      {linkError ? (
+        <Typography.BodyMedium accessibilityRole="alert" styles={styles.description}>No pudimos abrir los Términos de uso.</Typography.BodyMedium>
+      ) : null}
+    </View>
+  );
+}
+
 export function PrivacyNoticeDialog({ onCancel, onAuthorize }: {
   onCancel: () => void;
   onAuthorize: () => void;
@@ -66,6 +96,7 @@ export function PrivacyNoticeDialog({ onCancel, onAuthorize }: {
       <View style={styles.backdrop}>
         <ScrollView style={styles.dialog} contentContainerStyle={styles.dialogContent} accessibilityViewIsModal>
           <PrivacyNotice onLinkError={setLinkError} />
+          <TermsNotice />
           <AppButton title="Autorizar y continuar" disabled={!privacyPolicyUrl() || linkError} onPress={onAuthorize} />
           <AppButton title="Cancelar" variant="secondary" onPress={onCancel} />
         </ScrollView>
@@ -79,6 +110,9 @@ const styles = StyleSheet.create({
   description: { color: colors.textSecondary },
   checkbox: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48 },
   checkboxText: { flex: 1 },
+  terms: { minHeight: 48, justifyContent: "center" },
+  termsLink: { color: colors.brandText, textDecorationLine: "underline" },
+  pressed: { opacity: 0.6 },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#000B" },
   dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 16, backgroundColor: colors.surfaceBase },
   dialogContent: { padding: 20, gap: 12 },

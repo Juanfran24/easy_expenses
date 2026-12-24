@@ -61,7 +61,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         accessibilityRole="button"
         accessibilityLabel={
           displayReady
-            ? `Espacio activo: ${activeSpace.space.name}${isReadOnly ? ", solo lectura" : ""}`
+            ? `Espacio activo: ${activeSpace.space.name}${isReadOnly ? ", solo mirar" : ""}`
             : "Cargando espacio"
         }
         accessibilityHint={displayReady ? "Abre la lista de espacios disponibles" : undefined}
@@ -78,7 +78,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
               <Typography.LabelLarge styles={styles.homeName} numberOfLines={1}>
                 {displayReady ? activeSpace.space.name : "Cargando espacio…"}
               </Typography.LabelLarge>
-              {displayReady && isReadOnly ? <Typography.Caption styles={styles.homeReadOnly}>Solo lectura</Typography.Caption> : null}
+              {displayReady && isReadOnly ? <Typography.Caption styles={styles.homeReadOnly}>Solo mirar</Typography.Caption> : null}
             </View>
           </>
         ) : (
@@ -88,7 +88,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         )}
         {variant === "default" && displayReady && isReadOnly ? (
           <View style={styles.readOnlyPill}>
-            <Typography.Caption styles={{ color: color.textMuted }}>Solo lectura</Typography.Caption>
+            <Typography.Caption styles={{ color: color.textMuted }}>Solo mirar</Typography.Caption>
           </View>
         ) : null}
         {displayReady && variant === "immersive" ? (
@@ -116,7 +116,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
                 onPress={() => handleSelect(item)}
                 accessibilityRole="menuitem"
                 accessibilityLabel={`${item.space.name}, ${SPACE_TYPE_LABEL[item.space.type]}${
-                  item.role === "viewer" ? ", solo lectura" : ""
+                  item.role === "viewer" ? ", solo mirar" : ""
                 }`}
                 accessibilityState={{ selected: isSelected }}
                 style={({ pressed }) => [styles.option, isSelected && styles.selectedOption, pressed && styles.pressedOpacity]}
@@ -136,7 +136,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
                   </Typography.BodyLarge>
                   <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>
                     {`${SPACE_TYPE_LABEL[item.space.type]}${
-                      item.role === "viewer" ? " · Solo lectura" : ""
+                      item.role === "viewer" ? " · Solo mirar" : ""
                     }`}
                   </Typography.Caption>
                 </View>

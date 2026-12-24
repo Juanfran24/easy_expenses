@@ -1,8 +1,8 @@
 import { APP_NAME } from "@/src/config/brand";
 import React, { useRef, useState } from "react";
-import { formatDayTime } from "@/src/utils/dateFormat";
+import { formatDayTime, monthName } from "@/src/utils/dateFormat";
 import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialIcons } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
 import { AppButton } from "@/src/components/AppButton";
@@ -17,28 +17,51 @@ import {
 } from "@/src/data/firebase/repositories/householdMembershipRepository";
 import { auth } from "@/src/database";
 import { Navigation } from "@/src/utils";
+import { contactSupport } from "@/src/features/support/contactSupport";
 import type { UserSpace } from "@/src/features/spaces/hooks/useUserSpaces";
 
 import { darkTheme } from "@/src/shared/theme/semantic";
 
-export const roleLabel = { owner: "Propietario", editor: "Editor", viewer: "Lector" };
+export const roleLabel = { owner: "Propietario", editor: "Registrar y editar", viewer: "Solo mirar" };
 const { colors } = darkTheme;
 const guestRoles = [
-  { role: "viewer", description: "Puede consultar. No puede editar." },
-  { role: "editor", description: "Puede consultar y registrar movimientos." },
+  { role: "editor", description: "Anota gastos, paga y cambia lo del espacio" },
+  { role: "viewer", description: "Ve todo, pero no puede cambiar nada" },
 ] as const;
 type CreatedInvite = Extract<HouseholdMembershipResult, { kind: "invite-created" }>;
-type Selection = { member: HouseholdMember; action: "changeRole" | "removeMember" };
+type Selection = { member: HouseholdMember; action?: "changeRole" | "removeMember" };
+
+/** «3 de diciembre», with the year only when it is not the current one. */
+function joinedDay({ seconds }: HouseholdMember["joinedAt"]) {
+  const date = new Date(seconds * 1000);
+  const year = date.getFullYear();
+  const month = monthName(`${year}-${String(date.getMonth() + 1).padStart(2, "0")}`);
+  return `${date.getDate()} de ${month}${year === new Date().getFullYear() ? "" : ` de ${year}`}`;
+}
+
+function MemberAction({ icon, title, subtitle, onPress }: {
+  icon: React.ComponentProps<typeof MaterialIcons>["name"]; title: string; subtitle?: string; onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+      <MaterialIcons name={icon} size={24} color={colors.brandPrimary} importantForAccessibility="no" />
+      <View style={styles.copy}>
+        <Typography.LabelLarge>{title}</Typography.LabelLarge>
+        {subtitle ? <Typography.Caption styles={styles.muted}>{subtitle}</Typography.Caption> : null}
+      </View>
+    </Pressable>
+  );
+}
 
 function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   const client = useQueryClient();
   const key = queryKeys.householdInvites(spaceId, user.uid);
   const [created, setCreated] = useState<CreatedInvite>();
-  const [role, setRole] = useState<HouseholdGuestRole>("viewer");
+  const [role, setRole] = useState<HouseholdGuestRole>();
   const [panel, setPanel] = useState<"create" | "manage">();
   const notifySuccess = useSuccessNotice();
   const [busy, setBusy] = useState(false);
-  const dirty = panel === "create" && !created && role !== "viewer";
+  const dirty = panel === "create" && !created && !!role;
   // The code is shown only once, so leaving the screen also asks while it is
   // being created or on view. Closing the sheet by hand asks only for edits.
   const discard = useDiscardOnLeave(Navigation(), dirty || busy || !!created);
@@ -92,7 +115,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   function closePanel() {
     setPanel(undefined);
     setCreated(undefined);
-    setRole("viewer");
+    setRole(undefined);
     setMessage(undefined);
   }
 
@@ -111,21 +134,23 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
               <Typography.LabelLarge selectable styles={styles.code}>{created.code}</Typography.LabelLarge>
               <AppButton title="Compartir código" onPress={() => shareCode(created)} />
             </> : <>
-              <Typography.BodyMedium>Elige qué podrá hacer esta persona en el espacio.</Typography.BodyMedium>
-              <View style={styles.group} accessibilityRole="radiogroup">
+              <Typography.BodyMedium>¿Qué podrá hacer esta persona?</Typography.BodyMedium>
+              <View style={styles.options} accessibilityRole="radiogroup">
                 {guestRoles.map((option) => (
                   <Pressable key={option.role} accessibilityRole="radio"
                     accessibilityState={{ checked: role === option.role, disabled: busy }} disabled={busy}
-                    onPress={() => setRole(option.role)} style={({ pressed }) => [styles.row, role === option.role && styles.selected, pressed && styles.pressed]}>
+                    onPress={() => setRole(option.role)} style={({ pressed }) => [styles.option, role === option.role && styles.selected, pressed && styles.pressed]}>
+                    <MaterialIcons name={role === option.role ? "radio-button-checked" : "radio-button-unchecked"} size={24}
+                      color={role === option.role ? colors.brandPrimary : colors.textMuted} importantForAccessibility="no" />
                     <View style={styles.copy}>
                       <Typography.LabelLarge>{roleLabel[option.role]}</Typography.LabelLarge>
                       <Typography.Caption styles={styles.muted}>{option.description}</Typography.Caption>
                     </View>
-                    {role === option.role ? <Feather name="check" size={20} color={colors.brandPrimary} importantForAccessibility="no" /> : null}
                   </Pressable>
                 ))}
               </View>
-              <AppButton title="Crear invitación" loading={busy} onPress={() => perform({ action: "createInvite", spaceId, role })} />
+              <AppButton title="Crear invitación" loading={busy} disabled={!role}
+                onPress={() => role && perform({ action: "createInvite", spaceId, role })} />
             </>
           ) : <>
             {invites.isPending ? <Typography.Caption>Cargando invitaciones…</Typography.Caption> : null}
@@ -138,8 +163,8 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
                 onPress={() => perform({ action: "revokeInvite", spaceId, inviteId: invite.inviteId })} />
             </View>) : null}
           </>}
-          {panel === "create" ? <Typography.Caption styles={styles.muted}>
-            {created ? `Un solo uso · Vence ${formatDayTime(new Date(created.expiresAt))}` : "El código se puede usar una vez y vence en 7 días."}
+          {panel === "create" ? <Typography.Caption styles={[styles.muted, styles.centered]}>
+            {created ? `Un solo uso · Vence ${formatDayTime(new Date(created.expiresAt))}` : "El código sirve una vez y vence en 7 días."}
           </Typography.Caption> : null}
           {message ? <Typography.Caption accessibilityLiveRegion="polite">{message}</Typography.Caption> : null}
         </ScrollView> : null}
@@ -154,7 +179,6 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
   const client = useQueryClient();
   const key = queryKeys.householdMembers(spaceId, user.uid);
   const [selection, setSelection] = useState<Selection>();
-  const [openMember, setOpenMember] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -169,7 +193,7 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
   });
 
   async function confirm() {
-    if (pending.current || !isOwner || !selection || auth.currentUser !== user) return;
+    if (pending.current || !isOwner || !selection?.action || auth.currentUser !== user) return;
     const { member, action } = selection;
     if (member.role === "owner") return;
     const fields = { spaceId, memberUid: member.uid, expected: { role: member.role, joinedAt: member.joinedAt, version: member.version } };
@@ -182,7 +206,7 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
       });
       if (auth.currentUser !== user) return;
       if (result.kind !== "member-removed" && result.kind !== "role-changed") throw new Error("Respuesta de miembro inesperada.");
-      setMessage(result.kind === "member-removed" ? "Miembro retirado." : "Rol actualizado.");
+      setMessage(result.kind === "member-removed" ? "La persona ya no está en el espacio." : "Cambio guardado.");
     } catch {
       if (auth.currentUser === user) setMessage("No pudimos confirmar el cambio. Revisa la lista antes de volver a confirmar.");
     } finally {
@@ -193,17 +217,16 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
     }
   }
 
-  const removal = selection?.action === "removeMember";
   const selected = selection?.member;
+  const canManage = isOwner && selected?.role !== "owner";
+  const close = () => setSelection(undefined);
   return <View style={styles.section}>
     <Typography.LabelMedium accessibilityRole="header">
-      {members.isSuccess ? `Miembros · ${members.data.length}` : "Miembros"}
+      {members.isSuccess ? `Personas · ${members.data.length}` : "Personas"}
     </Typography.LabelMedium>
-    {members.isPending ? <Typography.Caption>Cargando miembros…</Typography.Caption> : null}
-    {members.isError ? <AppButton title="Reintentar lista de miembros" variant="text" onPress={() => void members.refetch()} /> : null}
+    {members.isPending ? <Typography.Caption>Cargando personas…</Typography.Caption> : null}
+    {members.isError ? <AppButton title="Reintentar lista de personas" variant="text" onPress={() => void members.refetch()} /> : null}
     {members.isSuccess ? <View style={styles.group}>{members.data.map((member) => {
-      const canManage = isOwner && member.role !== "owner";
-      const expanded = openMember === member.uid;
       const identity = <>
         <View style={styles.avatar} importantForAccessibility="no-hide-descendants">
           <Typography.LabelMedium>{member.name.trim().slice(0, 1).toLocaleUpperCase("es")}</Typography.LabelMedium>
@@ -214,29 +237,40 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
         </View>
       </>;
       return <View key={member.uid} style={styles.member}>
-        {canManage ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Gestionar a ${member.name}`}
-            accessibilityState={{ expanded, disabled: !!selection }} disabled={!!selection}
-            onPress={() => setOpenMember(expanded ? undefined : member.uid)}
+        {member.uid === user.uid ? <View style={styles.row}>{identity}</View> : (
+          <Pressable accessibilityRole="button" accessibilityHint="Muestra lo que puedes hacer con esta persona"
+            onPress={() => { setMessage(undefined); setSelection({ member }); }}
             style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
             {identity}
-            <Feather name={expanded ? "chevron-up" : "chevron-right"} size={18} color={colors.textMuted} importantForAccessibility="no" />
+            <Feather name="chevron-right" size={18} color={colors.textMuted} importantForAccessibility="no" />
           </Pressable>
-        ) : <View style={styles.row}>{identity}</View>}
-        {canManage && expanded && !selection ? <View style={styles.memberActions}>
-          <AppButton title={`Cambiar rol de ${member.name}`} variant="text" onPress={() => setSelection({ action: "changeRole", member })} />
-          <AppButton title={`Retirar a ${member.name}`} variant="text" textAndIconColor={colors.textPrimary} onPress={() => setSelection({ action: "removeMember", member })} />
-        </View> : null}
+        )}
       </View>;
     })}</View> : null}
-    {isOwner && selected ? <>
-      <Typography.BodyMedium>{removal
-        ? `${selected.name} perderá el acceso. El historial del espacio se conservará.`
-        : `${selected.name} pasará de ${roleLabel[selected.role]} a ${selected.role === "editor" ? "Lector" : "Editor"}.`}</Typography.BodyMedium>
-      <AppButton title={removal ? "Confirmar retiro" : "Confirmar cambio de rol"} variant={removal ? "destructive" : "primary"}
-        loading={busy} onPress={confirm} />
-      <AppButton title="Cancelar" variant="secondary" disabled={busy} onPress={() => setSelection(undefined)} />
-    </> : null}
+    {selected ? <BottomSheet visible title={selected.name} onClose={close} dismissible={!busy}>
+      <ScrollView contentContainerStyle={styles.sheet}>
+        {selection.action && selected.role !== "owner" ? <>
+          <Typography.BodyMedium>{selection.action === "removeMember"
+            ? `${selected.name} perderá el acceso. Lo que registró se queda en el espacio.`
+            : `${selected.name} pasará de «${roleLabel[selected.role]}» a «${roleLabel[selected.role === "editor" ? "viewer" : "editor"]}».`}</Typography.BodyMedium>
+          <AppButton title={selection.action === "removeMember" ? "Sí, quitar" : "Sí, cambiar"}
+            variant={selection.action === "removeMember" ? "destructive" : "primary"} loading={busy} onPress={confirm} />
+          <AppButton title="Volver" variant="secondary" disabled={busy} onPress={() => setSelection({ member: selected })} />
+        </> : <>
+          <Typography.Caption styles={styles.muted}>
+            {`${roleLabel[selected.role]} · en ${entry.space.name} desde el ${joinedDay(selected.joinedAt)}`}
+          </Typography.Caption>
+          <View>
+            {canManage ? <MemberAction icon="swap-horiz" title="Cambiar lo que puede hacer"
+              onPress={() => setSelection({ member: selected, action: "changeRole" })} /> : null}
+            <MemberAction icon="flag" title="Reportar un problema" subtitle="Abre un correo para soporte"
+              onPress={() => { close(); void contactSupport("report"); }} />
+            {canManage ? <MemberAction icon="person-remove" title={`Quitar de ${entry.space.name}`} subtitle="Lo que registró se queda en el espacio"
+              onPress={() => setSelection({ member: selected, action: "removeMember" })} /> : null}
+          </View>
+        </>}
+      </ScrollView>
+    </BottomSheet> : null}
     {message ? <Typography.Caption accessibilityLiveRegion="polite">{message}</Typography.Caption> : null}
     {isOwner ? <OwnerInvitations user={user} spaceId={spaceId} /> : null}
   </View>;
@@ -252,12 +286,15 @@ const styles = StyleSheet.create({
   group: { backgroundColor: colors.surfaceCard, borderRadius: 16, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", minHeight: 60, gap: 12, padding: 12 },
   member: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderDefault },
-  memberActions: { paddingHorizontal: 12 },
+  action: { flexDirection: "row", alignItems: "center", minHeight: 64, gap: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderDefault },
+  options: { gap: 10 },
+  option: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.borderDefault },
   copy: { flex: 1, minWidth: 0, gap: 4 },
   avatar: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   inviteRow: { gap: 4, paddingVertical: 8 },
-  selected: { backgroundColor: colors.surfaceBase, borderLeftWidth: 3, borderLeftColor: colors.brandPrimary },
+  selected: { backgroundColor: colors.surfaceCard, borderColor: colors.brandPrimary },
   muted: { color: colors.textMuted },
+  centered: { textAlign: "center" },
   code: { padding: 12, backgroundColor: colors.surfaceBase, textAlign: "center", borderRadius: 12 },
   pressed: { opacity: 0.7 },
 });
