@@ -108,7 +108,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
             })}
           </>
         ) : null}
-        <Typography.Caption styles={styles.note}>Se calcula con los pagos programados que se repiten. No tienes que clasificar nada.</Typography.Caption>
+        <Typography.Caption styles={styles.note}>Sale de tus pagos programados que se repiten.</Typography.Caption>
       </View>
     </>
   );

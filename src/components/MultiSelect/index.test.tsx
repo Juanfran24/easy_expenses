@@ -29,8 +29,18 @@ it("cada opción es una casilla que dice si está marcada", () => {
   expect(onSelectionChange).toHaveBeenLastCalledWith(["1", "0"]);
 });
 
+it("el campo dice qué hay elegido y si está abierto", () => {
+  const field = () => natives("button").find(({ props }) => props.accessibilityLabel === "Recordatorios")!;
+  expect(field().props.accessibilityValue).toEqual({ text: "1 día antes" });
+  expect(field().props.accessibilityState).toMatchObject({ expanded: false });
+  act(() => field().props.onClick());
+  expect(field().props.accessibilityState).toMatchObject({ expanded: true });
+  act(() => tree.update(<MultiSelectWithChips label="Recordatorios" options={options} selectedValues={[]} />));
+  expect(field().props.accessibilityValue).toEqual({ text: "Sin recordatorios" });
+});
+
 it("el botón «x» dice qué quita y se toca más allá del icono, sin invadir la etiqueta vecina", () => {
-  const [remove] = natives("button");
+  const remove = natives("button").find(({ props }) => props.accessibilityLabel.startsWith("Quitar"))!;
   expect(remove.props.accessibilityLabel).toBe("Quitar 1 día antes");
   const icon = 14;
   const { top, bottom, left, right } = remove.props.hitSlop;

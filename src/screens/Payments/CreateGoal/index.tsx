@@ -1,5 +1,4 @@
 import React, { useRef, useState } from "react";
-import { FirebaseError } from "firebase/app";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -30,7 +29,7 @@ import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAcces
 type RouteProps = RouteProp<RootStackParamList, "CreateGoal">;
 type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
 const ICONS = {
-  savings: "Ahorro", flight: "Viaje", home: "Casa", "directions-car": "Auto", school: "Estudio",
+  savings: "Ahorro", flight: "Viaje", home: "Casa", "directions-car": "Carro", school: "Estudio",
   "medical-services": "Salud", redeem: "Regalo", "beach-access": "Vacaciones", laptop: "Tecnología", category: "Otro",
   "health-and-safety": "Fondo de emergencia", construction: "Remodelación", weekend: "Muebles",
   "directions-bike": "Bicicleta", pets: "Mascotas", "fitness-center": "Deporte",
@@ -40,14 +39,12 @@ const ICONS = {
 const { colors } = darkTheme;
 const NONE_ACCOUNT = "__none__";
 
-// Los mensajes de Firebase vienen en inglés; los de las validaciones propias, listos para mostrar.
-const showError = (error: unknown, fallback: string) =>
-  AppDialog.alert(
-    error instanceof UnconfirmedWriteError ? "Cambio sin confirmar" : "Error",
-    error instanceof Error && !(error instanceof FirebaseError)
-      ? error.message
-      : `${fallback} Revisa tu conexión e inténtalo de nuevo.`
-  );
+// El mensaje original puede venir en inglés o con identificadores internos.
+const showError = (error: unknown, title: string) => {
+  console.error(`${title}:`, error);
+  if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+  AppDialog.alert(title, "Revisa tu conexión e inténtalo de nuevo.");
+};
 
 const CreateGoal = () => {
   const activeSpace = usePlanRouteSpace();
@@ -55,7 +52,7 @@ const CreateGoal = () => {
   if (activeSpace && canWritePlan(activeSpace.role)) return <GoalEditor activeSpace={activeSpace} />;
 
   return (
-    <PlanningForm title="Metas de ahorro" description={activeSpace ? "No puedes editar metas en este espacio." : "Vuelve a abrir esta pantalla desde el espacio activo."} onBack={() => navigation.goBack()}>
+    <PlanningForm title="Metas de ahorro" description={activeSpace ? "No puedes editar metas en este espacio." : "Cambiaste de espacio. Vuelve a Plan y ábrela de nuevo."} onBack={() => navigation.goBack()}>
       {null}
     </PlanningForm>
   );
@@ -81,7 +78,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       return;
     }
     if (targetAmountMinor === null || !isSafeAmountMinor(targetAmountMinor)) {
-      setAmountError("El monto objetivo debe ser mayor que cero.");
+      setAmountError("Escribe un monto mayor que cero.");
       return;
     }
     setAmountError(undefined);
@@ -92,11 +89,11 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       notifySuccess(editingGoal ? "Meta actualizada" : "Meta creada");
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
-      showError(error, "No se pudo guardar la meta.");
+      showError(error, "No se guardó la meta");
     }
   };
-  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { showError(error, "No se pudo cambiar el estado."); } };
-  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { setDialog(null); showError(error, "No se pudo completar la acción."); } };
+  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { showError(error, "No se guardó el cambio"); } };
+  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { setDialog(null); showError(error, dialog === "archive" ? "No se archivó la meta" : "No se eliminó la meta"); } };
   const withWrite = (action: () => Promise<void>) => () => {
     if (beginWrite()) return action();
   };
@@ -108,17 +105,17 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       onBack={() => navigation.goBack()}
       amountError={amountError}
       emblem={{ icon: icon as MaterialIconName, color: goalColor }}
-      amount={<AmountField label="Monto objetivo" appearance="hero" amountMinor={targetAmountMinor} currency={currency} onChangeAmount={(amount) => { setTargetAmountMinor(amount); setAmountError(undefined); }} error={!!amountError} errorText={amountError} />}
+      amount={<AmountField label="Cuánto necesitas" appearance="hero" amountMinor={targetAmountMinor} currency={currency} onChangeAmount={(amount) => { setTargetAmountMinor(amount); setAmountError(undefined); }} error={!!amountError} errorText={amountError} />}
       submit={<AppButton title={editingGoal ? "Guardar cambios" : "Crear meta"} onPress={withWrite(submit)} loading={createMutation.isPending || updateMutation.isPending} disabled={statusMutation.isPending || deleteMutation.isPending} />}
     >
       {discard.dialog}
       <PlanFormGroup title="Tu objetivo">
         <TextField label="Nombre" value={name} onChangeText={setName} placeholder="Ejemplo: Viaje" maxLength={100} />
-        <AppSwitch label="Con fecha objetivo" value={hasTargetDate} onValueChange={(value) => { setHasTargetDate(value); if (value && !targetDate) setTargetDate(new Date()); }} />
-        {hasTargetDate ? <DateTimeField label="Fecha objetivo" value={targetDate} onChange={setTargetDate} variant="date" /> : null}
+        <AppSwitch label="Ponerle fecha" value={hasTargetDate} onValueChange={(value) => { setHasTargetDate(value); if (value && !targetDate) setTargetDate(new Date()); }} />
+        {hasTargetDate ? <DateTimeField label="¿Para cuándo?" value={targetDate} onChange={setTargetDate} variant="date" /> : null}
       </PlanFormGroup>
-      <OptionalFields title="Cuenta y personalización" hint="Vincula una cuenta o elige cómo identificar tu meta" initiallyOpen={!!editingGoal?.linkedAccountId}>
-        <SelectField label="Cuenta vinculada" value={linkedAccountId ?? NONE_ACCOUNT} options={accountOptions} onChange={(value) => setLinkedAccountId(value === NONE_ACCOUNT ? null : value)} />
+      <OptionalFields title="Cuenta y personalización" hint="Elige dónde ahorras y cómo identificar tu meta" initiallyOpen={!!editingGoal?.linkedAccountId}>
+        <SelectField label="Cuenta donde ahorras" value={linkedAccountId ?? NONE_ACCOUNT} options={accountOptions} onChange={(value) => setLinkedAccountId(value === NONE_ACCOUNT ? null : value)} />
         <Typography.LabelMedium>Ícono de la meta</Typography.LabelMedium>
         <View style={styles.grid}>
           {(Object.keys(ICONS) as (keyof typeof ICONS)[]).map((item) => (
@@ -145,7 +142,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           <AppButton variant="text" borderless textAndIconColor={colors.danger} title="Eliminar meta" onPress={() => setDialog("delete")} />
         </OptionalFields>
       ) : null}
-      <ConfirmDialog visible={!!dialog} title={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} message={editingGoal ? `¿${dialog === "archive" ? "Archivar" : "Eliminar"} la meta "${editingGoal.name}"? Los aportes y movimientos ya registrados no se eliminarán.` : ""} confirmLabel={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} tone="destructive" loading={isPending} onConfirm={withWrite(confirmAction)} onCancel={() => setDialog(null)} />
+      <ConfirmDialog visible={!!dialog} title={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} message={!editingGoal ? "" : dialog === "archive" ? `Ya no verás «${editingGoal.name}» en Metas y no podrás recuperarla. Tus movimientos no cambian.` : `Se borrará «${editingGoal.name}». Tus movimientos no cambian.`} confirmLabel={dialog === "archive" ? "Archivar meta" : "Eliminar meta"} tone="destructive" loading={isPending} onConfirm={withWrite(confirmAction)} onCancel={() => setDialog(null)} />
     </PlanningForm>
   );
 };

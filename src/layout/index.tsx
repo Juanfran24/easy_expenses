@@ -154,10 +154,10 @@ function PreparedWorkspace({ user, introVisible }: { user: User; introVisible: b
   const { data: spaces, isFetching, refetch } = useUserSpaces();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const { blocked, navigationRevision, retry } = useActiveHouseholdAccess(user);
-  if (blocked) return <WorkspaceProgress message="No pudimos confirmar tu acceso a este espacio." onRetry={() => void retry()} introVisible={introVisible} />;
+  if (blocked) return <WorkspaceProgress message="No pudimos abrir este espacio. Revisa tu conexión e inténtalo de nuevo." onRetry={() => void retry()} introVisible={introVisible} />;
   if (spaces?.some(({ space }) => space.id === activeSpaceId)) return <RootStack key={navigationRevision} />;
   if (isFetching) return <WorkspaceProgress message="Cargando tu espacio…" introVisible={introVisible} />;
-  return <WorkspaceProgress message="No pudimos abrir tu espacio." onRetry={() => void refetch()} introVisible={introVisible} />;
+  return <WorkspaceProgress message="No pudimos abrir tu espacio. Revisa tu conexión e inténtalo de nuevo." onRetry={() => void refetch()} introVisible={introVisible} />;
 }
 
 const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
@@ -172,9 +172,9 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
     return (
       <ScrollView style={styles.scene} contentContainerStyle={[styles.privacyRecovery, { paddingTop: 24 + insets.top }]}>
         {needsAuthorization ? <PrivacyNotice onLinkError={setPolicyLinkError} /> : (
-          <Typography.TitleMedium accessibilityRole="header">Confirma el registro de tu autorización</Typography.TitleMedium>
+          <Typography.TitleMedium accessibilityRole="header">Falta guardar tu autorización</Typography.TitleMedium>
         )}
-        <Typography.BodyMedium>Continúa con la misma cuenta para terminar este paso.</Typography.BodyMedium>
+        <Typography.BodyMedium>{needsAuthorization ? "Continúa con la misma cuenta para terminar este paso." : "Toca «Reintentar» para terminar este paso."}</Typography.BodyMedium>
         {error ? <Typography.BodyMedium accessibilityRole="alert">{error}</Typography.BodyMedium> : null}
         <AppButton title={needsAuthorization ? "Autorizar y continuar" : "Reintentar"}
           loading={busy} disabled={needsAuthorization && (!privacyPolicyUrl() || policyLinkError)}
@@ -191,7 +191,7 @@ const WorkspaceLayout = ({ introVisible }: { introVisible: boolean }) => {
   return (
     <WorkspaceProgress
       message={workspaceStatus === "legacy"
-        ? "Esta cuenta está marcada para la versión anterior. Contacta con soporte para confirmar cómo continuar; aquí no se migran datos."
+        ? "Esta cuenta es de una versión anterior de la app. Cierra sesión y crea una cuenta nueva con otro correo."
         : "No pudimos preparar tu espacio. Revisa tu conexión e inténtalo de nuevo."}
       onRetry={retryWorkspace}
       introVisible={introVisible}

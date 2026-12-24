@@ -48,8 +48,8 @@ export const ConfirmDialog = ({
       <View style={styles.overlay}>
         {/* Behind the card, not around it: a screen reader would read the whole dialog as one element. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={handleCancel} accessible={false} importantForAccessibility="no" />
-        <View style={styles.card}>
-          <Typography.H6.SemiBold>{title}</Typography.H6.SemiBold>
+        <View style={styles.card} accessibilityViewIsModal>
+          <Typography.H6.SemiBold accessibilityRole="header">{title}</Typography.H6.SemiBold>
           <Typography.BodyLarge styles={styles.message}>{message}</Typography.BodyLarge>
           <FlexBox style={[styles.actions, stacked && styles.stacked]}>
             <View style={!stacked && styles.half}>
@@ -63,7 +63,7 @@ export const ConfirmDialog = ({
             <View style={!stacked && styles.half}>
               <AppButton
                 variant={tone === "destructive" ? "destructive" : "primary"}
-                title={loading ? "Procesando..." : confirmLabel}
+                title={confirmLabel}
                 onPress={onConfirm}
                 loading={loading}
               />

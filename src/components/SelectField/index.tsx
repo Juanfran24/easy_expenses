@@ -60,14 +60,14 @@ export const SelectField = ({
   value,
   options,
   onChange,
-  placeholder = "Selecciona una opción",
+  placeholder = "Elige una opción",
   helperText,
   errorText,
   error,
   disabled = false,
   readOnly = false,
   loading = false,
-  searchPlaceholder = "Buscar...",
+  searchPlaceholder = "Buscar…",
   testID,
   compact: compactProp = false,
   wrapValue = false,
@@ -218,7 +218,7 @@ export const SelectField = ({
           ListEmptyComponent={
             searchable && query.trim() !== "" ? (
               <Typography.BodyMedium styles={{ color: color.textMuted, padding: spacing[20] }}>
-                {`No se encontraron resultados para "${query}".`}
+                {`No encontramos «${query}».`}
               </Typography.BodyMedium>
             ) : null
           }

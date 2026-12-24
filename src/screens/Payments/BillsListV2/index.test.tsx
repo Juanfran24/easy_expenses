@@ -43,6 +43,7 @@ import {
   payBillOccurrence,
   undoBillOccurrencePayment,
 } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import BillsListV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -340,7 +341,7 @@ describe("BillsListV2 — agrupación", () => {
     expect(findText(tree, "Repetición: todas")).toBeDefined();
     expect(groupHeadingTexts(tree)).toEqual(["Vencidos", "Para hoy", "Próximos"]);
     expect(cardIds(tree)).toEqual(["occ-overdue", "occ-due", "occ-scheduled"]);
-    expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
+    expect(findText(tree, "2 pagos vencidos")).toBeDefined();
     expect(findText(tree, "Vence hoy")).toBeDefined();
     expect(findText(tree, "Nequi · Vivienda · Cada 2 meses")).toBeDefined();
     expect(findText(tree, "Nequi · Vivienda")).toBeDefined();
@@ -356,7 +357,7 @@ describe("BillsListV2 — agrupación", () => {
     expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title)).not.toContain("Marcar pagado");
 
     select(tree, "Semanal");
-    expect(tree.root.findByType(EmptyState).props.title).toBe("No hay resultados para esta repetición.");
+    expect(tree.root.findByType(EmptyState).props.title).toBe("No hay pagos con esa repetición.");
     select(tree, "Todas");
     expect(cardIds(tree)).toHaveLength(4);
 
@@ -580,7 +581,7 @@ describe("BillsListV2 - un solo camino para pagar", () => {
     await act(async () => { findButton(tree, "Marcar pagado").props.onPress(); });
     await act(async () => save.reject(new Error("boom")));
     act(() => sheet(tree).findByType(Modal).props.onDismiss());
-    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(["No se pudo marcar como pagado"]);
+    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(["No se marcó como pagado"]);
     act(() => tree.unmount());
   });
 
@@ -655,7 +656,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     await settle();
 
     expect(cardIds(tree)).toEqual(["oldest"]);
-    expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
+    expect(findText(tree, "2 pagos vencidos")).toBeDefined();
     await act(async () => {
       payButton(tree).props.onPress();
     });
@@ -665,7 +666,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     expect(mockedPayBillOccurrence).toHaveBeenCalledWith(SPACE_ID, "u1", { occurrenceId: oldest.id });
     expect(mockNavigation.navigate).not.toHaveBeenCalled();
     expect(cardIds(tree)).toEqual(["next"]);
-    expect(findText(tree, "2 cuotas vencidas")).toBeUndefined();
+    expect(findText(tree, "2 pagos vencidos")).toBeUndefined();
     act(() => tree.unmount());
   });
 
@@ -684,8 +685,8 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     await settle();
 
     expect(alertSpy).toHaveBeenCalledWith(
-      "Error",
-      "No se pudo marcar como pagado. Inténtalo de nuevo."
+      "No se marcó como pagado",
+      "Revisa tu conexión e inténtalo de nuevo."
     );
     act(() => tree.unmount());
   });
@@ -701,7 +702,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     await act(async () => { payButton(tree).props.onPress(); });
     await settle();
 
-    expect(alertSpy).toHaveBeenCalledWith("Error", message);
+    expect(alertSpy).toHaveBeenCalledWith("No se marcó como pagado", message);
     act(() => tree.unmount());
   });
 
@@ -722,13 +723,13 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     const dialog = tree.root.findByType(ConfirmDialog);
     expect(dialog.props.visible).toBe(true);
     expect(dialog.props.message).toContain("Arriendo");
-    expect(dialog.props.message).toContain("anulará el movimiento vinculado");
+    expect(dialog.props.message).toContain("Se anulará el gasto que se registró y el pago quedará pendiente.");
     expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
 
     act(() => tree.unmount());
   });
 
-  it("distingue cuotas pagadas el mismo minuto y confirma deshacer solo la segunda", async () => {
+  it("distingue pagos hechos el mismo minuto y confirma deshacer solo la segunda", async () => {
     const [first, second] = paidSameMinute;
     const bill = makeBill({ recurrence: { frequency: "monthly", interval: 1, startsAt: first.dueAt } });
     mockedListBills.mockResolvedValue([bill]);
@@ -754,12 +755,12 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       const texts = review.findAllByType(Text).map(({ props }) => props.children);
       return {
         paid: texts.find((text) => typeof text === "string" && text.startsWith("Pagado el")),
-        due: texts.find((text) => typeof text === "string" && text.startsWith("Vencimiento original:")),
+        due: texts.find((text) => typeof text === "string" && text.startsWith("Vencía el")),
       };
     });
     expect(reviewDates).toEqual([
-      { paid: "Pagado el 14 de ago.", due: "Vencimiento original: 20 may. 2026" },
-      { paid: reviewDates[0].paid, due: "Vencimiento original: 12 ago. 2026" },
+      { paid: "Pagado el 14 de ago.", due: "Vencía el 20 may. 2026" },
+      { paid: reviewDates[0].paid, due: "Vencía el 12 ago. 2026" },
     ]);
 
     act(() => reviewButtons[1].props.onPress());
@@ -774,7 +775,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
 
     const dialog = tree.root.findByType(ConfirmDialog);
     expect(dialog.props.visible).toBe(true);
-    expect(dialog.props.message).toContain(`"${bill.name}" por ${formatMoney(second.amountMinor, bill.currency)}`);
+    expect(dialog.props.message).toContain(`«${bill.name}» por ${formatMoney(second.amountMinor, bill.currency)}`);
     expect(dialog.props.message).toContain(reviewDates[1].due);
     expect(dialog.props.message).not.toContain(reviewDates[0].due);
     expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
@@ -818,11 +819,14 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     act(() => tree.unmount());
   });
 
-  it("un fallo al deshacer cierra la confirmación y muestra el error, una ventana a la vez", async () => {
+  it.each([
+    ["un fallo", new Error("boom"), "No se deshizo el pago", "Revisa tu conexión e inténtalo de nuevo."],
+    ["un guardado sin confirmar", new UnconfirmedWriteError(new Promise(() => {})), "Cambio sin confirmar", expect.stringContaining("No pudimos confirmar")],
+  ])("al deshacer, %s cierra la confirmación y se explica, una ventana a la vez", async (_name, error, title, text) => {
     mockedListBillOccurrences.mockResolvedValue([
       makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
     ]);
-    mockedUndoBillOccurrencePayment.mockRejectedValue(new Error("boom"));
+    mockedUndoBillOccurrencePayment.mockRejectedValue(error);
     const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
@@ -841,10 +845,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     });
     await settle();
 
-    expect(alertSpy).toHaveBeenCalledWith(
-      "Error",
-      "No se pudo deshacer el pago. Inténtalo de nuevo."
-    );
+    expect(alertSpy).toHaveBeenCalledWith(title, text);
     expect(tree.root.findAllByType(ConfirmDialog).some((node) => node.props.visible)).toBe(false);
 
     act(() => tree.unmount());

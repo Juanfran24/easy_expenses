@@ -83,9 +83,26 @@ it("edita, pausa y confirma eliminar sin borrar históricos", async () => {
   expect(status.mutateAsync).toHaveBeenCalledWith({ goalId: "g1", status: "paused" });
   act(() => buttons.find((item) => item.props.title === "Eliminar meta")!.props.onPress());
   const dialog = tree.root.findByType(ConfirmDialog);
-  expect(dialog.props.message).toContain("no se eliminarán");
+  expect(dialog.props.message).toBe("Se borrará «Viaje». Tus movimientos no cambian.");
   await act(async () => { await dialog.props.onConfirm(); });
   expect(remove.mutateAsync).toHaveBeenCalledWith("g1");
+  act(() => tree.unmount());
+});
+
+it("al archivar avisa que no se puede deshacer y un rechazo no muestra el mensaje interno", async () => {
+  params = { goal: serializeSavingsGoal(goal) };
+  const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  status.mutateAsync.mockRejectedValueOnce(new Error('No se puede cambiar el estado de la meta de "archived" a "archived".'));
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<Screen />); });
+  act(() => tree.root.find((item) => item.props.accessibilityLabel === "Administrar meta" && typeof item.props.onPress === "function").props.onPress());
+  act(() => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Archivar meta")!.props.onPress());
+  const dialog = tree.root.findByType(ConfirmDialog);
+  expect(dialog.props.message).toBe("Ya no verás «Viaje» en Metas y no podrás recuperarla. Tus movimientos no cambian.");
+  await act(async () => { await dialog.props.onConfirm(); });
+  expect(alert).toHaveBeenCalledWith("No se archivó la meta", "Revisa tu conexión e inténtalo de nuevo.");
+  consoleError.mockRestore();
   act(() => tree.unmount());
 });
 
@@ -160,7 +177,7 @@ it("reintentar la creación usa el mismo intento y un fallo de Firebase no se mu
   fill(tree);
   const save = () => act(async () => { await tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Crear meta")!.props.onPress(); });
   await save();
-  expect(alert).toHaveBeenCalledWith("Error", "No se pudo guardar la meta. Revisa tu conexión e inténtalo de nuevo.");
+  expect(alert).toHaveBeenCalledWith("No se guardó la meta", "Revisa tu conexión e inténtalo de nuevo.");
   await save();
   const [first, second] = create.mutateAsync.mock.calls.map(([input]) => input.attempt);
   expect(first).toBeDefined();

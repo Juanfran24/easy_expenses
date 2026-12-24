@@ -52,7 +52,7 @@ const GoalsList = ({ canCreate = true }: { canCreate?: boolean }) => {
       if (!items.length) return null;
       return (
         <FlexBox key={status} style={styles.section}>
-          <Typography.H6.SemiBold>{label}</Typography.H6.SemiBold>
+          <Typography.H6.SemiBold accessibilityRole="header">{label}</Typography.H6.SemiBold>
           <FlexBox style={styles.list}>
             {items.map((goal) => (
               <GoalCard

@@ -125,7 +125,7 @@ const TransactionDetailV2 = () => {
   const linkedEntityLabel = transaction.billOccurrenceId
     ? "Un pago programado"
     : transaction.recurringOccurrenceId
-    ? "Un movimiento recurrente"
+    ? "Un movimiento que se repite"
     : undefined;
 
   const isHousehold = activeSpace?.space.type === "household";
@@ -189,7 +189,7 @@ const TransactionDetailV2 = () => {
       console.error("Error al cambiar el estado de la transacción:", error);
       setConfirmVoidVisible(false);
       if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
-      AppDialog.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
+      AppDialog.alert("No se guardó el cambio", "Revisa tu conexión e inténtalo de nuevo.");
     }
   };
 
@@ -215,7 +215,7 @@ const TransactionDetailV2 = () => {
       <ScreenScaffold scroll>
         <AppTopBar title="Detalle del movimiento" onBack={() => navigation.goBack()} />
         <ErrorState
-          message={inScope ? message : "Este movimiento no está disponible en el espacio activo."}
+          message={inScope ? message : "No encontramos este movimiento en este espacio."}
           retryLabel={inScope ? undefined : "Volver"}
           onRetry={inScope ? () => {
             transactionQuery.refetch();
@@ -280,7 +280,7 @@ const TransactionDetailV2 = () => {
             </>
           )}
           <DetailRow label="Fecha" value={formattedDate} />
-          {isHousehold ? <DetailRow label="Autor" value={authorLabel} /> : null}
+          {isHousehold ? <DetailRow label="Lo registró" value={authorLabel} /> : null}
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
           {repeats ? <DetailRow label="¿Se repite?" value="Sí" /> : null}
           {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
@@ -294,7 +294,7 @@ const TransactionDetailV2 = () => {
         {canWrite ? <View style={styles.actions}>
           {canConfirm ? (
             <AppButton
-              title={isChangingStatus ? "Confirmando..." : "Confirmar"}
+              title={isChangingStatus ? "Confirmando..." : "Confirmar movimiento"}
               onPress={handleConfirm}
               loading={isChangingStatus}
               variant="primary"
@@ -319,10 +319,10 @@ const TransactionDetailV2 = () => {
       <ConfirmDialog
         visible={canVoid && confirmVoidVisible}
         title="Anular movimiento"
-        message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.${
+        message={`El movimiento de ${formattedAmount} del ${formattedDate} ya no contará en tus saldos ni presupuestos. Lo seguirás viendo en Historial.${
           transaction.billOccurrenceId ? " El pago programado volverá a quedar pendiente en Plan." : ""
         }${contributionNotice}`}
-        confirmLabel="Anular"
+        confirmLabel="Sí, anular"
         tone="destructive"
         loading={isChangingStatus}
         onConfirm={handleVoidConfirm}

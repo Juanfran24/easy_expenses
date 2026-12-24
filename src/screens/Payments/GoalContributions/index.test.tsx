@@ -39,7 +39,11 @@ const setSpace = (id: string, role?: "editor" | "viewer") => {
 beforeEach(() => { setSpace("space-1", "editor"); (useRoute as jest.Mock).mockReturnValue({ params: { goalId: "g1" } }); (useGoals as jest.Mock).mockReturnValue(query([goal])); (useGoalContributions as jest.Mock).mockReturnValue(query([])); (useAccounts as jest.Mock).mockReturnValue(query([{ id: "source", name: "Origen", archivedAt: null }])); (useContributeToGoal as jest.Mock).mockReturnValue({ mutateAsync, isPending: false }); mutateAsync.mockClear(); (useUndoGoalContribution as jest.Mock).mockReturnValue({ mutateAsync: undo, isPending: false }); undo.mockReset().mockResolvedValue({}); });
 it("muestra resumen, vacío y formulario", () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findByType(GoalCard)).toBeTruthy(); expect(tree.root.findByType(EmptyState).props.title).toContain("aún no tiene aportes"); expect(tree.root.findAllByType(AmountField)).toHaveLength(1); act(() => tree.unmount()); });
 it("registra aporte manual", async () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); act(() => tree.root.findByType(AmountField).props.onChangeAmount(25)); const button = tree.root.findAllByType(AppButton).find((item) => item.props.title === "Aportar")!; await act(async () => { await button.props.onPress(); }); expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ goalId: "g1", source: "manual", amountMinor: 25 })); act(() => tree.unmount()); });
-it("oculta aportar cuando la meta no está activa", () => { (useGoals as jest.Mock).mockReturnValue(query([{ ...goal, status: "paused" }])); let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findAllByType(AmountField)).toHaveLength(0); expect(tree.root.findAllByType(Text).some((node) => node.props.children === "La meta debe estar activa para recibir aportes.")).toBe(true); act(() => tree.unmount()); });
+it.each([
+  ["paused", "Esta meta está en pausa. Reactívala en «Editar meta» para aportar."],
+  ["completed", "Ya completaste esta meta: no recibe más aportes."],
+  ["archived", "Esta meta está archivada: ya no recibe aportes."],
+] as const)("oculta aportar cuando la meta está %s y dice por qué", (status, reason) => { (useGoals as jest.Mock).mockReturnValue(query([{ ...goal, status }])); let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findAllByType(AmountField)).toHaveLength(0); expect(tree.root.findAllByType(Text).some((node) => node.props.children === reason)).toBe(true); act(() => tree.unmount()); });
 
 it("muestra la cuenta de origen solo para transferencias y conserva el aporte vinculado", async () => {
   (useAccounts as jest.Mock).mockReturnValue(query([{ id: "source", name: "Origen" }, { id: "dest", name: "Destino" }]));
@@ -47,7 +51,7 @@ it("muestra la cuenta de origen solo para transferencias y conserva el aporte vi
   act(() => { tree = renderer.create(<Screen />); });
   expect(tree.root.findByType(AmountField).props.appearance).toBe("hero");
   expect(tree.root.findAllByType(SelectField)).toHaveLength(0);
-  const transfer = tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === "Transferencia")!;
+  const transfer = tree.root.findAllByType(FilterChip).find((chip) => chip.props.label === "Pasar de una cuenta")!;
   act(() => transfer.props.onPress());
   const account = tree.root.findByType(SelectField);
   expect(account.props.options).toEqual([{ label: "Origen", value: "source" }]);
@@ -72,6 +76,17 @@ it.each([
   expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
   act(() => { void tree.root.findByType(ErrorState).props.onRetry(); });
   expect(refetch).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+});
+
+it.each([
+  ["con conexión, que no está", null, "No encontramos esta meta. Puede que alguien la haya eliminado."],
+  ["sin conexión, que la revise", new FirebaseError("unavailable", "offline"), "No pudimos abrir esta meta. Revisa tu conexión e inténtalo de nuevo."],
+])("si la meta no aparece, dice %s", (_name, error, message) => {
+  (useGoals as jest.Mock).mockReturnValue({ ...query([]), error });
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<Screen />); });
+  expect(tree.root.findByType(ErrorState).props.message).toBe(message);
   act(() => tree.unmount());
 });
 
@@ -130,7 +145,7 @@ describe("aporte sin confirmar", () => {
     act(() => { tree = renderer.create(<Screen />); });
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(25));
     await contribute(tree);
-    expect(alert).toHaveBeenCalledWith("Error", "No pudimos registrar el aporte. Revisa tu conexión e inténtalo de nuevo.");
+    expect(alert).toHaveBeenCalledWith("No se guardó el aporte", "Revisa tu conexión e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 });

@@ -154,7 +154,7 @@ describe("Marcar pagado", () => {
     onMarkPaid.mockRejectedValue(new Error("Ocurrencia no encontrada: dec"));
     mount();
     await press("Marcar pagado");
-    expect(texts()).toEqual(expect.arrayContaining(["No se pudo marcar como pagado", "Sigue como estaba. Revisa tu conexión e inténtalo de nuevo."]));
+    expect(texts()).toEqual(expect.arrayContaining(["No se marcó como pagado", "Revisa tu conexión e inténtalo de nuevo."]));
     await press("Entendido");
     expect(sheet().props.visible).toBe(true);
     expect(isDisabled("Marcar pagado")).toBe(false);
@@ -163,8 +163,10 @@ describe("Marcar pagado", () => {
 
   it.each([
     ["la cuenta archivada", new ArchivedBillReferenceError("La cuenta Nequi está archivada."), "La cuenta Nequi está archivada."],
-    ["un rechazo del servidor", Object.assign(new Error("El pago cambió."), { code: "functions/failed-precondition" }), "El pago cambió."],
-    ["un corte de red", Object.assign(new Error("internal"), { code: "functions/internal" }), "Sigue como estaba. Revisa tu conexión e inténtalo de nuevo."],
+    ["un dato que el servidor no acepta", Object.assign(new Error("La cuenta Nequi está archivada."), { code: "functions/invalid-argument" }), "La cuenta Nequi está archivada."],
+    ["un pago que cambió, sin las palabras del servidor", Object.assign(new Error("El ciclo de esta cuota cambió."), { code: "functions/failed-precondition" }), "Algo cambió mientras tanto. Actualiza la lista e inténtalo de nuevo."],
+    ["un permiso retirado", Object.assign(new Error("No puedes editar este Hogar."), { code: "functions/permission-denied" }), "Ya no puedes cambiar los pagos de este espacio."],
+    ["un corte de red", Object.assign(new Error("internal"), { code: "functions/internal" }), "Revisa tu conexión e inténtalo de nuevo."],
   ])("explica %s", async (_name, error, message) => {
     onMarkPaid.mockRejectedValue(error);
     mount();
@@ -207,7 +209,7 @@ describe("Omitir este pago", () => {
     mount();
     await press(SKIP);
     await press("Omitir pago");
-    expect(texts()).toContain("No se pudo omitir el pago");
+    expect(texts()).toContain("No se omitió el pago");
     await press("Entendido");
     expect(sheet().props.visible).toBe(true);
     expect(onClose).not.toHaveBeenCalled();

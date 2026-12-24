@@ -92,7 +92,7 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
         notifySuccess("Invitación creada");
       }
       else if (result.kind === "invite-revoked" && input.action === "revokeInvite") {
-        setMessage("Invitación revocada.");
+        setMessage("Invitación cancelada.");
       } else throw new Error("Respuesta de gestión de invitación inesperada.");
     } catch {
       if (auth.currentUser === user) setMessage("No pudimos confirmar el cambio. Revisa las invitaciones pendientes.");
@@ -122,9 +122,9 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
   return (
     <View style={styles.section}>
       <AppButton title="Invitar a alguien" onPress={() => setPanel("create")} />
-      <Typography.LabelMedium accessibilityRole="header">Administración</Typography.LabelMedium>
-      <AppButton title="Gestionar invitaciones" variant="secondary" onPress={() => setPanel("manage")} />
-      <BottomSheet visible={panel !== undefined} title={panel === "manage" ? "Gestionar invitaciones" : "Invitar a alguien"}
+      <Typography.LabelMedium accessibilityRole="header">Invitaciones</Typography.LabelMedium>
+      <AppButton title="Ver invitaciones" variant="secondary" onPress={() => setPanel("manage")} />
+      <BottomSheet visible={panel !== undefined} title={panel === "manage" ? "Invitaciones" : "Invitar a alguien"}
         onClose={requestClose} dismissible={!busy} overlay={<SuccessNoticeHost />}>
         {discard.dialog}
         {panel ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheet}>
@@ -154,12 +154,15 @@ function OwnerInvitations({ user, spaceId }: { user: User; spaceId: string }) {
             </>
           ) : <>
             {invites.isPending ? <Typography.Caption>Cargando invitaciones…</Typography.Caption> : null}
-            {invites.isError ? <AppButton title="Reintentar lista de invitaciones" variant="text" onPress={() => void invites.refetch()} /> : null}
+            {invites.isError ? <>
+              <Typography.Caption accessibilityRole="alert">No pudimos cargar las invitaciones.</Typography.Caption>
+              <AppButton title="Volver a cargar" variant="text" onPress={() => void invites.refetch()} />
+            </> : null}
             {invites.isSuccess && invites.data.length === 0 ? <Typography.Caption>No hay invitaciones pendientes.</Typography.Caption> : null}
             {invites.isSuccess ? invites.data.map((invite) => <View key={invite.inviteId} style={styles.inviteRow}>
               <Typography.BodyMedium>{`${roleLabel[invite.role]} · vence ${formatDayTime(new Date(invite.expiresAt))}`}</Typography.BodyMedium>
-              <AppButton title="Revocar invitación" variant="text" disabled={busy}
-                accessibilityLabel={`Revocar invitación de ${roleLabel[invite.role]} que vence ${formatDayTime(new Date(invite.expiresAt))}`}
+              <AppButton title="Cancelar invitación" variant="text" disabled={busy}
+                accessibilityLabel={`Cancelar invitación de ${roleLabel[invite.role]} que vence ${formatDayTime(new Date(invite.expiresAt))}`}
                 onPress={() => perform({ action: "revokeInvite", spaceId, inviteId: invite.inviteId })} />
             </View>) : null}
           </>}
@@ -225,7 +228,10 @@ function MemberList({ user, entry }: { user: User; entry: UserSpace }) {
       {members.isSuccess ? `Personas · ${members.data.length}` : "Personas"}
     </Typography.LabelMedium>
     {members.isPending ? <Typography.Caption>Cargando personas…</Typography.Caption> : null}
-    {members.isError ? <AppButton title="Reintentar lista de personas" variant="text" onPress={() => void members.refetch()} /> : null}
+    {members.isError ? <>
+      <Typography.Caption accessibilityRole="alert">No pudimos cargar las personas.</Typography.Caption>
+      <AppButton title="Volver a cargar" variant="text" onPress={() => void members.refetch()} />
+    </> : null}
     {members.isSuccess ? <View style={styles.group}>{members.data.map((member) => {
       const identity = <>
         <View style={styles.avatar} importantForAccessibility="no-hide-descendants">

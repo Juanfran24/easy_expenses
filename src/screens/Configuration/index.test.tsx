@@ -171,8 +171,8 @@ it("muestra el selector actual y los datos de solo lectura del espacio", () => {
   mount();
   expect(tree.root.findByType(SpaceSwitcher).props.variant).toBe("home");
   expect(text("COP")).toBeDefined();
-  expect(text("America/Bogota")).toBeDefined();
-  expect(text("Transferir propiedad")).toBeUndefined();
+  expect(text("Hora de Colombia")).toBeDefined();
+  expect(text("Pasar el espacio a otra persona")).toBeUndefined();
 });
 const homeEntry = (role: SpaceRole): UserSpace => ({
   role,
@@ -194,7 +194,7 @@ const mountDetail = (role: SpaceRole, onSubscribe?: (onRole: (role: SpaceRole | 
 
 const invitation = "aB0123456789_-aB0123456789_-abcd";
 
-it.each([["personal", "Mis finanzas"], ["home", "Hogar Luna"]])(
+it.each([["personal", "Personal"], ["home", "Hogar Luna"]])(
   "marca solo la fila del espacio activo %s",
   (activeSpaceId, expectedName) => {
     const personal: UserSpace = {
@@ -203,7 +203,7 @@ it.each([["personal", "Mis finanzas"], ["home", "Hogar Luna"]])(
     };
     (useActiveSpace as jest.Mock).mockReturnValue({ spaces: [personal, homeEntry("editor")], activeSpaceId });
     mount(<Spaces />);
-    const markers = tree.root.findAllByType(Text).filter((node) => node.props.children === "Espacio activo");
+    const markers = tree.root.findAllByType(Text).filter((node) => node.props.children === "En uso");
     expect(markers).toHaveLength(1);
     expect(markers[0].parent?.parent?.findAllByType(Text).map((node) => node.props.children)).toContain(expectedName);
     expect(text("Registrar y editar · COP")).toBeDefined();
@@ -214,7 +214,7 @@ it("muestra moneda y zona en el detalle tras confirmar el acceso", async () => {
   jest.mocked(manageHouseholdMembership).mockResolvedValue({ kind: "members", members: [] });
   await act(async () => { mountDetail("viewer"); });
   expect(text("Tu rol: Solo mirar")).toBeDefined();
-  expect(text("COP · America/Bogota")).toBeDefined();
+  expect(text("COP · Hora de Colombia")).toBeDefined();
 });
 
 it("consultar un Hogar navega con su ID sin cambiar el espacio activo", () => {
@@ -239,7 +239,7 @@ it("ofrece Crear espacio aunque el usuario sea lector de otro Hogar", () => {
 
 it("ofrece una salida explícita al crear un Hogar", () => {
   mount(<CreateHousehold />);
-  act(() => row("Descartar cambios").props.onPress());
+  act(() => row("Cancelar").props.onPress());
   expect(mockGoBack).toHaveBeenCalledTimes(1);
 });
 
@@ -247,9 +247,9 @@ it("pide confirmación al descartar un código de invitación escrito", () => {
   mount(<Spaces />);
   act(() => row("Unirme a un espacio").props.onPress());
   act(() => tree.root.findByType(TextField).props.onChangeText(invitation));
-  act(() => row("Descartar cambios").props.onPress());
+  act(() => row("Cancelar").props.onPress());
   const dialog = tree.root.findByType(ConfirmDialog);
-  expect(dialog.props.title).toBe("Descartar cambios");
+  expect(dialog.props.title).toBe("¿Salir sin guardar?");
   act(() => dialog.props.onConfirm());
   expect(tree.root.findByType(BottomSheet).props.visible).toBe(false);
   expect(manageHouseholdMembership).not.toHaveBeenCalled();
@@ -300,15 +300,15 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   act(() => field!.props.onChangeText("corto"));
   // A notification tap can remove this screen from under the sheet: ask first.
   expect(jest.mocked(usePreventRemove).mock.lastCall?.[0]).toBe(true);
-  await act(async () => row("Aceptar invitación").props.onPress());
+  await act(async () => row("Unirme").props.onPress());
   expect(manage).not.toHaveBeenCalled();
   act(() => field!.props.onChangeText(` ${invitation} `));
-  await act(async () => row("Aceptar invitación").props.onPress());
-  expect(text("No pudimos confirmar el ingreso. Puedes volver a intentar con el mismo código.")).toBeDefined();
-  await act(async () => row("Aceptar invitación").props.onPress());
+  await act(async () => row("Unirme").props.onPress());
+  expect(text("No pudimos unirte al espacio. Inténtalo otra vez con el mismo código.")).toBeDefined();
+  await act(async () => row("Unirme").props.onPress());
   expect(manage).toHaveBeenLastCalledWith({ action: "acceptInvite", code: invitation });
   expect(rememberHouseholdRejoin).toHaveBeenCalledWith(expect.objectContaining({ uid: "u1" }), "home");
-  expect(text("Ya puedes elegirlo en el selector de espacios.")).toBeDefined();
+  expect(text("Para usarlo, toca el nombre del espacio en Inicio.")).toBeDefined();
   expect(useStore.getState().activeSpaceId).toBe("personal");
 });
 
@@ -319,7 +319,7 @@ it("pide otra invitación si Firebase confirma que el código dejó de estar dis
   act(() => row("Unirme a un espacio").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText(invitation));
-  await act(async () => row("Aceptar invitación").props.onPress());
+  await act(async () => row("Unirme").props.onPress());
   expect(text("Este código ya no está disponible. Pide una invitación nueva.")).toBeDefined();
   expect(rememberHouseholdRejoin).not.toHaveBeenCalled();
 });
@@ -331,11 +331,11 @@ it("ignora un canje confirmado para una cuenta que ya cambió de sesión", async
   act(() => row("Unirme a un espacio").props.onPress());
   const field = tree.root.findAllByType(TextField).find((node) => node.props.label === "Código de invitación");
   act(() => field!.props.onChangeText(invitation));
-  act(() => row("Aceptar invitación").props.onPress());
+  act(() => row("Unirme").props.onPress());
   mockCurrentUser = { ...testUser, uid: "u2" };
   await act(async () => resolve({ kind: "joined", spaceId: "home", role: "viewer" }));
   expect(rememberHouseholdRejoin).not.toHaveBeenCalled();
-  expect(text("Ya puedes elegirlo en el selector de espacios.")).toBeUndefined();
+  expect(text("Para usarlo, toca el nombre del espacio en Inicio.")).toBeUndefined();
 });
 
 it.each(["editor", "viewer"] as const)("a quien no es propietario (%s) solo le deja reportar", async (role) => {
@@ -348,7 +348,7 @@ it.each(["editor", "viewer"] as const)("a quien no es propietario (%s) solo le d
   expect(text("Propietario")).toBeDefined();
   expect(text("Crear invitación")).toBeUndefined();
   expect(text("Invitar a alguien")).toBeUndefined();
-  expect(text("Gestionar invitaciones")).toBeUndefined();
+  expect(text("Ver invitaciones")).toBeUndefined();
   act(() => row("Ana").props.onPress());
   expect(tree.root.findByType(BottomSheet).props).toMatchObject({ visible: true, title: "Ana" });
   expect(text("Cambiar lo que puede hacer")).toBeUndefined();
@@ -413,7 +413,7 @@ describe("salir de la pantalla con una invitación a medias", () => {
     act(() => row("Registrar y editar").props.onPress());
     expect(guard()[0]).toBe(true);
     tryToLeave();
-    expect(text("Descartar cambios")).toBeDefined();
+    expect(text("¿Salir sin guardar?")).toBeDefined();
     expect(mockDispatch).not.toHaveBeenCalled();
   });
 
@@ -424,7 +424,7 @@ describe("salir de la pantalla con una invitación a medias", () => {
     act(() => row("Crear invitación").props.onPress());
     expect(guard()[0]).toBe(true);
     tryToLeave();
-    expect(text("Descartar cambios")).toBeDefined();
+    expect(text("¿Salir sin guardar?")).toBeDefined();
     expect(mockDispatch).not.toHaveBeenCalled();
     await act(async () => resolve(created));
   });
@@ -480,8 +480,8 @@ it("permite crear, compartir y revocar una invitación y exige confirmación par
   expect(share).toHaveBeenCalledWith({ message: expect.stringContaining(invitation) });
   act(() => tree.root.findByType(BottomSheet).props.onClose());
   expect(text(invitation)).toBeUndefined();
-  await act(async () => row("Gestionar invitaciones").props.onPress());
-  await act(async () => row("Revocar invitación").props.onPress());
+  await act(async () => row("Ver invitaciones").props.onPress());
+  await act(async () => row("Cancelar invitación").props.onPress());
   expect(manage).toHaveBeenCalledWith({ action: "revokeInvite", spaceId: "home", inviteId: invite.inviteId });
   act(() => tree.root.findByType(BottomSheet).props.onClose());
   act(() => row("Ana").props.onPress());
@@ -514,16 +514,16 @@ it("pide otra confirmación cuando cambió el sucesor y conserva el historial", 
     .mockResolvedValueOnce({ kind: "candidate", uid: "luz", name: "Luz" })
     .mockResolvedValueOnce({ kind: "transferred", ownerId: "luz" });
   mount(<HouseholdMembershipActions entry={homeEntry("owner")} uid="u1" personalSpaceId={null} />);
-  await act(async () => row("Transferir propiedad").props.onPress());
+  await act(async () => row("Pasar el espacio a otra persona").props.onPress());
   expect(text("Ana")).toBeDefined();
   expect(manage.mock.calls).toEqual([[{ action: "preview", spaceId: "home" }]]);
-  await act(async () => row("Confirmar transferencia").props.onPress());
+  await act(async () => row("Sí, pasar el espacio").props.onPress());
   expect(text("Luz")).toBeDefined();
   expect(manage.mock.calls[1]).toEqual([{ action: "transfer", spaceId: "home", successorUid: "ana" }]);
   expect(manage).toHaveBeenCalledTimes(2);
-  await act(async () => row("Confirmar transferencia").props.onPress());
+  await act(async () => row("Sí, pasar el espacio").props.onPress());
   expect(manage.mock.calls[2]).toEqual([{ action: "transfer", spaceId: "home", successorUid: "luz" }]);
-  expect(text("Propiedad transferida. Ya puedes salir de este espacio.")).toBeDefined();
+  expect(text("Listo. Ya puedes salir de este espacio.")).toBeDefined();
 });
 
 it.each([["home", "personal"], ["other-home", "other-home"]])(
@@ -542,7 +542,7 @@ it.each([["home", "personal"], ["other-home", "other-home"]])(
     mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
     act(() => row("Salir de este espacio").props.onPress());
     expect(manage).not.toHaveBeenCalled();
-    await act(async () => row("Confirmar salida").props.onPress());
+    await act(async () => row("Sí, salir").props.onPress());
     expect(useStore.getState().activeSpaceId).toBe(expectedId);
     expect(client.getQueryData(homeKey)).toBeUndefined();
     expect(client.getQueryData(spacesKey)).toEqual([personal]);
@@ -560,7 +560,7 @@ it("recupera la salida confirmada en servidor si se perdió la respuesta del cal
   jest.mocked(hasSpaceRefFromServer).mockResolvedValueOnce(false);
   mount(<HouseholdMembershipActions entry={home} uid="u1" personalSpaceId="personal" />);
   act(() => row("Salir de este espacio").props.onPress());
-  await act(async () => row("Confirmar salida").props.onPress());
+  await act(async () => row("Sí, salir").props.onPress());
   expect(useStore.getState().activeSpaceId).toBe("personal");
   expect(client.getQueryData(queryKeys.spaces("u1"))).toEqual([personal]);
   expect(client.getQueryData(queryKeys.transactions("home"))).toBeUndefined();
@@ -603,7 +603,7 @@ it.each([
 it.each([
   ["granted", "Activadas"],
   ["denied", "Desactivadas"],
-  ["undetermined", "Permiso no solicitado"],
+  ["undetermined", "Sin activar"],
 ])("muestra el permiso de notificaciones %s", (status, label) => {
   (useNotificationPermission as jest.Mock).mockReturnValue({ data: { status } });
   mount();

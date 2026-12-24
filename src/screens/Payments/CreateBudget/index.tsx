@@ -1,5 +1,4 @@
 import React, { useMemo, useRef, useState } from "react";
-import { FirebaseError } from "firebase/app";
 import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
@@ -18,9 +17,16 @@ import { BudgetScope, deserializeBudget } from "@/src/models/Budget";
 import { RootStackParamList } from "@/src/navigation";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
+import { monthName } from "@/src/utils/dateFormat";
 import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAccess";
 
 type CreateBudgetRouteProp = RouteProp<RootStackParamList, "CreateBudget">;
+
+/** «Agosto de 2026», for a month that is no longer among the options. */
+const monthLabel = (periodKey: string) => {
+  const name = monthName(periodKey);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${periodKey.slice(0, 4)}`;
+};
 
 const CreateBudget = () => {
   const activeSpace = usePlanRouteSpace();
@@ -28,7 +34,7 @@ const CreateBudget = () => {
   if (activeSpace && canWritePlan(activeSpace.role)) return <BudgetEditor activeSpace={activeSpace} />;
 
   return (
-    <PlanningForm title="Presupuestos" description={activeSpace ? "No puedes editar presupuestos en este espacio." : "Vuelve a abrir esta pantalla desde el espacio activo."} onBack={() => navigation.goBack()}>
+    <PlanningForm title="Presupuestos" description={activeSpace ? "No puedes editar presupuestos en este espacio." : "Cambiaste de espacio. Vuelve a Plan y ábrela de nuevo."} onBack={() => navigation.goBack()}>
       {null}
     </PlanningForm>
   );
@@ -75,12 +81,12 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     const stillAllowed = beginWrite();
     if (!stillAllowed) return;
     if (limitMinor === null || !isSafeAmountMinor(limitMinor)) {
-      setLimitError("El límite debe ser un valor mayor que cero.");
+      setLimitError("Escribe un límite mayor que cero.");
       return;
     }
     setLimitError(undefined);
     if (scope === "category" && !categoryId) {
-      AppDialog.alert("Revisa los datos", "Selecciona una categoría.");
+      AppDialog.alert("Revisa los datos", "Elige una categoría.");
       return;
     }
 
@@ -113,12 +119,11 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
         AppDialog.alert("Cambio sin confirmar", error.message);
         return;
       }
-      // Los mensajes de Firebase llegan en inglés.
       AppDialog.alert(
-        "Error",
-        error instanceof Error && !(error instanceof FirebaseError)
-          ? error.message
-          : "No se pudo guardar el presupuesto. Revisa tu conexión e inténtalo de nuevo."
+        "No se guardó el presupuesto",
+        error instanceof Error && error.message.startsWith("Ya existe un presupuesto")
+          ? "Ya tienes un presupuesto igual para ese mes. Edítalo en Presupuestos."
+          : "Revisa tu conexión e inténtalo de nuevo."
       );
     }
   };
@@ -143,20 +148,20 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       submit={<AppButton title={isEditing ? "Guardar cambios" : "Crear presupuesto"} onPress={handleSubmit} loading={isMutating} />}
     >
       {discard.dialog}
-      <PlanFormGroup title="Mes y alcance">
+      <PlanFormGroup title="Mes y qué incluye">
         <SelectField
-          label="Periodo"
+          label="Mes"
           value={periodKey}
-          options={isEditing ? [{ label: periodOptions.find((option) => option.value === periodKey)?.label ?? periodKey, value: periodKey }] : periodOptions}
+          options={isEditing ? [{ label: periodOptions.find((option) => option.value === periodKey)?.label ?? monthLabel(periodKey), value: periodKey }] : periodOptions}
           onChange={setPeriodKey}
           disabled={lockTarget}
         />
         <SelectField
-          label="Alcance"
+          label="¿Qué quieres limitar?"
           value={scope}
           options={[
-            { label: "Total", value: "total" },
-            { label: "Categoría", value: "category" },
+            { label: "Todos los gastos", value: "total" },
+            { label: "Una categoría", value: "category" },
           ]}
           onChange={(value) => {
             setScope(value as BudgetScope);

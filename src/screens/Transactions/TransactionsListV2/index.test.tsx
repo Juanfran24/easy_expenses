@@ -294,7 +294,7 @@ it.each([
     if (docked || role === "viewer") {
       expect(StyleSheet.flatten(screen.props.style).paddingBottom).toBe(64);
     }
-    expect(tree.root.findAllByProps({ accessibilityLabel: "Agregar movimiento" }).length > 0).toBe(role === "owner");
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Registrar movimiento" }).length > 0).toBe(role === "owner");
   } finally {
     act(() => tree?.unmount());
     Dimensions.set({ window });
@@ -326,7 +326,7 @@ describe("TransactionsListV2 — estados de carga", () => {
     await settle();
 
     const error = tree.root.findByType(ErrorState);
-    expect(error.props.message).toContain("No pudimos conectar");
+    expect(error.props.message).toBe("No pudimos cargar los movimientos. Revisa tu conexión e inténtalo de nuevo.");
     expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
     await act(async () => { error.props.onRetry(); });
     await settle();
@@ -416,7 +416,7 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
   });
 
   it.each(["TransactionsListV2", "Movimientos"] as const)(
-    "muestra un título y solo ofrece Atrás en el stack (%s)",
+    "muestra un título y solo ofrece Volver en el stack (%s)",
     async (name) => {
       mockRouteName = name;
       const tree = await renderScreen();
@@ -425,7 +425,7 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
         node.props.accessibilityRole === "header" && node.props.children === "Historial",
       )).toHaveLength(1);
       const back = tree.root.findAllByType(PressableType).filter((node) =>
-        node.props.accessibilityLabel === "Atrás" && node.props.accessibilityRole === "button",
+        node.props.accessibilityLabel === "Volver" && node.props.accessibilityRole === "button",
       );
       if (name === "TransactionsListV2") {
         expect(back).toHaveLength(1);
@@ -573,8 +573,8 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
         expect(visibleIds()).toEqual(firstIds);
         if (!hasFirstMatch) {
           expect(list().props.onEndReached).toBeUndefined();
-          expect(tree.root.findAllByType(Text).some((node) => node.props.children === "Quedan movimientos por revisar.")).toBe(true);
-          expect(pressables().some((node) => node.props.accessibilityLabel?.startsWith("Limpiar"))).toBe(false);
+          expect(tree.root.findAllByType(Text).some((node) => node.props.children === "Hay más movimientos por cargar.")).toBe(true);
+          expect(pressables().some((node) => node.props.accessibilityLabel?.startsWith("Quitar"))).toBe(false);
         }
         expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
         expect(mockedListTransactionsPage).toHaveBeenCalledTimes(1);
@@ -633,7 +633,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     await act(async () => { buttonByLabel("Filtros, 5 activos")!.props.onPress(); });
     const chips = tree.root.findAllByType(FilterChip);
     expect(chips.find((chip) => chip.props.label === "Categoría: Mercado")?.props.selected).toBe(true);
-    expect(chips.find((chip) => chip.props.label === "Estado: Publicada")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Estado: Registrado")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Repetición: Gastos del día a día")?.props.selected).toBe(true);
     act(() => tree.unmount());
   });
@@ -705,7 +705,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     act(() => tree.unmount());
   });
 
-  it("el chip de estado filtra las transacciones anuladas", async () => {
+  it("el chip de estado filtra las movimientos anulados", async () => {
     const items = [
       makeTransaction({ id: "tx-posted", status: "posted" }),
       makeTransaction({ id: "tx-void", status: "void" }),
@@ -715,7 +715,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     await settle();
 
     await openFilterSheet(tree, "filter-chip-status");
-    await tapOptionByLabel(tree, "Anulada");
+    await tapOptionByLabel(tree, "Anulado");
     await settle();
 
     const sectionList = tree.root.findByType(SectionList);
@@ -806,7 +806,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     openAdvancedFilters(tree);
 
     expect(
-      tree.root.findAllByType(Text).some((t) => t.props.children === "Más recientes")
+      tree.root.findAllByType(Text).some((t) => t.props.children === "Más recientes primero")
     ).toBe(true);
 
     await pressChip(tree, "filter-chip-order");
@@ -819,12 +819,12 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
       undefined
     );
     expect(
-      tree.root.findAllByType(Text).some((t) => t.props.children === "Más antiguas")
+      tree.root.findAllByType(Text).some((t) => t.props.children === "Más antiguos primero")
     ).toBe(true);
     act(() => tree.unmount());
   });
 
-  it("'Limpiar' resetea cuenta, categoría, periodo, tipo y estado pero no la búsqueda", async () => {
+  it("'Quitar filtros' resetea cuenta, categoría, periodo, tipo y estado pero no la búsqueda", async () => {
     mockedListTransactionsPage.mockResolvedValue({
       items: [makeTransaction({ type: "income", payee: "Farmacia" })], nextCursor: null,
     });
@@ -841,7 +841,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
 
     const clearButton = tree.root
       .findAllByType(PressableType)
-      .find((node) => /^Limpiar \d+ filtros activos$/.test(node.props.accessibilityLabel ?? ""))!;
+      .find((node) => /^Quitar filtros, \d+ activos$/.test(node.props.accessibilityLabel ?? ""))!;
     act(() => {
       clearButton.props.onPress();
     });
@@ -852,7 +852,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     ).toBe("farmacia");
     expect(
       tree.root.findAllByType(PressableType).some(
-        (node) => /^Limpiar \d+ filtros activos$/.test(node.props.accessibilityLabel ?? "")
+        (node) => /^Quitar filtros, \d+ activos$/.test(node.props.accessibilityLabel ?? "")
       )
     ).toBe(false);
     act(() => tree.unmount());
@@ -926,7 +926,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     expect(
       tree.root
         .findAllByType(Text)
-        .some((t) => t.props.children === 'No se encontraron resultados para "xyz-inexistente".')
+        .some((t) => t.props.children === "No encontramos «xyz-inexistente».")
     ).toBe(true);
     act(() => tree.unmount());
   });
@@ -1001,7 +1001,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     });
   });
 
-  it("una transacción anulada muestra el badge 'Anulada' en su fila", async () => {
+  it("una transacción anulada muestra el badge 'Anulado' en su fila", async () => {
     const transaction = makeTransaction({ id: "tx-void", status: "void" });
     mockedListTransactionsPage.mockResolvedValue({ items: [transaction], nextCursor: null });
     const tree = await renderScreen();
@@ -1023,7 +1023,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
       );
     });
 
-    expect(rowTree.root.findAllByType(Text).some((t) => t.props.children === "Anulada")).toBe(true);
+    expect(rowTree.root.findAllByType(Text).some((t) => t.props.children === "Anulado")).toBe(true);
     act(() => rowTree.unmount());
     act(() => tree.unmount());
   });

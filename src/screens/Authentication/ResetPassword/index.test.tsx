@@ -68,7 +68,7 @@ describe("ResetPassword", () => {
     act(() => { tree = renderer.create(withAuthSafeArea(<ResetPassword />)); });
     const texts = () => tree.root.findAllByType(Text).map((t) => t.props.children);
     const submit = () => act(async () => {
-      tree.root.findAllByType(AppButton).find((b) => b.props.title === "Enviar enlace de recuperación")!.props.onPress();
+      tree.root.findAllByType(AppButton).find((b) => b.props.title === "Enviar enlace")!.props.onPress();
     });
     const emailInput = tree.root.findByType(TextField);
     act(() => emailInput.props.onChangeText("  "));
@@ -101,7 +101,7 @@ describe("ResetPassword", () => {
 
     const submit = tree.root
       .findAllByType(AppButton)
-      .find((b) => b.props.title === "Enviar enlace de recuperación")!;
+      .find((b) => b.props.title === "Enviar enlace")!;
 
     await act(async () => {
       submit.props.onPress();

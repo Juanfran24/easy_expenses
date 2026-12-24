@@ -61,7 +61,7 @@ describe("SelectField", () => {
       );
     });
     const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => t.props.children === "Selecciona una opción")).toBe(true);
+    expect(texts.some((t) => t.props.children === "Elige una opción")).toBe(true);
     act(() => tree.unmount());
   });
 
@@ -189,7 +189,7 @@ describe("SelectField", () => {
 
     const texts = tree.root.findAllByType(Text);
     expect(
-      texts.some((t) => t.props.children === 'No se encontraron resultados para "zzz-no-existe".')
+      texts.some((t) => t.props.children === "No encontramos «zzz-no-existe».")
     ).toBe(true);
     act(() => tree.unmount());
   });
@@ -241,7 +241,7 @@ describe("SelectField", () => {
 
   it.each([
     ["el valor elegido", "cash", undefined, "Efectivo"],
-    ["que aún no hay valor", null, undefined, "Selecciona una opción"],
+    ["que aún no hay valor", null, undefined, "Elige una opción"],
     ["el texto propio del campo", "cash", "Pago: efectivo", "Pago: efectivo"],
   ])("el lector de pantalla dice %s junto a la etiqueta", (_case, value, displayValue, spoken) => {
     let tree!: renderer.ReactTestRenderer;

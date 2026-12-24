@@ -20,7 +20,7 @@ const renderCard = (props: Partial<React.ComponentProps<typeof GoalCard>> = {}) 
 const PressableType = (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ?? Pressable;
 
 describe("GoalCard", () => {
-  it("muestra progreso, restante y fecha", () => { const tree = renderCard(); expect(texts(tree)).toContain(`Aportado: ${formatMoney(40_000, "COP")} de ${formatMoney(100_000, "COP")}`); expect(texts(tree)).toContain(`Faltan: ${formatMoney(60_000, "COP")}`); expect(texts(tree).some((value) => typeof value === "string" && value.startsWith("Fecha objetivo:"))).toBe(true); act(() => tree.unmount()); });
+  it("muestra progreso, restante y fecha", () => { const tree = renderCard(); expect(texts(tree)).toContain(`Aportado: ${formatMoney(40_000, "COP")} de ${formatMoney(100_000, "COP")}`); expect(texts(tree)).toContain(`Faltan: ${formatMoney(60_000, "COP")}`); expect(texts(tree).some((value) => typeof value === "string" && value.startsWith("Para el "))).toBe(true); act(() => tree.unmount()); });
   it.each([["paused", "Pausada", "neutral"], ["completed", "Completada", "positive"], ["archived", "Archivada", "neutral"]] as const)("muestra estado %s", (status, label, tone) => { const tree = renderCard({ goal: { ...goal, status } }); expect(tree.root.findByType(StatusBadge).props).toMatchObject({ label, tone }); act(() => tree.unmount()); });
   it("limita la barra visual y oculta restante al completar", () => { const tree = renderCard({ progress: { contributedMinor: 120_000, remainingMinor: 0, progressRatio: 1.2, isComplete: true } }); expect(tree.root.findAllByType(View).some((node) => Array.isArray(node.props.style) && node.props.style.some((style: { width?: string }) => style?.width === "100%"))).toBe(true); expect(texts(tree).some((value) => typeof value === "string" && value.startsWith("Faltan:"))).toBe(false); act(() => tree.unmount()); });
 
@@ -28,10 +28,10 @@ describe("GoalCard", () => {
     const onPress = jest.fn();
     const onEditPress = jest.fn();
     const tree = renderCard({ onPress, onEditPress });
-    const label = "Ver y añadir aportes de Viaje";
+    const label = "Ver y agregar aportes de Viaje";
     const action = tree.root.findAllByType(PressableType).find(({ props }) => props.accessibilityLabel === label)!;
     expect(action.props.accessibilityRole).toBe("button");
-    expect(texts(tree)).toContain("Ver y añadir aportes →");
+    expect(texts(tree)).toContain("Ver y agregar aportes →");
     act(() => action.props.onPress());
     const edit = tree.root.findByType(IconButton);
     expect(edit.props.accessibilityLabel).toBe("Editar meta Viaje");

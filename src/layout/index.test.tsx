@@ -190,7 +190,7 @@ it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar
 
 it.each([
   ["error", "No pudimos preparar tu espacio. Revisa tu conexión e inténtalo de nuevo."],
-  ["legacy", "Esta cuenta está marcada para la versión anterior. Contacta con soporte para confirmar cómo continuar; aquí no se migran datos."],
+  ["legacy", "Esta cuenta es de una versión anterior de la app. Cierra sesión y crea una cuenta nueva con otro correo."],
 ])("conserva el aviso y los callbacks de bootstrap (%s) con el logo estático", async (workspaceStatus, copy) => {
   const retryWorkspace = jest.fn();
   const nativeCheck = jest.spyOn(UIManager, "hasViewManagerConfig");
@@ -237,7 +237,7 @@ it("reintenta la consulta propia, sin abrir el shell con un espacio ajeno", () =
   spaces.mockReturnValue({ data: [{ space: { id: "other" } }], isFetching: false, refetch });
   act(() => { tree = renderer.create(renderLayout()); });
   expect(shell()).toHaveLength(0);
-  expect(message().props.children).toBe("No pudimos abrir tu espacio.");
+  expect(message().props.children).toBe("No pudimos abrir tu espacio. Revisa tu conexión e inténtalo de nuevo.");
   expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
   act(() => retry()?.props.onPress());
   expect(refetch).toHaveBeenCalledTimes(1);
@@ -301,5 +301,5 @@ it("anuncia en iOS solo el mensaje visible tras la intro, no por renders ni camb
   spaces.mockReturnValue({ data: [], isFetching: false, refetch: jest.fn() });
   refresh();
   expect(announce).toHaveBeenCalledTimes(2);
-  expect(announce).toHaveBeenLastCalledWith("No pudimos abrir tu espacio.");
+  expect(announce).toHaveBeenLastCalledWith("No pudimos abrir tu espacio. Revisa tu conexión e inténtalo de nuevo.");
 });

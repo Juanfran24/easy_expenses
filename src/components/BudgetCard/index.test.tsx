@@ -48,7 +48,7 @@ describe("BudgetCard", () => {
     }
   );
 
-  it("muestra porcentaje, límite, restante, ritmo y proyección con sus valores", () => {
+  it("muestra porcentaje, límite, lo que queda y cómo cerraría el mes", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
@@ -63,13 +63,26 @@ describe("BudgetCard", () => {
 
     const texts = allTexts(tree);
     expect(texts).toContain(`Llevas ${formatMoney(500_000, "COP")}`);
-    expect(texts).toContain("50% del límite");
+    expect(texts).toContain("50 % del límite");
     expect(texts).toContain(
       `Límite: ${formatMoney(1_000_000, "COP")}`
     );
     expect(texts).toContain(
-      `Ritmo esperado: 40% - Proyección: ${formatMoney(1_250_000, "COP")}`
+      `A este paso, el mes cerraría en ${formatMoney(1_250_000, "COP")}`
     );
+    act(() => tree.unmount());
+  });
+
+  it.each([["que aún no empieza", 0], ["ya terminado", 1]])("en un mes %s no habla de cómo cerraría", (_name, expectedPaceRatio) => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <BudgetCard title="Total" progress={{ ...baseProgress, expectedPaceRatio }} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+      );
+    });
+
+    expect(allTexts(tree).join(" ")).not.toContain("A este paso");
+    expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).not.toContain("A este paso");
     act(() => tree.unmount());
   });
 
@@ -101,7 +114,7 @@ describe("BudgetCard", () => {
         node.props.style.some((style: { width?: string }) => style?.width === "100%")
     );
     expect(clampedFill).toBeDefined();
-    expect(allTexts(tree)).toContain("120% del límite");
+    expect(allTexts(tree)).toContain("120 % del límite");
     act(() => tree.unmount());
   });
 
@@ -151,7 +164,7 @@ describe("BudgetCard", () => {
     });
 
     expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe(
-      "Ver movimientos de Alimentación. Llevas monto oculto. Te quedan monto oculto. 50% del límite. Límite: monto oculto. Ritmo esperado: 40% - Proyección: monto oculto"
+      "Ver movimientos de Alimentación. Llevas monto oculto. Te quedan monto oculto. 50 % del límite. Límite: monto oculto. A este paso, el mes cerraría en monto oculto"
     );
     act(() => tree.unmount());
   });

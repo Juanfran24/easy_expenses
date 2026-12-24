@@ -30,7 +30,7 @@ export default function ResetPassword() {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) { setError("Escribe el correo de tu cuenta."); return; }
     submitting.current = true; setBusy(true);
-    try { await handleResetPassword(trimmedEmail); setSent(true); notifySuccess("Solicitud de recuperación enviada"); }
+    try { await handleResetPassword(trimmedEmail); setSent(true); notifySuccess("Revisa tu correo"); }
     catch { /* AuthProvider retains its mapped recovery error. */ }
     finally { submitting.current = false; setBusy(false); }
   };
@@ -38,16 +38,15 @@ export default function ResetPassword() {
     {discard.dialog}
     {sent ? <View style={authStyles.confirmation}>
       <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
-      <Typography.TitleSmall>Solicitud enviada</Typography.TitleSmall>
-      <Typography.BodyMedium styles={authStyles.secondary}>Si hay una cuenta asociada a este correo, recibirás un enlace para cambiar tu contraseña:</Typography.BodyMedium>
+      <Typography.BodyMedium styles={authStyles.secondary}>Si este correo tiene cuenta, te llegará un enlace para cambiar tu contraseña:</Typography.BodyMedium>
       <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
-      <Typography.BodyMedium styles={authStyles.secondary}>Revisa también la carpeta de spam. Cuando hayas cambiado la contraseña, vuelve para iniciar sesión.</Typography.BodyMedium>
+      <Typography.BodyMedium styles={authStyles.secondary}>Revisa también el correo no deseado (spam). Cuando hayas cambiado la contraseña, vuelve para iniciar sesión.</Typography.BodyMedium>
       <AppButton title="Volver a iniciar sesión" onPress={() => navigation.navigate("Login")} />
       <AuthLink label="Usar otro correo" onPress={() => { setSent(false); setAttempted(false); setError(null); }} />
     </View> : <>
       <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoComplete="email" autoCapitalize="none" value={email} onChangeText={setEmail} disabled={busy} />
       {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
-      <AppButton title="Enviar enlace de recuperación" onPress={reset} loading={busy} />
+      <AppButton title="Enviar enlace" onPress={reset} loading={busy} />
       <AuthLink label="Volver a iniciar sesión" onPress={() => navigation.navigate("Login")} disabled={busy} />
     </>}
   </AuthShell>;

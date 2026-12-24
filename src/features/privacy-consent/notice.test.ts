@@ -33,7 +33,7 @@ it("con los emuladores abre la página local de los términos", () => {
 
 it("distingue una URL configurada de una política que devuelve 404", async () => {
   jest.spyOn(global, "fetch").mockResolvedValueOnce(new Response(null, { status: 404 }));
-  await expect(ensurePrivacyPolicyAvailable()).rejects.toThrow("No pudimos abrir la política de privacidad.");
+  await expect(ensurePrivacyPolicyAvailable()).rejects.toThrow("No pudimos abrir la política de privacidad. Revisa tu conexión e inténtalo de nuevo.");
 });
 
 it("permite continuar cuando la página de política responde", async () => {

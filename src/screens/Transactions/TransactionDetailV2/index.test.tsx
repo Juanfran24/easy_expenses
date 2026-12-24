@@ -217,7 +217,7 @@ it("cierra la confirmación y retira las acciones si el Editor se convierte en L
     queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role }]);
   };
   act(() => setRole("viewer"));
-  for (const title of ["Confirmar", "Editar", "Duplicar", "Anular"]) expect(buttonByTitle(tree, title)).toBeUndefined();
+  for (const title of ["Confirmar movimiento", "Editar", "Duplicar", "Anular movimiento"]) expect(buttonByTitle(tree, title)).toBeUndefined();
   expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
   act(() => setRole("editor"));
   expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
@@ -298,7 +298,7 @@ describe("TransactionDetailV2 — contenido", () => {
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain("Gasto");
     expect(text).not.toContain("Publicad");
-    expect(text).not.toContain("Autor");
+    expect(text).not.toContain("Lo registró");
     expect(text).toContain("Nequi");
     expect(text).toContain("Mercado");
     act(() => tree.unmount());
@@ -308,7 +308,7 @@ describe("TransactionDetailV2 — contenido", () => {
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
     await settle();
-    expect(JSON.stringify(tree.toJSON())).toContain("Autor");
+    expect(JSON.stringify(tree.toJSON())).toContain("Lo registró");
     expect(JSON.stringify(tree.toJSON())).toContain("Tú");
     act(() => tree.unmount());
   });
@@ -493,12 +493,12 @@ describe("TransactionDetailV2 - acciones", () => {
 
     expect(mockedUpdateTransaction).not.toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).toContain("10.000");
-    expect(JSON.stringify(tree.toJSON())).toContain("permanecerá en el historial");
+    expect(JSON.stringify(tree.toJSON())).toContain("ya no contará en tus saldos ni presupuestos. Lo seguirás viendo en Historial.");
 
     await act(async () => {
       const dialog = tree.root.findByType(ConfirmDialog);
       expect(dialog.props.title).toBe("Anular movimiento");
-      dialog.findAllByType(AppButton).find((button) => button.props.title === "Anular")!.props.onPress();
+      dialog.findAllByType(AppButton).find((button) => button.props.title === "Sí, anular")!.props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -522,7 +522,7 @@ describe("TransactionDetailV2 - acciones", () => {
       act(() => buttonByTitle(tree, "Anular movimiento").props.onPress());
       await act(async () => {
         tree.root.findByType(ConfirmDialog).findAllByType(AppButton)
-          .find((button) => button.props.title === "Anular")!.props.onPress();
+          .find((button) => button.props.title === "Sí, anular")!.props.onPress();
       });
       await settle();
     };
@@ -561,7 +561,7 @@ describe("TransactionDetailV2 - acciones", () => {
       await confirmVoid(tree);
 
       expect(mockedUpdateTransaction).not.toHaveBeenCalled();
-      expect(alert).toHaveBeenCalledWith("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
+      expect(alert).toHaveBeenCalledWith("No se guardó el cambio", "Revisa tu conexión e inténtalo de nuevo.");
       act(() => tree.unmount());
       alert.mockRestore();
       consoleError.mockRestore();
@@ -624,7 +624,7 @@ describe("TransactionDetailV2 - acciones", () => {
     act(() => tree.unmount());
   });
 
-  it('una transacción pendiente ofrece "Confirmar" y, al tocarlo, pasa a posted sin diálogo', async () => {
+  it('una transacción pendiente ofrece "Confirmar movimiento" y, al tocarlo, pasa a posted sin diálogo', async () => {
     mockedUpdateTransaction.mockImplementation(async () => {
       mockedGetTransaction.mockResolvedValue(makeTransaction({ status: "posted" }));
       return { id: "tx-1" };
@@ -636,7 +636,7 @@ describe("TransactionDetailV2 - acciones", () => {
     await settle();
 
     await act(async () => {
-      buttonByTitle(tree, "Confirmar").props.onPress();
+      buttonByTitle(tree, "Confirmar movimiento").props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -660,7 +660,7 @@ describe("TransactionDetailV2 - acciones", () => {
     expect(titles).not.toContain("Editar");
     expect(titles).not.toContain("Anular movimiento");
     expect(JSON.stringify(tree.toJSON())).toContain("Anulado");
-    expect(titles).not.toContain("Confirmar");
+    expect(titles).not.toContain("Confirmar movimiento");
     act(() => tree.unmount());
   });
 });

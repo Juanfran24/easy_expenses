@@ -61,7 +61,7 @@ const buildVariableExpenseTrendInsight = (
     id: "variableExpenseTrend",
     message: `Tu gasto del día a día ${direction} ${Math.abs(
       percentChange
-    )}% frente al mes anterior.`,
+    )} % frente al mes anterior.`,
     navigation: {
       period: "thisMonth",
       transactionType: "expense",

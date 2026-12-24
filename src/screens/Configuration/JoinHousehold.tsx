@@ -50,7 +50,7 @@ export function JoinHousehold({ user }: { user: User }) {
       rememberHouseholdRejoin(user, result.spaceId);
       void client.invalidateQueries({ queryKey, exact: true });
       setMessage(result.kind === "joined"
-        ? "Ya puedes elegirlo en el selector de espacios."
+        ? "Para usarlo, toca el nombre del espacio en Inicio."
         : "Ya perteneces a este espacio.");
       setCode("");
       setOpen(false);
@@ -61,7 +61,7 @@ export function JoinHousehold({ user }: { user: User }) {
         && ["functions/failed-precondition", "functions/invalid-argument"].includes(failure.code);
       setError(unavailable
         ? "Este código ya no está disponible. Pide una invitación nueva."
-        : "No pudimos confirmar el ingreso. Puedes volver a intentar con el mismo código.");
+        : "No pudimos unirte al espacio. Inténtalo otra vez con el mismo código.");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -83,8 +83,8 @@ export function JoinHousehold({ user }: { user: User }) {
         <Typography.BodyMedium>Usa el código que te compartió la persona que administra el espacio.</Typography.BodyMedium>
         <TextField label="Código de invitación" value={code} onChangeText={(value) => { setCode(value); setError(undefined); }}
           autoCapitalize="none" autoCorrect={false} errorText={error} disabled={busy} />
-        <AppButton title="Aceptar invitación" loading={busy} onPress={accept} />
-        <AppButton title="Descartar cambios" variant="secondary" disabled={busy} onPress={() => discard.request(close)} />
+        <AppButton title="Unirme" loading={busy} onPress={accept} />
+        <AppButton title="Cancelar" variant="secondary" disabled={busy} onPress={() => discard.request(close)} />
       </KeyboardFormScroll> : null}
     </BottomSheet>
   </View>;

@@ -11,7 +11,7 @@ interface OfflineBannerProps {
 }
 
 const DEFAULT_MESSAGE =
-  "Sin conexión. Estás viendo la información disponible en este dispositivo.";
+  "Sin conexión. Ves lo último que se cargó.";
 
 // anexo UI/UX §7.1: "Offline con caché: mostrar banner y datos guardados
 // con fecha de última actualización si se conoce" y "Offline sin datos:
@@ -25,6 +25,7 @@ export const OfflineBanner = ({
 }: OfflineBannerProps) => {
   return (
     <FlexBox
+      accessibilityLiveRegion="polite"
       style={{
         flexDirection: "row",
         alignItems: "center",

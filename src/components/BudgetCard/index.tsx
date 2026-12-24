@@ -52,13 +52,14 @@ export const BudgetCard = ({
   const money = useMoneyFormat();
   const status = STATUS_PRESENTATION[progress.status];
   const progressPercent = Math.round(progress.progressRatio * 100);
-  const expectedPacePercent = Math.round(progress.expectedPaceRatio * 100);
   const barWidth = `${Math.min(progress.progressRatio, 1) * 100}%` as `${number}%`;
   const spentText = `Llevas ${money(progress.spentMinor, currency)}`;
   const remainingText = budgetRemainingText(progress.remainingMinor, (minor) => money(minor, currency));
-  const percentText = `${progressPercent}% del límite`;
+  const percentText = `${progressPercent} % del límite`;
   const limitText = `Límite: ${money(limitMinor, currency)}`;
-  const paceText = `Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`;
+  // Solo con el mes en curso: antes de empezar o ya terminado no hay nada que proyectar.
+  const monthInProgress = progress.expectedPaceRatio > 0 && progress.expectedPaceRatio < 1;
+  const paceText = monthInProgress ? `A este paso, el mes cerraría en ${money(progress.projectedSpentMinor, currency)}` : undefined;
 
   const content = (
     <>
@@ -99,9 +100,11 @@ export const BudgetCard = ({
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
           {limitText}
         </Typography.P4.Regular>
-        <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {paceText}
-        </Typography.P4.Regular>
+        {paceText ? (
+          <Typography.P4.Regular styles={{ color: color.textSecondary }}>
+            {paceText}
+          </Typography.P4.Regular>
+        ) : null}
       </FlexBox>
     </>
   );
@@ -116,7 +119,7 @@ export const BudgetCard = ({
       onPress={onPress}
       accessibilityRole="button"
       // The label replaces everything inside the card, so it repeats what the card shows.
-      accessibilityLabel={describeMaskedMoney([`Ver movimientos de ${title}`, spentText, remainingText, percentText, limitText, paceText].join(". "))}
+      accessibilityLabel={describeMaskedMoney([`Ver movimientos de ${title}`, spentText, remainingText, percentText, limitText, paceText].filter(Boolean).join(". "))}
     >
       {content}
     </TouchableOpacity>

@@ -41,6 +41,9 @@ const CHIP_HIT_SLOP = { top: 4, bottom: 4, right: 4 };
 // 48 dp wide; the height stops at 36 so that it never removes the chip in the next row.
 const REMOVE_HIT_SLOP = { top: 11, bottom: 11, left: 21, right: 13 };
 
+// Only reminders use this field.
+const EMPTY = "Sin recordatorios";
+
 const MultiSelectWithChips: React.FC<Props> = ({
   label = "Seleccionar",
   options,
@@ -102,6 +105,8 @@ const MultiSelectWithChips: React.FC<Props> = ({
     }
   };
 
+  const labelOf = (value: string) => options.find((o) => o.value === value)?.label ?? value;
+
   const renderDropdown = () => {
     const translateY = dropdownAnim.interpolate({
       inputRange: [0, 1],
@@ -160,12 +165,15 @@ const MultiSelectWithChips: React.FC<Props> = ({
         }}
         onPress={toggleDropdown}
         onBlur={onBlur}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: selectedValues.map(labelOf).join(", ") || EMPTY }}
+        accessibilityState={{ expanded: dropdownVisible }}
       >
         <View style={styles.chipsContainer}>
           {!(selectedValues.length === 0) ? (
             selectedValues.map((value) => {
-              const label =
-                options.find((o) => o.value === value)?.label ?? value;
+              const label = labelOf(value);
               return (
                 <View key={value} style={styles.chip} hitSlop={CHIP_HIT_SLOP}>
                   <Text style={styles.chipText}>{label}</Text>
@@ -190,7 +198,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
                 color: error ? color.negative : color.textMuted,
               }}
             >
-              Seleccionar
+              {EMPTY}
             </Typography.P1.Regular>
           )}
         </View>

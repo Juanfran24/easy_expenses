@@ -57,7 +57,7 @@ describe("BillCard", () => {
     act(() => tree.unmount());
   });
 
-  it('sin cuenta predeterminada muestra "Sin cuenta predeterminada"', () => {
+  it('sin cuenta muestra "Sin cuenta elegida"', () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = createCard(
@@ -111,7 +111,7 @@ describe("BillCard", () => {
 
     const texts = allTexts(tree).flat().join(" ");
     expect(texts).toContain("Pagado el");
-    expect(texts).toContain("Vencimiento original: 20 ago. 2026");
+    expect(texts).toContain("Vencía el 20 ago. 2026");
     expect(texts).not.toContain("Vence el");
     act(() => tree.unmount());
   });
@@ -267,7 +267,7 @@ describe("BillCard", () => {
       );
     });
 
-    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 cuotas vencidas", "Venció el 20 de ago."]));
+    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 pagos vencidos", "Venció el 20 de ago."]));
     const title = tree.root.findAllByType(Text).find(({ props }) => props.children === name);
     expect(title).toBeDefined();
     expect(title?.props.numberOfLines).toBeUndefined();

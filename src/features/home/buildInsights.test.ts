@@ -101,7 +101,7 @@ describe("buildInsights", () => {
       expect(insights).toEqual([
         {
           id: "variableExpenseTrend",
-          message: "Tu gasto del día a día bajó 20% frente al mes anterior.",
+          message: "Tu gasto del día a día bajó 20 % frente al mes anterior.",
           navigation: {
             period: "thisMonth",
             transactionType: "expense",
@@ -122,7 +122,7 @@ describe("buildInsights", () => {
         })
       );
 
-      expect(insights[0].message).toBe("Tu gasto del día a día subió 20% frente al mes anterior.");
+      expect(insights[0].message).toBe("Tu gasto del día a día subió 20 % frente al mes anterior.");
     });
 
     it("sin gasto variable el mes anterior, no genera el insight (no hay base de comparación)", () => {
@@ -169,7 +169,7 @@ describe("buildInsights", () => {
         })
       );
 
-      expect(insights[0].message).toBe("Tu gasto del día a día subió 20% frente al mes anterior.");
+      expect(insights[0].message).toBe("Tu gasto del día a día subió 20 % frente al mes anterior.");
     });
   });
 });

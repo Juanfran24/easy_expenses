@@ -4,6 +4,7 @@ import { AppDialog } from "@/src/components/AppDialog";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import { PlanEmptyState } from "../PlanEmptyState";
 import { BillActionsSheet } from "@/src/components/BillActionsSheet";
+import { billFailureMessage } from "@/src/components/BillActionsSheet/failureMessage";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
@@ -28,7 +29,6 @@ import {
   useBills,
 } from "@/src/features/bills";
 import { confirmWrite, UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
-import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { serializeBill } from "@/src/models/Bill";
 import { type BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { spacing } from "@/src/shared/theme/spacing";
@@ -49,6 +49,10 @@ const VIEW_LABELS = { pending: "Pendientes", history: "Historial" } satisfies Re
 const toOptions = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 const viewOptions = toOptions(VIEW_LABELS);
 const frequencyOptions = toOptions(FREQUENCY_FILTERS);
+const showFailure = (title: string, error: unknown) => {
+  console.error(`${title}:`, error);
+  AppDialog.alert(error instanceof UnconfirmedWriteError ? "Cambio sin confirmar" : title, billFailureMessage(error));
+};
 const billRowKey = ({ occurrence }: BillListRow) => occurrence.id;
 
 // Sin Space cargado todavía (primer render, antes de que useUserSpaces
@@ -214,14 +218,10 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
       try {
         await pay(occurrence, stillAllowed);
       } catch (error) {
-        if (!stillAllowed()) return;
-        if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
-        AppDialog.alert("Error", error instanceof Error && (household || error instanceof ArchivedBillReferenceError)
-          ? error.message
-          : "No se pudo marcar como pagado. Inténtalo de nuevo.");
+        if (stillAllowed()) showFailure("No se marcó como pagado", error);
       }
     },
-    [beginWrite, household, pay]
+    [beginWrite, pay]
   );
 
   const openForm = useCallback(
@@ -248,7 +248,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         onError: (error) => {
           if (!pendingUndo.stillAllowed()) return;
           setPendingUndo((current) => current === pendingUndo ? null : current);
-          AppDialog.alert("Error", household ? error.message : "No se pudo deshacer el pago. Inténtalo de nuevo.");
+          showFailure("No se deshizo el pago", error);
         },
       }
     );
@@ -320,7 +320,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
   ) : (
     <EmptyState icon="event-available" title="No tienes pagos programados." />
   ) : hasItemsInView ? (
-    <EmptyState icon="filter-list" title="No hay resultados para esta repetición." />
+    <EmptyState icon="filter-list" title="No hay pagos con esa repetición." />
   ) : view === "pending" ? (
     <EmptyState icon="event-available" title="No tienes pagos pendientes." description="Consulta tus pagos realizados u omitidos en Historial." />
   ) : (
@@ -357,7 +357,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
             {offline ? <OfflineBanner /> : null}
             {household && canWrite && billsWithSyncError.length > 0 ? (
               <ErrorState
-                message={`No se pudieron sincronizar las cuotas de: ${billsWithSyncError.join(", ")}.`}
+                message={`No pudimos actualizar estos pagos: ${billsWithSyncError.join(", ")}.`}
                 onRetry={() => void handleRefresh()}
               />
             ) : null}
@@ -408,10 +408,10 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         title="Deshacer pago"
         message={
           undoTarget
-            ? `¿Deshacer el pago de "${undoTarget.billName}" por ${formatMoney(
+            ? `¿Deshacer el pago de «${undoTarget.billName}» por ${formatMoney(
                 undoTarget.amountMinor,
                 undoTarget.currency
-              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el movimiento vinculado y el pago volverá a quedar pendiente.`
+              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el gasto que se registró y el pago quedará pendiente.`
             : ""
         }
         confirmLabel="Deshacer pago"

@@ -110,7 +110,7 @@ describe("notifyPendingDrafts", () => {
   it("crea antes su propio canal, privado en la pantalla de bloqueo", async () => {
     await notifyPendingDrafts("u1", "space-1", await save());
     expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith("bank-alerts", expect.objectContaining({
-      name: "Alertas bancarias",
+      name: "Alertas del banco",
       importance: Notifications.AndroidImportance.HIGH,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       enableVibrate: true,

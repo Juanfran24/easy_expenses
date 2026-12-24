@@ -34,7 +34,7 @@ const amountLabel = ({ amountMinor }: DetectedDraft["draft"]) =>
   amountMinor !== undefined ? formatMoney(amountMinor, "COP") : undefined;
 
 const UNKNOWN_AMOUNT = "Monto por confirmar";
-const UNKNOWN_MERCHANT = "Comercio sin identificar";
+const UNKNOWN_MERCHANT = "No sabemos dónde fue";
 
 /** Tells apart the buttons of each alert for a screen reader. */
 const alertName = ({ draft }: DetectedDraft) =>

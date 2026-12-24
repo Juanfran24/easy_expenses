@@ -55,7 +55,7 @@ export const BillCard = ({
   isMutating = false,
 }: BillCardProps) => {
   const money = useMoneyFormat();
-  const subtitle = [accountName, categoryName, frequencyLabel].filter(Boolean).join(" · ") || "Sin cuenta predeterminada";
+  const subtitle = [accountName, categoryName, frequencyLabel].filter(Boolean).join(" · ") || "Sin cuenta elegida";
   const status = describeStatus(occurrence, timezone);
   const originalDue = occurrence.status === "paid" ? formatBillOriginalDue(occurrence.dueAt, timezone) : undefined;
 
@@ -75,7 +75,7 @@ export const BillCard = ({
       </View>
       {originalDue ? <Typography.Caption styles={styles.muted}>{originalDue}</Typography.Caption> : null}
       {overdueCount > 1 ? (
-        <Typography.LabelMedium styles={{ color: color.negative }}>{`${overdueCount} cuotas vencidas`}</Typography.LabelMedium>
+        <Typography.LabelMedium styles={{ color: color.negative }}>{`${overdueCount} pagos vencidos`}</Typography.LabelMedium>
       ) : null}
     </>
   );

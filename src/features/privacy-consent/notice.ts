@@ -1,7 +1,7 @@
 import { USE_FIREBASE_EMULATOR } from "@/src/config/config";
 
 export const privacyNoticeVersion = "v1";
-export const privacyPolicyUnavailable = "No pudimos abrir la política de privacidad.";
+export const privacyPolicyUnavailable = "No pudimos abrir la política de privacidad. Revisa tu conexión e inténtalo de nuevo.";
 
 export function privacyPolicyUrl() {
   const value = process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim();

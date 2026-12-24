@@ -89,7 +89,7 @@ const renderReview = async (props: Partial<React.ComponentProps<typeof BankAlert
 const select = (tree: Tree, label: string) => tree.root.findAllByType(SelectField).find((field) => field.props.label === label)!;
 const amount = (tree: Tree) => tree.root.findByType(AmountField);
 const saveButton = (tree: Tree) => tree.root.findAllByType(AppButton)
-  .find((entry) => /^(Registrar|Reintentar) /.test(entry.props.title))!;
+  .find((entry) => /^(Registrar |Reintentar$)/.test(entry.props.title))!;
 const types: Record<string, string> = { Gasto: "expense", Ingreso: "income", Transferencia: "transfer" };
 const chooseType = (tree: Tree, title: string) => act(() => tree.root.findByType(SegmentedTabs).props.onChange(types[title]));
 
@@ -168,7 +168,7 @@ it("un reintento tras un error reutiliza el mismo attemptId", async () => {
   act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(onSaved).not.toHaveBeenCalled();
-  expect(saveButton(tree).props.title).toBe("Reintentar guardado");
+  expect(saveButton(tree).props.title).toBe("Reintentar");
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(mockedSave).toHaveBeenCalledTimes(2);
   expect(mockedSave.mock.calls.map((call) => call[2])).toEqual(["attempt-1", "attempt-1"]);
@@ -177,7 +177,7 @@ it("un reintento tras un error reutiliza el mismo attemptId", async () => {
   act(() => tree.unmount());
 });
 
-it("muestra Posible duplicado y permite Guardar de todos modos", async () => {
+it("avisa que puede estar registrado y permite Guardar de todos modos", async () => {
   mockedPage.mockResolvedValue({
     items: [{
       id: "tx-1", type: "expense", status: "posted", currency: "COP", amountMinor: 48_900, accountId: "acc-1",
@@ -189,7 +189,7 @@ it("muestra Posible duplicado y permite Guardar de todos modos", async () => {
   chooseType(tree, "Gasto");
   act(() => { select(tree, "Pagar desde").props.onChange("acc-1"); select(tree, "Categoría").props.onChange("cat-1"); });
   await flush();
-  expect(JSON.stringify(tree.toJSON())).toContain("Posible duplicado");
+  expect(JSON.stringify(tree.toJSON())).toContain("Puede que ya esté registrado");
   expect(saveButton(tree).props.disabled).toBe(false);
   await act(async () => { await saveButton(tree).props.onPress(); });
   expect(mockedSave).toHaveBeenCalledTimes(1);

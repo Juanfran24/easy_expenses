@@ -154,9 +154,9 @@ describe("CreateBudget - creación", () => {
     act(() => seedStore({ periodKey: "2026-08" }));
     mockRouteParams = { initialMonth: { spaceId, periodKey: "2026-07" } };
     const tree = await renderScreen();
-    expect(field(tree, "Periodo").props.value).toBe(expected);
-    act(() => field(tree, "Periodo").props.onChange("2026-06"));
-    expect(field(tree, "Periodo").props.value).toBe("2026-06");
+    expect(field(tree, "Mes").props.value).toBe(expected);
+    act(() => field(tree, "Mes").props.onChange("2026-06"));
+    expect(field(tree, "Mes").props.value).toBe("2026-06");
     expect(useStore.getState().periodKey).toBe("2026-08");
     act(() => tree.unmount());
   });
@@ -196,7 +196,7 @@ describe("CreateBudget - creación", () => {
   it("permite crear una categoría de gasto desde el selector sin perder el límite", async () => {
     const tree = await renderScreen();
     act(() => {
-      field(tree, "Alcance").props.onChange("category");
+      field(tree, "¿Qué quieres limitar?").props.onChange("category");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
     });
     const tap = (label: string) => act(() => tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0].props.onPress());
@@ -213,7 +213,7 @@ describe("CreateBudget - creación", () => {
 
     const tree = await renderScreen();
 
-    expect(field(tree, "Periodo").props.value).toBe("2026-07");
+    expect(field(tree, "Mes").props.value).toBe("2026-07");
     act(() => tree.unmount());
   });
 
@@ -222,7 +222,7 @@ describe("CreateBudget - creación", () => {
     const tree = await renderScreen();
 
     expectNoRepeatOption(tree);
-    act(() => field(tree, "Alcance").props.onChange("category"));
+    act(() => field(tree, "¿Qué quieres limitar?").props.onChange("category"));
     act(() => {
       field(tree, "Categoría").props.onChange("cat-1");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
@@ -246,7 +246,7 @@ describe("CreateBudget - creación", () => {
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
     expect(tree.root.findByType(AmountField).props.errorText).toBe(
-      "El límite debe ser un valor mayor que cero."
+      "Escribe un límite mayor que cero."
     );
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -255,12 +255,12 @@ describe("CreateBudget - creación", () => {
   it("exige categoría cuando el alcance es categoría", async () => {
     const tree = await renderScreen();
     act(() => {
-      field(tree, "Alcance").props.onChange("category");
+      field(tree, "¿Qué quieres limitar?").props.onChange("category");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
     });
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
-    expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría.");
+    expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "Elige una categoría.");
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -275,8 +275,8 @@ describe("CreateBudget - creación", () => {
     expect(AppDialog.alert).toHaveBeenCalledWith("Cambio sin confirmar", error.message);
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     // Otro mes u otro alcance serían un segundo presupuesto.
-    expect(field(tree, "Periodo").props.disabled).toBe(true);
-    expect(field(tree, "Alcance").props.disabled).toBe(true);
+    expect(field(tree, "Mes").props.disabled).toBe(true);
+    expect(field(tree, "¿Qué quieres limitar?").props.disabled).toBe(true);
 
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(60_000));
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
@@ -291,19 +291,22 @@ describe("CreateBudget - creación", () => {
     const tree = await renderScreen();
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
-    expect(AppDialog.alert).toHaveBeenCalledWith("Error", "No se pudo guardar el presupuesto. Revisa tu conexión e inténtalo de nuevo.");
+    expect(AppDialog.alert).toHaveBeenCalledWith("No se guardó el presupuesto", "Revisa tu conexión e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 
-  it("muestra el error del backend y no navega atrás", async () => {
-    mockedCreateBudget.mockRejectedValue(new Error("Ya existe un presupuesto para este alcance."));
+  it.each([
+    ["si ya hay uno igual, dice dónde editarlo", 'Ya existe un presupuesto para el periodo "2026-08" y este alcance.', "Ya tienes un presupuesto igual para ese mes. Edítalo en Presupuestos."],
+    ["no enseña un mensaje interno", 'Categoría no resuelta para categoryId "cat-1".', "Revisa tu conexión e inténtalo de nuevo."],
+  ])("%s y no navega atrás", async (_name, message, shown) => {
+    mockedCreateBudget.mockRejectedValue(new Error(message));
     const tree = await renderScreen();
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
     expect(AppDialog.alert).toHaveBeenCalledWith(
-      "Error",
-      "Ya existe un presupuesto para este alcance."
+      "No se guardó el presupuesto",
+      shown
     );
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -318,13 +321,13 @@ describe("CreateBudget — edición", () => {
   it("precarga y deshabilita periodo, alcance y categoría", async () => {
     const tree = await renderScreen();
 
-    expect(field(tree, "Periodo").props).toEqual(
+    expect(field(tree, "Mes").props).toEqual(
       expect.objectContaining({ value: "2025-01", disabled: true })
     );
-    expect(field(tree, "Periodo").props.options).toEqual([
-      { label: "2025-01", value: "2025-01" },
+    expect(field(tree, "Mes").props.options).toEqual([
+      { label: "Enero de 2025", value: "2025-01" },
     ]);
-    expect(field(tree, "Alcance").props).toEqual(
+    expect(field(tree, "¿Qué quieres limitar?").props).toEqual(
       expect.objectContaining({ value: "category", disabled: true })
     );
     expect(field(tree, "Categoría").props).toEqual(

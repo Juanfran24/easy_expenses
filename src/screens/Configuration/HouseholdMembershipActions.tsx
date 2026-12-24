@@ -61,12 +61,12 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
       if (auth.currentUser !== session) return;
       if (result.kind === "candidate") {
         setCandidate(result);
-        if (input.action === "transfer") setMessage("Cambió el miembro con más antigüedad. Confirma el nuevo candidato.");
+        if (input.action === "transfer") setMessage("Cambió la persona que recibiría el espacio. Revisa el nombre y confirma.");
         return;
       }
       if (result.kind === "no-successor") {
         setCandidate(undefined);
-        setMessage("No hay otro miembro activo a quien transferir la propiedad.");
+        setMessage("No hay otra persona que pueda recibir el espacio.");
         return;
       }
       if (result.kind === "left") {
@@ -81,7 +81,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
         ? { role: "editor", space: { ...space.space, ownerId: result.ownerId } }
         : space));
       setCandidate(undefined);
-      setMessage("Propiedad transferida. Ya puedes salir de este espacio.");
+      setMessage("Listo. Ya puedes salir de este espacio.");
       void client.invalidateQueries({ queryKey: listKey, exact: true });
     } catch {
       if (auth.currentUser !== session) return;
@@ -98,7 +98,7 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
       }
       setCandidate(undefined);
       setConfirmExit(false);
-      setMessage("No pudimos confirmar el cambio. Vuelve a consultar el espacio e inténtalo de nuevo.");
+      setMessage("No pudimos confirmar el cambio. Revisa el espacio e inténtalo de nuevo.");
       void client.invalidateQueries({ queryKey: listKey, exact: true });
     } finally {
       pending.current = false;
@@ -109,17 +109,17 @@ export function HouseholdMembershipActions({ entry, uid, personalSpaceId }: Prop
   let actions;
   if (isOwner && candidate) {
     actions = <>
-      <Typography.BodyMedium>El miembro activo con más antigüedad pasará a administrar el espacio:</Typography.BodyMedium>
+      <Typography.BodyMedium>La persona que lleva más tiempo pasará a ser la propietaria del espacio:</Typography.BodyMedium>
       <Typography.LabelLarge>{candidate.name}</Typography.LabelLarge>
-      <AppButton title="Confirmar transferencia" loading={busy} onPress={() => execute({ action: "transfer", spaceId, successorUid: candidate.uid })} />
+      <AppButton title="Sí, pasar el espacio" loading={busy} onPress={() => execute({ action: "transfer", spaceId, successorUid: candidate.uid })} />
       <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setCandidate(undefined)} />
     </>;
   } else if (isOwner) {
-    actions = <AppButton variant="secondary" title="Transferir propiedad" loading={busy} onPress={() => execute({ action: "preview", spaceId })} />;
+    actions = <AppButton variant="secondary" title="Pasar el espacio a otra persona" loading={busy} onPress={() => execute({ action: "preview", spaceId })} />;
   } else if (confirmExit) {
     actions = <>
-      <Typography.BodyMedium>Perderás el acceso a este espacio. Su historial se conservará para los demás miembros.</Typography.BodyMedium>
-      <AppButton title="Confirmar salida" loading={busy} onPress={() => execute({ action: "leave", spaceId })} />
+      <Typography.BodyMedium>Perderás el acceso a este espacio. Las demás personas conservan el historial.</Typography.BodyMedium>
+      <AppButton title="Sí, salir" loading={busy} onPress={() => execute({ action: "leave", spaceId })} />
       <AppButton variant="secondary" title="Cancelar" disabled={busy} onPress={() => setConfirmExit(false)} />
     </>;
   } else {

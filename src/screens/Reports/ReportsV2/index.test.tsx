@@ -199,7 +199,7 @@ describe("ReportsV2", () => {
     source.mockRejectedValueOnce(new FirebaseError(code, "NO-EXPONER"));
     await act(async () => { await queryClient.refetchQueries(); });
     const protectedScreen = () => {
-      expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos confirmar tu acceso a este reporte.");
+      expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos abrir este reporte. Puede que ya no tengas acceso a este espacio.");
       expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
       expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
       expect(tree.root.findAllByType(MonthStepper)).toHaveLength(0);
@@ -252,7 +252,7 @@ describe("ReportsV2", () => {
     expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(20_000);
     await act(async () => { seedStore({ activeSpaceId: SPACE_ID }); });
     expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
-    expect(tree.root.findByType(ErrorState).props.message).toContain("confirmar tu acceso");
+    expect(tree.root.findByType(ErrorState).props.message).toContain("Puede que ya no tengas acceso");
     act(() => tree.unmount());
   });
 
@@ -393,10 +393,9 @@ describe("ReportsV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
-    expect(tree.root.findByType(EmptyState).props.title).toBe(
-      "No hay un reporte completo guardado para este espacio."
-    );
+    // Nothing was saved on the phone, so the banner would promise data that is not there.
+    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
+    expect(tree.root.findByType(EmptyState).props.title).toBe("Conéctate para ver tus reportes.");
     act(() => tree.unmount());
   });
 

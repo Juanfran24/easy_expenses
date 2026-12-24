@@ -1,5 +1,4 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { FirebaseError } from "firebase/app";
 import { formatDay, formatDayTime } from "@/src/utils/dateFormat";
 import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
@@ -30,6 +29,7 @@ import { calculateGoalProgress, useContributeToGoal, useGoalContributions, useGo
 import { GoalContributionAlreadySavedError } from "@/src/features/goals/goalInvariants";
 import type { UserSpace } from "@/src/features/spaces";
 import type { GoalContribution, GoalContributionSource } from "@/src/models/GoalContribution";
+import type { GoalStatus } from "@/src/models/SavingsGoal";
 import { RootStackParamList } from "@/src/navigation";
 import { color } from "@/src/shared/theme/colors";
 import { summarizeLoad, Navigation } from "@/src/utils";
@@ -37,13 +37,19 @@ import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAcces
 
 type RouteProps = RouteProp<RootStackParamList, "GoalContributions">;
 
+const CLOSED_REASONS: Record<Exclude<GoalStatus, "active">, string> = {
+  paused: "Esta meta está en pausa. Reactívala en «Editar meta» para aportar.",
+  completed: "Ya completaste esta meta: no recibe más aportes.",
+  archived: "Esta meta está archivada: ya no recibe aportes.",
+};
+
 const GoalContributions = () => {
   const activeSpace = usePlanRouteSpace();
   const navigation = Navigation();
   if (activeSpace) return <ContributionsDetail activeSpace={activeSpace} />;
 
   return (
-    <PlanningForm title="Aportes" description="Vuelve a abrir esta pantalla desde el espacio activo." onBack={() => navigation.goBack()}>
+    <PlanningForm title="Aportes" description="Cambiaste de espacio. Vuelve a Plan y ábrela de nuevo." onBack={() => navigation.goBack()}>
       {null}
     </PlanningForm>
   );
@@ -69,16 +75,16 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const refresh = useCallback(async () => { setRefreshing(true); await refetchAll(); setRefreshing(false); }, [refetchAll]);
   if (blockingMessage) return <View style={styles.container}><ErrorState message={blockingMessage} onRetry={refetchAll} /></View>;
   if (isInitialLoading) return <View style={styles.container}><FlexBox style={styles.skeletons}>{[0,1,2].map((i) => <Skeleton key={i} width="100%" height={100} borderRadius={12} />)}</FlexBox></View>;
-  if (!goal) return <View style={styles.container}><ErrorState message="Meta no encontrada." onRetry={refetchAll} /></View>;
+  if (!goal) return <View style={styles.container}><ErrorState message={offline ? "No pudimos abrir esta meta. Revisa tu conexión e inténtalo de nuevo." : "No encontramos esta meta. Puede que alguien la haya eliminado."} onRetry={refetchAll} /></View>;
   const sourceOptions = selectableAccounts(accounts).filter((account) => account.id !== goal.linkedAccountId).map((account) => ({ label: account.name, value: account.id }));
   const submit = async () => {
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
-      setAmountError("El monto debe ser mayor que cero.");
+      setAmountError("Escribe un monto mayor que cero.");
       return;
     }
     setAmountError(undefined);
     if (source === "transfer" && !sourceAccountId) {
-      AppDialog.alert("Revisa los datos", "Selecciona una cuenta de origen.");
+      AppDialog.alert("Revisa los datos", "Elige de qué cuenta sale.");
       return;
     }
     try {
@@ -97,10 +103,8 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
         attempt.current = {};
         return AppDialog.alert("Aporte ya registrado", error.message);
       }
-      // Los mensajes de Firebase llegan en inglés.
-      AppDialog.alert("Error", error instanceof Error && !(error instanceof FirebaseError)
-        ? error.message
-        : "No pudimos registrar el aporte. Revisa tu conexión e inténtalo de nuevo.");
+      console.error("Error al registrar el aporte:", error);
+      AppDialog.alert("No se guardó el aporte", "Revisa tu conexión e inténtalo de nuevo.");
     }
   };
   const canContribute = canWrite && goal.status === "active";
@@ -154,15 +158,15 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
       {offline ? <OfflineBanner /> : null}
       {canContribute ? (
         <>
-          <PlanFormGroup title="Origen del aporte">
+          <PlanFormGroup title="¿De dónde sale?">
             {goal.linkedAccountId ? (
               <View style={styles.sourceOptions}>
-                <FilterChip appearance="subtle" label="Manual" selected={source === "manual"} onPress={() => { setSource("manual"); setSourceAccountId(null); }} />
-                <FilterChip appearance="subtle" label="Transferencia" selected={source === "transfer"} onPress={() => setSource("transfer")} />
+                <FilterChip appearance="subtle" label="Solo anotarlo" selected={source === "manual"} onPress={() => { setSource("manual"); setSourceAccountId(null); }} />
+                <FilterChip appearance="subtle" label="Pasar de una cuenta" selected={source === "transfer"} onPress={() => setSource("transfer")} />
               </View>
             ) : null}
             <Typography.BodyMedium styles={styles.secondary}>
-              {source === "transfer" ? "Mueve dinero a la cuenta vinculada de la meta." : "Registra lo que ya ahorraste sin mover dinero entre cuentas."}
+              {source === "transfer" ? "Registra que pasaste dinero de una de tus cuentas a la cuenta donde ahorras. No mueve dinero en tu banco." : "Registra lo que ya ahorraste, sin cambiar el saldo de tus cuentas."}
             </Typography.BodyMedium>
             {goal.linkedAccountId && source === "transfer" ? (
               <SelectField label="Cuenta de origen" value={sourceAccountId} options={sourceOptions} onChange={setSourceAccountId} />
@@ -173,8 +177,8 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
             <TextField label="Nota (opcional)" value={note} onChangeText={setNote} maxLength={1000} />
           </OptionalFields>
         </>
-      ) : canWrite ? (
-        <Typography.BodyMedium styles={styles.secondary}>La meta debe estar activa para recibir aportes.</Typography.BodyMedium>
+      ) : canWrite && goal.status !== "active" ? (
+        <Typography.BodyMedium styles={styles.secondary}>{CLOSED_REASONS[goal.status]}</Typography.BodyMedium>
       ) : null}
       <PlanFormGroup title="Progreso de la meta">
         <GoalCard goal={goal} progress={progress} />

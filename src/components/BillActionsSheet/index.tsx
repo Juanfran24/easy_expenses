@@ -1,7 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import {
   deriveBillOccurrenceEffectiveStatus,
@@ -22,6 +21,7 @@ import { AppDialog } from "../AppDialog";
 import { BottomSheet } from "../BottomSheet";
 import Typography from "../Typography";
 import { askSkipPayment, askStopRepeating } from "./dialogs";
+import { billFailureMessage } from "./failureMessage";
 
 const { colors } = darkTheme;
 
@@ -65,15 +65,6 @@ const describeDue = ({ occurrence, timezone, future }: { occurrence: BillOccurre
 };
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
-// The server explains these in Spanish; the rest of the codes carry an English message.
-const explainedCodes = ["invalid-argument", "failed-precondition", "already-exists", "permission-denied"]
-  .map((code) => `functions/${code}`);
-const failureMessage = (error: unknown) => {
-  const explained = error instanceof ArchivedBillReferenceError || error instanceof UnconfirmedWriteError
-    || (error instanceof Error && "code" in error && explainedCodes.includes(String(error.code)));
-  return explained ? error.message : "Sigue como estaba. Revisa tu conexión e inténtalo de nuevo.";
-};
 
 /** What can be done with one pending payment. Render it only while it is open. */
 export function BillActionsSheet({
@@ -121,11 +112,12 @@ export function BillActionsSheet({
     try {
       await save();
     } catch (error) {
+      console.error(`${failureTitle}:`, error);
       if (!live.current) return;
       setBusy(undefined);
       openDialog(() => AppDialog.alert(
         error instanceof UnconfirmedWriteError ? "Cambio sin confirmar" : failureTitle,
-        failureMessage(error),
+        billFailureMessage(error),
         [{ text: "Entendido", onPress: backToSheet }],
       ));
       return;
@@ -135,7 +127,7 @@ export function BillActionsSheet({
 
   const requestSkip = () => openDialog(() => askSkipPayment({
     next: nextDue && `El siguiente de ${bill.name} ${nextDue}`,
-    onConfirm: () => void run("skip", () => skip.mutateAsync({ bill, occurrence }), "No se pudo omitir el pago"),
+    onConfirm: () => void run("skip", () => skip.mutateAsync({ bill, occurrence }), "No se omitió el pago"),
     onCancel: backToSheet,
   }));
 
@@ -145,7 +137,7 @@ export function BillActionsSheet({
       billName: bill.name,
       dueCount: summary.due.length,
       dueTotal: money(summary.dueTotalMinor, bill.currency),
-      onConfirm: (choice) => void run("stop", () => stop.mutateAsync({ bill, due: choice }), "No se pudo dejar de repetir"),
+      onConfirm: (choice) => void run("stop", () => stop.mutateAsync({ bill, due: choice }), "No se dejó de repetir"),
       onCancel: backToSheet,
     }));
   };
@@ -168,7 +160,7 @@ export function BillActionsSheet({
               accessibilityLabel="Marcar pagado"
               loading={busy === "pay"}
               disabled={!!busy}
-              onPress={() => void run("pay", onMarkPaid, "No se pudo marcar como pagado")}
+              onPress={() => void run("pay", onMarkPaid, "No se marcó como pagado")}
             />
             <View>
               <ActionRow icon="edit" title="Editar" hint="Monto, fecha, cuenta o recordatorios" disabled={!!busy}

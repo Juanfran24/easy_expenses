@@ -113,7 +113,7 @@ const FabButton = ({ onPress, showSpeedDial, extended }: FabButtonProps) => {
       style={[styles.fabButton, styles.shadow, extended && { width: undefined, paddingHorizontal: 20, flexDirection: "row", gap: 8 }]}
       accessibilityRole="button"
       accessibilityState={{ expanded: showSpeedDial }}
-      accessibilityLabel={showSpeedDial ? "Cerrar acciones" : "Agregar movimiento"}
+      accessibilityLabel={showSpeedDial ? "Cerrar" : "Registrar movimiento"}
     >
       {!showSpeedDial ? (
         <MaterialIcons

@@ -846,6 +846,18 @@ describe("AuthProvider - login con Google (sesión insertada, prioridad de produ
     act(() => tree.unmount());
   });
 
+  it("un fallo sin explicar no muestra su mensaje técnico", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockedUseGoogleAuth.mockReturnValue({ request: true, handleGoogleAuth: jest.fn().mockRejectedValue(new Error("INTERNAL ASSERTION")) });
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => { tree = renderer.create(<AuthProvider><GoogleProbe /></AuthProvider>); });
+    await act(async () => { await tree.root.findByProps({ children: "google-login-trigger" }).props.onPress(); });
+    expect(tree.root.findAllByType(Text).map((node) => node.props.children))
+      .toContain("error:No pudimos completar la acción. Revisa tu conexión e inténtalo de nuevo.");
+    act(() => tree.unmount());
+    consoleError.mockRestore();
+  });
+
   it("llama a handleGoogleAuth del hook cuando la solicitud ya está lista", async () => {
     const handleGoogleAuth = jest.fn().mockResolvedValue(undefined);
     mockedUseGoogleAuth.mockReturnValue({
@@ -900,7 +912,7 @@ describe("AuthProvider - login con Google (sesión insertada, prioridad de produ
       texts.some(
         (c) =>
           typeof c === "string" &&
-          c.includes("Google no está disponible en este momento")
+          c.includes("No pudimos entrar con Google. Espera unos segundos")
       )
     ).toBe(true);
     act(() => tree.unmount());
@@ -1043,7 +1055,7 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     await act(async () => { await notifyAuth(makeUser()); });
     jest.mocked(signOut).mockRejectedValueOnce(new Error("offline"));
     await act(async () => { await expect(tree.root.findByType(Text).props.onPress()).rejects.toThrow("offline"); });
-    expect(tree.root.findByType(Text).props.children).toBe("user:u1 error:offline");
+    expect(tree.root.findByType(Text).props.children).toBe("user:u1 error:No pudimos completar la acción. Revisa tu conexión e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 
@@ -1246,8 +1258,8 @@ it.each([["envía otro enlace", undefined], ["conserva el aviso si Firebase limi
 
 it.each([
   ["functions/resource-exhausted", "Pediste varios correos seguidos. Espera una hora e inténtalo de nuevo."],
-  ["functions/invalid-argument", "Formato de correo electrónico inválido"],
-  ["auth/network-request-failed", "Sin conexión. Verifica tu internet e inténtalo de nuevo"],
+  ["functions/invalid-argument", "Revisa el correo: parece incompleto."],
+  ["auth/network-request-failed", "Sin conexión. Revisa tu internet e inténtalo de nuevo."],
 ])("al recuperar la contraseña explica %s", async (code, message) => {
   jest.mocked(sendPasswordReset).mockRejectedValueOnce(new FirebaseError(code, code));
   function Probe() {

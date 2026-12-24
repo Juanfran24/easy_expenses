@@ -33,7 +33,7 @@ export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = fals
   const money = useMoneyFormat();
   const theme = useTheme();
   const barWidth = `${Math.min(Math.max(progress.progressRatio, 0), 1) * 100}%` as `${number}%`;
-  const contributionsLabel = readOnly ? "Ver aportes" : "Ver y añadir aportes";
+  const contributionsLabel = readOnly ? "Ver aportes" : "Ver y agregar aportes";
 
   const content = (
     <>
@@ -68,7 +68,7 @@ export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = fals
       ) : null}
       {goal.targetDate ? (
         <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
-          {`Fecha objetivo: ${formatDay(goal.targetDate)}`}
+          {`Para el ${formatDay(goal.targetDate)}`}
         </Typography.Caption>
       ) : null}
     </>

@@ -129,7 +129,7 @@ describe("Register", () => {
     });
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("Al menos 6 caracteres. Puedes pegar una contraseña de tu gestor.");
+    expect(texts).toContain("Al menos 6 caracteres.");
     act(() => tree.unmount());
   });
 

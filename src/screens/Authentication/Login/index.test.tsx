@@ -125,6 +125,21 @@ describe("Login", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    ["auth/too-many-requests", "Hiciste muchos intentos. Espera unos minutos o crea una contraseña nueva."],
+    ["auth/user-disabled", "Esta cuenta está desactivada."],
+    ["auth/email-not-verified", "Falta confirmar tu correo. Abre el enlace que te enviamos."],
+  ])("explica %s al entrar con correo", async (code, message) => {
+    mockHandleLogin.mockRejectedValueOnce(new FirebaseError(code, code));
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(withAuthSafeArea(<Login />)); });
+    const [email, password] = tree.root.findAllByType(TextField);
+    act(() => { email.props.onChangeText("a@a.com"); password.props.onChangeText("secreta"); });
+    await act(async () => { await tree.root.findAllByType(AppButton).find((b) => b.props.title === "Iniciar sesión")!.props.onPress(); });
+    expect(tree.root.findAllByType(Text).map((t) => t.props.children)).toContain(message);
+    act(() => tree.unmount());
+  });
+
   it("muestra un aviso cuando hay un correo sin verificar", () => {
     mockAuthState = { unverifiedEmail: "a@a.com", error: null };
     let tree!: ReturnType<typeof renderer.create>;

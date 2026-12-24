@@ -132,7 +132,7 @@ describe("ConfirmDialog", () => {
     act(() => tree.unmount());
   });
 
-  it("loading deshabilita ambos botones y cambia el texto del CTA, sin permitir cancelar tocando el overlay", () => {
+  it("loading deshabilita ambos botones y conserva el nombre del CTA, sin permitir cancelar tocando el overlay", () => {
     const onCancel = jest.fn();
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -151,7 +151,7 @@ describe("ConfirmDialog", () => {
 
     const buttons = tree.root.findAllByType(AppButton);
     expect(buttons.every((b) => b.props.disabled || b.props.loading)).toBe(true);
-    expect(allTexts(tree)).toContain("Procesando...");
+    expect(buttons[1].props.title).toBe("Deshacer pago");
     act(() => tree.root.findAllByType(PressableType).find(({ props }) => props.accessible === false)!.props.onPress());
     expect(onCancel).not.toHaveBeenCalled();
     act(() => tree.unmount());

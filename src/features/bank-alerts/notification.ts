@@ -39,7 +39,7 @@ async function publish(pending: DetectedDraft[], { silent }: { silent: boolean }
   // Android keeps the importance, visibility and vibration of the first creation, except
   // that an app may lower the importance later but never raise it.
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: "Alertas bancarias",
+    name: "Alertas del banco",
     importance: Notifications.AndroidImportance.HIGH,
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     enableVibrate: true,

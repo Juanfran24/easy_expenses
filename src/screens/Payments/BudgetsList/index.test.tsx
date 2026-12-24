@@ -299,7 +299,7 @@ describe("BudgetsList", () => {
     await settle();
 
     const cards = tree.root.findAllByType(BudgetCard);
-    expect(cards.map((card) => card.props.title)).toEqual(["Total", "Mercado"]);
+    expect(cards.map((card) => card.props.title)).toEqual(["Todos los gastos", "Mercado"]);
     expect(cards[0].props.progress.spentMinor).toBe(30_000);
     expect(cards[0].props.progress.remainingMinor).toBe(70_000);
     expect(cards[1].props.progress.spentMinor).toBe(20_000);

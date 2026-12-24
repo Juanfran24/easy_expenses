@@ -81,7 +81,7 @@ it("dice si el año no tiene movimientos, sin crear el archivo", async () => {
 it("distingue la falta de conexión de un fallo al guardar", async () => {
   jest.mocked(listTransactions).mockRejectedValueOnce(new FirebaseError("unavailable", "offline"));
   await press("Compartir");
-  expect(copy()).toContain("Necesitas conexión para exportar todo tu historial.");
+  expect(copy()).toContain("Conéctate a internet para exportar tus movimientos.");
   jest.mocked(saveWorkbook).mockRejectedValue(new Error("disk"));
   await press("Guardar en el teléfono");
   expect(copy()).toContain("No pudimos guardar el archivo.");

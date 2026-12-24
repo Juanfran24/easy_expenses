@@ -185,7 +185,7 @@ const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; 
         />
       ) : (
         <FlexBox style={styles.list}>
-          {totalBudget ? renderBudget(totalBudget, "Total") : null}
+          {totalBudget ? renderBudget(totalBudget, "Todos los gastos") : null}
           {categoryBudgets.map((budget) =>
             renderBudget(
               budget,
