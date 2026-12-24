@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
 import { FirebaseError } from "firebase/app";
+import { ZodError } from "zod";
 import { useAuth } from "../../../context/AuthContext/useAuth";
+import { logSkippedDocument } from "../../../data/firebase/documentAccess";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
   getSpace,
@@ -46,12 +48,16 @@ export const listUserSpaces = async (
   source?: "server",
   excludedSpaces?: ReadonlySet<string>
 ): Promise<UserSpace[]> => {
-  const refs = await (source ? listUserSpaceRefs(uid, source) : listUserSpaceRefs(uid));
+  const refs = await listUserSpaceRefs(uid);
   const resolved = await Promise.all(
     refs.filter((ref) => !excludedSpaces?.has(ref.spaceId)).map(async ({ role, spaceId }) => {
       try {
         return { role, space: await (source ? getSpace(spaceId, source) : getSpace(spaceId)) };
       } catch (error) {
+        if (error instanceof ZodError) {
+          logSkippedDocument(`spaces/${spaceId}`, error);
+          return null;
+        }
         if (error instanceof FirebaseError && error.code === "permission-denied"
             && await getSpaceRefFromServer(uid, spaceId) === null) return null;
         throw error;

@@ -1,4 +1,4 @@
-import { addDoc, deleteField, doc, getDoc, getDocs, setDoc, where } from "firebase/firestore";
+import { deleteField, doc, getDoc, getDocsFromServer, setDoc, where } from "firebase/firestore";
 import {
   createRecurringOccurrence,
   createRecurringOccurrenceWithId,
@@ -12,28 +12,25 @@ jest.mock("../../../database", () => ({ database: {} }));
 jest.mock("firebase/firestore", () => ({
   ...jest.requireActual("firebase/firestore"),
   collection: jest.fn(() => ({ __type: "collection" })),
-  doc: jest.fn(() => ({ __type: "doc" })),
+  doc: jest.fn((_parent, ...path) => ({ __type: "doc", id: path.at(-1) ?? "auto-id" })),
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(),
   where: jest.fn(),
-  addDoc: jest.fn(),
   setDoc: jest.fn(),
   getDoc: jest.fn(),
-  getDocs: jest.fn(),
+  getDocsFromServer: jest.fn(),
   updateDoc: jest.fn(),
   deleteField: jest.fn(() => "__deleteField__"),
 }));
 
-const mockedAddDoc = addDoc as jest.Mock;
 const mockedSetDoc = setDoc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
+const mockedGetDocs = getDocsFromServer as jest.Mock;
 const mockedWhere = where as jest.Mock;
 
 beforeEach(() => {
   (doc as jest.Mock).mockClear();
   mockedWhere.mockClear();
-  mockedAddDoc.mockReset();
   mockedSetDoc.mockReset();
   mockedGetDoc.mockReset();
   mockedGetDocs.mockReset();
@@ -89,11 +86,10 @@ describe("createRecurringOccurrence", () => {
     await expect(
       createRecurringOccurrence("space-1", { ruleId: "rule-1", occurredAt: new Date(), amountMinor: 0 })
     ).rejects.toThrow(/Monto inválido/);
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("crea la ocurrencia siempre como 'pending'", async () => {
-    mockedAddDoc.mockResolvedValue({ id: "occ-new" });
 
     const occurrence = await createRecurringOccurrence("space-1", {
       ruleId: "rule-1",
@@ -101,9 +97,9 @@ describe("createRecurringOccurrence", () => {
       amountMinor: 50_000,
     });
 
-    expect(occurrence.id).toBe("occ-new");
+    expect(occurrence.id).toBe("auto-id");
     expect(occurrence.status).toBe("pending");
-    const payload = mockedAddDoc.mock.calls[0][1];
+    const payload = mockedSetDoc.mock.calls[0][1];
     expect(payload).toMatchObject({ ruleId: "rule-1", status: "pending", schemaVersion: 2 });
   });
 });

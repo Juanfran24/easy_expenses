@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -16,6 +17,7 @@ import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
 import { appearanceSwatches } from "@/src/shared/theme/appearanceSwatches";
 import { darkTheme } from "@/src/shared/theme/semantic";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
 import type { UserSpace } from "@/src/features/spaces";
@@ -37,6 +39,15 @@ const ICONS = {
 } satisfies Partial<Record<MaterialIconName, string>>;
 const { colors } = darkTheme;
 const NONE_ACCOUNT = "__none__";
+
+// Los mensajes de Firebase vienen en inglés; los de las validaciones propias, listos para mostrar.
+const showError = (error: unknown, fallback: string) =>
+  AppDialog.alert(
+    error instanceof UnconfirmedWriteError ? "Cambio sin confirmar" : "Error",
+    error instanceof Error && !(error instanceof FirebaseError)
+      ? error.message
+      : `${fallback} Revisa tu conexión e inténtalo de nuevo.`
+  );
 
 const CreateGoal = () => {
   const activeSpace = usePlanRouteSpace();
@@ -61,6 +72,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const [status, setStatus] = useState<GoalStatus>(editingGoal?.status ?? "active"); const [amountError, setAmountError] = useState<string>(); const [dialog, setDialog] = useState<"archive" | "delete" | null>(null);
   const discard = useDiscardChanges(navigation, [name, targetAmountMinor, hasTargetDate ? targetDate : null, linkedAccountId, icon, goalColor]);
   const notifySuccess = useSuccessNotice();
+  const attempt = useRef<WriteAttempt>({});
   const createMutation = useCreateGoal(); const updateMutation = useUpdateGoal(); const statusMutation = useSetGoalStatus(); const deleteMutation = useDeleteGoal();
   const isPending = createMutation.isPending || updateMutation.isPending || statusMutation.isPending || deleteMutation.isPending;
   const submit = async () => {
@@ -76,15 +88,15 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     try {
       const values = { name: name.trim(), targetAmountMinor, targetDate: hasTargetDate ? targetDate : null, linkedAccountId, icon, color: goalColor };
       if (editingGoal) await updateMutation.mutateAsync({ goalId: editingGoal.id, patch: values });
-      else await createMutation.mutateAsync({ ...values, linkedAccountId: linkedAccountId ?? undefined, currency });
+      else await createMutation.mutateAsync({ ...values, linkedAccountId: linkedAccountId ?? undefined, currency, attempt: attempt.current });
       notifySuccess(editingGoal ? "Meta actualizada" : "Meta creada");
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
-      AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo guardar la meta.");
+      showError(error, "No se pudo guardar la meta.");
     }
   };
-  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo cambiar el estado."); } };
-  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { setDialog(null); AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo completar la acción."); } };
+  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { showError(error, "No se pudo cambiar el estado."); } };
+  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { setDialog(null); showError(error, "No se pudo completar la acción."); } };
   const withWrite = (action: () => Promise<void>) => () => {
     if (beginWrite()) return action();
   };
@@ -101,7 +113,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     >
       {discard.dialog}
       <PlanFormGroup title="Tu objetivo">
-        <TextField label="Nombre" value={name} onChangeText={setName} placeholder="Ejemplo: Viaje" />
+        <TextField label="Nombre" value={name} onChangeText={setName} placeholder="Ejemplo: Viaje" maxLength={100} />
         <AppSwitch label="Con fecha objetivo" value={hasTargetDate} onValueChange={(value) => { setHasTargetDate(value); if (value && !targetDate) setTargetDate(new Date()); }} />
         {hasTargetDate ? <DateTimeField label="Fecha objetivo" value={targetDate} onChange={setTargetDate} variant="date" /> : null}
       </PlanFormGroup>

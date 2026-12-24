@@ -1,14 +1,13 @@
 import { FirebaseError } from "firebase/app";
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
   getDocFromServer,
-  getDocs,
   orderBy,
   query,
   runTransaction,
+  setDoc,
   updateDoc,
 } from "firebase/firestore";
 import { database } from "../../../database";
@@ -21,6 +20,7 @@ import {
 } from "../../../models/Account";
 import { accountFromFirestore } from "../converters/account";
 import { spaceFromFirestore } from "../converters/space";
+import { confirmWrite, listFromServer, newDocument, WriteAttempt } from "../documentAccess";
 
 export { UNASSIGNED_ACCOUNT_ID };
 
@@ -32,6 +32,7 @@ export interface NewAccountInput {
   includeInTotal: boolean;
   sortOrder: number;
   color?: string;
+  attempt?: WriteAttempt;
 }
 
 export interface AccountUpdateInput {
@@ -63,8 +64,7 @@ export const listAccounts = async (spaceId: string): Promise<Account[]> => {
     collection(database, "spaces", spaceId, "accounts"),
     orderBy("sortOrder", "asc")
   );
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map(accountFromFirestore);
+  return listFromServer(q, accountFromFirestore);
 };
 
 // Primer lector puntual por id (a diferencia de `listAccounts`, que trae
@@ -82,24 +82,21 @@ export const getAccount = async (spaceId: string, accountId: string): Promise<Ac
 export const createAccount = async (
   spaceId: string,
   uid: string,
-  input: NewAccountInput
+  { attempt, ...input }: NewAccountInput
 ): Promise<Account> => {
   assertSafeBalance(input.openingBalanceMinor);
 
-  const now = new Date();
+  const { ref, createdAt } = newDocument(collection(database, "spaces", spaceId, "accounts"), attempt);
   const payload = stripUndefined({
     ...input,
     createdBy: uid,
-    createdAt: now,
-    updatedAt: now,
+    createdAt,
+    updatedAt: new Date(),
     schemaVersion: 2,
   });
 
-  const docRef = await addDoc(
-    collection(database, "spaces", spaceId, "accounts"),
-    payload
-  );
-  return { id: docRef.id, ...payload } as Account;
+  await confirmWrite(setDoc(ref, payload));
+  return { id: ref.id, ...payload } as Account;
 };
 
 export const updateAccount = async (
@@ -110,10 +107,10 @@ export const updateAccount = async (
   assertSafeBalance(patch.openingBalanceMinor);
 
   const payload = stripUndefined({ ...patch, updatedAt: new Date() });
-  await updateDoc(
+  await confirmWrite(updateDoc(
     doc(database, "spaces", spaceId, "accounts", accountId),
     payload
-  );
+  ));
   return { id: accountId, ...payload };
 };
 

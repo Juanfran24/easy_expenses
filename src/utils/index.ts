@@ -109,12 +109,25 @@ export const classifyLoadError = (error: unknown): LoadErrorInfo => {
     return {
       offline: true,
       message:
-        "Sin conexión. Estás viendo la información disponible en este dispositivo.",
+        "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
     };
   }
   return {
     offline: false,
     message: "No pudimos cargar la información. Inténtalo de nuevo.",
+  };
+};
+
+// Para pantallas que combinan varias consultas: si falta una, pintar el resto
+// daría un total parcial o un «no tienes…» falso. Con todo cargado, un fallo
+// al releer no bloquea.
+export const summarizeLoad = (queries: { data: unknown; error: unknown }[]) => {
+  const missing = queries.filter(({ data }) => data === undefined);
+  const failed = missing.find(({ error }) => error);
+  return {
+    blockingMessage: failed ? classifyLoadError(failed.error).message : null,
+    isInitialLoading: !failed && missing.length > 0,
+    offline: queries.some(({ error }) => classifyLoadError(error).offline),
   };
 };
 

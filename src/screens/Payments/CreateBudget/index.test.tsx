@@ -1,6 +1,8 @@
 import React from "react";
 import { Switch } from "react-native";
+import { FirebaseError } from "firebase/app";
 import { AppDialog } from "@/src/components/AppDialog";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AmountField } from "@/src/components/AmountField";
@@ -233,6 +235,7 @@ describe("CreateBudget - creación", () => {
       categoryId: "cat-1",
       limitMinor: 50_000,
       currency: "COP",
+      attempt: expect.anything(),
     });
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -259,6 +262,36 @@ describe("CreateBudget - creación", () => {
 
     expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría.");
     expect(mockedCreateBudget).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("un guardado sin confirmar lo avisa y solo deja corregir el límite antes de reintentar", async () => {
+    const error = new UnconfirmedWriteError(new Promise(() => {}));
+    mockedCreateBudget.mockRejectedValueOnce(error).mockResolvedValueOnce({ id: "2026-08_total" });
+    const tree = await renderScreen();
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+
+    expect(AppDialog.alert).toHaveBeenCalledWith("Cambio sin confirmar", error.message);
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    // Otro mes u otro alcance serían un segundo presupuesto.
+    expect(field(tree, "Periodo").props.disabled).toBe(true);
+    expect(field(tree, "Alcance").props.disabled).toBe(true);
+
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(60_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+    const [[, , first], [, , retry]] = mockedCreateBudget.mock.calls;
+    expect(retry.attempt).toBe(first.attempt);
+    expect(retry.limitMinor).toBe(60_000);
+    act(() => tree.unmount());
+  });
+
+  it("no enseña el mensaje en inglés de Firebase", async () => {
+    mockedCreateBudget.mockRejectedValue(new FirebaseError("unavailable", "client is offline"));
+    const tree = await renderScreen();
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+    expect(AppDialog.alert).toHaveBeenCalledWith("Error", "No se pudo guardar el presupuesto. Revisa tu conexión e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 

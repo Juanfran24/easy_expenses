@@ -17,8 +17,10 @@ import { OptionalFields } from "@/src/components/PlanningForm";
 import { FilterChip } from "@/src/components/FilterChip";
 import { ErrorState } from "@/src/components/ErrorState";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
+import { GoalContributionLockedError } from "@/src/features/goals/goalInvariants";
 import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
@@ -32,7 +34,7 @@ import {
   NewTransactionInput,
   TransactionUpdateInput,
 } from "@/src/data/firebase/repositories/transactionsRepository";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
 import { formatDayInSentence } from "@/src/utils/dateFormat";
 import { RootStackParamList } from "@/src/navigation";
 import { TransactionType } from "@/src/models/FinanceTransaction";
@@ -75,6 +77,8 @@ const CreateTransactionV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const recentQuery = useTransactions(RECENT_LOOKBACK);
+  const attempt = useRef<WriteAttempt>({});
+  const sentAsRepeating = useRef(false);
   const createTransactionMutation = useCreateTransaction();
   const updateTransactionMutation = useUpdateTransaction();
   const scheduleNextPayment = useScheduleNextPayment();
@@ -217,7 +221,7 @@ const CreateTransactionV2 = () => {
           amountMinor: amountMinor!,
           currency,
           occurredAt,
-          note: note.trim() || undefined,
+          note: note.trim() || null,
         };
         if (isTransfer) {
           patch.sourceAccountId = sourceAccountId;
@@ -225,7 +229,7 @@ const CreateTransactionV2 = () => {
         } else {
           patch.accountId = accountId;
           patch.categoryId = categoryId;
-          patch.payee = payee.trim() || undefined;
+          patch.payee = payee.trim() || null;
         }
         await updateTransactionMutation.mutateAsync({ transactionId: transaction.id, patch });
       } else {
@@ -235,7 +239,10 @@ const CreateTransactionV2 = () => {
           currency,
           occurredAt,
           note: note.trim() || undefined,
+          attempt: attempt.current,
         };
+        // Las reglas no dejan quitar costNature: un reintento sin repetición lo corrige en vez de omitirlo.
+        if (sentAsRepeating.current) input.costNature = "variable";
         if (isTransfer) {
           input.sourceAccountId = sourceAccountId;
           input.destinationAccountId = destinationAccountId;
@@ -246,9 +253,18 @@ const CreateTransactionV2 = () => {
           // «fixed» is how a repeating expense is stored.
           if (nextPayment) input.costNature = "fixed";
         }
+        sentAsRepeating.current ||= input.costNature === "fixed";
         await createTransactionMutation.mutateAsync(input);
       }
     } catch (error) {
+      if (error instanceof UnconfirmedWriteError) {
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
+      if (error instanceof GoalContributionLockedError) {
+        AppDialog.alert("No se puede cambiar", error.message);
+        return;
+      }
       console.error("Error al guardar la transacción:", error);
       AppDialog.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
       return;
@@ -285,8 +301,7 @@ const CreateTransactionV2 = () => {
     discard.leaveAfterSave(() => navigation.goBack());
   };
 
-  const loadError = accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
+  const { blockingMessage } = summarizeLoad([accountsQuery, categoriesQuery]);
   const title = isEditing
     ? "Editar movimiento"
     : type === "income"
@@ -295,14 +310,13 @@ const CreateTransactionV2 = () => {
         ? "Nueva transferencia"
         : "Nuevo gasto";
 
-  if (hasBlockingError) {
-    const { message } = classifyLoadError(loadError);
+  if (blockingMessage) {
     return (
       <FinanceFormScaffold>
         {discard.dialog}
         <ScreenBackHeader title={title} onBack={() => navigation.goBack()} />
         <ErrorState
-          message={message}
+          message={blockingMessage}
           onRetry={() => {
             accountsQuery.refetch();
             categoriesQuery.refetch();
@@ -486,6 +500,7 @@ const CreateTransactionV2 = () => {
               }}
               multiline
               numberOfLines={4}
+              maxLength={1000}
             />
           </OptionalFields>
 

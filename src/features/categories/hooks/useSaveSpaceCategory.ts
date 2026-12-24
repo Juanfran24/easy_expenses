@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
+import { onLateWrite } from "@/src/data/firebase/documentAccess";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { createSpaceCategory, updateSpaceCategory, type NewSpaceCategory, type SpaceCategoryChange } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { useActiveSpace } from "@/src/features/spaces";
@@ -43,5 +44,8 @@ export function useSaveSpaceCategory() {
       });
       void client.invalidateQueries({ queryKey, exact: true });
     },
+    onError: (error, { spaceId }) => onLateWrite(error, () => {
+      void client.invalidateQueries({ queryKey: queryKeys.spaceCategories(spaceId), exact: true });
+    }),
   });
 }

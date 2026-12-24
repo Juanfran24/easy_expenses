@@ -41,11 +41,11 @@ describe("validateGoalInvariants", () => {
 });
 
 describe("assertValidGoalStatusTransition", () => {
-  it.each([["active", "paused"], ["active", "completed"], ["paused", "active"], ["completed", "archived"]] as const)("acepta %s → %s", (current, next) => {
+  it.each([["active", "paused"], ["active", "completed"], ["paused", "active"], ["completed", "archived"], ["completed", "active"]] as const)("acepta %s → %s", (current, next) => {
     expect(() => assertValidGoalStatusTransition(current, next)).not.toThrow();
   });
   it("acepta el mismo estado", () => expect(() => assertValidGoalStatusTransition("archived", "archived")).not.toThrow());
-  it.each([["paused", "completed"], ["completed", "active"], ["archived", "active"]] as const)("rechaza %s → %s", (current, next) => {
+  it.each([["paused", "completed"], ["completed", "paused"], ["archived", "active"]] as const)("rechaza %s → %s", (current, next) => {
     expect(() => assertValidGoalStatusTransition(current, next)).toThrow(/No se puede cambiar/);
   });
 });

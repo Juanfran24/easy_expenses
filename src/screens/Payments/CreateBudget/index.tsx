@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
@@ -8,6 +9,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { SelectField } from "@/src/components/SelectField";
 import { CategoryField } from "@/src/features/categories/CategoryField";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useCreateBudget, useUpdateBudget } from "@/src/features/budgets";
 import { buildPeriodOptions } from "@/src/features/period";
@@ -61,6 +63,10 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const discard = useDiscardChanges(navigation, [periodKey, scope, categoryId, limitMinor]);
   const notifySuccess = useSuccessNotice();
 
+  const attempt = useRef<WriteAttempt>({});
+  // El mes y el alcance deciden el documento: cambiarlos al reintentar crearía otro presupuesto.
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const lockTarget = isEditing || unconfirmed;
   const createMutation = useCreateBudget();
   const updateMutation = useUpdateBudget();
   const isMutating = createMutation.isPending || updateMutation.isPending;
@@ -91,6 +97,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           categoryId: scope === "category" ? categoryId ?? undefined : undefined,
           limitMinor,
           currency,
+          attempt: attempt.current,
         });
       }
       discard.markSaved();
@@ -101,11 +108,17 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     } catch (error) {
       if (!stillAllowed()) return;
       console.error("Error al guardar el presupuesto:", error);
+      if (error instanceof UnconfirmedWriteError) {
+        setUnconfirmed(true);
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
+      // Los mensajes de Firebase llegan en inglés.
       AppDialog.alert(
         "Error",
-        error instanceof Error
+        error instanceof Error && !(error instanceof FirebaseError)
           ? error.message
-          : "No se pudo guardar el presupuesto. Inténtalo de nuevo."
+          : "No se pudo guardar el presupuesto. Revisa tu conexión e inténtalo de nuevo."
       );
     }
   };
@@ -136,7 +149,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           value={periodKey}
           options={isEditing ? [{ label: periodOptions.find((option) => option.value === periodKey)?.label ?? periodKey, value: periodKey }] : periodOptions}
           onChange={setPeriodKey}
-          disabled={isEditing}
+          disabled={lockTarget}
         />
         <SelectField
           label="Alcance"
@@ -149,14 +162,14 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
             setScope(value as BudgetScope);
             if (value === "total") setCategoryId(null);
           }}
-          disabled={isEditing}
+          disabled={lockTarget}
         />
         {scope === "category" ? (
           <CategoryField
             type="expense"
             value={categoryId}
             onChange={setCategoryId}
-            disabled={isEditing || isMutating}
+            disabled={lockTarget || isMutating}
             onCreateNew={() => { if (beginWrite()) navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type: "expense", lockType: true }); }}
           />
         ) : null}

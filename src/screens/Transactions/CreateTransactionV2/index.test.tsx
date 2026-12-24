@@ -1,6 +1,8 @@
 import React from "react";
 import { StyleSheet } from "react-native";
+import { FirebaseError } from "firebase/app";
 import { AppDialog } from "@/src/components/AppDialog";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -28,6 +30,7 @@ import { createBillOccurrence } from "@/src/data/firebase/repositories/billOccur
 import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { materializeBillOccurrences } from "@/src/features/recurrence/materializeBillOccurrences";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
+import { GoalContributionLockedError } from "@/src/features/goals/goalInvariants";
 import CreateTransactionV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -292,6 +295,40 @@ describe("CreateTransactionV2 — creación", () => {
     act(() => tree.unmount());
   });
 
+  it("un guardado sin confirmar lo avisa y se reintenta sobre el mismo movimiento", async () => {
+    const error = new UnconfirmedWriteError(new Promise(() => {}));
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+    mockedCreateTransaction.mockRejectedValueOnce(error);
+    const tree = await renderScreen();
+    act(() => {
+      amount(tree).props.onChangeAmount(50_000);
+      select(tree, "Pagar desde").props.onChange("acc-1");
+      select(tree, "Categoría").props.onChange("cat-1");
+    });
+    act(() => tap(tree, "Cada mes"));
+    await act(async () => { await submit(tree).props.onPress(); });
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", error.message);
+
+    // Las reglas no dejan quitar costNature: sin repetición se corrige, no se omite.
+    act(() => tap(tree, "No"));
+    await act(async () => { await submit(tree).props.onPress(); });
+    const [[, , first], [, , retry]] = mockedCreateTransaction.mock.calls;
+    expect(first.costNature).toBe("fixed");
+    expect(retry.attempt).toBe(first.attempt);
+    expect(retry.costNature).toBe("variable");
+    alert.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("sin red conserva el formulario si las cuentas ya estaban cargadas", async () => {
+    const tree = await renderScreen();
+    act(() => amount(tree).props.onChangeAmount(50_000));
+    mockedListAccounts.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.accounts("space-1") }); });
+    expect(amount(tree).props.amountMinor).toBe(50_000);
+    act(() => tree.unmount());
+  });
+
   it("transferencia oculta categoría y recurrencia", async () => {
     const tree = await renderScreen();
     act(() => chooseType(tree, "transfer"));
@@ -483,6 +520,33 @@ describe("CreateTransactionV2 — navegación y edición", () => {
     await act(async () => submit(tree).props.onPress());
     expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", expect.objectContaining({ note: "Nota editada", accountId: "acc-1", categoryId: "cat-1" }));
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("al vaciar la nota y el comercio pide borrarlos", async () => {
+    mockRouteParams = { isEditing: true, transaction: serializeFinanceTransaction(makeTransaction({ payee: "Mercado", note: "Vieja" })) };
+    const tree = await renderScreen();
+    for (const field of tree.root.findAllByType(TextField)) act(() => field.props.onChangeText(" "));
+    await act(async () => submit(tree).props.onPress());
+    expect(mockedUpdateTransaction).toHaveBeenCalledWith("space-1", "tx-1", "u1", expect.objectContaining({ payee: null, note: null }));
+    act(() => tree.unmount());
+  });
+
+  it("explica por qué no se puede cambiar un aporte a una meta", async () => {
+    mockedUpdateTransaction.mockRejectedValue(new GoalContributionLockedError());
+    mockRouteParams = {
+      isEditing: true,
+      transaction: serializeFinanceTransaction(makeTransaction({
+        type: "transfer", accountId: undefined, categoryId: undefined, sourceAccountId: "acc-1", destinationAccountId: "acc-2",
+      })),
+    };
+    const tree = await renderScreen();
+    await act(async () => submit(tree).props.onPress());
+    expect(AppDialog.alert).toHaveBeenCalledWith(
+      "No se puede cambiar",
+      "Este movimiento es un aporte a una meta. Para cambiarlo, deshaz el aporte y regístralo de nuevo.",
+    );
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

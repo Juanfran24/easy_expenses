@@ -214,9 +214,7 @@ describe("ReportsV2", () => {
     protectedScreen();
 
     const ordinaryRead = source.getMockImplementation()!;
-    source.mockImplementation((...args: unknown[]) =>
-      args.includes("server") ? Promise.reject(offline) : ordinaryRead(...args)
-    );
+    source.mockRejectedValue(offline);
     await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
     protectedScreen();
 

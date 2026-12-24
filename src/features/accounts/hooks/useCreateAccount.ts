@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { useStore } from "../../../store";
+import { onLateWrite } from "../../../data/firebase/documentAccess";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
   createAccount,
@@ -11,6 +12,11 @@ export const useCreateAccount = () => {
   const { user } = useAuth();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
+  const refresh = () => {
+    if (activeSpaceId) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.accounts(activeSpaceId) });
+    }
+  };
 
   return useMutation({
     mutationFn: (input: NewAccountInput) => {
@@ -18,10 +24,7 @@ export const useCreateAccount = () => {
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
       return createAccount(activeSpaceId, user.uid, input);
     },
-    onSuccess: () => {
-      if (activeSpaceId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.accounts(activeSpaceId) });
-      }
-    },
+    onSuccess: refresh,
+    onError: (error) => onLateWrite(error, refresh),
   });
 };

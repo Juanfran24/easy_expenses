@@ -1,10 +1,11 @@
-import { addDoc, collection, doc, getDoc, getDocs, query, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocsFromServer, query, setDoc, updateDoc } from "firebase/firestore";
 import {
   createRecurringRule,
   getRecurringRule,
   listRecurringRules,
   updateRecurringRule,
 } from "./recurringRulesRepository";
+import { UnconfirmedWriteError } from "../documentAccess";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
@@ -14,12 +15,12 @@ jest.mock("../../../database", () => ({ database: {} }));
 jest.mock("firebase/firestore", () => ({
   ...jest.requireActual("firebase/firestore"),
   collection: jest.fn(() => ({ __type: "collection" })),
-  doc: jest.fn(() => ({ __type: "doc" })),
+  doc: jest.fn((_parent, ...path) => ({ __type: "doc", id: path.at(-1) ?? "auto-id" })),
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(),
-  addDoc: jest.fn(),
+  setDoc: jest.fn(),
   getDoc: jest.fn(),
-  getDocs: jest.fn(),
+  getDocsFromServer: jest.fn(),
   updateDoc: jest.fn(),
 }));
 
@@ -27,9 +28,9 @@ jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
 jest.mock("./accountsRepository", () => ({ getAccount: jest.fn() }));
 jest.mock("./spaceCategoriesRepository", () => ({ getSpaceCategory: jest.fn() }));
 
-const mockedAddDoc = addDoc as jest.Mock;
+const mockedSetDoc = setDoc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
+const mockedGetDocs = getDocsFromServer as jest.Mock;
 const mockedUpdateDoc = updateDoc as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedGetAccount = getAccount as jest.Mock;
@@ -44,7 +45,7 @@ beforeEach(() => {
   (collection as jest.Mock).mockClear();
   (doc as jest.Mock).mockClear();
   (query as jest.Mock).mockClear();
-  mockedAddDoc.mockReset();
+  mockedSetDoc.mockReset();
   mockedGetDoc.mockReset();
   mockedGetDocs.mockReset();
   mockedUpdateDoc.mockReset();
@@ -104,6 +105,24 @@ describe("listRecurringRules", () => {
   });
 });
 
+it("un guardado que no responde deja de esperar y el reintento usa el mismo documento", async () => {
+  jest.useFakeTimers();
+  mockedGetSpace.mockResolvedValue(SPACE_COP);
+  mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+  mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+  mockedSetDoc.mockReturnValueOnce(new Promise(() => {}));
+  const input = { ...validInput, attempt: {} };
+  const first = createRecurringRule("space-1", "u1", input).catch((error: unknown) => error);
+  await jest.advanceTimersByTimeAsync(15_000);
+  await expect(first).resolves.toBeInstanceOf(UnconfirmedWriteError);
+  await createRecurringRule("space-1", "u1", input);
+  const [[firstRef, saved], [retryRef, retried]] = mockedSetDoc.mock.calls;
+  expect(retryRef.id).toBe(firstRef.id);
+  expect(retried.createdAt).toBe(saved.createdAt);
+  expect(saved).not.toHaveProperty("attempt");
+  jest.useRealTimers();
+});
+
 describe("getRecurringRule", () => {
   it("lanza si la regla no existe", async () => {
     mockedGetDoc.mockResolvedValue({ exists: () => false });
@@ -123,7 +142,7 @@ describe("createRecurringRule", () => {
     await expect(
       createRecurringRule("space-1", "u1", { ...validInput, amountMinor: 0 })
     ).rejects.toThrow(/Monto inválido/);
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("rechaza una categoría cuyo tipo no corresponde al de la regla", async () => {
@@ -134,7 +153,7 @@ describe("createRecurringRule", () => {
     await expect(
       createRecurringRule("space-1", "u1", { ...validInput, categoryId: "cat-income" })
     ).rejects.toThrow(/no corresponde al tipo de regla/);
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("rechaza una cuenta archivada", async () => {
@@ -143,20 +162,19 @@ describe("createRecurringRule", () => {
     mockedGetAccount.mockResolvedValue({ id: "acc-1", currency: "COP", archivedAt: new Date("2026-01-01") });
 
     await expect(createRecurringRule("space-1", "u1", validInput)).rejects.toThrow(/archivada/);
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("crea la regla activa con los datos provistos", async () => {
     mockedGetSpace.mockResolvedValue(SPACE_COP);
     mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
     mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
-    mockedAddDoc.mockResolvedValue({ id: "rule-new" });
 
     const rule = await createRecurringRule("space-1", "u1", validInput);
 
-    expect(rule.id).toBe("rule-new");
-    expect(mockedAddDoc).toHaveBeenCalledTimes(1);
-    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(rule.id).toBe("auto-id");
+    expect(mockedSetDoc).toHaveBeenCalledTimes(1);
+    const payload = mockedSetDoc.mock.calls[0][1];
     expect(payload).toMatchObject({ type: "expense", active: true, createdBy: "u1", schemaVersion: 2 });
   });
 });

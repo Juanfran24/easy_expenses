@@ -10,6 +10,7 @@ import {
   isDefaultCategory,
   isDuplicateCategoryName,
   periodKeyInTimeZone,
+  summarizeLoad,
   selectableCategories,
   toDate,
   toOptionalDate,
@@ -160,13 +161,33 @@ describe("getCategoryTransaction", () => {
   });
 });
 
+describe("summarizeLoad", () => {
+  const offline = new FirebaseError("unavailable", "offline");
+  const ready = { data: [], error: null };
+
+  it("bloquea si falta alguna fuente, aunque las demás estén cargadas", () => {
+    const { blockingMessage, isInitialLoading } = summarizeLoad([ready, { data: undefined, error: offline }]);
+    expect(blockingMessage).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    expect(isInitialLoading).toBe(false);
+  });
+
+  it("con todo cargado, un fallo al releer no bloquea y avisa si es por la conexión", () => {
+    expect(summarizeLoad([ready, { data: [1], error: offline }])).toEqual({ blockingMessage: null, isInitialLoading: false, offline: true });
+    expect(summarizeLoad([{ data: [1], error: new Error("otro") }]).offline).toBe(false);
+  });
+
+  it("sigue cargando mientras falte alguna fuente", () => {
+    expect(summarizeLoad([ready, { data: undefined, error: null }]).isInitialLoading).toBe(true);
+  });
+});
+
 describe("classifyLoadError", () => {
   it("clasifica firestore/unavailable como offline, con el copy del anexo §7.1", () => {
     const error = new FirebaseError("unavailable", "The service is currently unavailable.");
     const result = classifyLoadError(error);
     expect(result.offline).toBe(true);
     expect(result.message).toBe(
-      "Sin conexión. Estás viendo la información disponible en este dispositivo."
+      "Sin conexión. Revisa tu internet e inténtalo de nuevo."
     );
   });
 

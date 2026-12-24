@@ -1,17 +1,17 @@
 import {
-  addDoc,
   collection,
   deleteField,
   doc,
   documentId,
   getDoc,
-  getDocs,
   getDocsFromServer,
   limit as firestoreLimit,
   orderBy,
   query,
   QueryConstraint,
   runTransaction,
+  serverTimestamp,
+  setDoc,
   startAfter,
   Timestamp,
   updateDoc,
@@ -32,11 +32,14 @@ import {
   TransactionInvariantContext,
   validateTransactionInvariants,
 } from "../../../features/transactions/transactionInvariants";
+import { GoalContributionLockedError } from "../../../features/goals/goalInvariants";
 import { financeTransactionFromFirestore } from "../converters/financeTransaction";
 import { accountFromFirestore } from "../converters/account";
 import { spaceCategoryFromFirestore } from "../converters/spaceCategory";
 import { spaceFromFirestore } from "../converters/space";
+import { confirmWrite, convertDocuments, listFromServer, newDocument, WriteAttempt } from "../documentAccess";
 import { getAccount } from "./accountsRepository";
+import { getGoalContributionByTransaction, prepareGoalContributionUndo } from "./goalContributionsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
 
@@ -55,14 +58,16 @@ export interface NewTransactionInput {
   billOccurrenceId?: string;
   recurringOccurrenceId?: string;
   paidByMemberId?: string;
+  attempt?: WriteAttempt;
 }
 
 // accountId/sourceAccountId/destinationAccountId/categoryId aceptan `null`
 // explícito para retirar el campo (vía `deleteField()`, no un literal
 // `null`) cuando un cambio de tipo deja de necesitarlo — p. ej. de
 // "transfer" a "expense" hay que soltar source/destination y agregar
-// accountId/categoryId. Omitir un campo conserva su valor actual, igual que
-// el resto de repositorios (`stripUndefined`).
+// accountId/categoryId. payee/note también aceptan `null`: así se vacían.
+// Omitir un campo conserva su valor actual, igual que el resto de
+// repositorios (`stripUndefined`).
 export interface TransactionUpdateInput {
   type?: TransactionType;
   amountMinor?: number;
@@ -72,8 +77,8 @@ export interface TransactionUpdateInput {
   sourceAccountId?: string | null;
   destinationAccountId?: string | null;
   categoryId?: string | null;
-  payee?: string;
-  note?: string;
+  payee?: string | null;
+  note?: string | null;
   costNature?: "fixed" | "variable";
   status?: TransactionStatus;
   paidByMemberId?: string;
@@ -85,6 +90,8 @@ const REFERENCE_FIELDS = [
   "destinationAccountId",
   "categoryId",
 ] as const;
+const CLEARABLE_FIELDS = [...REFERENCE_FIELDS, "payee", "note"] as const;
+const GOAL_LOCKED_FIELDS = ["type", "amountMinor", ...REFERENCE_FIELDS] as const;
 
 const resolveReferences = async (spaceId: string, candidate: TransactionCandidate) => {
   const [account, sourceAccount, destinationAccount, category] = await Promise.all([
@@ -103,15 +110,15 @@ const resolveReferences = async (spaceId: string, candidate: TransactionCandidat
 export const listTransactions = async (
   spaceId: string,
   limitCount?: number,
-  source?: "server"
+  // Ya lee siempre del servidor: se retira cuando ExportMovements deje de pasarlo.
+  _source?: "server"
 ): Promise<FinanceTransaction[]> => {
   const constraints: QueryConstraint[] = [orderBy("occurredAt", "desc")];
   if (limitCount !== undefined) {
     constraints.push(firestoreLimit(limitCount));
   }
   const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
-  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
-  return snapshot.docs.map(financeTransactionFromFirestore);
+  return listFromServer(q, financeTransactionFromFirestore);
 };
 
 export const getTransaction = async (spaceId: string, transactionId: string): Promise<FinanceTransaction> => {
@@ -168,7 +175,8 @@ export const listTransactionsPage = async (
   filter: TransactionsPageFilter = {},
   pageSize: number,
   cursor?: TransactionsPageCursor,
-  source?: "server"
+  // Ya lee siempre del servidor: se retira cuando BankAlertReview deje de pasarlo.
+  _source?: "server"
 ): Promise<TransactionsPage> => {
   const direction = filter.order ?? "desc";
   const constraints: QueryConstraint[] = [];
@@ -182,12 +190,12 @@ export const listTransactionsPage = async (
   constraints.push(firestoreLimit(pageSize));
 
   const q = query(collection(database, "spaces", spaceId, "transactions"), ...constraints);
-  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
-  const items = snapshot.docs.map(financeTransactionFromFirestore);
+  const snapshot = await getDocsFromServer(q);
+  const items = convertDocuments(snapshot.docs, financeTransactionFromFirestore);
   const lastDoc = snapshot.docs[snapshot.docs.length - 1];
   // El modelo usa Date para la UI; el cursor conserva la precisión del servidor.
   const nextCursor: TransactionsPageCursor | null =
-    lastDoc && items.length === pageSize
+    lastDoc && snapshot.docs.length === pageSize
       ? { occurredAt: lastDoc.get("occurredAt") as Timestamp, id: lastDoc.id }
       : null;
 
@@ -202,21 +210,22 @@ export const listTransactionsPage = async (
 export const createTransaction = async (
   spaceId: string,
   uid: string,
-  input: NewTransactionInput
+  { attempt, ...input }: NewTransactionInput
 ): Promise<FinanceTransaction> => {
   const space = await getSpace(spaceId);
   const references = await resolveReferences(spaceId, input);
 
   validateTransactionInvariants(input, { space, ...references });
 
-  const payload = newTransactionPayload(uid, input);
-  const docRef = await addDoc(collection(database, "spaces", spaceId, "transactions"), payload);
-  return { id: docRef.id, ...payload } as FinanceTransaction;
+  const { ref, createdAt } = newDocument(collection(database, "spaces", spaceId, "transactions"), attempt);
+  const payload = newTransactionPayload(uid, input, createdAt);
+  await confirmWrite(setDoc(ref, { ...payload, updatedAt: serverTimestamp() }));
+  return { id: ref.id, ...payload } as FinanceTransaction;
 };
 
-const newTransactionPayload = (uid: string, input: NewTransactionInput) => {
-  const now = new Date();
-  return stripUndefined({
+// Es lo que se devuelve; al guardar, `updatedAt` lo pone el servidor.
+const newTransactionPayload = (uid: string, input: Omit<NewTransactionInput, "attempt">, now = new Date()) =>
+  stripUndefined({
     ...input,
     status: "posted" as TransactionStatus,
     createdBy: uid,
@@ -225,7 +234,6 @@ const newTransactionPayload = (uid: string, input: NewTransactionInput) => {
     updatedAt: now,
     schemaVersion: 2 as const,
   });
-};
 
 type ImportedTransactionDetails = Pick<NewTransactionInput, "amountMinor" | "occurredAt" | "payee"> & {
   currency: "COP";
@@ -312,7 +320,7 @@ export async function saveImportedTransaction(
     }
     assertCurrent();
     const payload = newTransactionPayload(uid, candidate);
-    transaction.set(ref, payload);
+    transaction.set(ref, { ...payload, updatedAt: serverTimestamp() });
     return { id: attemptId, ...payload } as FinanceTransaction;
   });
 }
@@ -322,7 +330,7 @@ export const updateTransaction = async (
   transactionId: string,
   uid: string,
   patch: TransactionUpdateInput
-): Promise<{ id: string }> => {
+): Promise<{ id: string; goalContributionUndone?: boolean }> => {
   const transactionRef = doc(database, "spaces", spaceId, "transactions", transactionId);
   const snapshot = await getDoc(transactionRef);
   if (!snapshot.exists()) {
@@ -338,6 +346,15 @@ export const updateTransaction = async (
   if (patch.status !== undefined) {
     assertValidStatusTransition(existing.status, patch.status);
   }
+
+  // El formulario reenvía todos los datos: solo cuenta como cambio lo que difiere de lo guardado.
+  const changesLockedField = GOAL_LOCKED_FIELDS.some(
+    (field) => patch[field] !== undefined && (patch[field] ?? undefined) !== existing[field]
+  );
+  const contribution = existing.type === "transfer" && (patch.status === "void" || changesLockedField)
+    ? await getGoalContributionByTransaction(spaceId, transactionId)
+    : null;
+  if (contribution && changesLockedField) throw new GoalContributionLockedError();
 
   const resolveField = (
     patchValue: string | null | undefined,
@@ -376,14 +393,22 @@ export const updateTransaction = async (
   const payload: Record<string, unknown> = stripUndefined({
     ...patch,
     updatedBy: uid,
-    updatedAt: new Date(),
+    updatedAt: serverTimestamp(),
   });
-  REFERENCE_FIELDS.forEach((field) => {
+  CLEARABLE_FIELDS.forEach((field) => {
     if (patch[field] === null) {
       payload[field] = deleteField();
     }
   });
 
-  await updateDoc(transactionRef, payload);
-  return { id: transactionId };
+  if (contribution) {
+    await confirmWrite(runTransaction(database, async (transaction) => {
+      const undo = await prepareGoalContributionUndo(transaction, spaceId, contribution.id);
+      transaction.update(transactionRef, payload);
+      undo?.write();
+    }));
+  } else {
+    await confirmWrite(updateDoc(transactionRef, payload));
+  }
+  return { id: transactionId, goalContributionUndone: !!contribution };
 };

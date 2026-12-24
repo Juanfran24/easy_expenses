@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   orderBy,
   query,
   setDoc,
@@ -15,6 +15,7 @@ import {
   listBudgets,
   updateBudget,
 } from "./budgetsRepository";
+import { UnconfirmedWriteError } from "../documentAccess";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
 
@@ -27,7 +28,7 @@ jest.mock("firebase/firestore", () => ({
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(() => ({ __type: "orderBy" })),
   getDoc: jest.fn(),
-  getDocs: jest.fn(),
+  getDocsFromServer: jest.fn(),
   setDoc: jest.fn(),
   updateDoc: jest.fn(),
 }));
@@ -44,7 +45,7 @@ const actualValidateBudgetInvariants = jest.requireActual(
 ).validateBudgetInvariants;
 const mockedValidateBudgetInvariants = validateBudgetInvariants as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
+const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
 const mockedSetDoc = setDoc as jest.Mock;
 const mockedUpdateDoc = updateDoc as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
@@ -81,7 +82,7 @@ beforeEach(() => {
   (query as jest.Mock).mockClear();
   (orderBy as jest.Mock).mockClear();
   mockedGetDoc.mockReset();
-  mockedGetDocs.mockReset();
+  mockedGetDocsFromServer.mockReset();
   mockedSetDoc.mockReset();
   mockedUpdateDoc.mockReset();
   mockedGetSpace.mockReset();
@@ -142,6 +143,34 @@ describe("createBudget", () => {
     expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
+  it("al reintentar reconoce su propio presupuesto y conserva la fecha de creación", async () => {
+    jest.useFakeTimers();
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetDoc.mockResolvedValueOnce({ exists: () => false });
+    mockedSetDoc.mockReturnValueOnce(new Promise(() => {}));
+    const input = { ...validInput, attempt: {} };
+    const first = createBudget("space-1", "u1", input).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    await expect(first).resolves.toBeInstanceOf(UnconfirmedWriteError);
+
+    const saved = mockedSetDoc.mock.calls[0][1];
+    expect(saved).not.toHaveProperty("attempt");
+    mockedGetDoc.mockResolvedValueOnce(budgetSnapshot(saved));
+    await createBudget("space-1", "u1", { ...input, limitMinor: 600_000 });
+    expect(mockedSetDoc.mock.calls[1][1]).toMatchObject({ limitMinor: 600_000, createdAt: saved.createdAt });
+    jest.useRealTimers();
+  });
+
+  it.each([
+    ["otra persona", { createdBy: "u2" }],
+    ["otro intento", { createdAt: new Date("2026-08-02") }],
+  ])("un reintento no pisa el presupuesto creado por %s", async (_label, other) => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetDoc.mockResolvedValue(budgetSnapshot(other));
+    await expect(createBudget("space-1", "u1", { ...validInput, attempt: { createdAt: NOW } })).rejects.toThrow(/Ya existe un presupuesto/);
+    expect(mockedSetDoc).not.toHaveBeenCalled();
+  });
+
   it("propaga el error si validateBudgetInvariants falla", async () => {
     mockedGetSpace.mockResolvedValue(SPACE_COP);
     mockedValidateBudgetInvariants.mockImplementation(() => {
@@ -178,6 +207,17 @@ describe("updateBudget", () => {
     expect(payload.updatedAt).toBeInstanceOf(Date);
   });
 
+  it("a los 15 s sin respuesta avisa de que el cambio no está confirmado", async () => {
+    jest.useFakeTimers();
+    mockedGetDoc.mockResolvedValue(budgetSnapshot());
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedUpdateDoc.mockReturnValueOnce(new Promise(() => {}));
+    const result = updateBudget("space-1", "2026-08_total", { limitMinor: 1 }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    await expect(result).resolves.toBeInstanceOf(UnconfirmedWriteError);
+    jest.useRealTimers();
+  });
+
   it("permite editar un presupuesto de categoría aunque esa categoría se haya archivado después de crearlo", async () => {
     mockedGetDoc.mockResolvedValue(
       budgetSnapshot({ scope: "category", categoryId: "cat-1" })
@@ -198,7 +238,7 @@ describe("updateBudget", () => {
 
 describe("listBudgets/getBudget", () => {
   it("listBudgets mapea documentos vía converter y ordena periodKey desc", async () => {
-    mockedGetDocs.mockResolvedValue({ docs: [budgetSnapshot()] });
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [budgetSnapshot()] });
 
     const budgets = await listBudgets("space-1");
 

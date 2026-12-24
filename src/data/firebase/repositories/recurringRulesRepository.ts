@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getDoc, getDocs, orderBy, query, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, orderBy, query, setDoc, updateDoc } from "firebase/firestore";
 import { database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
 import { stripUndefined } from "../../../services/helpers";
@@ -10,6 +10,7 @@ import {
   validateRecurringRuleInvariants,
 } from "../../../features/recurrence/recurringRuleInvariants";
 import { recurringRuleFromFirestore } from "../converters/recurringRule";
+import { confirmWrite, listFromServer, newDocument, WriteAttempt } from "../documentAccess";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
@@ -30,6 +31,7 @@ export interface NewRecurringRuleInput {
   note?: string;
   recurrence: RecurrenceRule;
   timezone: string;
+  attempt?: WriteAttempt;
 }
 
 export interface RecurringRuleUpdateInput {
@@ -52,8 +54,7 @@ const resolveReferences = async (spaceId: string, candidate: RecurringRuleCandid
 
 export const listRecurringRules = async (spaceId: string): Promise<RecurringRule[]> => {
   const q = query(collection(database, "spaces", spaceId, "recurringRules"), orderBy("createdAt", "asc"));
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map(recurringRuleFromFirestore);
+  return listFromServer(q, recurringRuleFromFirestore);
 };
 
 export const getRecurringRule = async (spaceId: string, ruleId: string): Promise<RecurringRule> => {
@@ -68,24 +69,24 @@ export const getRecurringRule = async (spaceId: string, ruleId: string): Promise
 export const createRecurringRule = async (
   spaceId: string,
   uid: string,
-  input: NewRecurringRuleInput
+  { attempt, ...input }: NewRecurringRuleInput
 ): Promise<RecurringRule> => {
   const space = await getSpace(spaceId);
   const references = await resolveReferences(spaceId, input);
   validateRecurringRuleInvariants(input, { space, ...references });
 
-  const now = new Date();
+  const { ref, createdAt } = newDocument(collection(database, "spaces", spaceId, "recurringRules"), attempt);
   const payload = stripUndefined({
     ...input,
     active: true,
     createdBy: uid,
-    createdAt: now,
-    updatedAt: now,
+    createdAt,
+    updatedAt: createdAt,
     schemaVersion: 2 as const,
   });
 
-  const docRef = await addDoc(collection(database, "spaces", spaceId, "recurringRules"), payload);
-  return { id: docRef.id, ...payload } as RecurringRule;
+  await confirmWrite(setDoc(ref, payload));
+  return { id: ref.id, ...payload } as RecurringRule;
 };
 
 export const updateRecurringRule = async (
@@ -120,6 +121,6 @@ export const updateRecurringRule = async (
   validateRecurringRuleInvariants(candidate, context);
 
   const payload = stripUndefined({ ...patch, updatedAt: new Date() });
-  await updateDoc(ruleRef, payload);
+  await confirmWrite(updateDoc(ruleRef, payload));
   return { id: ruleId };
 };

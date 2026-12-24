@@ -17,6 +17,7 @@ jest.mock("firebase/firestore", () => ({
   getDoc: jest.fn(),
   writeBatch: jest.fn(),
   deleteField: jest.fn(() => "__deleteField__"),
+  serverTimestamp: jest.fn(() => "__serverTimestamp__"),
 }));
 
 jest.mock("./recurringRulesRepository", () => ({ getRecurringRule: jest.fn() }));
@@ -164,6 +165,7 @@ describe("confirmRecurringOccurrence", () => {
     expect(mockedGetAccount).toHaveBeenCalledWith("space-1", "acc-1");
     const [, transactionPayload] = batchSet.mock.calls[0];
     expect(transactionPayload).toMatchObject({
+      updatedAt: "__serverTimestamp__",
       type: "income",
       status: "posted",
       amountMinor: 2_000_000,
@@ -245,6 +247,7 @@ describe("undoRecurringOccurrenceConfirmation", () => {
 
     expect(result).toEqual({ occurrenceId: "occ-1", transactionId: "tx-1" });
     expect(batchUpdate).toHaveBeenCalledTimes(2);
+    expect(batchUpdate.mock.calls[0][1]).toMatchObject({ status: "void", updatedAt: "__serverTimestamp__" });
     expect(batchUpdate.mock.calls[0][1]).toMatchObject({ status: "void", updatedBy: "u1" });
     const occurrencePayload = batchUpdate.mock.calls[1][1];
     expect(occurrencePayload.status).toBe("pending");

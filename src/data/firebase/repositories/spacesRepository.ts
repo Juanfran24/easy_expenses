@@ -4,7 +4,6 @@ import {
   doc,
   getDoc,
   getDocFromServer,
-  getDocs,
   getDocsFromServer,
   onSnapshot,
   runTransaction,
@@ -15,6 +14,7 @@ import { CurrencyCode } from "../../../domain/money";
 import { Space, SpaceRef, SpaceRole } from "../../../models/Space";
 import { spaceFromFirestore } from "../converters/space";
 import { spaceRefFromFirestore } from "../converters/spaceRef";
+import { listFromServer } from "../documentAccess";
 
 // ADR-0005: la moneda base y la zona horaria se fijan al crear el espacio y
 // no son editables después. "Personal" es el único tipo/espacio que crea
@@ -34,12 +34,8 @@ const getDeviceTimezone = (): string => {
   }
 };
 
-export const listUserSpaceRefs = async (uid: string, source?: "server"): Promise<SpaceRef[]> => {
-  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(
-    collection(database, "users", uid, "spaceRefs")
-  );
-  return snapshot.docs.map(spaceRefFromFirestore);
-};
+export const listUserSpaceRefs = (uid: string): Promise<SpaceRef[]> =>
+  listFromServer(collection(database, "users", uid, "spaceRefs"), spaceRefFromFirestore);
 
 export async function getSpaceRefFromServer(uid: string, spaceId: string): Promise<SpaceRef | null> {
   const snapshot = await getDocFromServer(doc(database, "users", uid, "spaceRefs", spaceId));
