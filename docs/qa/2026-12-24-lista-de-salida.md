@@ -64,7 +64,7 @@ Todo lo que falta, en orden, desde el 24 de diciembre de 2026 hasta publicar. Su
     ```
   - **Nunca `--force`.** Si pregunta por borrar índices o configuraciones que no están en el archivo, responder «No» y revisar cuáles son.
   - `firestore.indexes.json` incluye la caducidad (`expiresAt`) de `accountDeletions`, `accountDeletionReceipts`, `accountDeletionGooglePreviews` y `accountEmailLimits`. Ya no hace falta activarla a mano.
-  - *Se comprueba:* este comando muestra 8 índices y cuatro veces `"ttl": true`.
+  - *Se comprueba:* este comando muestra 8 índices compuestos, 17 campos en `fieldOverrides` y cuatro veces `"ttl": true`.
 
     ```powershell
     npx firebase firestore:indexes --project easy-expenses-api
@@ -120,6 +120,7 @@ Todo lo que falta, en orden, desde el 24 de diciembre de 2026 hasta publicar. Su
     npx firebase deploy --only functions --project easy-expenses-api
     npx firebase functions:list --project easy-expenses-api
     ```
+  - Los índices del punto 9 deben estar habilitados: sin ellos, eliminar una cuenta falla.
   - La primera vez pueden fallar las dos que reaccionan a Firestore mientras Google prepara permisos: repetir el comando.
   - *Se comprueba:* la lista muestra las ocho y Cloud Logging no tiene errores de arranque.
 - [ ] **15. Acceso con Google** · [PC] · Responsable

@@ -24,22 +24,29 @@ function oldestMember(members) {
 
 async function readDeletionInventory(tx, db, uid) {
   const fields = ["type", "ownerId", "name", "deletionPending"];
-  const [owned, memberships, ...legacyCounts] = await Promise.all([
+  const invites = db.collection("spaceInvites").select("spaceId");
+  const [owned, index, joined, issued, ...legacyCounts] = await Promise.all([
     tx.get(db.collection("spaces").where("ownerId", "==", uid).select(...fields)),
-    tx.get(db.collectionGroup("members").select()),
+    tx.get(db.collection("users").doc(uid).collection("spaceRefs").select()),
+    tx.get(invites.where("usedBy", "==", uid)),
+    tx.get(invites.where("issuedBy", "==", uid).where("status", "==", "used")),
     ...legacyCollections.map((name) => tx.get(db.collection(name).where("userId", "==", uid).count())),
   ]);
 
-  // Historical members encode the UID only in the document ID. Scan projected
-  // paths so a membership with neither spaceRefs nor a root remains detectable.
+  // Members encode the UID only in the document ID, which a group query cannot filter. Every membership
+  // starts by owning the space or using an invite, and only a used invite lets an owner hand it over, so
+  // these records find it even without spaceRefs or a root. The worker scans once for any other leftover.
   const related = new Map(owned.docs.map((space) => [space.id, space]));
-  const memberSpaces = memberships.docs
-    .filter((member) => member.id === uid && /^spaces\/[^/]+\/members\/[^/]+$/.test(member.ref.path))
-    .map((member) => member.ref.parent.parent)
-    .filter((space) => !related.has(space.id));
-  for (let offset = 0; offset < memberSpaces.length; offset += 200) {
-    const page = await tx.getAll(...memberSpaces.slice(offset, offset + 200), { fieldMask: fields });
-    for (const space of page) {
+  const candidateIds = [...new Set([
+    ...index.docs.map((ref) => ref.id),
+    ...[...joined.docs, ...issued.docs].map((invite) => invite.get("spaceId")),
+  ])].filter((id) => !related.has(id));
+  for (let offset = 0; offset < candidateIds.length; offset += 200) {
+    const members = await tx.getAll(...candidateIds.slice(offset, offset + 200)
+      .map((id) => db.collection("spaces").doc(id).collection("members").doc(uid)));
+    const memberSpaces = members.filter((member) => member.exists).map((member) => member.ref.parent.parent);
+    if (!memberSpaces.length) continue;
+    for (const space of await tx.getAll(...memberSpaces, { fieldMask: fields })) {
       if (!space.exists) throw inconsistentSpace();
       related.set(space.id, space);
     }

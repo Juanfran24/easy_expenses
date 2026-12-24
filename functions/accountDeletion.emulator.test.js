@@ -4,7 +4,7 @@ const { after, test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getFirestore } = require("firebase-admin/firestore");
+const { DocumentReference, Query, Transaction, getFirestore } = require("firebase-admin/firestore");
 
 if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
   test("Eliminación de cuenta requiere Firestore Emulator", { skip: true }, () => {});
@@ -23,6 +23,28 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
       if (index) batch.set(db.doc(`users/${uid}/spaceRefs/${id}`), { role });
     }
     await batch.commit();
+  }
+
+  const seedInvite = (spaceId, issuedBy, usedBy) => db.collection("spaceInvites").doc(`${spaceId}-${usedBy}`)
+    .set({ spaceId, role: "editor", issuedBy, status: "used", usedBy });
+
+  // Billed reads: one per returned document, with a minimum of one per query.
+  async function countReads(t, run) {
+    let reads = 0;
+    const methods = [[Transaction, "get"], [Transaction, "getAll"], [Query, "get"], [DocumentReference, "get"]];
+    const mocks = methods.map(([type, name]) => {
+      const original = type.prototype[name];
+      return t.mock.method(type.prototype, name, async function (...args) {
+        const result = await original.apply(this, args);
+        reads += Math.max(1, (result.docs ?? result).length ?? 1);
+        return result;
+      });
+    });
+    try {
+      return { result: await run(), reads };
+    } finally {
+      for (const { mock } of mocks) mock.restore();
+    }
   }
 
   test("la vista previa combina Personales históricos, Hogar sin índice y legado por UID sin tocar datos", async () => {
@@ -68,17 +90,59 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     assert.equal((await db.doc(`spaces/${spaceId}`).get()).get("ownerId"), uid);
   });
 
-  test("una membresía sin raíz queda pendiente de revisión aunque falte el índice", async () => {
-    const { previewAccountDeletion } = require("./accountDeletionPreview");
-    const uid = randomUUID();
-    const orphan = db.doc(`spaces/orphan-${uid}/members/${uid}`);
-    await orphan.set({ role: "viewer", displayNameSnapshot: "Identidad sintética", joinedAt });
-    try {
+  for (const evidence of ["la invitación", "el índice"]) {
+    test(`una membresía sin raíz queda pendiente de revisión aunque solo la conserve ${evidence}`, async () => {
+      const { previewAccountDeletion } = require("./accountDeletionPreview");
+      const uid = randomUUID();
+      const spaceId = `orphan-${uid}`;
+      const orphan = db.doc(`spaces/${spaceId}/members/${uid}`);
+      await orphan.set({ role: "viewer", displayNameSnapshot: "Identidad sintética", joinedAt });
+      if (evidence === "el índice") await db.doc(`users/${uid}/spaceRefs/${spaceId}`).set({ role: "viewer" });
+      else await seedInvite(spaceId, randomUUID(), uid);
+
       await assert.rejects(previewAccountDeletion(db, uid), { code: "failed-precondition" });
       assert.equal((await orphan.get()).exists, true);
-    } finally {
-      await orphan.delete();
-    }
+    });
+  }
+
+  test("una membresía sin ningún rastro detiene el borrado antes de eliminar datos", async () => {
+    const { manageAccountDeletion } = require("./accountDeletion");
+    const { processAccountDeletion } = require("./accountDeletionWorker");
+    const uid = randomUUID();
+    const personal = db.doc(`spaces/personal_${uid}`);
+    const orphan = db.doc(`spaces/untraced-${uid}/members/${uid}`);
+    const auth = { deleteUser: async () => {} };
+    await seedSpace(personal.id, "personal", uid);
+    await orphan.set({ role: "viewer", displayNameSnapshot: "Identidad sintética", joinedAt });
+    const { confirmation } = await manageAccountDeletion(db, { auth: { uid }, data: { action: "preview" } });
+    const request = deletionRequest(uid, confirmation);
+    const status = () => manageAccountDeletion(db, { data: { action: "status", receipt: request.data.receipt } });
+    await manageAccountDeletion(db, request);
+
+    await processAccountDeletion(db, auth, uid);
+    assert.deepEqual(await status(), { status: "review" });
+    assert.equal((await personal.get()).exists, true);
+    await orphan.delete();
+    await processAccountDeletion(db, auth, uid, { resumeReview: true });
+    assert.deepEqual(await status(), { status: "completed" });
+    assert.equal((await personal.get()).exists, false);
+  });
+
+  test("sin índice, la invitación usada descubre a quien entró y a quien cedió la propiedad", async () => {
+    const { previewAccountDeletion } = require("./accountDeletionPreview");
+    const [creator, guest] = [randomUUID(), randomUUID()];
+    const handedOver = `handed-over-${creator}`;
+    const joined = `joined-${creator}`;
+    await Promise.all([
+      seedSpace(handedOver, "household", guest, [[creator, "editor"]], false),
+      seedSpace(joined, "household", creator, [[guest, "viewer"]], false),
+      seedInvite(handedOver, creator, guest),
+      seedInvite(joined, creator, guest),
+    ]);
+    const actions = async (uid) => (await previewAccountDeletion(db, uid)).households
+      .map(({ spaceId, action }) => [spaceId, action]);
+    assert.deepEqual(await actions(creator), [[handedOver, "leave"], [joined, "transfer"]]);
+    assert.deepEqual(await actions(guest), [[handedOver, "transfer"], [joined, "leave"]]);
   });
 
   function deletionRequest(uid, confirmation, authTime = Math.floor(Date.now() / 1000)) {
@@ -283,37 +347,35 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     assert.equal((await db.doc(`spaces/${shared}`).get()).get("ownerId"), other);
   });
 
-  test("reanuda después del último Hogar saneado y procesa más de una página", async () => {
+  test("reanuda a mitad de un Hogar con el mismo alias y procesa más de una página", async () => {
     const { manageAccountDeletion } = require("./accountDeletion");
     const { processAccountDeletion } = require("./accountDeletionWorker");
     const uid = randomUUID();
-    const job = db.doc(`accountDeletions/${uid}`);
     const ids = Array.from({ length: 12 }, (_, i) => `!${uid}-${String(i).padStart(2, "0")}`);
-    const first = db.doc(`spaces/${ids[0]}`);
-    const second = db.doc(`spaces/${ids[1]}/transactions/expense`);
-    const last = db.doc(`spaces/${ids.at(-1)}`);
+    const first = db.collection(`spaces/${ids[0]}/transactions`);
+    const last = db.doc(`spaces/${ids.at(-1)}/transactions/expense`);
     const data = { amountMinor: 549, createdBy: uid, updatedBy: uid, paidByMemberId: uid };
     const batch = db.batch();
     for (const id of ids) {
       batch.set(db.doc(`spaces/${id}`), { type: "household", name: id, ownerId: "unrelated-owner" });
       batch.set(db.doc(`spaces/${id}/transactions/expense`), data);
     }
-    for (let i = 0; i < 100; i++) batch.set(first.collection("transactions").doc(`extra-${i}`), data);
+    for (let i = 0; i < 100; i++) batch.set(first.doc(`extra-${i}`), data);
     await batch.commit();
     const { confirmation } = await manageAccountDeletion(db, { auth: { uid }, data: { action: "preview" } });
     const request = deletionRequest(uid, confirmation);
     await manageAccountDeletion(db, request);
     const status = () => manageAccountDeletion(db, { data: { action: "status", receipt: request.data.receipt } });
     const auth = { deleteUser: async () => {} };
+    const aliased = async () => (await first.where("paidByMemberId", "!=", uid).get()).docs;
     let stopped = false;
-    let afterCheckpoint = 0;
     const interrupted = new Proxy(db, {
       get(target, method) {
         if (method === "runTransaction") {
           return async (...args) => {
-            if (!stopped && (await job.get()).get("lastScrubbedHouseholdId") === ids[0] && ++afterCheckpoint === 4) {
+            if (!stopped && (await aliased()).length) {
               stopped = true;
-              throw new Error("interrupción después del primer Hogar");
+              throw new Error("interrupción a mitad del Hogar");
             }
             return target.runTransaction(...args);
           };
@@ -323,28 +385,61 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
       },
     });
 
-    await assert.rejects(processAccountDeletion(interrupted, auth, uid), /interrupción después del primer Hogar/);
-    assert.equal((await job.get()).get("lastScrubbedHouseholdId"), ids[0]);
+    await assert.rejects(processAccountDeletion(interrupted, auth, uid), /interrupción a mitad del Hogar/);
     assert.deepEqual(await status(), { status: "pending" });
-    const firstRows = await first.collection("transactions").get();
-    const firstAlias = firstRows.docs[0].get("paidByMemberId");
-    assert.match(firstAlias, /^deleted-member-[a-f0-9]{64}$/);
-    assert.equal(firstRows.size, 101);
-    assert.ok(firstRows.docs.every((row) => row.get("paidByMemberId") === firstAlias && row.get("amountMinor") === 549));
-    assert.equal((await second.get()).get("createdBy"), "deleted-account");
-    assert.equal((await second.get()).get("updatedBy"), uid);
-    assert.equal((await last.collection("transactions").doc("expense").get()).get("createdBy"), uid);
+    const done = await aliased();
+    assert.equal(done.length, 100);
+    const alias = done[0].get("paidByMemberId");
+    assert.match(alias, /^deleted-member-[a-f0-9]{64}$/);
+    assert.equal((await last.get()).get("paidByMemberId"), uid);
 
     await processAccountDeletion(db, auth, uid);
     assert.deepEqual(await status(), { status: "completed" });
-    const lastRow = (await last.collection("transactions").doc("expense").get()).data();
-    assert.equal(lastRow.amountMinor, 549);
-    assert.equal(lastRow.createdBy, "deleted-account");
-    assert.equal(lastRow.updatedBy, "deleted-account");
-    assert.match(lastRow.paidByMemberId, /^deleted-member-[a-f0-9]{64}$/);
-    assert.notEqual(lastRow.paidByMemberId, firstAlias);
-    assert.equal((await second.get()).get("updatedBy"), "deleted-account");
-    assert.equal((await first.collection("transactions").doc("expense").get()).get("paidByMemberId"), firstAlias);
+    const clean = { amountMinor: 549, createdBy: "deleted-account", updatedBy: "deleted-account" };
+    const rows = await first.get();
+    assert.equal(rows.size, 101);
+    for (const row of rows.docs) assert.deepEqual(row.data(), { ...clean, paidByMemberId: alias });
+    const { paidByMemberId, ...rest } = (await last.get()).data();
+    assert.deepEqual(rest, clean);
+    assert.match(paidByMemberId, /^deleted-member-[a-f0-9]{64}$/);
+    assert.notEqual(paidByMemberId, alias);
+  });
+
+  test("otros usuarios y espacios solo suman la revisión única de membresías al borrado", async (t) => {
+    const { manageAccountDeletion } = require("./accountDeletion");
+    const { processAccountDeletion } = require("./accountDeletionWorker");
+
+    async function readsForOnePerson() {
+      const [uid, host] = [randomUUID(), randomUUID()];
+      const shared = `shared-${uid}`;
+      await Promise.all([
+        seedSpace(`personal_${uid}`, "personal", uid),
+        seedSpace(shared, "household", host, [[uid, "editor"]]),
+        seedInvite(shared, host, uid),
+        db.doc(`spaces/${shared}/transactions/own`).set({ createdBy: uid, updatedBy: uid, paidByMemberId: uid }),
+      ]);
+      const preview = await countReads(t, () => manageAccountDeletion(db, { auth: { uid }, data: { action: "preview" } }));
+      const request = deletionRequest(uid, preview.result.confirmation);
+      const confirmation = await countReads(t, () => manageAccountDeletion(db, request));
+      const memberships = (await db.collectionGroup("members").count().get()).data().count;
+      const removal = await countReads(t, () => processAccountDeletion(db, { deleteUser: async () => {} }, uid));
+      assert.equal((await db.doc(`accountDeletions/${uid}`).get()).get("stage"), "completed");
+      return { preview: preview.reads, confirmation: confirmation.reads, removal: removal.reads - memberships };
+    }
+
+    const before = await readsForOnePerson();
+    await Promise.all(Array.from({ length: 40 }, async () => {
+      const [owner, guest] = [randomUUID(), randomUUID()];
+      const spaceId = `shared-${owner}`;
+      await Promise.all([
+        seedSpace(`personal_${owner}`, "personal", owner),
+        seedSpace(spaceId, "household", owner, [[guest, "editor"]]),
+        seedInvite(spaceId, owner, guest),
+        db.doc(`spaces/${spaceId}/transactions/theirs`).set({ createdBy: guest, updatedBy: owner, paidByMemberId: guest }),
+      ]);
+    }));
+    t.diagnostic(`lecturas: ${JSON.stringify(before)}`);
+    assert.deepEqual(await readsForOnePerson(), before);
   });
 }
 
