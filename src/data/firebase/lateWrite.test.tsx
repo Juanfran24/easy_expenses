@@ -5,6 +5,8 @@ import { useCreateBudget, useUpdateBudget } from "@/src/features/budgets";
 import {
   useContributeToGoal, useCreateGoal, useDeleteGoal, useSetGoalStatus, useUndoGoalContribution, useUpdateGoal,
 } from "@/src/features/goals";
+import { usePayBillOccurrence, useUndoBillOccurrencePayment } from "@/src/features/bills";
+import { useScheduleNextPayment } from "@/src/features/bills/hooks/useScheduleNextPayment";
 import { useCreateTransaction } from "@/src/features/transactions/hooks/useCreateTransaction";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -28,9 +30,18 @@ jest.mock("./repositories/transactionsRepository", () => ({
   createTransaction: () => mockFail(), updateTransaction: () => mockFail(),
 }));
 
+jest.mock("./repositories/billPaymentsRepository", () => ({
+  payBillOccurrence: () => mockFail(), undoBillOccurrencePayment: () => mockFail(),
+}));
+jest.mock("./repositories/billsRepository", () => ({ createBillWithFirstOccurrence: () => mockFail() }));
+jest.mock("./repositories/householdBillsRepository", () => ({ manageHouseholdBill: () => mockFail() }));
+jest.mock("./householdFunctions", () => ({ newHouseholdRequestId: () => "request-1" }));
+
 const goals = ["space", "space-1", "goals"];
 const contributions = ["space", "space-1", "goalContributions"];
 const transactions = ["space", "space-1", "transactions"];
+const occurrences = ["space", "space-1", "billOccurrences"];
+const bills = ["space", "space-1", "bills"];
 const budgets = ["space", "space-1", "budgets"];
 type Mutation = { mutateAsync: (input: never) => Promise<unknown> };
 
@@ -45,6 +56,12 @@ it.each<[string, () => Mutation, unknown, string[][]]>([
   ["useUndoGoalContribution", useUndoGoalContribution, "c1", [goals, contributions, transactions]],
   ["useCreateTransaction", useCreateTransaction, {}, [transactions]],
   ["useUpdateTransaction", useUpdateTransaction, { transactionId: "t1", patch: { note: "Pan" } }, [transactions]],
+  ["useUpdateTransaction (monto)", useUpdateTransaction, { transactionId: "t1", patch: { amountMinor: 1 } }, [occurrences, transactions]],
+  ["usePayBillOccurrence", usePayBillOccurrence, { occurrenceId: "o1" }, [occurrences, transactions]],
+  ["usePayBillOccurrence (compartido)", () => usePayBillOccurrence(true), { occurrenceId: "o1" }, [occurrences, transactions]],
+  ["useUndoBillOccurrencePayment", useUndoBillOccurrencePayment, { occurrenceId: "o1" }, [occurrences, transactions]],
+  ["useUndoBillOccurrencePayment (compartido)", () => useUndoBillOccurrencePayment(true), { occurrenceId: "o1", transactionId: "t1" }, [occurrences, transactions]],
+  ["useScheduleNextPayment", useScheduleNextPayment, { spaceId: "space-1", household: false, bill: { recurrence: { startsAt: new Date() } } }, [bills, occurrences]],
   ["useUpdateTransaction (anular)", useUpdateTransaction, { transactionId: "t1", patch: { status: "void" } }, [goals, contributions, transactions]],
 ])("%s", async (_name, useHook, input, keys) => {
   resetStore();

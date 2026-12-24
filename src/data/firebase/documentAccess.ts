@@ -59,10 +59,11 @@ const WRITE_LIMIT_MS = 15_000;
 
 // La escritura sigue en cola y puede llegar después: no se sabe si se guardó.
 export class UnconfirmedWriteError extends Error {
-  constructor(readonly settled: Promise<void>) {
-    super(
-      "No pudimos confirmar el cambio. Puede que se guarde solo cuando vuelva la conexión. Si lo intentas de nuevo desde aquí, no se duplicará."
-    );
+  constructor(
+    readonly settled: Promise<void>,
+    message = "No pudimos confirmar el cambio. Puede que se guarde solo cuando vuelva la conexión. Si lo intentas de nuevo desde aquí, no se duplicará."
+  ) {
+    super(message);
     this.name = "UnconfirmedWriteError";
   }
 }
@@ -80,6 +81,23 @@ export const confirmWrite = async <T>(write: Promise<T>): Promise<T> => {
     return await Promise.race([write, limit]);
   } finally {
     clearTimeout(timer);
+  }
+};
+
+// Con estos códigos el servidor no explicó nada: pudo guardar el cambio y perderse la respuesta.
+const UNANSWERED_CODES = ["functions/internal", "functions/unavailable", "functions/deadline-exceeded", "functions/unknown"];
+
+// Como `confirmWrite`, para lo que guarda una función del servidor: eso no queda en cola en el teléfono.
+export const confirmCommand = async <T>(command: Promise<T>): Promise<T> => {
+  try {
+    return await confirmWrite(command);
+  } catch (error) {
+    const unanswered = error instanceof Error && "code" in error && UNANSWERED_CODES.includes(String(error.code));
+    if (!unanswered && !(error instanceof UnconfirmedWriteError)) throw error;
+    throw new UnconfirmedWriteError(
+      error instanceof UnconfirmedWriteError ? error.settled : Promise.resolve(),
+      "No pudimos confirmar el cambio. Mira si quedó hecho cuando tengas conexión. Si lo intentas de nuevo desde aquí, no se duplicará."
+    );
   }
 };
 

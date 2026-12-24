@@ -25,12 +25,12 @@ import { listAccounts } from "@/src/data/firebase/repositories/accountsRepositor
 import { createSpaceCategory, getSpaceCategory, listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { createTransaction, listTransactions, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
-import { createBill } from "@/src/data/firebase/repositories/billsRepository";
-import { createBillOccurrence } from "@/src/data/firebase/repositories/billOccurrencesRepository";
+import { createBillWithFirstOccurrence } from "@/src/data/firebase/repositories/billsRepository";
 import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { materializeBillOccurrences } from "@/src/features/recurrence/materializeBillOccurrences";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { GoalContributionLockedError } from "@/src/features/goals/goalInvariants";
+import { ArchivedSelectionError } from "@/src/features/transactions/transactionInvariants";
 import CreateTransactionV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -57,8 +57,8 @@ jest.mock("@react-navigation/native", () => ({
 jest.mock("@/src/data/firebase/repositories/accountsRepository", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({ listSpaceCategories: jest.fn(), getSpaceCategory: jest.fn(), createSpaceCategory: jest.fn(), updateSpaceCategory: jest.fn() }));
 jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({ listTransactions: jest.fn(), createTransaction: jest.fn(), updateTransaction: jest.fn() }));
-jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({ createBill: jest.fn(), listBills: jest.fn().mockResolvedValue([]) }));
-jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({ createBillOccurrence: jest.fn(), listBillOccurrences: jest.fn().mockResolvedValue([]) }));
+jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({ createBillWithFirstOccurrence: jest.fn(), listBills: jest.fn().mockResolvedValue([]) }));
+jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({ listBillOccurrences: jest.fn().mockResolvedValue([]) }));
 jest.mock("@/src/data/firebase/repositories/householdBillsRepository", () => ({ manageHouseholdBill: jest.fn() }));
 jest.mock("@/src/data/firebase/householdFunctions", () => ({ newHouseholdRequestId: () => "request-00000000000000001" }));
 jest.mock("@/src/features/bills/pendingHouseholdBillCreation", () => ({ getPendingHouseholdBillCreation: async () => "request-00000000000000001", finishPendingHouseholdBillCreation: async () => undefined }));
@@ -75,8 +75,7 @@ const mockedListTransactions = listTransactions as jest.Mock;
 const mockedCreateTransaction = createTransaction as jest.Mock;
 const mockedUpdateTransaction = updateTransaction as jest.Mock;
 const mockedCreateSpaceCategory = createSpaceCategory as jest.Mock;
-const mockedCreateBill = createBill as jest.Mock;
-const mockedCreateBillOccurrence = createBillOccurrence as jest.Mock;
+const mockedCreateBill = createBillWithFirstOccurrence as jest.Mock;
 const mockedManageHouseholdBill = manageHouseholdBill as jest.Mock;
 const mockedMaterialize = materializeBillOccurrences as jest.Mock;
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
@@ -121,8 +120,7 @@ beforeEach(() => {
   mockedCreateTransaction.mockReset().mockResolvedValue({ id: "tx-new" });
   mockedUpdateTransaction.mockReset().mockResolvedValue({ id: "tx-1" });
   mockedCreateSpaceCategory.mockReset();
-  mockedCreateBill.mockReset().mockResolvedValue({ id: "bill-1", defaultAmountMinor: 50_000 });
-  mockedCreateBillOccurrence.mockReset().mockResolvedValue({ id: "occ-1" });
+  mockedCreateBill.mockReset().mockResolvedValue({ bill: { id: "bill-1", defaultAmountMinor: 50_000 }, occurrence: { id: "occ-1" } });
   mockedManageHouseholdBill.mockReset().mockResolvedValue({ billId: "bill-1" });
   mockedMaterialize.mockReset().mockResolvedValue([]);
   mockNavigation.goBack.mockReset();
@@ -409,12 +407,12 @@ describe("CreateTransactionV2 — ¿se repite?", () => {
     expect(JSON.stringify(tree.toJSON())).toContain("Próximo pago: 16 de sept. de 2126");
     await act(async () => submit(tree).props.onPress());
     expect(mockedCreateTransaction).toHaveBeenCalledWith("space-1", "u1", expect.objectContaining({ occurredAt: paidOn, costNature: "fixed" }));
-    expect(mockedCreateBill).toHaveBeenCalledWith("space-1", "u1", expect.objectContaining({
+    expect(mockedCreateBill).toHaveBeenCalledTimes(1);
+    expect(mockedCreateBill).toHaveBeenCalledWith("space-1", "u1", { dueAt: nextMonth, attempt: {}, bill: expect.objectContaining({
       name: "Mercado", defaultAmountMinor: 50_000, categoryId: "cat-1", defaultAccountId: "acc-1", reminderOffsetsDays: [],
       recurrence: expect.objectContaining({ frequency: "monthly", interval: 1, dayOfMonth: 16, startsAt: nextMonth }),
-    }));
-    expect(mockedCreateBillOccurrence).toHaveBeenCalledTimes(1);
-    expect(mockedCreateBillOccurrence).toHaveBeenCalledWith("space-1", { billId: "bill-1", dueAt: nextMonth, amountMinor: 50_000 });
+    }) });
+    expect(mockedMaterialize).toHaveBeenCalledWith("space-1", expect.objectContaining({ id: "bill-1" }));
     expect(mockedManageHouseholdBill).not.toHaveBeenCalled();
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -442,6 +440,18 @@ describe("CreateTransactionV2 — ¿se repite?", () => {
     await act(async () => submit(tree).props.onPress());
     expect(mockedCreateTransaction).toHaveBeenCalledTimes(1);
     expect(AppDialog.alert).toHaveBeenCalledWith("El gasto quedó registrado", expect.stringContaining("Pagos programados"));
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+    consoleSpy.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("si no se pudo confirmar, pide mirar antes de crearlo: puede llegar después", async () => {
+    const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedCreateBill.mockRejectedValue(new UnconfirmedWriteError(Promise.resolve()));
+    const tree = await renderScreen();
+    fillMonthly(tree);
+    await act(async () => submit(tree).props.onPress());
+    expect(AppDialog.alert).toHaveBeenCalledWith("El gasto quedó registrado", expect.stringContaining("Cuando vuelva la conexión"));
     expect(mockNavigation.goBack).toHaveBeenCalled();
     consoleSpy.mockRestore();
     act(() => tree.unmount());
@@ -549,6 +559,16 @@ describe("CreateTransactionV2 — navegación y edición", () => {
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
+});
+
+it("si lo elegido está archivado lo dice, en vez de pedir otro intento", async () => {
+  mockedCreateTransaction.mockRejectedValue(new ArchivedSelectionError("La cuenta elegida"));
+  const tree = await renderScreen();
+  act(() => validExpense(tree));
+  await act(async () => submit(tree).props.onPress());
+  expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "La cuenta elegida está archivada. Elige otra.");
+  expect(mockNavigation.goBack).not.toHaveBeenCalled();
+  act(() => tree.unmount());
 });
 
 describe("CreateTransactionV2 — estados de datos", () => {

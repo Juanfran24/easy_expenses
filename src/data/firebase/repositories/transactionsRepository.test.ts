@@ -13,6 +13,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import {
   createTransaction,
@@ -29,6 +30,7 @@ import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
 import { Account } from "../../../models/Account";
 import { calculateSpaceBalance } from "../../../features/accounts/balanceSelector";
+import { ArchivedSelectionError } from "../../../features/transactions/transactionInvariants";
 import { GoalContributionLockedError } from "../../../features/goals/goalInvariants";
 
 jest.mock("../../../database", () => ({ database: {}, auth: { currentUser: { uid: "u1" } } }));
@@ -47,6 +49,7 @@ jest.mock("firebase/firestore", () => ({
   getDocsFromServer: jest.fn(),
   updateDoc: jest.fn(),
   runTransaction: jest.fn(),
+  writeBatch: jest.fn(),
   deleteField: jest.fn(() => "__deleteField__"),
   serverTimestamp: jest.fn(() => "__serverTimestamp__"),
 }));
@@ -654,6 +657,41 @@ describe("updateTransaction", () => {
     expect(payload).toMatchObject({ note: "Nuevo detalle" });
   });
 
+  describe("con las cuentas y la categoría archivadas después de guardar", () => {
+    const transfer = existingIncome({
+      type: "transfer", accountId: undefined, categoryId: undefined, sourceAccountId: "acc-1", destinationAccountId: "acc-2",
+    });
+    beforeEach(() => {
+      mockedUpdateDoc.mockReset().mockResolvedValue(undefined);
+      jest.mocked(getDocsFromServer).mockReset().mockResolvedValue({ docs: [] } as never);
+      mockedGetSpace.mockResolvedValue(SPACE_COP);
+      mockedGetAccount.mockImplementation(async (_space: string, id: string) => archivedAccount(id));
+      mockedGetSpaceCategory.mockImplementation(async (_space: string, id: string) => ({ ...incomeCategory(id), archivedAt: new Date() }));
+    });
+
+    it.each([
+      ["ingreso", existingIncome(), { accountId: "acc-1", categoryId: "cat-1" }],
+      ["transferencia", transfer, { sourceAccountId: "acc-1", destinationAccountId: "acc-2" }],
+    ])("%s: deja corregir el monto aunque el formulario reenvíe las mismas", async (_name, saved, references) => {
+      mockedGetDoc.mockResolvedValue({ exists: () => true, ...saved });
+      await updateTransaction("space-1", "tx-1", "u1", { amountMinor: 1, note: "Pan", ...references });
+      expect(mockedUpdateDoc).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["cuenta", existingIncome(), { accountId: "acc-9" }, "La cuenta elegida está archivada. Elige otra."],
+      ["categoría", existingIncome(), { categoryId: "cat-9" }, "La categoría elegida está archivada. Elige otra."],
+      ["origen", transfer, { sourceAccountId: "acc-9" }, "La cuenta de origen está archivada. Elige otra."],
+      ["destino", transfer, { destinationAccountId: "acc-9" }, "La cuenta de destino está archivada. Elige otra."],
+    ])("elegir otra archivada se rechaza y dice cuál: %s", async (_name, saved, patch, message) => {
+      mockedGetDoc.mockResolvedValue({ exists: () => true, ...saved });
+      const error = await updateTransaction("space-1", "tx-1", "u1", patch).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(ArchivedSelectionError);
+      expect((error as Error).message).toBe(message);
+      expect(mockedUpdateDoc).not.toHaveBeenCalled();
+    });
+  });
+
   it("rechaza seleccionar explícitamente una cuenta archivada", async () => {
     mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingIncome() });
     mockedGetSpace.mockResolvedValue(SPACE_COP);
@@ -760,6 +798,60 @@ describe("updateTransaction", () => {
     expect(deleteField).toHaveBeenCalled();
   });
 
+  describe("gasto de un pago programado", () => {
+    const paidExpense = (overrides: Record<string, unknown> = {}) => ({
+      exists: () => true, ...existingIncome({ type: "expense", billOccurrenceId: "occ-1", ...overrides }),
+    });
+    const occurredAt = new Date("2026-08-03");
+    const update = jest.fn();
+    const commit = jest.fn();
+
+    beforeEach(() => {
+      update.mockReset();
+      commit.mockReset().mockResolvedValue(undefined);
+      jest.mocked(writeBatch).mockReset().mockReturnValue({ update, commit } as never);
+      mockedUpdateDoc.mockReset().mockResolvedValue(undefined);
+      mockedGetDoc.mockReset().mockResolvedValue(paidExpense());
+      mockedGetSpace.mockResolvedValue(SPACE_COP);
+      mockedGetAccount.mockImplementation(async (_space: string, id: string) => activeAccount(id));
+      mockedGetSpaceCategory.mockResolvedValue({ id: "cat-1", type: "expense", archivedAt: null });
+    });
+
+    it("al editarlo cambia también el monto, la fecha y la cuenta de la cuota, en la misma operación", async () => {
+      await expect(updateTransaction("space-1", "tx-1", "u1", { amountMinor: 12_000, occurredAt, accountId: "acc-2" }))
+        .resolves.toMatchObject({ billPaymentUpdated: true });
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "tx-1" }),
+        expect.objectContaining({ amountMinor: 12_000, occurredAt, accountId: "acc-2", updatedAt: "__serverTimestamp__" }),
+      );
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ path: ["spaces", "space-1", "billOccurrences", "occ-1"] }),
+        { amountMinor: 12_000, paidAt: occurredAt, paidFromAccountId: "acc-2", updatedAt: expect.any(Date) },
+      );
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(mockedUpdateDoc).not.toHaveBeenCalled();
+    });
+
+    it("si no responde, avisa a los 15 s", async () => {
+      jest.useFakeTimers();
+      commit.mockReturnValue(new Promise(() => {}));
+      const result = updateTransaction("space-1", "tx-1", "u1", { amountMinor: 1 }).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(result).resolves.toBeInstanceOf(UnconfirmedWriteError);
+      jest.useRealTimers();
+    });
+
+    it.each([
+      ["cambiar solo la nota", {}, { note: "Pan" }],
+      ["un gasto ya anulado: la cuota puede tener otro pago", { status: "void" }, { amountMinor: 1 }],
+    ])("no toca la cuota: %s", async (_name, saved, patch) => {
+      mockedGetDoc.mockResolvedValue(paidExpense(saved));
+      await updateTransaction("space-1", "tx-1", "u1", patch);
+      expect(mockedUpdateDoc).toHaveBeenCalledTimes(1);
+      expect(writeBatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("transferencia ligada a un aporte", () => {
     const occurredAt = new Date("2026-08-01");
     const common = { createdBy: "u1", createdAt: occurredAt, updatedAt: occurredAt, schemaVersion: 2 };
@@ -798,7 +890,7 @@ describe("updateTransaction", () => {
 
     it("al anularla deshace el aporte en la misma operación", async () => {
       await expect(updateTransaction("space-1", "tx-1", "u1", { status: "void" }))
-        .resolves.toEqual({ id: "tx-1", goalContributionUndone: true });
+        .resolves.toMatchObject({ id: "tx-1", goalContributionUndone: true });
 
       expect(mockedWhere).toHaveBeenCalledWith("transactionId", "==", "tx-1");
       expect(runTransaction).toHaveBeenCalledTimes(1);
@@ -823,7 +915,7 @@ describe("updateTransaction", () => {
     it("sin aporte ligado, solo anula la transferencia", async () => {
       mockedGetDocsFromServer.mockResolvedValue({ docs: [] });
       await expect(updateTransaction("space-1", "tx-1", "u1", { status: "void" }))
-        .resolves.toEqual({ id: "tx-1", goalContributionUndone: false });
+        .resolves.toMatchObject({ id: "tx-1", goalContributionUndone: false });
       expect(mockedUpdateDoc).toHaveBeenCalledTimes(1);
       expect(runTransaction).not.toHaveBeenCalled();
     });

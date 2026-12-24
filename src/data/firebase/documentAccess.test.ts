@@ -3,6 +3,7 @@ import { FirebaseError } from "firebase/app";
 import { z } from "zod";
 import { classifyLoadError } from "../../utils";
 import {
+  confirmCommand,
   confirmWrite,
   convertDocuments,
   listFromServer,
@@ -84,6 +85,26 @@ describe("newDocument", () => {
 
   it("sin intento, cada documento es distinto", () => {
     expect(newDocument(accounts).ref.id).not.toBe(newDocument(accounts).ref.id);
+  });
+});
+
+describe("confirmCommand", () => {
+  const failed = (code: string) => Promise.reject(Object.assign(new Error("internal"), { code }));
+
+  it.each(["functions/internal", "functions/unavailable", "functions/deadline-exceeded"])(
+    "%s no dice si el servidor lo guardó: queda sin confirmar y se relee ya", async (code) => {
+      const error = await confirmCommand(failed(code)).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(UnconfirmedWriteError);
+      expect((error as Error).message).toContain("Mira si quedó hecho");
+      const refresh = jest.fn();
+      onLateWrite(error, refresh);
+      await Promise.resolve();
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+  it("conserva la respuesta y el rechazo explicado del servidor", async () => {
+    await expect(confirmCommand(Promise.resolve("ok"))).resolves.toBe("ok");
+    await expect(confirmCommand(failed("functions/failed-precondition"))).rejects.toMatchObject({ code: "functions/failed-precondition" });
   });
 });
 

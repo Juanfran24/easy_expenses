@@ -24,6 +24,7 @@ import { GoalContributionLockedError } from "@/src/features/goals/goalInvariants
 import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
+import { ArchivedSelectionError } from "@/src/features/transactions/transactionInvariants";
 import { findRecentSuggestion } from "@/src/features/transactions/recentSuggestions";
 import { useCreateTransaction } from "@/src/features/transactions/hooks/useCreateTransaction";
 import { useTransactions } from "@/src/features/transactions/hooks/useTransactions";
@@ -265,6 +266,10 @@ const CreateTransactionV2 = () => {
         AppDialog.alert("No se puede cambiar", error.message);
         return;
       }
+      if (error instanceof ArchivedSelectionError) {
+        AppDialog.alert("Revisa los datos", error.message);
+        return;
+      }
       console.error("Error al guardar la transacción:", error);
       AppDialog.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
       return;
@@ -290,7 +295,9 @@ const CreateTransactionV2 = () => {
         console.error("Error al programar el próximo pago:", error);
         AppDialog.alert(
           "El gasto quedó registrado",
-          "No pudimos programar el próximo pago. Revisa Pagos programados y, si no aparece, créalo ahí."
+          error instanceof UnconfirmedWriteError
+            ? "Aún no pudimos confirmar el próximo pago. Cuando vuelva la conexión, mira si ya aparece en Pagos programados antes de crearlo."
+            : "No pudimos programar el próximo pago. Revisa Pagos programados y, si no aparece, créalo ahí."
         );
         discard.leaveAfterSave(() => navigation.goBack());
         return;

@@ -12,7 +12,8 @@ export const useUpdateTransaction = () => {
   const { user } = useAuth();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
-  const refresh = (spaceId: string, includeGoals?: boolean) => {
+  const refresh = (spaceId: string, includeGoals?: boolean, includeBills?: boolean) => {
+    if (includeBills) queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
     if (includeGoals) {
       queryClient.invalidateQueries({ queryKey: queryKeys.goals(spaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.goalContributions(spaceId) });
@@ -34,9 +35,11 @@ export const useUpdateTransaction = () => {
       return { ...updated, spaceId: activeSpaceId };
     },
     onMutate: () => ({ spaceId: activeSpaceId }),
-    onSuccess: ({ spaceId, goalContributionUndone }) => refresh(spaceId, goalContributionUndone),
+    onSuccess: ({ spaceId, goalContributionUndone, billPaymentUpdated }) => refresh(spaceId, goalContributionUndone, billPaymentUpdated),
     onError: (error, { patch }, scope) =>
-      // Sin respuesta no se sabe si había un aporte ligado: solo anular puede deshacerlo.
-      onLateWrite(error, () => { if (scope?.spaceId) void refresh(scope.spaceId, patch.status === "void"); }),
+      // Sin respuesta no se sabe si había un aporte o un pago ligados: se releen si el cambio pudo afectarlos.
+      onLateWrite(error, () => {
+        if (scope?.spaceId) void refresh(scope.spaceId, patch.status === "void", patch.amountMinor !== undefined);
+      }),
   });
 };

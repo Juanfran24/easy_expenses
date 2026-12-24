@@ -16,6 +16,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import { auth, database } from "../../../database";
 import { CurrencyCode } from "../../../domain/money";
@@ -330,7 +331,7 @@ export const updateTransaction = async (
   transactionId: string,
   uid: string,
   patch: TransactionUpdateInput
-): Promise<{ id: string; goalContributionUndone?: boolean }> => {
+): Promise<{ id: string; goalContributionUndone?: boolean; billPaymentUpdated?: boolean }> => {
   const transactionRef = doc(database, "spaces", spaceId, "transactions", transactionId);
   const snapshot = await getDoc(transactionRef);
   if (!snapshot.exists()) {
@@ -375,17 +376,17 @@ export const updateTransaction = async (
   const space = await getSpace(spaceId);
   const references = await resolveReferences(spaceId, candidate);
   // Plan §9.1: "no seleccionar [una cuenta/categoría archivada] en registros
-  // nuevos" no alcanza a una referencia que ya estaba guardada y este patch
-  // no toca — solo se exige "no archivada" en los campos que el patch
-  // selecciona de nuevo.
+  // nuevos" no alcanza a una referencia que ya estaba guardada y sigue
+  // igual — el formulario reenvía todas, así que solo es selección nueva la
+  // que difiere de lo guardado.
   const context: TransactionInvariantContext = {
     space,
     ...references,
     newSelections: {
-      account: patch.accountId !== undefined,
-      sourceAccount: patch.sourceAccountId !== undefined,
-      destinationAccount: patch.destinationAccountId !== undefined,
-      category: patch.categoryId !== undefined,
+      account: candidate.accountId !== existing.accountId,
+      sourceAccount: candidate.sourceAccountId !== existing.sourceAccountId,
+      destinationAccount: candidate.destinationAccountId !== existing.destinationAccountId,
+      category: candidate.categoryId !== existing.categoryId,
     },
   };
   validateTransactionInvariants(candidate, context);
@@ -401,14 +402,29 @@ export const updateTransaction = async (
     }
   });
 
+  // Un gasto publicado sigue ligado a su cuota: Plan muestra de ella el monto, la fecha y la cuenta.
+  // En un espacio compartido no se llega aquí: las reglas solo dejan editarlo al servidor.
+  const billPaymentUpdated = !!existing.billOccurrenceId && existing.status === "posted"
+    && [patch.amountMinor, patch.occurredAt, patch.accountId].some((value) => value !== undefined);
+
   if (contribution) {
     await confirmWrite(runTransaction(database, async (transaction) => {
       const undo = await prepareGoalContributionUndo(transaction, spaceId, contribution.id);
       transaction.update(transactionRef, payload);
       undo?.write();
     }));
+  } else if (existing.billOccurrenceId && billPaymentUpdated) {
+    const batch = writeBatch(database);
+    batch.update(transactionRef, payload);
+    batch.update(doc(database, "spaces", spaceId, "billOccurrences", existing.billOccurrenceId), {
+      amountMinor: candidate.amountMinor,
+      paidAt: patch.occurredAt ?? existing.occurredAt,
+      paidFromAccountId: candidate.accountId,
+      updatedAt: new Date(),
+    });
+    await confirmWrite(batch.commit());
   } else {
     await confirmWrite(updateDoc(transactionRef, payload));
   }
-  return { id: transactionId, goalContributionUndone: !!contribution };
+  return { id: transactionId, goalContributionUndone: !!contribution, billPaymentUpdated };
 };

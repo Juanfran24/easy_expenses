@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { useStore } from "../../../store";
+import { confirmCommand, onLateWrite } from "../../../data/firebase/documentAccess";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import { useHouseholdBillCommand } from "./useHouseholdBillCommand";
 import {
@@ -18,6 +19,12 @@ export const useUndoBillOccurrencePayment = (household = false) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
   const householdCommand = useHouseholdBillCommand();
+  const refresh = (spaceId: string | null) => {
+    if (spaceId) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
+      queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] });
+    }
+  };
 
   return useMutation({
     mutationFn: (input: UndoBillOccurrencePaymentInput & { transactionId?: string }) => {
@@ -25,17 +32,14 @@ export const useUndoBillOccurrencePayment = (household = false) => {
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
       if (household) {
         if (!input.transactionId) throw new Error("No se encontró el gasto vinculado");
-        return householdCommand(activeSpaceId, {
+        return confirmCommand(householdCommand(activeSpaceId, {
           action: "undo", occurrenceId: input.occurrenceId, transactionId: input.transactionId,
-        });
+        }));
       }
       return undoBillOccurrencePayment(activeSpaceId, user.uid, input);
     },
-    onSuccess: () => {
-      if (activeSpaceId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(activeSpaceId) });
-        queryClient.invalidateQueries({ queryKey: ["space", activeSpaceId, "transactions"] });
-      }
-    },
+    onMutate: () => ({ spaceId: activeSpaceId }),
+    onSuccess: (_result, _input, scope) => refresh(scope.spaceId),
+    onError: (error, _input, scope) => onLateWrite(error, () => refresh(scope?.spaceId ?? null)),
   });
 };

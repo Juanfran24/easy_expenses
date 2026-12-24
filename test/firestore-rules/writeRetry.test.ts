@@ -5,11 +5,14 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/
 import { disableNetwork, doc, enableNetwork, setDoc } from "firebase/firestore";
 import { UnconfirmedWriteError } from "../../src/data/firebase/documentAccess";
 import { createAccount, listAccounts } from "../../src/data/firebase/repositories/accountsRepository";
+import { listBillOccurrences } from "../../src/data/firebase/repositories/billOccurrencesRepository";
+import { payBillOccurrence, undoBillOccurrencePayment } from "../../src/data/firebase/repositories/billPaymentsRepository";
+import { createBillWithFirstOccurrence } from "../../src/data/firebase/repositories/billsRepository";
 import { createBudget, listBudgets, updateBudget } from "../../src/data/firebase/repositories/budgetsRepository";
 import { contributeToGoal, listGoalContributions, undoGoalContribution } from "../../src/data/firebase/repositories/goalContributionsRepository";
 import { createGoal, deleteGoal, getGoal, listGoals } from "../../src/data/firebase/repositories/goalsRepository";
 import { createSpaceCategory, listSpaceCategories } from "../../src/data/firebase/repositories/spaceCategoriesRepository";
-import { createTransaction, listTransactions } from "../../src/data/firebase/repositories/transactionsRepository";
+import { createTransaction, listTransactions, updateTransaction } from "../../src/data/firebase/repositories/transactionsRepository";
 import { GoalContributionAlreadySavedError } from "../../src/features/goals/goalInvariants";
 
 let mockDatabase: ReturnType<ReturnType<RulesTestEnvironment["authenticatedContext"]>["firestore"]>;
@@ -23,6 +26,13 @@ const OWNER = "owner";
 const NOW = new Date("2026-12-24T15:00:00Z");
 const account = { name: "Nequi", type: "wallet" as const, currency: "COP" as const, openingBalanceMinor: 10, includeInTotal: true, sortOrder: 1 };
 let testEnv: RulesTestEnvironment;
+let mockBeforeBatch: (() => void) | undefined;
+jest.mock("firebase/firestore", () => {
+  const actual = jest.requireActual<typeof import("firebase/firestore")>("firebase/firestore");
+  return { ...actual, writeBatch: (database: Parameters<typeof actual.writeBatch>[0]) => { mockBeforeBatch?.(); return actual.writeBatch(database); } };
+});
+// El recordatorio usa módulos nativos; aquí solo importan los documentos.
+jest.mock("../../src/features/notifications/billOccurrenceNotifications", () => ({ reconcileBillOccurrenceNotifications: async () => {} }));
 
 beforeAll(async () => {
   const { hostname, port } = new URL(`http://${process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080"}`);
@@ -142,6 +152,62 @@ it("reintentar un aporte ya guardado no mueve el dinero dos veces, aunque comple
   await undoGoalContribution(SPACE, OWNER, first.contributionId);
   await expect(getGoal(SPACE, goalId)).resolves.toMatchObject({ status: "active" });
   await expect(listTransactions(SPACE)).resolves.toEqual([expect.objectContaining({ status: "void" })]);
+});
+
+async function scheduledPayment() {
+  const { id: accountId } = await createAccount(SPACE, OWNER, account);
+  const { id: categoryId } = await createSpaceCategory(SPACE, OWNER, { name: "Hogar", type: "expense", icon: "home", color: "#37CAA0" });
+  const { occurrence } = await createBillWithFirstOccurrence(SPACE, OWNER, {
+    dueAt: NOW, attempt: {},
+    bill: { name: "Arriendo", defaultAmountMinor: 800, currency: "COP", categoryId, defaultAccountId: accountId, recurrence: null, reminderOffsetsDays: [], timezone: "America/Bogota" },
+  });
+  return { occurrenceId: occurrence.id, accountId };
+}
+
+const cutNetwork = (database: typeof mockDatabase) => { mockBeforeBatch = () => { mockBeforeBatch = undefined; void disableNetwork(database); }; };
+
+it("pagar y deshacer sin red: queda en cola, y reintentar no registra otro gasto", async () => {
+  const { occurrenceId } = await scheduledPayment();
+  const pay = () => payBillOccurrence(SPACE, OWNER, { occurrenceId });
+  cutNetwork(mockDatabase);
+  await expect(pay()).rejects.toBeInstanceOf(UnconfirmedWriteError);
+  await expect(pay()).rejects.toBeInstanceOf(UnconfirmedWriteError);
+  await enableNetwork(mockDatabase);
+  const { transactionId } = await pay();
+  await expect(listTransactions(SPACE)).resolves.toEqual([expect.objectContaining({ id: transactionId, status: "posted" })]);
+
+  const undo = () => undoBillOccurrencePayment(SPACE, OWNER, { occurrenceId, transactionId });
+  cutNetwork(mockDatabase);
+  await expect(undo()).rejects.toBeInstanceOf(UnconfirmedWriteError);
+  await enableNetwork(mockDatabase);
+  await undo();
+  await expect(listTransactions(SPACE)).resolves.toEqual([expect.objectContaining({ id: transactionId, status: "void" })]);
+  await expect(listBillOccurrences(SPACE)).resolves.toEqual([expect.objectContaining({ status: "scheduled", linkedTransactionId: null })]);
+}, 90_000);
+
+it("si otro dispositivo pagó la cuota mientras tanto, el pago en cola se rechaza entero", async () => {
+  const { occurrenceId } = await scheduledPayment();
+  const phone = mockDatabase;
+  cutNetwork(phone);
+  await expect(payBillOccurrence(SPACE, OWNER, { occurrenceId })).rejects.toBeInstanceOf(UnconfirmedWriteError);
+  mockDatabase = testEnv.authenticatedContext(OWNER).firestore();
+  const paid = await payBillOccurrence(SPACE, OWNER, { occurrenceId });
+  mockDatabase = phone;
+  await enableNetwork(phone);
+  await expect(payBillOccurrence(SPACE, OWNER, { occurrenceId })).resolves.toEqual(paid);
+  await expect(listTransactions(SPACE)).resolves.toEqual([expect.objectContaining({ id: paid.transactionId })]);
+}, 60_000);
+
+it("editar el gasto de un pago programado deja igual su cuota", async () => {
+  const { occurrenceId, accountId } = await scheduledPayment();
+  const { transactionId } = await payBillOccurrence(SPACE, OWNER, { occurrenceId });
+  const { id: other } = await createAccount(SPACE, OWNER, { ...account, name: "Banco" });
+  await updateTransaction(SPACE, transactionId, OWNER, { amountMinor: 900, occurredAt: NOW, accountId: other });
+  expect(other).not.toBe(accountId);
+  await expect(listTransactions(SPACE)).resolves.toEqual([expect.objectContaining({ amountMinor: 900, occurredAt: NOW, accountId: other })]);
+  await expect(listBillOccurrences(SPACE)).resolves.toEqual([
+    expect.objectContaining({ status: "paid", amountMinor: 900, paidAt: NOW, paidFromAccountId: other, linkedTransactionId: transactionId }),
+  ]);
 });
 
 it("control: sin conservar la fecha de creación, el reintento se rechaza", async () => {
