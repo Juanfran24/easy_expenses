@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { darkTheme, lightTheme } from "@/src/shared/theme/semantic";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
@@ -42,5 +42,23 @@ it.each([darkTheme, lightTheme])("usa los colores del tema $mode sin alterar la 
 
   act(() => tree.update(overview(0, 50)));
   expect(rowStyles("Ingresos")).toContainEqual(expect.objectContaining({ backgroundColor: colors.income, width: "0%" }));
+  act(() => tree.unmount());
+});
+
+it.each([
+  [40, "Lo que te quedó", "40 %"],
+  [0, "Lo que te quedó", "0 %"],
+  [-30, "Gastaste de más", "30 %"],
+])("dice en palabras qué parte del ingreso quedó (%s)", (savingsRate, label, value) => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => {
+    tree = renderer.create(
+      <ThemeProvider initialMode="dark">
+        <FlowOverview income={100} expense={100 - savingsRate} previousIncome={0} previousExpense={0} net={savingsRate} savingsRate={savingsRate} deltaLabel="" currency="COP" periodSelector={null} />
+      </ThemeProvider>
+    );
+  });
+  const copy = tree.root.findAllByType(Text).map(({ props }) => [props.children].flat().join(""));
+  expect(copy).toEqual(expect.arrayContaining([label, value]));
   act(() => tree.unmount());
 });

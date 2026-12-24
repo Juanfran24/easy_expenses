@@ -172,7 +172,7 @@ describe("CreateAccount — creación", () => {
     const tree = await renderScreen();
     await settle();
     expect(tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!.props.value).toBe("");
-    expect(tree.root.findByType(AmountField).props.autoFocus).toBe(false);
+    expect(tree.root.findByType(AmountField).props).toMatchObject({ autoFocus: false, label: "Saldo de hoy" });
     act(() => tree.unmount());
   });
 
@@ -186,7 +186,7 @@ describe("CreateAccount — creación", () => {
     });
 
     const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
-    expect(nameField.props.errorText).toBe("El nombre de la cuenta es obligatorio");
+    expect(nameField.props.errorText).toBe("Escribe un nombre para la cuenta.");
     expect(mockedCreateAccount).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -298,7 +298,19 @@ describe("CreateAccount — sin confirmación del servidor", () => {
     const tree = await renderScreen();
     await settle();
     await press(tree, "Guardar cambios");
-    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.not.stringContaining("No se pudo guardar"));
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.not.stringContaining("No se guardó"));
+    act(() => tree.unmount());
+  });
+
+  it("si no se guardó dice qué hacer", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockRouteParams = { preset: { name: "Nequi", type: "wallet" } };
+    mockedCreateAccount.mockRejectedValue(new Error("Missing or insufficient permissions."));
+    const tree = await renderScreen();
+    await settle();
+    await press(tree, "Crear cuenta");
+    expect(alert.mock.calls).toEqual([["No se guardó la cuenta", "Revisa tu conexión e inténtalo de nuevo."]]);
     act(() => tree.unmount());
   });
 });

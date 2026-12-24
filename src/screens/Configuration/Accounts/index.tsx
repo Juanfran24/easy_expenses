@@ -24,7 +24,7 @@ import { useTransactions } from "@/src/features/transactions";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
-import { Navigation } from "@/src/utils";
+import { Navigation, summarizeLoad } from "@/src/utils";
 
 const { colors } = darkTheme;
 
@@ -38,11 +38,14 @@ const Accounts = () => {
   const navigation = Navigation();
   const { activeSpace } = useActiveSpace();
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
-  const { data: accounts = [], isLoading, isError, refetch } = useAccounts();
+  const accountsQuery = useAccounts();
+  const { data: accounts = [] } = accountsQuery;
   // Balance real (S-04.5): el saldo inicial ya no basta una vez que existen
   // transacciones v2 — `calculateAccountBalance`/`calculateSpaceBalance`
   // pliegan el historial completo del espacio sobre ese punto de partida.
-  const { data: transactions = [] } = useTransactions();
+  const transactionsQuery = useTransactions();
+  const { data: transactions = [] } = transactionsQuery;
+  const { blockingMessage, isInitialLoading } = summarizeLoad([accountsQuery, transactionsQuery]);
   const money = useMoneyFormat();
   const [showArchived, setShowArchived] = useState(false);
 
@@ -68,10 +71,10 @@ const Accounts = () => {
       <SpaceSwitcher variant="home" onSwitch={() => setShowArchived(false)} />
 
       <View style={styles.balance}>
-        <Typography.LabelMedium styles={styles.accent}>Saldo total del espacio</Typography.LabelMedium>
-        {isLoading || isError ? (
+        <Typography.LabelMedium styles={styles.accent}>Saldo en cuentas</Typography.LabelMedium>
+        {isInitialLoading || blockingMessage ? (
           <Typography.BodyMedium styles={styles.secondary}>
-            {isLoading ? "Cargando cuentas…" : "Saldo no disponible"}
+            {isInitialLoading ? "Cargando cuentas…" : "Saldo no disponible"}
           </Typography.BodyMedium>
         ) : (
           <>
@@ -104,9 +107,9 @@ const Accounts = () => {
           <Typography.BodyMedium styles={styles.secondary}>Consulta el saldo y los movimientos de cada cuenta.</Typography.BodyMedium>
         ) : null}
 
-        {isError ? (
-          <ErrorState message="No pudimos cargar tus cuentas." onRetry={() => refetch()} />
-        ) : isLoading ? (
+        {blockingMessage ? (
+          <ErrorState message={blockingMessage} onRetry={() => { void accountsQuery.refetch(); void transactionsQuery.refetch(); }} />
+        ) : isInitialLoading ? (
           <View style={styles.group}>
             <Skeleton height={72} borderRadius={12} />
             <Skeleton height={72} borderRadius={12} />
@@ -144,7 +147,7 @@ const Accounts = () => {
                 <EmptyState
                   icon="account-balance-wallet"
                   title="Aún no tienes cuentas."
-                  description={canWrite ? "Crea tu primera cuenta para empezar a ubicar tu dinero." : undefined}
+                  description={canWrite ? "Una cuenta es donde tienes dinero: efectivo, un banco o una billetera digital." : undefined}
                 />
               )
             ) : null}

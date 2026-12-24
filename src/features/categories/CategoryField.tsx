@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
+import { ErrorState } from "@/src/components/ErrorState";
 import { SelectField, type SelectFieldProps } from "@/src/components/SelectField";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useSaveSpaceCategory } from "@/src/features/categories/hooks/useSaveSpaceCategory";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
@@ -15,6 +17,7 @@ import { radius } from "@/src/shared/theme/radius";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { palette } from "@/src/shared/theme/tokens";
+import { classifyLoadError } from "@/src/utils";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -34,7 +37,7 @@ export function CategoryField({ label = "Categoría", type, value, onChange, onC
   const categories = query.data;
   const own = selectableSpaceCategories(categories ?? [], type, value ? [value] : []);
   const selected = own.find((item) => item.id === value);
-  const canCreate = query.isSuccess && !!activeSpace && activeSpace.role !== "viewer";
+  const canCreate = !!categories && !!activeSpace && activeSpace.role !== "viewer";
 
   // Categories that existed when the user left to create one.
   const known = useRef<{ type: SpaceCategoryType; ids: Set<string> } | null>(null);
@@ -57,10 +60,12 @@ export function CategoryField({ label = "Categoría", type, value, onChange, onC
       onChange={onChange}
       icon={selected?.icon as IconName | undefined}
       options={own.map((item) => ({ label: item.name, value: item.id }))}
-      placeholder={query.isPending ? "Cargando categorías..." : "Elegir categoría"}
+      placeholder={query.isPending ? "Cargando categorías…" : "Elegir categoría"}
       renderSheet={(close) => (
         <CategorySheet
           own={own}
+          loadError={categories ? undefined : query.error}
+          onRetryLoad={() => { void query.refetch(); }}
           suggested={canCreate ? suggestedCategoriesFor(type, categories ?? []) : []}
           spaceId={activeSpace?.space.id}
           value={value}
@@ -77,8 +82,8 @@ export function CategoryField({ label = "Categoría", type, value, onChange, onC
   );
 }
 
-function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }: {
-  own: SpaceCategory[]; suggested: SuggestedCategory[]; spaceId?: string; value: string | null;
+function CategorySheet({ own, loadError, onRetryLoad, suggested, spaceId, value, onSelect, onCreateNew }: {
+  own: SpaceCategory[]; loadError: unknown; onRetryLoad: () => void; suggested: SuggestedCategory[]; spaceId?: string; value: string | null;
   onSelect: (categoryId: string) => void; onCreateNew?: () => void;
 }) {
   const save = useSaveSpaceCategory();
@@ -86,7 +91,7 @@ function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }
   const width = fontScale > 1.6 ? "50%" as const : fontScale > 1.2 ? "33.33%" as const : "25%" as const;
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string>();
   const busy = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -103,13 +108,13 @@ function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }
     if (busy.current || !spaceId) return;
     busy.current = true;
     setAdding(input.name);
-    setFailed(false);
+    setFailure(undefined);
     try {
       const { created } = await save.mutateAsync({ spaceId, kind: "create", input });
       // Closing the sheet meanwhile keeps the category, without choosing it.
       if (created && mounted.current) onSelect(created.id);
-    } catch {
-      if (mounted.current) setFailed(true);
+    } catch (error) {
+      if (mounted.current) setFailure(error instanceof UnconfirmedWriteError ? error.message : "No se pudo agregar. Revisa tu conexión e inténtalo de nuevo.");
     } finally {
       busy.current = false;
       if (mounted.current) setAdding(undefined);
@@ -156,7 +161,7 @@ function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }
           <Typography.LabelLarge styles={styles.createLabel}>Crear categoría</Typography.LabelLarge>
         </Pressable>
       ) : null}
-      {failed ? <Typography.Caption accessibilityLiveRegion="polite" styles={styles.error}>No se pudo agregar. Revisa tu conexión e inténtalo de nuevo.</Typography.Caption> : null}
+      {failure ? <Typography.Caption accessibilityLiveRegion="polite" styles={styles.error}>{failure}</Typography.Caption> : null}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {visibleOwn.length ? (
           <>
@@ -174,7 +179,7 @@ function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }
             </View>
           </>
         ) : null}
-        {!visibleOwn.length && !visibleSuggested.length ? (
+        {loadError ? <ErrorState message={classifyLoadError(loadError).message} onRetry={onRetryLoad} /> : !visibleOwn.length && !visibleSuggested.length ? (
           <Typography.BodyMedium styles={styles.empty}>{needle ? `No encontramos «${search.trim()}».` : "Este espacio aún no tiene categorías."}</Typography.BodyMedium>
         ) : null}
       </ScrollView>

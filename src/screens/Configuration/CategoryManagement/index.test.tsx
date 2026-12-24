@@ -5,6 +5,7 @@ import { AppButton } from "@/src/components/AppButton";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { FilterChip } from "@/src/components/FilterChip";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import CategoryManagement from "./index";
 
 const mockNavigate = jest.fn();
@@ -54,6 +55,16 @@ it("archiva o restaura conservando el mismo ID", async () => {
   pressLabel(tree, "Restaurar Viajes");
   await act(async () => tree.root.findByType(ConfirmDialog).props.onConfirm());
   expect(mockMutateAsync).toHaveBeenLastCalledWith({ spaceId: "s1", categoryId: "c2", kind: "update", change: { kind: "archive", archived: false } });
+  act(() => tree.unmount());
+});
+
+it("si el servidor no confirma el archivado, no afirma que falló", async () => {
+  mockMutateAsync.mockRejectedValueOnce(new UnconfirmedWriteError(new Promise(() => {})));
+  const tree = mount();
+  pressLabel(tree, "Archivar Mercado");
+  await act(async () => tree.root.findByType(ConfirmDialog).props.onConfirm());
+  const notice = tree.root.findAll(({ type, props }) => typeof type === "string" && props.accessibilityLiveRegion === "polite")[0];
+  expect(notice.props.children).toContain("No pudimos confirmar");
   act(() => tree.unmount());
 });
 

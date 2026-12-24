@@ -13,6 +13,7 @@ import Typography from "@/src/components/Typography";
 import { useSaveSpaceCategory } from "@/src/features/categories/hooks/useSaveSpaceCategory";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import type { SpaceCategory, SpaceCategoryType } from "@/src/models/SpaceCategory";
 import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
@@ -25,7 +26,7 @@ export default function CategoryManagement() {
   return (
     <ScreenScaffold horizontalPadding={spacing[16]} header={<ScreenBackHeader title="Categorías" onBack={navigation.goBack} />}>
       {isLoading && !error ? <Skeleton width="100%" height={96} /> : (
-        <EmptyState icon="category" title="No hay un espacio disponible." description={activeSpaceId ? "Vuelve a Inicio para revisar el espacio activo." : "Selecciona un espacio en Inicio."} />
+        <EmptyState icon="category" title="No hay un espacio disponible." description={activeSpaceId ? "Vuelve a Inicio e inténtalo de nuevo." : "Elige un espacio en Inicio."} />
       )}
     </ScreenScaffold>
   );
@@ -49,8 +50,8 @@ function CategoryDirectory({ spaceId, canWrite }: { spaceId: string; canWrite: b
     setMessage(undefined);
     try {
       await save.mutateAsync({ spaceId, kind: "update", categoryId: target.id, change: { kind: "archive", archived: !target.archivedAt } });
-    } catch {
-      setMessage("No se pudo actualizar la categoría. Inténtalo de nuevo.");
+    } catch (error) {
+      setMessage(error instanceof UnconfirmedWriteError ? error.message : "No pudimos guardar el cambio. Revisa tu conexión e inténtalo de nuevo.");
     } finally {
       busy.current = false;
       setTarget(undefined);
@@ -69,7 +70,7 @@ function CategoryDirectory({ spaceId, canWrite }: { spaceId: string; canWrite: b
       </View>
       {message ? <Typography.Caption accessibilityLiveRegion="polite" styles={styles.error}>{message}</Typography.Caption> : null}
       {query.isPending ? <Skeleton width="100%" height={96} /> : query.isError && !query.data ? (
-        <ErrorState message="No se pudieron cargar las categorías." onRetry={() => { void query.refetch(); }} />
+        <ErrorState message="No pudimos cargar las categorías. Inténtalo de nuevo." onRetry={() => { void query.refetch(); }} />
       ) : (
         <FlatList
           showsVerticalScrollIndicator={false}
@@ -97,7 +98,7 @@ function CategoryDirectory({ spaceId, canWrite }: { spaceId: string; canWrite: b
         visible={!!target}
         title={target?.archivedAt ? "Restaurar categoría" : "Archivar categoría"}
         confirmLabel={target?.archivedAt ? "Restaurar" : "Archivar"}
-        message={target?.archivedAt ? `Podrás volver a elegir «${target.name}» en nuevos registros.` : `«${target?.name ?? ""}» dejará de aparecer en los selectores nuevos. Su historial se conserva.`}
+        message={target?.archivedAt ? `Podrás volver a elegir «${target.name}».` : `Ya no podrás elegir «${target?.name ?? ""}» en movimientos nuevos. Los anteriores no cambian.`}
         loading={save.isPending}
         onCancel={() => setTarget(undefined)}
         onConfirm={archive}

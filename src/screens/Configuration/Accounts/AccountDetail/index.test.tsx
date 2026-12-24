@@ -13,7 +13,9 @@ import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
+import { FirebaseError } from "firebase/app";
 import { AppDialog } from "@/src/components/AppDialog";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { DetailAction } from "@/src/components/DetailScene";
 import EmptyState from "@/src/components/EmptyState";
@@ -294,6 +296,38 @@ describe("AccountDetail", () => {
     expect(alert).toHaveBeenCalledWith(title, "La cuenta sigue como estaba. Revisa tu conexión e inténtalo de nuevo.");
     expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
     alert.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("si el servidor no confirma a tiempo, no afirma que la cuenta siga igual", async () => {
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+    const error = new UnconfirmedWriteError(new Promise(() => {}));
+    mockedUpdateAccount.mockRejectedValue(error);
+    const tree = await renderScreen();
+    await openMenu(tree);
+    await press(tree, "Archivar cuenta");
+    await press(tree, "Archivar");
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", error.message);
+    alert.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("sin red y sin los movimientos no enseña un saldo incompleto", async () => {
+    mockedListTransactions.mockRejectedValueOnce(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    const texts = () => tree.root.findAllByType(Text).map(({ props }) => props.children);
+    expect(texts()).toContain("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    expect(texts().join(" ")).not.toMatch(/\$/);
+    await press(tree, "Reintentar");
+    expect(texts()).toContain("Nequi");
+    act(() => tree.unmount());
+  });
+
+  it("sin red conserva la cuenta ya cargada", async () => {
+    const tree = await renderScreen();
+    mockedListAccounts.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    await act(async () => { await queryClient.invalidateQueries(); });
+    expect(tree.root.findAllByType(Text).map(({ props }) => props.children)).toContain("Nequi");
     act(() => tree.unmount());
   });
 

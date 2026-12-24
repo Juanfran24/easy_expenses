@@ -18,6 +18,7 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
@@ -270,7 +271,8 @@ const HomeV2 = () => {
         { occurrenceId: occurrence.id },
         {
           onError: (error) => {
-            AppDialog.alert("Error", error instanceof ArchivedBillReferenceError ? error.message : "No se pudo marcar como pagada. Inténtalo de nuevo.");
+            if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+            AppDialog.alert("No se marcó como pagado", error instanceof ArchivedBillReferenceError ? error.message : "Revisa tu conexión e inténtalo de nuevo.");
           },
         }
       );
@@ -290,10 +292,9 @@ const HomeV2 = () => {
     [navigation]
   );
 
-  const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${money(
-    dashboard.flow.netDeltaMinor,
-    currency
-  )} en el balance frente al mes anterior`;
+  const netDeltaLabel = `Balance: ${money(Math.abs(dashboard.flow.netDeltaMinor), currency)} ${
+    dashboard.flow.netDeltaMinor > 0 ? "más" : "menos"
+  } que el mes anterior`;
 
   const renderBillCard = (occurrence: BillOccurrenceWithBill) => (
     <BillCard
@@ -338,7 +339,7 @@ const HomeV2 = () => {
       <EmptyState
         icon="account-balance-wallet"
         title="Aún no tienes cuentas."
-        description="Crea tu primera cuenta para ver tu panorama financiero."
+        description="Una cuenta es donde tienes dinero: efectivo, un banco o una billetera digital."
         actionLabel="Crear primera cuenta"
         onAction={() => navigation.navigate("CreateAccount", undefined)}
       />
@@ -411,7 +412,7 @@ const HomeV2 = () => {
 
         {dashboard.budgetsAtRisk.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>
               Presupuestos en riesgo
             </Typography.TitleMedium>
             <View style={styles.rows}>
@@ -421,7 +422,7 @@ const HomeV2 = () => {
                   title={
                     budget.scope === "category"
                       ? categoryNameById[budget.categoryId ?? ""] ?? "Categoría"
-                      : "Total"
+                      : "Todos los gastos"
                   }
                   progress={progress}
                   limitMinor={budget.limitMinor}
@@ -457,13 +458,13 @@ const HomeV2 = () => {
             </Typography.TitleMedium>
             <AppButton
               variant="text"
-              title="Ver todos"
+              title="Ver historial"
               onPress={() => navigation.navigate("Home", { screen: "Movimientos" })}
             />
           </View>
           {dashboard.recentTransactions.length === 0 ? (
             <Typography.BodyMedium styles={{ color: theme.colors.textMuted }}>
-              Aún no hay movimientos en el mes seleccionado.
+              No hay movimientos en este mes.
             </Typography.BodyMedium>
           ) : (
             <View>
@@ -494,7 +495,7 @@ const HomeV2 = () => {
 
         {insights.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>
               Para tener en cuenta
             </Typography.TitleMedium>
             <View style={styles.rows}>

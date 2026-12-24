@@ -24,7 +24,8 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
-import { payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { ArchivedBillReferenceError, payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
 import { listBudgets } from "@/src/data/firebase/repositories/budgetsRepository";
@@ -452,7 +453,7 @@ describe("HomeV2", () => {
     expect(findByText(tree, formatMoney(20_000, "COP")).length).toBeGreaterThan(0); // gastos
     expect(findByText(tree, formatMoney(80_000, "COP")).length).toBeGreaterThan(0); // neto (100.000 - 20.000)
     // delta neto: 80.000 (mes actual) - 10.000 (mes anterior) = +70.000
-    expect(findByTextIncluding(tree, `+${formatMoney(70_000, "COP")}`).length).toBeGreaterThan(0);
+    expect(findByText(tree, `Balance: ${formatMoney(70_000, "COP")} más que el mes anterior`)).toHaveLength(1);
     act(() => tree.unmount());
   });
 
@@ -558,11 +559,28 @@ describe("HomeV2", () => {
     await settle();
 
     const card = tree.root.findByType(AttentionCard);
-    expect(card.props).toMatchObject({ tone: "neutral", title: "Tu gasto del día a día bajó 20% frente al mes anterior.", ctaLabel: "Ver movimientos" });
+    expect(card.props).toMatchObject({ tone: "neutral", title: "Tu gasto del día a día bajó 20 % frente al mes anterior.", ctaLabel: "Ver movimientos" });
     act(() => card.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
       period: "thisMonth", type: "expense", status: "posted", costNature: "variable",
     });
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    [new Error("Ocurrencia no encontrada: occ-1"), "Revisa tu conexión e inténtalo de nuevo."],
+    [new ArchivedBillReferenceError("La cuenta Nequi está archivada. Edita el pago y elige otra."), "La cuenta Nequi está archivada. Edita el pago y elige otra."],
+    [new UnconfirmedWriteError(Promise.resolve()), expect.stringContaining("no se duplicará"), "Cambio sin confirmar"],
+  ])("si no se marcó como pagado dice qué hacer, sin mensajes internos", async (error, message, title = "No se marcó como pagado") => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    mockedPayBillOccurrence.mockRejectedValue(error);
+    const tree = await renderScreen();
+    await settle();
+    await act(async () => { tree.root.findByType(BillCard).props.onMarkPaid(); });
+    await settle();
+    expect(AppDialog.alert).toHaveBeenCalledWith(title, message);
     act(() => tree.unmount());
   });
 
@@ -611,7 +629,7 @@ describe("HomeV2", () => {
 
     const verMas = tree.root
       .findAllByType(AppButton)
-      .find((candidate) => candidate.props.title === "Ver todos")!;
+      .find((candidate) => candidate.props.title === "Ver historial")!;
     act(() => verMas.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Movimientos" });
     act(() => tree.unmount());
@@ -628,7 +646,7 @@ describe("HomeV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(findByText(tree, "Aún no hay movimientos en el mes seleccionado.").length).toBeGreaterThan(0);
+    expect(findByText(tree, "No hay movimientos en este mes.").length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 

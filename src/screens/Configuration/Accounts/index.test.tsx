@@ -4,6 +4,8 @@
 // archivadas y tarjetas que navegan al detalle nuevo (AccountDetail).
 
 import React from "react";
+import { FirebaseError } from "firebase/app";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -216,13 +218,39 @@ describe("Accounts", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    ["las cuentas", mockedListAccounts],
+    ["los movimientos", mockedListTransactions],
+  ])("sin red y sin %s no enseña un saldo ni dice que no hay cuentas", async (_label, source) => {
+    source.mockRejectedValueOnce(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    const texts = () => tree.root.findAllByType(Text).map(({ props }) => props.children);
+    expect(texts()).toContain("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    expect(texts()).toContain("Saldo no disponible");
+    expect(texts()).not.toContain("Aún no tienes cuentas.");
+    expect(texts().join(" ")).not.toMatch(/\$/);
+
+    await act(async () => { tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Reintentar")!.props.onPress(); });
+    expect(texts()).toContain("Nequi");
+    act(() => tree.unmount());
+  });
+
+  it("sin red conserva las cuentas y el saldo ya cargados", async () => {
+    const tree = await renderScreen();
+    const before = tree.root.findAllByType(Text).map(({ props }) => props.children);
+    mockedListAccounts.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.accounts("space-1") }); });
+    expect(tree.root.findAllByType(Text).map(({ props }) => props.children)).toEqual(before);
+    act(() => tree.unmount());
+  });
+
   it("un error de carga muestra ErrorState con reintento", async () => {
     mockedListAccounts.mockReset().mockRejectedValue(new Error("network"));
 
     const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain("No pudimos cargar tus cuentas.");
+    expect(texts).toContain("No pudimos cargar la información. Inténtalo de nuevo.");
 
     mockedListAccounts.mockResolvedValue(accounts);
     const retryButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Reintentar")!;

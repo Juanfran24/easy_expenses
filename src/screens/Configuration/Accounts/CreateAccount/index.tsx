@@ -86,14 +86,14 @@ const CreateAccount = () => {
     if (!canWrite || isSaving) return;
     let hasError = false;
     if (!name.trim()) {
-      setNameError("El nombre de la cuenta es obligatorio");
+      setNameError("Escribe un nombre para la cuenta.");
       hasError = true;
     } else {
       setNameError(undefined);
     }
 
     if (amountMinor === null || !isSafeBalanceMinor(amountMinor)) {
-      setAmountError("El saldo inicial debe ser un valor válido, mayor o igual a cero");
+      setAmountError(isEditing ? "Escribe el saldo inicial. Puede ser cero." : "Escribe cuánto hay hoy en la cuenta. Puede ser cero.");
       hasError = true;
     } else {
       setAmountError(undefined);
@@ -129,7 +129,7 @@ const CreateAccount = () => {
         AppDialog.alert("Cambio sin confirmar", error.message);
         return;
       }
-      AppDialog.alert("Error", "No se pudo guardar la cuenta");
+      AppDialog.alert("No se guardó la cuenta", "Revisa tu conexión e inténtalo de nuevo.");
     }
   };
 
@@ -141,7 +141,7 @@ const CreateAccount = () => {
       {discard.dialog}
       <ScreenBackHeader title={isEditing ? "Editar cuenta" : "Crear cuenta"} onBack={() => navigation.goBack()} />
       <AmountField
-        label="Saldo inicial"
+        label={isEditing ? "Saldo inicial" : "Saldo de hoy"}
         appearance="hero"
         amountMinor={amountMinor}
         currency={currency}
@@ -204,7 +204,7 @@ const CreateAccount = () => {
           </View>
         </View>
 
-        <AppSwitch label="Incluir en el total del espacio" value={includeInTotal} onValueChange={setIncludeInTotal} />
+        <AppSwitch label="Sumar al saldo total" value={includeInTotal} onValueChange={setIncludeInTotal} />
       </PlanFormGroup>
 
     </FinanceFormScaffold>

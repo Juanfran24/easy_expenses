@@ -16,6 +16,7 @@ import EmptyState from "@/src/components/EmptyState";
 import ErrorState from "@/src/components/ErrorState";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { RootStackParamList } from "@/src/navigation";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import {
@@ -38,7 +39,7 @@ import { useActiveSpace } from "@/src/features/spaces";
 import { color } from "@/src/shared/theme/colors";
 import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
-import { Navigation } from "@/src/utils";
+import { Navigation, summarizeLoad } from "@/src/utils";
 
 type AccountDetailRouteProp = RouteProp<RootStackParamList, "AccountDetail">;
 
@@ -87,9 +88,11 @@ const AccountDetail = () => {
   const { activeSpace } = useActiveSpace();
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
 
-  const { data: accounts = [], isLoading: isLoadingAccounts, isError: isAccountsError, refetch: refetchAccounts } =
-    useAccounts();
-  const { data: transactions = [], isLoading: isLoadingTransactions } = useTransactions();
+  const accountsQuery = useAccounts();
+  const { data: accounts = [], refetch: refetchAccounts } = accountsQuery;
+  const transactionsQuery = useTransactions();
+  const { data: transactions = [] } = transactionsQuery;
+  const { blockingMessage, isInitialLoading } = summarizeLoad([accountsQuery, transactionsQuery]);
   const updateAccountMutation = useUpdateAccount();
 
   const [period, setPeriod] = useState<TransactionPeriodPreset>("all");
@@ -120,16 +123,16 @@ const AccountDetail = () => {
     [accountId, timezone]
   );
 
-  if (isAccountsError) {
+  if (blockingMessage) {
     return (
       <ScreenScaffold>
         <AppTopBar title="Cuenta" onBack={() => navigation.goBack()} />
-        <ErrorState message="No pudimos cargar esta cuenta." onRetry={() => refetchAccounts()} />
+        <ErrorState message={blockingMessage} onRetry={() => { void refetchAccounts(); void transactionsQuery.refetch(); }} />
       </ScreenScaffold>
     );
   }
 
-  if (isLoadingAccounts) {
+  if (isInitialLoading) {
     return (
       <ScreenScaffold>
         <AppTopBar title="Cuenta" onBack={() => navigation.goBack()} />
@@ -182,8 +185,9 @@ const AccountDetail = () => {
         patch: { archivedAt: archived ? null : new Date() },
       });
       setConfirmArchiveVisible(false);
-    } catch {
+    } catch (error) {
       setConfirmArchiveVisible(false);
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
       AppDialog.alert(
         archived ? "No se pudo restaurar la cuenta" : "No se pudo archivar la cuenta",
         "La cuenta sigue como estaba. Revisa tu conexión e inténtalo de nuevo."
@@ -228,7 +232,7 @@ const AccountDetail = () => {
               ) : null}
             </View>
             <View style={styles.surfaceTop}>
-              <Typography.TitleMedium>Historial</Typography.TitleMedium>
+              <Typography.TitleMedium accessibilityRole="header">Historial</Typography.TitleMedium>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8] }}>
                 {TRANSACTION_PERIOD_OPTIONS.map((option) => (
                   <FilterChip
@@ -244,14 +248,7 @@ const AccountDetail = () => {
         }
         ListEmptyComponent={
           <View style={styles.row}>
-            {isLoadingTransactions ? (
-              <View style={{ gap: spacing[12] }}>
-                <Skeleton height={48} borderRadius={12} />
-                <Skeleton height={48} borderRadius={12} />
-              </View>
-            ) : (
-              <EmptyState icon="receipt-long" title="Sin movimientos en este periodo." />
-            )}
+            <EmptyState icon="receipt-long" title="Sin movimientos en este periodo." />
           </View>
         }
         ListFooterComponent={<View style={styles.surfaceEnd} />}
@@ -277,8 +274,8 @@ const AccountDetail = () => {
         title={archived ? "Restaurar cuenta" : "Archivar cuenta"}
         message={
           archived
-            ? `"${account.name}" volverá a estar disponible para elegir.`
-            : `"${account.name}" dejará de estar disponible para elegir en cuentas nuevas o movimientos futuros. La cuenta sigue siendo visible en el historial.`
+            ? `Podrás volver a elegir «${account.name}».`
+            : `Ya no podrás elegir «${account.name}» en movimientos nuevos. Los anteriores no cambian.`
         }
         confirmLabel={archived ? "Restaurar" : "Archivar"}
         tone={archived ? "default" : "destructive"}
