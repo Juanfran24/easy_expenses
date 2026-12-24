@@ -6,7 +6,7 @@ const { memberActions, manageMembers } = require("./householdMembers");
 const { createHousehold } = require("./householdCreation");
 
 async function manageHousehold(db, uid, input, context) {
-  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para gestionar tu Hogar.");
+  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
   if (input?.action === "createHousehold") return createHousehold(db, uid, input, context);
   if (inviteActions.includes(input?.action)) return manageInvite(db, uid, input, context);
   if (memberActions.includes(input?.action)) return manageMembers(db, uid, input);
@@ -24,7 +24,7 @@ async function manageHousehold(db, uid, input, context) {
 
     if (action === "leave") {
       if (isOwner) {
-        throw new HttpsError("failed-precondition", "Primero debes transferir la propiedad del Hogar.");
+        throw new HttpsError("failed-precondition", "Primero pasa el espacio a otra persona.");
       }
       // Confirm that the remaining owner is still represented by an active membership.
       const ownerId = space.get("ownerId");
@@ -38,7 +38,7 @@ async function manageHousehold(db, uid, input, context) {
     }
 
     if (!isOwner) {
-      throw new HttpsError("permission-denied", "Solo el propietario puede transferir el Hogar.");
+      throw new HttpsError("permission-denied", "Solo el propietario puede pasar el espacio a otra persona.");
     }
 
     const oldestMembers = await tx.get(members.orderBy("joinedAt").orderBy(FieldPath.documentId()).limit(2));

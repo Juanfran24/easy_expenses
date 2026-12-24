@@ -8,8 +8,8 @@ const isDocumentId = (value) =>
 
 const isGuestRole = (role) => role === "editor" || role === "viewer";
 const isMemberRole = (role) => role === "owner" || isGuestRole(role);
-const invalidRequest = () => new HttpsError("invalid-argument", "La solicitud de gestión de Hogar no es válida.");
-const inconsistentMembership = () => new HttpsError("failed-precondition", "La membresía del Hogar necesita revisión.");
+const invalidRequest = () => new HttpsError("invalid-argument", "No pudimos completar la acción. Inténtalo de nuevo.");
+const inconsistentMembership = () => new HttpsError("failed-precondition", "No pudimos comprobar quién está en este espacio.");
 
 function householdRefs(db, spaceId) {
   const spaceRef = db.collection("spaces").doc(spaceId);
@@ -25,14 +25,14 @@ async function readHouseholdActor(tx, refs, uid, ownerOnly = false) {
   const [space, actor, actorIndex] = await tx.getAll(refs.spaceRef, refs.members.doc(uid), refs.indexFor(uid));
   const actorRole = actor.get("role");
   if (space.get("type") !== "household" || space.get("deletionPending") || !isMemberRole(actorRole)) {
-    throw new HttpsError("permission-denied", "No tienes acceso a este Hogar.");
+    throw new HttpsError("permission-denied", "No tienes acceso a este espacio.");
   }
   const isOwner = space.get("ownerId") === uid;
   if (isOwner !== (actorRole === "owner") || actorIndex.get("role") !== actorRole) {
     throw inconsistentMembership();
   }
   if (ownerOnly && !isOwner) {
-    throw new HttpsError("permission-denied", "Solo el propietario puede gestionar el Hogar.");
+    throw new HttpsError("permission-denied", "Solo el propietario del espacio puede hacer esto.");
   }
   return { space, actor, actorIndex, isOwner };
 }
