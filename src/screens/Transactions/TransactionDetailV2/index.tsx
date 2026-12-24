@@ -284,8 +284,8 @@ const TransactionDetailV2 = () => {
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
           {repeats ? <DetailRow label="¿Se repite?" value="Sí" /> : null}
           {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
-          {managedInPlan && transaction.status !== "void"
-            ? <Typography.BodyMedium>Para deshacer este pago, ve a Plan › Pagos.</Typography.BodyMedium>
+          {managedInPlan && canWrite && transaction.status !== "void"
+            ? <Typography.BodyMedium>Para corregir este gasto, ve a Plan › Pagos › Historial y deshaz el pago. Después, en Pendientes, edítalo y márcalo como pagado: quedará con la fecha de ese día.</Typography.BodyMedium>
             : null}
         </View>
 

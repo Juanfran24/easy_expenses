@@ -620,7 +620,12 @@ describe("TransactionDetailV2 - acciones", () => {
     const tree = await renderScreen();
     await settle();
     expect(buttonByTitle(tree, "Anular movimiento")).toBeUndefined();
-    expect(JSON.stringify(tree.toJSON())).toContain("Para deshacer este pago, ve a Plan › Pagos.");
+    const help = "Para corregir este gasto, ve a Plan › Pagos › Historial y deshaz el pago.";
+    expect(JSON.stringify(tree.toJSON())).toContain(help);
+    // Quien solo mira no puede hacerlo.
+    act(() => { queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role: "viewer" }]); });
+    await settle();
+    expect(JSON.stringify(tree.toJSON())).not.toContain(help);
     act(() => tree.unmount());
   });
 

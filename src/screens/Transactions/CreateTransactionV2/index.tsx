@@ -184,26 +184,26 @@ const CreateTransactionV2 = () => {
     };
 
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
-      invalidate("amount", "El monto debe ser un valor mayor que cero.");
+      invalidate("amount", "Escribe un monto mayor que cero.");
     }
     if (isTransfer) {
-      if (!sourceAccountId) invalidate("sourceAccount", "Selecciona la cuenta de origen.");
+      if (!sourceAccountId) invalidate("sourceAccount", "Elige desde qué cuenta sale.");
       if (!destinationAccountId) {
-        invalidate("destinationAccount", "Selecciona la cuenta de destino.");
+        invalidate("destinationAccount", "Elige a qué cuenta llega.");
       } else if (sourceAccountId && sourceAccountId === destinationAccountId) {
         invalidate(
           "destinationAccount",
-          "La cuenta de origen y la de destino deben ser distintas."
+          "Elige dos cuentas distintas."
         );
       }
     } else {
       if (!accountId) {
         invalidate(
           "account",
-          type === "income" ? "Selecciona la cuenta destino." : "Selecciona la cuenta origen."
+          type === "income" ? "Elige en qué cuenta lo recibiste." : "Elige con qué cuenta pagaste."
         );
       }
-      if (!categoryId) invalidate("category", "Selecciona una categoría.");
+      if (!categoryId) invalidate("category", "Elige una categoría.");
     }
 
     setErrors(nextErrors);
@@ -271,7 +271,7 @@ const CreateTransactionV2 = () => {
         return;
       }
       console.error("Error al guardar la transacción:", error);
-      AppDialog.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
+      AppDialog.alert("No se guardó el movimiento", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
       return;
     }
 
@@ -392,7 +392,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("sourceAccount")} testID="field-sourceAccount" onLayout={fieldLayout("sourceAccount")}>
                 <SelectField
                   label="Desde qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={sourceAccountId}
                   onChange={(value) => {
@@ -409,7 +409,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("destinationAccount")} testID="field-destinationAccount" onLayout={fieldLayout("destinationAccount")}>
                 <SelectField
                   label="Hacia qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={destinationAccountId}
                   onChange={(value) => {
@@ -429,7 +429,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("account")} testID="field-account" onLayout={fieldLayout("account")}>
                 <SelectField
                   label={type === "income" ? "Recibir en" : "Pagar desde"}
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={accountId}
                   onChange={(value) => {
@@ -485,7 +485,7 @@ const CreateTransactionV2 = () => {
             </View>
           ) : null}
 
-          <OptionalFields title={isTransfer ? "Nota" : type === "income" ? "Quién te pagó y nota" : "Comercio y nota"} initiallyOpen={!!(payee || note)}>
+          <OptionalFields title={isTransfer ? "Nota" : type === "income" ? "Quién te pagó y nota" : "Dónde gastaste y nota"} initiallyOpen={!!(payee || note)}>
           {!isTransfer ? (
             <TextField
               label={type === "income" ? "Quién te pagó" : "Dónde gastaste"}
@@ -500,7 +500,7 @@ const CreateTransactionV2 = () => {
 
             <TextField
               label="Nota"
-              placeholder="Ingresar nota"
+              placeholder="Escribe una nota"
               value={note}
               onChangeText={(value) => {
                 setNote(value);

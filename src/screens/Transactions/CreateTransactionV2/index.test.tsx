@@ -110,7 +110,7 @@ beforeEach(() => {
   mockRouteParams = {};
   act(() => { resetStore(); seedStore({ activeSpaceId: "space-1" }); });
   queryClient = createTestQueryClient();
-  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } });
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(personalSpace);
   mockedListAccounts.mockReset().mockResolvedValue(accounts);
@@ -262,16 +262,16 @@ describe("CreateTransactionV2 — creación", () => {
     const tree = await renderScreen();
     act(() => { amount(tree).props.onChangeAmount(50_000); select(tree, "Pagar desde").props.onChange("acc-1"); });
     await act(async () => submit(tree).props.onPress());
-    expect(select(tree, "Categoría").props.errorText).toBe("Selecciona una categoría.");
+    expect(select(tree, "Categoría").props.errorText).toBe("Elige una categoría.");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
-    expect(AppDialog.alert).not.toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría.");
+    expect(AppDialog.alert).not.toHaveBeenCalledWith("Revisa los datos", "Elige una categoría.");
     act(() => tree.unmount());
   });
 
   it("rechaza monto cero con error inline", async () => {
     const tree = await renderScreen();
     await act(async () => submit(tree).props.onPress());
-    expect(amount(tree).props.errorText).toBe("El monto debe ser un valor mayor que cero.");
+    expect(amount(tree).props.errorText).toBe("Escribe un monto mayor que cero.");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -345,7 +345,7 @@ describe("CreateTransactionV2 — creación", () => {
       select(tree, "Desde qué cuenta").props.onChange("acc-1"); select(tree, "Hacia qué cuenta").props.onChange("acc-1");
     });
     await act(async () => submit(tree).props.onPress());
-    expect(select(tree, "Hacia qué cuenta").props.errorText).toContain("deben ser distintas");
+    expect(select(tree, "Hacia qué cuenta").props.errorText).toBe("Elige dos cuentas distintas.");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -561,6 +561,17 @@ describe("CreateTransactionV2 — navegación y edición", () => {
   });
 });
 
+it("si falla el guardado dice qué no pasó y qué hacer, sin el mensaje interno", async () => {
+  const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  mockedCreateTransaction.mockRejectedValue(new Error("Missing or insufficient permissions."));
+  const tree = await renderScreen();
+  act(() => validExpense(tree));
+  await act(async () => submit(tree).props.onPress());
+  expect(AppDialog.alert).toHaveBeenCalledWith("No se guardó el movimiento", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
+  consoleSpy.mockRestore();
+  act(() => tree.unmount());
+});
+
 it("si lo elegido está archivado lo dice, en vez de pedir otro intento", async () => {
   mockedCreateTransaction.mockRejectedValue(new ArchivedSelectionError("La cuenta elegida"));
   const tree = await renderScreen();
@@ -590,7 +601,7 @@ describe("CreateTransactionV2 — estados de datos", () => {
   it("durante carga de cuentas muestra el placeholder correspondiente", async () => {
     mockedListAccounts.mockReturnValue(new Promise(() => {}));
     const tree = await renderScreen();
-    expect(select(tree, "Pagar desde").props.placeholder).toBe("Cargando cuentas...");
+    expect(select(tree, "Pagar desde").props.placeholder).toBe("Cargando cuentas…");
     act(() => tree.unmount());
   });
 });
