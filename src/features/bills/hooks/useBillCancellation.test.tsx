@@ -1,11 +1,12 @@
 import React, { useEffect } from "react";
 import renderer, { act } from "react-test-renderer";
 import type { QueryClient } from "@tanstack/react-query";
-import { cancelScheduledNotificationAsync } from "expo-notifications";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { skipBillOccurrence, stopRepeatingBill } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
+import { cancelBillOccurrenceNotifications } from "@/src/features/notifications/billOccurrenceNotifications";
 import type { Bill } from "@/src/models/Bill";
 import type { BillOccurrence } from "@/src/models/BillOccurrence";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -13,7 +14,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { useSkipBillOccurrence, useStopRepeatingBill } from "./useBillCancellation";
 import { syncSavedHouseholdBill } from "./useHouseholdBillSync";
 
-jest.mock("expo-notifications", () => ({ cancelScheduledNotificationAsync: jest.fn() }));
+jest.mock("@/src/features/notifications/billOccurrenceNotifications", () => ({ cancelBillOccurrenceNotifications: jest.fn() }));
 jest.mock("@/src/context/AuthContext/useAuth", () => ({ useAuth: () => ({ user: { uid: "u1" } }) }));
 jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
   skipBillOccurrence: jest.fn(),
@@ -66,7 +67,7 @@ beforeEach(() => {
   // El temporizador de limpieza de una mutación (5 min) mantendría vivo el proceso de Jest.
   client.setDefaultOptions({ queries: { retry: false }, mutations: { gcTime: Infinity } });
   invalidate = jest.spyOn(client, "invalidateQueries");
-  (cancelScheduledNotificationAsync as jest.Mock).mockResolvedValue(undefined);
+  (cancelBillOccurrenceNotifications as jest.Mock).mockResolvedValue(undefined);
   (syncSavedHouseholdBill as jest.Mock).mockResolvedValue(undefined);
   (manageHouseholdBill as jest.Mock).mockResolvedValue({});
 });
@@ -77,37 +78,36 @@ afterEach(() => {
 
 describe("Personal", () => {
   it("omite la cuota y cancela sus avisos después de guardar", async () => {
-    (skipBillOccurrence as jest.Mock).mockResolvedValue(["aviso-1", "aviso-2"]);
+    (skipBillOccurrence as jest.Mock).mockResolvedValue([occurrence]);
     await mount("personal");
 
     await act(async () => { await latest.skip.mutateAsync(skipInput); });
 
     expect(skipBillOccurrence).toHaveBeenCalledWith("space-1", "occ-1");
-    expect((cancelScheduledNotificationAsync as jest.Mock).mock.calls).toEqual([["aviso-1"], ["aviso-2"]]);
+    expect(cancelBillOccurrenceNotifications).toHaveBeenCalledWith("space-1", [occurrence]);
     expect(manageHouseholdBill).not.toHaveBeenCalled();
     expectListsRefreshed();
   });
 
   it("deja de repetir con la elección sobre lo que vence hoy o antes", async () => {
-    (stopRepeatingBill as jest.Mock).mockResolvedValue(["aviso-1"]);
+    (stopRepeatingBill as jest.Mock).mockResolvedValue([occurrence]);
     await mount("personal");
 
     await act(async () => { await latest.stop.mutateAsync(stopInput); });
 
     expect(stopRepeatingBill).toHaveBeenCalledWith("space-1", "bill-1", "skip", undefined);
-    expect(cancelScheduledNotificationAsync).toHaveBeenCalledWith("aviso-1");
+    expect(cancelBillOccurrenceNotifications).toHaveBeenCalledWith("space-1", [occurrence]);
     expectListsRefreshed();
   });
 
-  it("un aviso que no se puede cancelar no hace fallar lo ya guardado ni impide cancelar los demás", async () => {
+  it("un aviso que no se puede cancelar no hace fallar lo ya guardado", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
-    (skipBillOccurrence as jest.Mock).mockResolvedValue(["aviso-1", "aviso-2"]);
-    (cancelScheduledNotificationAsync as jest.Mock).mockRejectedValueOnce(new Error("nativo"));
+    (skipBillOccurrence as jest.Mock).mockResolvedValue([occurrence]);
+    (cancelBillOccurrenceNotifications as jest.Mock).mockRejectedValueOnce(new Error("nativo"));
     await mount("personal");
 
     await act(async () => { await latest.skip.mutateAsync(skipInput); });
 
-    expect(cancelScheduledNotificationAsync).toHaveBeenCalledWith("aviso-2");
     expect(consoleError).toHaveBeenCalledTimes(1);
     consoleError.mockRestore();
   });
@@ -118,7 +118,7 @@ describe("Personal", () => {
 
     await act(async () => { await expect(latest.skip.mutateAsync(skipInput)).rejects.toThrow("rechazado"); });
 
-    expect(cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(cancelBillOccurrenceNotifications).not.toHaveBeenCalled();
     expectListsRefreshed();
   });
 });
@@ -150,6 +150,18 @@ describe("espacio compartido", () => {
     expect(second).toEqual(first);
     expect(first).toMatchObject({ action: "stopRepeating", billId: "bill-1", expectedRevision: 3, due: "skip" });
     expect(stopRepeatingBill).not.toHaveBeenCalled();
+  });
+
+  it("si el servidor no respondió, dice que falta confirmar y repetirlo no lo aplica dos veces", async () => {
+    (manageHouseholdBill as jest.Mock).mockRejectedValueOnce(Object.assign(new Error("internal"), { code: "functions/internal" }));
+    await mount("household");
+
+    await act(async () => { await expect(latest.stop.mutateAsync(stopInput)).rejects.toBeInstanceOf(UnconfirmedWriteError); });
+    await act(async () => { await latest.stop.mutateAsync(stopInput); });
+
+    const [[first], [second]] = (manageHouseholdBill as jest.Mock).mock.calls;
+    expect(second.requestId).toBe(first.requestId);
+    expectListsRefreshed();
   });
 
   it("si fallan los recordatorios, el cambio sigue siendo un éxito", async () => {

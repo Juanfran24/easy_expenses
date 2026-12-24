@@ -7,6 +7,7 @@ import {
   createMissingBillOccurrences,
   getBillOccurrence,
   listBillOccurrences,
+  removeScheduledBillOccurrences,
   skipBillOccurrence,
   stopRepeatingBill,
   updateBillOccurrence,
@@ -206,6 +207,29 @@ describe("updateBillOccurrence", () => {
   });
 });
 
+describe("mover una cuota de una serie", () => {
+  const day = (date: string) => new Date(`${date}T15:00:00Z`);
+  const series = {
+    timezone: "America/Bogota",
+    recurrence: { frequency: "monthly" as const, interval: 1, dayOfMonth: 5, startsAt: day("2099-01-05"), endsAt: null, count: null },
+  };
+  it.each([
+    ["recuerda la fecha que le dio la serie", { dueAt: day("2099-02-05") }, "2099-02-08", "2099-02-05"],
+    ["la recuerda aunque se mueva otra vez", { dueAt: day("2099-02-08"), cycleDueAt: day("2099-02-05") }, "2099-02-11", "2099-02-05"],
+    ["sin moverla no guarda nada", { dueAt: day("2099-02-05") }, "2099-02-05", undefined],
+  ])("%s", async (_case, stored, dueAt, cycle) => {
+    mockedGetDoc.mockResolvedValue({ id: "occ-1", exists: () => true, data: () => ({
+      billId: "bill-1", amountMinor: 1, status: "scheduled", createdAt: day("2099-01-01"), updatedAt: day("2099-01-01"), schemaVersion: 2, ...stored,
+    }) });
+
+    await updateBillOccurrence("space-1", "occ-1", { dueAt: day(dueAt), series });
+
+    expect(mockedUpdateDoc.mock.calls[0][1]).toEqual({
+      dueAt: day(dueAt), updatedAt: expect.any(Date), ...(cycle && { cycleDueAt: day(cycle) }),
+    });
+  });
+});
+
 describe("escrituras en una sola operación", () => {
   const OLD = new Date("2020-01-10T15:00:00Z");
   const FUTURE = new Date("2099-01-10T15:00:00Z");
@@ -238,18 +262,38 @@ describe("escrituras en una sola operación", () => {
         get: async ({ path, id }: { path: string; id: string }) => snapshot(id, documents[path]),
         set: write,
         update: write,
+        delete: (ref: { path: string }) => write(ref, { deleted: true }),
       });
       writes = pending;
       return result;
     });
   };
-  const skipped = expect.objectContaining({ status: "skipped", notificationIds: [], updatedAt: expect.any(Date) });
+  const skipped = { status: "skipped", updatedAt: expect.any(Date) };
+
+  const deleted = { deleted: true };
+  const ids = (occurrences: { id: string }[]) => occurrences.map(({ id }) => id);
+
+  describe("removeScheduledBillOccurrences", () => {
+    it("borra solo lo que sigue pendiente y dice qué borró", async () => {
+      withDocuments({
+        "billOccurrences/pendiente": cuota(),
+        "billOccurrences/pagada": cuota({ status: "paid" }),
+        "billOccurrences/omitida": cuota({ status: "skipped" }),
+      });
+
+      const removed = await removeScheduledBillOccurrences("space-1", ["pendiente", "pagada", "omitida", "ya-no-está"]);
+
+      expect(ids(removed)).toEqual(["pendiente"]);
+      expect(writes).toEqual({ "billOccurrences/pendiente": deleted });
+    });
+  });
 
   describe("skipBillOccurrence", () => {
-    it("omite la cuota, vacía sus avisos y devuelve los que hay que cancelar", async () => {
+    it("omite la cuota y la devuelve para cancelar sus avisos", async () => {
       withDocuments({ "billOccurrences/occ-1": cuota({ notificationIds: ["aviso-1", "aviso-2"] }) });
 
-      await expect(skipBillOccurrence("space-1", "occ-1")).resolves.toEqual(["aviso-1", "aviso-2"]);
+      await expect(skipBillOccurrence("space-1", "occ-1")).resolves
+        .toEqual([expect.objectContaining({ id: "occ-1", notificationIds: ["aviso-1", "aviso-2"] })]);
       expect(writes).toEqual({ "billOccurrences/occ-1": skipped });
     });
 
@@ -274,23 +318,23 @@ describe("escrituras en una sola operación", () => {
     };
     const stopped = { recurrence: null, updatedAt: expect.any(Date) };
 
-    it("quita la repetición y omite lo posterior a hoy, sin tocar lo pagado, lo omitido ni lo que vence hoy o antes", async () => {
+    it("quita la repetición y borra lo posterior a hoy, sin tocar lo pagado, lo omitido ni lo que vence hoy o antes", async () => {
       withDocuments(documents);
 
-      await expect(stopRepeatingBill("space-1", "bill-1", "keep")).resolves.toEqual(["aviso-futura"]);
+      expect(ids(await stopRepeatingBill("space-1", "bill-1", "keep"))).toEqual(["futura-1", "futura-2"]);
       expect(mockedWhere).toHaveBeenCalledWith("billId", "==", "bill-1");
       expect(writes).toEqual({
-        "bills/bill-1": stopped, "billOccurrences/futura-1": skipped, "billOccurrences/futura-2": skipped,
+        "bills/bill-1": stopped, "billOccurrences/futura-1": deleted, "billOccurrences/futura-2": deleted,
       });
     });
 
-    it("omite también lo que vence hoy o antes cuando la persona lo elige", async () => {
+    it("omite lo que vence hoy o antes cuando la persona lo elige", async () => {
       withDocuments(documents);
 
-      await expect(stopRepeatingBill("space-1", "bill-1", "skip")).resolves.toEqual(["aviso-vencida", "aviso-futura"]);
+      expect(ids(await stopRepeatingBill("space-1", "bill-1", "skip"))).toEqual(["vencida", "hoy", "futura-1", "futura-2"]);
       expect(writes).toEqual({
         "bills/bill-1": stopped, "billOccurrences/vencida": skipped, "billOccurrences/hoy": skipped,
-        "billOccurrences/futura-1": skipped, "billOccurrences/futura-2": skipped,
+        "billOccurrences/futura-1": deleted, "billOccurrences/futura-2": deleted,
       });
     });
 
@@ -298,12 +342,12 @@ describe("escrituras en una sola operación", () => {
       ["alsoNext", "futura-1", ["futura-2"]],
       ["onlyFuture", "futura-1", []],
       ["onlyFuture", "vencida", ["futura-2"]],
-    ] as const)("desde el formulario (%s, editando %s) conserva la cuota editada", async (scope, occurrenceId, omitted) => {
+    ] as const)("desde el formulario (%s, editando %s) conserva la cuota editada", async (scope, occurrenceId, removed) => {
       withDocuments(documents);
 
       await stopRepeatingBill("space-1", "bill-1", "keep", { occurrenceId, scope });
       expect(writes).toEqual({
-        "bills/bill-1": stopped, ...Object.fromEntries(omitted.map((id) => [`billOccurrences/${id}`, skipped])),
+        "bills/bill-1": stopped, ...Object.fromEntries(removed.map((id) => [`billOccurrences/${id}`, deleted])),
       });
     });
 

@@ -1089,7 +1089,7 @@ describe("spaces/{spaceId}/bills", () => {
 // S-06.1 (plan §8.3): solo tres estados persistidos (scheduled/paid/skipped);
 // due/overdue son derivados y nunca llegan a Firestore.
 describe("spaces/{spaceId}/billOccurrences", () => {
-  test("el owner puede crear, leer y actualizar una ocurrencia; no puede borrarla", async () => {
+  test("el owner puede crear, leer y actualizar una ocurrencia; ya pagada no puede borrarla", async () => {
     await seedSpaceWithOwner("space-1");
     const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
 
@@ -1202,6 +1202,32 @@ describe("spaces/{spaceId}/billOccurrences", () => {
         updatedAt: new Date(),
       })
     );
+  });
+
+  test("solo quien edita en Personal borra una cuota, y solo si sigue pendiente", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    for (const status of ["scheduled", "paid", "skipped"]) {
+      await seedAsOwner("spaces/space-1/billOccurrences", status, billOccurrenceDoc({ status }));
+    }
+    const ref = (db: ReturnType<typeof aliceDb>, id: string) => doc(db, "spaces", "space-1", "billOccurrences", id);
+
+    await assertFails(deleteDoc(ref(bobDb(), "scheduled")));
+    await assertFails(deleteDoc(ref(aliceDb(), "paid")));
+    await assertFails(deleteDoc(ref(aliceDb(), "skipped")));
+    await assertSucceeds(deleteDoc(ref(aliceDb(), "scheduled")));
+
+    await seedAsOwner("spaces/space-1/billOccurrences", "shared", billOccurrenceDoc());
+    await seedAsOwner("spaces", "space-1", spaceDoc({ type: "household" }));
+    await assertFails(deleteDoc(ref(aliceDb(), "shared")));
+  });
+
+  test("una cuota movida puede guardar la fecha que le dio la serie", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-1", billOccurrenceDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+    await assertSucceeds(updateDoc(ref, { dueAt: new Date(), cycleDueAt: NOW, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { cycleDueAt: "2026-01-05", updatedAt: new Date() }));
   });
 
   test("no se puede vincular una segunda transacción a una ocurrencia ya pagada", async () => {

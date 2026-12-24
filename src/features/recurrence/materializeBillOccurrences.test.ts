@@ -8,26 +8,27 @@ import {
 import {
   createMissingBillOccurrences,
   listBillOccurrences,
-  updateBillOccurrence,
+  removeScheduledBillOccurrences,
 } from "../../data/firebase/repositories/billOccurrencesRepository";
 
 jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
   createMissingBillOccurrences: jest.fn(),
   listBillOccurrences: jest.fn(),
-  updateBillOccurrence: jest.fn(),
+  removeScheduledBillOccurrences: jest.fn(),
 }));
 
 const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
 const mockedCreateMissing = createMissingBillOccurrences as jest.Mock;
-const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
+const mockedRemove = removeScheduledBillOccurrences as jest.Mock;
 
 beforeEach(() => {
   mockedListBillOccurrences.mockReset();
   mockedCreateMissing.mockReset();
-  mockedUpdateBillOccurrence.mockReset();
+  mockedRemove.mockReset().mockResolvedValue([]);
 });
 
 describe("planBillOccurrenceReconciliation", () => {
+  const now = new Date("2026-01-14T15:00:00.000Z");
   const newRecurrence = {
     frequency: "monthly" as const,
     interval: 1,
@@ -44,6 +45,7 @@ describe("planBillOccurrenceReconciliation", () => {
 
   it("onlyFuture conserva solo la ocurrencia más próxima y cancela las posteriores obsoletas", () => {
     const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, scheduled, {
+      now,
       horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
       scope: "onlyFuture",
     });
@@ -53,6 +55,7 @@ describe("planBillOccurrenceReconciliation", () => {
 
   it("alsoNext incluye la ocurrencia más próxima en la reconciliación", () => {
     const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, scheduled, {
+      now,
       horizonEnd: new Date("2026-04-01T00:00:00.000Z"),
       scope: "alsoNext",
     });
@@ -60,14 +63,37 @@ describe("planBillOccurrenceReconciliation", () => {
     expect(stale).toEqual([scheduled[0], scheduled[1]]);
   });
 
-  it("excluye la ocurrencia editada y solo marca skipped las programadas obsoletas", async () => {
+  it.each([
+    ["alsoNext", ["mañana", "marzo"]],
+    ["onlyFuture", ["marzo"]],
+  ] as const)("con %s nunca quita lo que vence hoy o antes en la zona del pago, ni cuenta como el siguiente", (scope, expected) => {
+    const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, [
+      { id: "atrasada", dueAt: new Date("2026-01-02T15:00:00.000Z") },
+      // En UTC ya es el 16, pero en Bogotá sigue siendo hoy.
+      { id: "hoy", dueAt: new Date("2026-01-16T04:00:00.000Z") },
+      { id: "mañana", dueAt: new Date("2026-01-16T15:00:00.000Z") },
+      { id: "marzo", dueAt: new Date("2026-03-15T15:00:00.000Z") },
+    ], { now: new Date("2026-01-15T14:00:00.000Z"), horizonEnd: new Date("2026-04-01T00:00:00.000Z"), scope });
+
+    expect(stale.map(({ id }) => id)).toEqual(expected);
+  });
+
+  it("conserva una cuota movida mientras su fecha original siga en la serie, y no juzga lo que está más allá del horizonte", () => {
+    const stale = planBillOccurrenceReconciliation(billBase, newRecurrence, [
+      { id: "movida", dueAt: new Date("2026-02-23T15:00:00.000Z"), cycleDueAt: new Date("2026-02-20T15:00:00.000Z") },
+      { id: "lejana", dueAt: new Date("2026-06-20T15:00:00.000Z") },
+    ], { now, horizonEnd: new Date("2026-04-01T00:00:00.000Z"), scope: "alsoNext" });
+
+    expect(stale).toEqual([]);
+  });
+
+  it("excluye la ocurrencia editada y solo quita las programadas obsoletas", async () => {
+    jest.useFakeTimers({ now });
     mockedListBillOccurrences.mockResolvedValue([
       { ...scheduled[0], status: "scheduled" },
       { ...scheduled[1], status: "scheduled" },
       { id: "occ-paid", dueAt: scheduled[2].dueAt, status: "paid" },
     ]);
-    mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-stale" });
-
     await reconcileBillOccurrencesOnEdit(
       "space-1",
       { id: "bill-1", timezone: "America/Bogota" },
@@ -79,10 +105,9 @@ describe("planBillOccurrenceReconciliation", () => {
       }
     );
 
-    expect(mockedUpdateBillOccurrence).toHaveBeenCalledTimes(1);
-    expect(mockedUpdateBillOccurrence).toHaveBeenCalledWith("space-1", "occ-stale", {
-      status: "skipped",
-    });
+    jest.useRealTimers();
+    expect(mockedRemove).toHaveBeenCalledTimes(1);
+    expect(mockedRemove).toHaveBeenCalledWith("space-1", ["occ-stale"]);
   });
 });
 
@@ -93,6 +118,17 @@ const billBase = {
 };
 
 describe("planBillOccurrenceMaterialization", () => {
+  it("no recrea la fecha original de una cuota que se movió de día", () => {
+    const planned = planBillOccurrenceMaterialization({
+      ...billBase,
+      recurrence: { frequency: "monthly", interval: 1, dayOfMonth: 5, startsAt: new Date("2026-01-05T15:00:00.000Z"), endsAt: null, count: null },
+    }, [
+      { dueAt: new Date("2026-01-08T15:00:00.000Z"), cycleDueAt: new Date("2026-01-05T15:00:00.000Z") },
+    ], { horizonEnd: new Date("2026-02-28T00:00:00.000Z") });
+
+    expect(planned.map(({ id }) => id)).toEqual(["bill-1_2026-02-05"]);
+  });
+
   it("no genera nada si la obligación no tiene recurrencia", () => {
     const plan = planBillOccurrenceMaterialization(
       { ...billBase, recurrence: null },
@@ -235,7 +271,7 @@ describe("materializeBillOccurrences", () => {
 
     expect(result).toEqual([]);
     expect(mockedCreateMissing).not.toHaveBeenCalled();
-    expect(mockedUpdateBillOccurrence).not.toHaveBeenCalled();
+    expect(mockedRemove).not.toHaveBeenCalled();
     expect(readBack).toEqual(before);
     expect(readBack[1]).toEqual(before[1]);
   });

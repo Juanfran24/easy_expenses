@@ -131,7 +131,7 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
     assert.equal(occurrence.get("dueAt").toDate().toISOString(), moved);
   });
 
-  test("quitar y restaurar la repetición conserva la próxima y las omisiones anteriores", async () => {
+  test("quitar y restaurar la repetición conserva la próxima y recupera las que quitó el sistema", async () => {
     const { space, call } = await fixture();
     const firstDate = new Date(Date.now() + 86_400_000).toISOString();
     const rule = { frequency: "weekly", interval: 1, startsAt: firstDate, count: 4 };
@@ -143,15 +143,54 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
     });
     const occurrences = space.collection("billOccurrences").orderBy("dueAt");
     const beforeRestore = await occurrences.get();
-    assert.deepEqual(beforeRestore.docs.map((doc) => doc.get("status")), ["scheduled", "scheduled", "skipped", "skipped"]);
+    assert.deepEqual(beforeRestore.docs.map((doc) => doc.get("status")), ["scheduled", "scheduled"]);
+    const cycles = space.collection("bills").doc(created.billId).collection("cycles");
+    assert.equal((await cycles.get()).size, 2);
     await call("edit", {
       ...created, dueAt: firstDate, expectedRevision: 2,
       bill: { ...bill, recurrence: rule },
     });
     await call("materialize", { billId: created.billId });
     const afterRestore = await occurrences.get();
-    assert.deepEqual(afterRestore.docs.map((doc) => [doc.id, doc.get("status")]),
-      beforeRestore.docs.map((doc) => [doc.id, doc.get("status")]));
+    assert.deepEqual(afterRestore.docs.map((doc) => doc.get("status")), Array(4).fill("scheduled"));
+    assert.deepEqual(afterRestore.docs.slice(0, 2).map((doc) => doc.id), beforeRestore.docs.map((doc) => doc.id));
+    assert.equal((await cycles.get()).size, 4);
+  });
+
+  test("cambiar la repetición no quita lo que vence hoy o antes ni lo cuenta como el siguiente", async () => {
+    for (const [scope, kept] of [["alsoNext", 0], ["onlyFuture", 1]]) {
+      const { space, call, ids, billId, billRef, at } = await repeating();
+      const rule = (await billRef.get()).get("recurrence");
+      // La cuota de hoy, movida al último instante del día, sigue venciendo hoy.
+      const today = space.collection("billOccurrences").doc(ids[3]);
+      await today.update({ dueAt: new Date(+new Date(at(0)) + 86_399_000) });
+      await call("edit", {
+        billId, occurrenceId: ids[2], dueAt: at(-1), expectedRevision: 1, scope,
+        bill: { ...bill, recurrence: {
+          frequency: "weekly", interval: 1, count: 3, startsAt: rule.startsAt.toDate().toISOString(),
+        } },
+      });
+      const left = await space.collection("billOccurrences").orderBy("dueAt").get();
+      assert.deepEqual(left.docs.map((doc) => doc.id), ids.slice(0, 4 + kept));
+      assert.deepEqual(left.docs.map((doc) => doc.get("status")),
+        ["paid", "skipped", "scheduled", "scheduled", "scheduled"].slice(0, 4 + kept));
+    }
+  });
+
+  test("editar conserva el comienzo de la serie, y otra frecuencia empieza en la fecha recibida sin crear vencidos", async () => {
+    const { space, call, ids, billId, billRef, at } = await repeating();
+    const edit = (revision, recurrence) => call("edit", {
+      billId, occurrenceId: ids[2], dueAt: at(-1), expectedRevision: revision, scope: "alsoNext",
+      bill: { ...bill, recurrence: { frequency: "weekly", interval: 1, count: 6, startsAt: at(-1), ...recurrence } },
+    });
+    await edit(1, {});
+    assert.equal((await billRef.get()).get("recurrence").startsAt.toDate().toISOString(), at(-3));
+
+    await edit(2, { interval: 2, count: 3, startsAt: at(1) });
+    await call("materialize", { billId });
+    const cuotas = await space.collection("billOccurrences").orderBy("dueAt").get();
+    assert.deepEqual(cuotas.docs.map((doc) => doc.get("dueAt").toDate().toISOString()),
+      [-3, -2, -1, 0, 1, 3, 5].map(at));
   });
 
   test("un gasto histórico activo impide pagar de nuevo una cuota programada", async () => {
@@ -234,18 +273,18 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
     await call("skip", { occurrenceId: ids[1] });
     return {
       space, call, ids, billId: created.billId, billRef: space.collection("bills").doc(created.billId),
-      statuses: async () => (await cuotas.get()).docs.map((doc) => doc.get("status")),
+      at, statuses: async () => (await cuotas.get()).docs.map((doc) => doc.get("status")),
     };
   }
 
   for (const [due, expected] of [["keep", "scheduled"], ["skip", "skipped"]]) {
-    test(`dejar de repetir (${due}) omite lo posterior a hoy y no toca lo pagado ni lo omitido`, async () => {
+    test(`dejar de repetir (${due}) quita lo posterior a hoy y no toca lo pagado ni lo omitido`, async () => {
       const { call, billId, billRef, statuses } = await repeating();
       assert.deepEqual(await statuses(), ["paid", "skipped", "scheduled", "scheduled", "scheduled", "scheduled"]);
       const input = { billId, expectedRevision: 1, due, requestId: randomUUID() };
       const result = await call("stopRepeating", input, "editor");
       assert.deepEqual(result, { billId });
-      const after = ["paid", "skipped", expected, expected, "skipped", "skipped"];
+      const after = ["paid", "skipped", expected, expected];
       assert.deepEqual(await statuses(), after);
       const stopped = (await billRef.get()).data();
       assert.equal(stopped.recurrence, null);
@@ -289,7 +328,7 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
       ]);
       await call("materialize", { billId });
       const cuotas = await space.collection("billOccurrences").where("billId", "==", billId).get();
-      assert.deepEqual([...new Set(cuotas.docs.map((doc) => doc.get("status")))], ["skipped"]);
+      assert.equal(cuotas.size, 0);
     }
   });
 

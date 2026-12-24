@@ -39,8 +39,10 @@ import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdB
 import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { reconcileBillOccurrenceNotifications } from "@/src/features/notifications/billOccurrenceNotifications";
+import { ArchivedBillReferenceError } from "@/src/features/bills/billInvariants";
 import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
+import { formatMoney } from "@/src/domain/money";
 import CreateBillV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -56,6 +58,7 @@ jest.mock("@/src/features/notifications/hooks/useNotificationPermission", () => 
 }));
 jest.mock("@/src/features/notifications/billOccurrenceNotifications", () => ({
   reconcileBillOccurrenceNotifications: jest.fn(),
+  cancelBillOccurrenceNotifications: jest.fn().mockResolvedValue(undefined),
 }));
 
 let mockRouteParams: { bill: SerializedBill; occurrence: SerializedBillOccurrence } | undefined;
@@ -245,7 +248,7 @@ beforeEach(() => {
   mockedCreateMissing.mockReset().mockResolvedValue([]);
   (listBillOccurrences as jest.Mock).mockReset().mockResolvedValue([]);
   mockedUpdateBillOccurrence.mockReset();
-  mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue(undefined);
+  mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue([]);
   mockedReconcileNotifications.mockReset().mockResolvedValue(undefined);
   mockRequestPermissionMutate.mockReset();
   mockedUseNotificationPermission.mockReset().mockReturnValue({
@@ -313,10 +316,34 @@ describe("CreateBillV2 - creación", () => {
     }));
     expect(call.mock.calls[1]).toEqual(call.mock.calls[0]);
     expect(mockedCreateBill).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledWith("Error", "Sin respuesta");
+    expect(alert).toHaveBeenCalledWith("No se guardó el pago", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
+  it.each([
+    ["internal", "internal", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí."],
+    ["already-exists", "Ya existe una cuota para el ciclo elegido.", "Ya hay un pago de esta repetición en esa fecha. Elige otra."],
+    ["failed-precondition", "Los ciclos de esta obligación necesitan revisión.", "Algo cambió mientras tanto. Vuelve a Pagos, actualiza la lista e inténtalo de nuevo."],
+    ["permission-denied", "No puedes gestionar los pagos de este Hogar.", "Ya no puedes cambiar los pagos de este espacio."],
+    ["invalid-argument", "La cuenta Nequi está archivada. Edita el pago y elige otra.", "La cuenta Nequi está archivada. Edita el pago y elige otra."],
+  ])("en un espacio compartido explica el fallo %s sin mensajes internos", async (code, message, shown) => {
+    mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
+    jest.mocked(manageHouseholdBill).mockRejectedValueOnce(Object.assign(new Error(message), { code: `functions/${code}` }));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    act(() => {
+      inputByLabel(tree, "Nombre").props.onChangeText("Internet");
+      inputByLabel(tree, "Monto").props.onChangeText("85000");
+      selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
+    });
+    await act(async () => { await buttonByTitle(tree, "Crear pago programado").props.onPress(); });
+    await settle();
+    expect(alert.mock.calls).toEqual([["No se guardó el pago", shown]]);
+    act(() => tree.unmount());
+  });
+
   it("mantiene el título y Atrás en su propia cabecera", async () => {
     const tree = await renderScreen();
     const form = tree.root.findByType(PlanningForm);
@@ -335,7 +362,7 @@ describe("CreateBillV2 - creación", () => {
       buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "El nombre del pago es obligatorio.");
+    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "Escribe un nombre para el pago.");
     expect(mockedCreateBill).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     act(() => tree.unmount());
@@ -353,7 +380,7 @@ describe("CreateBillV2 - creación", () => {
       buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría de gasto.");
+    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "Elige una categoría.");
     expect(mockedCreateBill).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     act(() => tree.unmount());
@@ -395,28 +422,30 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.unmount());
   });
 
-  it("repetición semanal sin día seleccionado bloquea guardar", async () => {
-    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+  it.each(["personal", "household"] as const)("el día de la repetición viene de «¿Cuándo vence?» y la sigue hasta que la persona elige otro (%s)", async (type) => {
+    mockedGetSpace.mockResolvedValue({ ...testSpace, type });
     const tree = await renderScreen();
     await settle();
+    // Mediodía en Bogotá: jueves 24 y martes 29 de diciembre.
+    const due = (day: number) => act(() => tree.root.findAllByType(DateTimeField)[0].props.onChange(new Date(2026, 11, day, 12)));
+    const weekday = () => selectByLabel(tree, "Día de la semana").props.value;
+    const monthDay = () => inputByLabel(tree, "Día del mes").props.value;
+    due(24);
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("weekly"));
+    expect(weekday()).toBe("4");
+    due(29);
+    expect(weekday()).toBe("2");
+    act(() => selectByLabel(tree, "Día de la semana").props.onChange("5"));
+    due(24);
+    expect(weekday()).toBe("5");
 
-    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
-    act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
-    act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
-    act(() => {
-      selectByLabel(tree, "¿Se repite?").props.onChange("weekly");
-    });
-
-    await act(async () => {
-      buttonByTitle(tree, "Crear pago programado").props.onPress();
-    });
-
-    expect(alertSpy).toHaveBeenCalledWith(
-      "Revisa los datos",
-      "Selecciona el día de la semana de la repetición."
-    );
-    expect(mockedCreateBill).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+    expect(monthDay()).toBe("24");
+    due(29);
+    expect(monthDay()).toBe("29");
+    act(() => inputByLabel(tree, "Día del mes").props.onChangeText(""));
+    due(24);
+    expect(monthDay()).toBe("");
     act(() => tree.unmount());
   });
 
@@ -476,8 +505,8 @@ describe("CreateBillV2 - creación", () => {
 
   it.each([
     ["Día del mes", ["", "0", "32", "45", "1,5", "1.5", "-3", "12 días"], "Escribe un día del 1 al 31.", "31"],
-    ["Repetir cada (meses)", ["", "0", "1,5", "2 meses", "366"], "Escribe un número entero del 1 al 365.", "2"],
-    ["Número de ocurrencias", ["", "0", "2.5", "12 pagos", "99999999999999999"], "Escribe un número entero mayor que cero.", "12"],
+    ["¿Cada cuántos meses?", ["", "0", "1,5", "2 meses", "366"], "Escribe un número entero del 1 al 365.", "2"],
+    ["¿Cuántos pagos en total?", ["", "0", "2.5", "12 pagos", "99999999999999999"], "Escribe cuántos pagos serán. Por ejemplo, 12.", "12"],
   ])("«%s» solo acepta un entero válido y muestra el error bajo el campo", async (label, invalid, message, valid) => {
     mockedCreateBill.mockResolvedValue(created);
     const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
@@ -485,10 +514,10 @@ describe("CreateBillV2 - creación", () => {
     await settle();
     fill(tree);
     act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
-    act(() => selectByLabel(tree, "Fin").props.onChange("count"));
+    act(() => selectByLabel(tree, "¿Hasta cuándo?").props.onChange("count"));
     act(() => {
       inputByLabel(tree, "Día del mes").props.onChangeText("15");
-      inputByLabel(tree, "Número de ocurrencias").props.onChangeText("6");
+      inputByLabel(tree, "¿Cuántos pagos en total?").props.onChangeText("6");
     });
 
     for (const text of invalid) {
@@ -540,7 +569,7 @@ describe("CreateBillV2 - creación", () => {
     expect(attempts[1]).toBe(attempts[0]);
     expect(attempts[2]).toBe(attempts[0]);
     expect(alert.mock.calls).toEqual([
-      ["Error", "No se pudo guardar el pago programado. Inténtalo de nuevo."],
+      ["No se guardó el pago", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí."],
       ["Cambio sin confirmar", expect.stringContaining("no se duplicará")],
     ]);
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
@@ -642,7 +671,7 @@ describe("CreateBillV2 - creación", () => {
 
     expect(alertSpy).toHaveBeenCalledWith(
       "Recibe un aviso a tiempo",
-      "Actívalas para que te avisemos antes de que venza este pago.",
+      "Activa las notificaciones y te avisaremos antes de que venza este pago.",
       expect.any(Array)
     );
     const buttons = alertSpy.mock.calls[0][2];
@@ -747,7 +776,7 @@ describe("CreateBillV2 — edición", () => {
 
     expect(inputByLabel(tree, "Nombre").props.value).toBe("Arriendo");
     expect(selectByLabel(tree, "Categoría de gasto").props.value).toBe("cat-1");
-    expect(selectByLabel(tree, "Cuenta predeterminada (opcional)").props.value).toBe("acc-1");
+    expect(selectByLabel(tree, "Cuenta con la que pagas (opcional)").props.value).toBe("acc-1");
     act(() => tree.unmount());
   });
 
@@ -876,6 +905,14 @@ describe("CreateBillV2 — edición", () => {
       mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
     });
 
+    it("al editar, cambiar la fecha no cambia el día guardado", async () => {
+      const tree = await renderScreen();
+      await settle();
+      act(() => tree.root.findAllByType(DateTimeField)[0].props.onChange(new Date("2099-09-10T17:00:00.000Z")));
+      expect(inputByLabel(tree, "Día del mes").props.value).toBe("20");
+      act(() => tree.unmount());
+    });
+
     it("sin cambio de patrón guarda sin preguntar ni reconciliar", async () => {
       const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
@@ -893,7 +930,7 @@ describe("CreateBillV2 — edición", () => {
       act(() => tree.unmount());
     });
 
-    it("al cambiar el patrón, Solo futuras reconcilia con onlyFuture", async () => {
+    it("al cambiar el patrón, dejar el siguiente igual reconcilia con onlyFuture", async () => {
       const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
@@ -907,12 +944,12 @@ describe("CreateBillV2 — edición", () => {
         ([title]) => title === "¿Cómo aplicar el cambio?"
       );
       expect(scopeAlert?.[1]).toBe(
-        "Este pago ya tiene cuotas futuras programadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?"
+        "¿El cambio aplica también al pago siguiente?"
       );
       expect(scopeAlert?.[2]?.map((button) => button.text)).toEqual([
         "Cancelar",
-        "Solo futuras",
-        "También la próxima",
+        "Dejar el siguiente igual",
+        "Cambiar también el siguiente",
       ]);
 
       await act(async () => {
@@ -934,7 +971,7 @@ describe("CreateBillV2 — edición", () => {
       act(() => tree.unmount());
     });
 
-    it("al cambiar el patrón, También la próxima reconcilia con alsoNext", async () => {
+    it("al cambiar el patrón, cambiar también el siguiente reconcilia con alsoNext", async () => {
       const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
@@ -973,12 +1010,12 @@ describe("CreateBillV2 — edición", () => {
     };
 
     it.each([
-      [1, "Solo futuras", "onlyFuture"],
-      [2, "También la próxima", "alsoNext"],
+      [1, "Conservarlo", "onlyFuture"],
+      [2, "Omitirlo también", "alsoNext"],
     ])("quitar la repetición en Personal pregunta y omite las cuotas futuras, no la editada (%i: %s)", async (index, text, scope) => {
       const { tree, title, message, buttons } = await removeRecurrence();
       expect(title).toBe("¿Cómo aplicar el cambio?");
-      expect(message).toBe("Al quitar la repetición, ¿quieres conservar la próxima cuota o también omitirla?");
+      expect(message).toContain("Ya no se repetirá. ¿Qué hacemos con el pago siguiente?");
       expect(buttons[index].text).toBe(text);
       expect(mockedUpdateBill).not.toHaveBeenCalled();
 
@@ -995,6 +1032,115 @@ describe("CreateBillV2 — edición", () => {
       act(() => tree.unmount());
     });
 
+    const past = new Date("2020-08-20T17:00:00.000Z");
+    const future = new Date("2099-08-20T17:00:00.000Z");
+    it.each([
+      ["nada pendiente", future, [future], undefined],
+      ["este pago ya venció", past, [future], `Tienes un pago de ${formatMoney(1_500_000, "COP")} que vence hoy o ya venció. Sigue pendiente.`],
+      ["hay otro atrasado", future, [past], `Tienes un pago de ${formatMoney(500, "COP")} que vence hoy o ya venció. Sigue pendiente.`],
+      ["hay varios atrasados", past, [past, future], `Tienes 2 pagos por ${formatMoney(1_500_500, "COP")} que vencen hoy o ya vencieron. Siguen pendientes.`],
+    ])("al quitar la repetición avisa de lo que sigue pendiente: %s", async (_case, dueAt, others, notice) => {
+      mockRouteParams = routeParamsFor(recurringBill, makeOccurrence({ dueAt, amountMinor: 1_500_000 }));
+      queryClient.setQueryData(queryKeys.billOccurrences(SPACE_ID), [
+        makeOccurrence({ dueAt: past, amountMinor: 9 }),
+        makeOccurrence({ id: "paid", dueAt: past, status: "paid" }),
+        makeOccurrence({ id: "other", billId: "bill-2", dueAt: past }),
+        ...others.map((date, index) => makeOccurrence({ id: `sibling-${index}`, dueAt: date, amountMinor: 500 })),
+      ]);
+      const { tree, message } = await removeRecurrence();
+      const question = "Ya no se repetirá. ¿Qué hacemos con el pago siguiente?";
+      expect(message).toBe(notice ? `${question}\n\n${notice}` : question);
+      act(() => tree.unmount());
+    });
+
+    it("en un espacio compartido también sigue pendiente lo que vence hoy más tarde", async () => {
+      mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
+      mockRouteParams = routeParamsFor(recurringBill, makeOccurrence({ dueAt: future }));
+      queryClient.setQueryData(queryKeys.billOccurrences(SPACE_ID), [
+        makeOccurrence({ id: "today", dueAt: new Date(Date.now() + 1_000), amountMinor: 500 }),
+      ]);
+      const { tree, message } = await removeRecurrence();
+      expect(message).toBe(`Ya no se repetirá. ¿Qué hacemos con el pago siguiente?\n\nTienes un pago de ${formatMoney(500, "COP")} que vence hoy o ya venció. Sigue pendiente.`);
+      act(() => tree.unmount());
+    });
+
+    // Doce pagos mensuales desde enero de 2099; se edita el quinto.
+    const day = (date: string) => new Date(`${date}T17:00:00.000Z`);
+    const twelve = { frequency: "monthly" as const, interval: 1, dayOfMonth: 20, startsAt: day("2099-01-20"), endsAt: null, count: 12 };
+    const editFifth = async (type: "personal" | "household", change: (tree: ReturnType<typeof renderer.create>) => void, answers: string[] = []) => {
+      mockedGetSpace.mockResolvedValue({ ...testSpace, type });
+      jest.mocked(manageHouseholdBill).mockReset().mockResolvedValue({ billId: "bill-1", occurrenceId: "occ-1" });
+      mockRouteParams = routeParamsFor(makeBill({ recurrence: twelve }), makeOccurrence({ dueAt: day("2099-05-20") }));
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => change(tree));
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      for (const answer of answers) {
+        await act(async () => { alert.mock.lastCall![2]!.find(({ text }) => text === answer)!.onPress?.(); });
+        await settle();
+      }
+      expect(alert).toHaveBeenCalledTimes(answers.length);
+      const command = jest.mocked(manageHouseholdBill).mock.calls[0]?.[0] as unknown as { bill: { recurrence: Record<string, string> }; reanchor: boolean };
+      const saved = type === "personal" ? mockedUpdateBill.mock.calls[0][2].recurrence : command.bill.recurrence;
+      act(() => tree.unmount());
+      return { saved: { ...saved, startsAt: new Date(saved.startsAt) }, reanchor: command?.reanchor };
+    };
+
+    describe.each(["personal", "household"] as const)("doce pagos con cuatro hechos (%s)", (type) => {
+      it("cambiar el nombre no reinicia la cuenta", async () => {
+        const { saved } = await editFifth(type, (tree) => inputByLabel(tree, "Nombre").props.onChangeText("Otro"));
+        expect(saved).toMatchObject({ startsAt: twelve.startsAt, count: 12 });
+      });
+
+      it("cambiar el total cuenta los ya hechos", async () => {
+        const { saved } = await editFifth(type, (tree) => inputByLabel(tree, "¿Cuántos pagos en total?").props.onChangeText("6"), ["Dejar el siguiente igual"]);
+        expect(saved).toMatchObject({ startsAt: twelve.startsAt, count: 6 });
+      });
+
+      it("cambiar el intervalo sigue desde este pago con los ocho que faltan", async () => {
+        const { saved, reanchor } = await editFifth(type, (tree) => inputByLabel(tree, "¿Cada cuántos meses?").props.onChangeText("2"), ["Cambiar también el siguiente"]);
+        expect(saved).toMatchObject({ interval: 2, startsAt: day("2099-05-20"), count: 8 });
+        expect(reanchor).toBe(type === "household" ? true : undefined);
+      });
+    });
+
+    it("en Personal, mover la fecha de un pago mensual no pregunta ni cambia la serie", async () => {
+      const { saved } = await editFifth("personal", (tree) => tree.root.findAllByType(DateTimeField)[0].props.onChange(day("2099-05-25")));
+      expect(saved).toMatchObject({ startsAt: twelve.startsAt, count: 12 });
+      expect(mockedUpdateBillOccurrence.mock.calls[0][2].series).toEqual({ recurrence: expect.objectContaining({ startsAt: twelve.startsAt }), timezone: TZ });
+    });
+
+    it.each([
+      ["Mantener las fechas", "2099-05-20"],
+      ["Empezar desde esta fecha", "2099-06-01"],
+    ])("en Personal, mover un pago anual pregunta desde cuándo se repite: %s", async (answer, startsAt) => {
+      const yearly = { frequency: "yearly" as const, interval: 1, startsAt: day("2099-05-20"), endsAt: null, count: null };
+      mockRouteParams = routeParamsFor(makeBill({ recurrence: yearly }), makeOccurrence({ dueAt: day("2099-05-20") }));
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => tree.root.findAllByType(DateTimeField)[0].props.onChange(day("2099-06-01")));
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      expect(alert.mock.lastCall![0]).toBe("¿Desde cuándo se repite?");
+      await act(async () => { alert.mock.lastCall![2]!.find(({ text }) => text === answer)!.onPress?.(); });
+      await settle();
+      expect(mockedUpdateBill.mock.calls[0][2].recurrence.startsAt).toEqual(day(startsAt));
+      act(() => tree.unmount());
+    });
+
+    it("si la cuenta elegida está archivada lo dice, sin culpar a la conexión", async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+      mockedUpdateBill.mockRejectedValue(new ArchivedBillReferenceError("La cuenta Nequi"));
+      const tree = await renderScreen();
+      await settle();
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      await settle();
+      expect(alert.mock.calls).toEqual([["No se guardó el pago", "La cuenta Nequi está archivada. Edita el pago y elige otra."]]);
+      act(() => tree.unmount());
+    });
+
     it("si no se pueden omitir las cuotas futuras avisa y no da el cambio por guardado", async () => {
       jest.spyOn(console, "error").mockImplementation(() => {});
       mockedStopRepeatingBill.mockRejectedValue(new Error("sin red"));
@@ -1003,7 +1149,7 @@ describe("CreateBillV2 — edición", () => {
       await act(async () => { buttons[1].onPress?.(); });
       await settle();
 
-      expect(alert).toHaveBeenLastCalledWith("Error", "No se pudo guardar el pago programado. Inténtalo de nuevo.");
+      expect(alert).toHaveBeenLastCalledWith("No se guardó el pago", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
       expect(mockNavigation.goBack).not.toHaveBeenCalled();
       act(() => tree.unmount());
     });

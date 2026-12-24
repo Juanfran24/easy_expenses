@@ -1,4 +1,5 @@
 import { addDoc, collection, doc, getDoc, getDocsFromServer, query, updateDoc, writeBatch } from "firebase/firestore";
+import { ArchivedBillReferenceError } from "../../../features/bills/billInvariants";
 import { UnconfirmedWriteError } from "../documentAccess";
 import { createBill, createBillWithFirstOccurrence, getBill, listBills, updateBill } from "./billsRepository";
 import { getAccount } from "./accountsRepository";
@@ -279,6 +280,30 @@ describe("updateBill", () => {
 
     expect(mockedUpdateDoc.mock.calls[0][1].note).toBe("__deleteField__");
     expect(mockedUpdateDoc.mock.calls[1][1]).not.toHaveProperty("note");
+  });
+
+  it("acepta la cuenta y la categoría archivadas que ya tenía, aunque el formulario las envíe", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill({ defaultAccountId: "acc-1" }) });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue({ ...expenseCategory("cat-expense"), archivedAt: new Date("2026-01-01") });
+    mockedGetAccount.mockResolvedValue({ id: "acc-1", currency: "COP", archivedAt: new Date("2026-01-01") });
+
+    await updateBill("space-1", "bill-1", { name: "Arriendo 2", categoryId: "cat-expense", defaultAccountId: "acc-1" });
+
+    expect(mockedUpdateDoc.mock.calls[0][1]).toMatchObject({ name: "Arriendo 2" });
+  });
+
+  it("al elegir otra cuenta archivada dice cuál es", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill({ defaultAccountId: "acc-1" }) });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedGetAccount.mockResolvedValue({ id: "acc-2", name: "Nequi", currency: "COP", archivedAt: new Date("2026-01-01") });
+
+    const attempt = updateBill("space-1", "bill-1", { categoryId: "cat-expense", defaultAccountId: "acc-2" });
+
+    await expect(attempt).rejects.toBeInstanceOf(ArchivedBillReferenceError);
+    await expect(attempt).rejects.toThrow("La cuenta Nequi está archivada. Edita el pago y elige otra.");
+    expect(mockedUpdateDoc).not.toHaveBeenCalled();
   });
 
   it("rechaza seleccionar explícitamente una categoría archivada", async () => {

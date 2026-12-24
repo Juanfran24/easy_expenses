@@ -15,9 +15,11 @@ import {
 import { database } from "../../../database";
 import { isSafeAmountMinor } from "../../../domain/money";
 import { stripUndefined } from "../../../services/helpers";
+import { dateKeyInTimeZone, toOptionalDate } from "../../../utils";
 import type { Bill } from "../../../models/Bill";
 import { BillOccurrence, BillOccurrenceStatus } from "../../../models/BillOccurrence";
 import { summarizeStopRepeating, type DueChoice } from "../../../features/bills/billCancellation";
+import { cycleAfterEdit } from "../../../features/recurrence/continueRecurrence";
 import type { RecurrenceEditScope } from "../../../features/recurrence/recurrenceEngine";
 import {
   assertSingleLinkedTransaction,
@@ -46,7 +48,17 @@ export interface BillOccurrenceUpdateInput {
   paidFromAccountId?: string | null;
   linkedTransactionId?: string | null;
   notificationIds?: string[];
+  /** La repetición con la que queda el pago: al cambiar `dueAt` dice qué fecha de la serie ocupa la cuota. */
+  series?: Pick<Bill, "recurrence" | "timezone">;
 }
+
+// Fecha que la serie le dio a una cuota movida de día, como en los espacios compartidos.
+// Sin ella, la materialización volvería a crear esa fecha.
+export type SeriesBillOccurrence = BillOccurrence & { cycleDueAt?: Date };
+const occurrenceFromFirestore: typeof billOccurrenceFromFirestore = (snapshot): SeriesBillOccurrence => ({
+  ...billOccurrenceFromFirestore(snapshot),
+  cycleDueAt: toOptionalDate(snapshot.data().cycleDueAt) ?? undefined,
+});
 
 const NULLABLE_FIELDS = ["paidAt", "paidFromAccountId", "linkedTransactionId"] as const;
 
@@ -63,7 +75,7 @@ const assertSafeAmount = (amountMinor: number | undefined) => {
 export const listBillOccurrences = async (
   spaceId: string,
   billId?: string
-): Promise<BillOccurrence[]> => {
+): Promise<SeriesBillOccurrence[]> => {
   const constraints: QueryConstraint[] = [];
   if (billId) constraints.push(where("billId", "==", billId));
   constraints.push(orderBy("dueAt", "asc"));
@@ -72,7 +84,7 @@ export const listBillOccurrences = async (
     collection(database, "spaces", spaceId, "billOccurrences"),
     ...constraints
   );
-  return listFromServer(q, billOccurrenceFromFirestore);
+  return listFromServer(q, occurrenceFromFirestore);
 };
 
 export const getBillOccurrence = async (
@@ -164,7 +176,7 @@ export const createMissingBillOccurrences = async (
 export const updateBillOccurrence = async (
   spaceId: string,
   occurrenceId: string,
-  patch: BillOccurrenceUpdateInput
+  { series, ...patch }: BillOccurrenceUpdateInput
 ): Promise<{ id: string }> => {
   assertSafeAmount(patch.amountMinor);
 
@@ -173,7 +185,7 @@ export const updateBillOccurrence = async (
   if (!snapshot.exists()) {
     throw new Error(`Ocurrencia no encontrada: ${occurrenceId}`);
   }
-  const existing = billOccurrenceFromFirestore(snapshot);
+  const existing: SeriesBillOccurrence = occurrenceFromFirestore(snapshot);
 
   if (patch.status !== undefined) {
     assertValidBillOccurrenceStatusTransition(existing.status, patch.status);
@@ -192,23 +204,30 @@ export const updateBillOccurrence = async (
     }
   });
 
+  if (patch.dueAt && series?.recurrence) {
+    const { recurrence, timezone } = series;
+    const cycle = cycleAfterEdit(existing.cycleDueAt ?? existing.dueAt, patch.dueAt, recurrence, timezone);
+    if (existing.cycleDueAt || dateKeyInTimeZone(cycle, timezone) !== dateKeyInTimeZone(patch.dueAt, timezone)) {
+      payload.cycleDueAt = cycle;
+    }
+  }
+
   await confirmWrite(updateDoc(occurrenceRef, payload));
   return { id: occurrenceId };
 };
 
 const skippedFields = (now: Date) => ({
   status: "skipped" as BillOccurrenceStatus,
-  notificationIds: [],
   updatedAt: now,
 });
 
 // Solo Personal: en un espacio compartido escribe `manageHouseholdBill`.
-// Devuelve los avisos locales que quedaron huérfanos, para cancelarlos
-// después de confirmar el cambio.
+// Devuelve la cuota omitida, para cancelar sus avisos después de confirmar
+// el cambio.
 export const skipBillOccurrence = async (
   spaceId: string,
   occurrenceId: string
-): Promise<string[]> => {
+): Promise<BillOccurrence[]> => {
   const occurrenceRef = doc(database, "spaces", spaceId, "billOccurrences", occurrenceId);
 
   return runTransaction(database, async (tx) => {
@@ -219,12 +238,29 @@ export const skipBillOccurrence = async (
     const existing = billOccurrenceFromFirestore(snapshot);
     assertValidBillOccurrenceStatusTransition(existing.status, "skipped");
     tx.update(occurrenceRef, skippedFields(new Date()));
-    return existing.notificationIds ?? [];
+    return [existing];
   });
 };
 
-// Solo Personal, igual que `skipBillOccurrence`. Quita la repetición y omite
-// las cuotas pendientes en una sola operación; repetirla no cambia nada más.
+// Solo Personal. Quita cuotas que nadie pagó ni omitió: si la repetición
+// vuelve, se crean otra vez. Una que cambió mientras tanto se deja como está.
+export const removeScheduledBillOccurrences = async (
+  spaceId: string,
+  occurrenceIds: string[]
+): Promise<BillOccurrence[]> =>
+  runTransaction(database, async (tx) => {
+    const snapshots = await Promise.all(occurrenceIds.map((id) =>
+      tx.get(doc(database, "spaces", spaceId, "billOccurrences", id))));
+    const removed = snapshots.flatMap((snapshot) => snapshot.exists() ? [billOccurrenceFromFirestore(snapshot)] : [])
+      .filter(({ status }) => status === "scheduled");
+    removed.forEach(({ id }) => tx.delete(doc(database, "spaces", spaceId, "billOccurrences", id)));
+    return removed;
+  });
+
+// Solo Personal, igual que `skipBillOccurrence`. Quita la repetición y las
+// cuotas posteriores a hoy en una sola operación; repetirla no cambia nada más.
+// Se borran, sin marcarlas como omitidas, para que vuelvan si el pago se repite
+// otra vez. Lo que vence hoy o antes se omite solo si la persona lo eligió.
 // `edited` llega del formulario: esa cuota acaba de guardarse y se conserva,
 // y `onlyFuture` conserva además la próxima, como en un espacio compartido.
 export const stopRepeatingBill = async (
@@ -232,7 +268,7 @@ export const stopRepeatingBill = async (
   billId: string,
   dueChoice: DueChoice,
   edited?: { occurrenceId: string; scope: RecurrenceEditScope }
-): Promise<string[]> => {
+): Promise<BillOccurrence[]> => {
   const billRef = doc(database, "spaces", spaceId, "bills", billId);
 
   return runTransaction(database, async (tx) => {
@@ -254,12 +290,13 @@ export const stopRepeatingBill = async (
       bill.timezone
     );
     const future = edited?.scope === "onlyFuture" ? upcoming.slice(1) : upcoming;
-    const omitted = dueChoice === "skip" ? [...due, ...future] : future;
+    const omitted = dueChoice === "skip" ? due : [];
 
     tx.update(billRef, { recurrence: null, updatedAt: now });
     omitted.forEach(({ id }) =>
       tx.update(doc(database, "spaces", spaceId, "billOccurrences", id), skippedFields(now))
     );
-    return omitted.flatMap(({ notificationIds }) => notificationIds ?? []);
+    future.forEach(({ id }) => tx.delete(doc(database, "spaces", spaceId, "billOccurrences", id)));
+    return [...omitted, ...future];
   });
 };

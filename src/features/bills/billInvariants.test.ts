@@ -9,11 +9,12 @@ import {
 
 const space: Pick<Space, "baseCurrency"> = { baseCurrency: "COP" };
 
-const activeAccount = { currency: "COP", archivedAt: null };
-const archivedAccount = { currency: "COP", archivedAt: new Date("2026-01-01") };
-const expenseCategory = { type: "expense" as const, archivedAt: null };
-const incomeCategory = { type: "income" as const, archivedAt: null };
+const activeAccount = { name: "Nequi", currency: "COP", archivedAt: null };
+const archivedAccount = { name: "Nequi", currency: "COP", archivedAt: new Date("2026-01-01") };
+const expenseCategory = { name: "Servicios", type: "expense" as const, archivedAt: null };
+const incomeCategory = { name: "Salario", type: "income" as const, archivedAt: null };
 const archivedExpenseCategory = {
+  name: "Servicios",
   type: "expense" as const,
   archivedAt: new Date("2026-01-01"),
 };
@@ -84,7 +85,7 @@ describe("validateBillInvariants", () => {
   it("rechaza una categoría archivada en una selección nueva", () => {
     expect(() =>
       validateBillInvariants(bill(), { space, category: archivedExpenseCategory })
-    ).toThrow(/archivada/);
+    ).toThrow("La categoría Servicios está archivada. Edita el pago y elige otra.");
   });
 
   it("acepta una categoría archivada cuando ya estaba asignada (no es una selección nueva)", () => {
@@ -114,7 +115,7 @@ describe("validateBillInvariants", () => {
         category: expenseCategory,
         account: archivedAccount,
       })
-    ).toThrow(/archivada/);
+    ).toThrow("La cuenta Nequi está archivada. Edita el pago y elige otra.");
   });
 
   it("acepta una cuenta predeterminada archivada cuando ya estaba asignada", () => {

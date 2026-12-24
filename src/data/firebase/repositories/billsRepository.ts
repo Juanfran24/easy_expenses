@@ -166,8 +166,8 @@ export const updateBill = async (
     space,
     ...references,
     newSelections: {
-      category: patch.categoryId !== undefined,
-      account: patch.defaultAccountId !== undefined,
+      category: candidate.categoryId !== existing.categoryId,
+      account: (candidate.defaultAccountId ?? null) !== (existing.defaultAccountId ?? null),
     },
   };
   validateBillInvariants(candidate, context);

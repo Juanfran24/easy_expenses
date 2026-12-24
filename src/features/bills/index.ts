@@ -1,4 +1,5 @@
 export {
+  ArchivedBillReferenceError,
   assertSingleLinkedTransaction,
   assertValidBillOccurrenceStatusTransition,
   deriveBillOccurrenceEffectiveStatus,
