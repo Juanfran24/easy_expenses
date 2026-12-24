@@ -2,7 +2,7 @@ import { Bill, RecurrenceRule } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
 import { dateKeyInTimeZone } from "../../utils";
 import {
-  createBillOccurrenceWithId,
+  createMissingBillOccurrences,
   listBillOccurrences,
   updateBillOccurrence,
 } from "../../data/firebase/repositories/billOccurrencesRepository";
@@ -66,9 +66,11 @@ export const planBillOccurrenceMaterialization = (
 
 // Orquesta el plan puro contra Firestore: lee las ocurrencias ya
 // persistidas de `bill`, calcula las que faltan y las crea con id
-// determinista (`createBillOccurrenceWithId`, plan §8.4). No hace nada si
+// determinista (`createMissingBillOccurrences`, plan §8.4). No hace nada si
 // la obligación no tiene recurrencia o está inactiva (`active: false`) —
 // una obligación desactivada no debe seguir generando ocurrencias nuevas.
+// El plan se repite con la obligación vigente: `bill` puede tener una regla
+// que otra pantalla u otro teléfono acaba de quitar o cambiar.
 export const materializeBillOccurrences = async (
   spaceId: string,
   bill: Bill,
@@ -78,17 +80,12 @@ export const materializeBillOccurrences = async (
 
   const existingOccurrences = await listBillOccurrences(spaceId, bill.id);
   const horizonEnd = new Date(Date.now() + horizonDays * 24 * 60 * 60 * 1000);
-  const candidates = planBillOccurrenceMaterialization(bill, existingOccurrences, { horizonEnd });
+  const plan = (current: Bill) =>
+    planBillOccurrenceMaterialization(current, existingOccurrences, { horizonEnd });
 
-  return Promise.all(
-    candidates.map((candidate) =>
-      createBillOccurrenceWithId(spaceId, candidate.id, {
-        billId: candidate.billId,
-        dueAt: candidate.dueAt,
-        amountMinor: candidate.amountMinor,
-      })
-    )
-  );
+  // Lo habitual al abrir la app es que no falte nada: así no cuesta más lecturas.
+  if (plan(bill).length === 0) return [];
+  return createMissingBillOccurrences(spaceId, bill.id, plan);
 };
 
 export interface BillOccurrenceForReconciliation {

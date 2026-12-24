@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { z } from "zod";
 import type { SerializedBill } from "../../../models/Bill";
+import type { DueChoice } from "../../../features/bills/billCancellation";
 import type { RecurrenceEditScope } from "../../../features/recurrence/recurrenceEngine";
 import { getHouseholdFunctions } from "../householdFunctions";
 
@@ -16,7 +17,9 @@ export type HouseholdBillCommand =
     expectedStatus: "scheduled" | "paid" | "skipped"; scope?: RecurrenceEditScope; reanchor: boolean;
   } & SaveFields)
   | { action: "pay"; occurrenceId: string; expectedRevision?: number; expectedAmountMinor?: number; expectedDueAt?: string; accountId?: string; paidAt?: string }
-  | { action: "undo"; occurrenceId: string; transactionId: string };
+  | { action: "undo"; occurrenceId: string; transactionId: string }
+  | { action: "skip"; occurrenceId: string; expectedRevision: number }
+  | { action: "stopRepeating"; billId: string; expectedRevision: number; due: DueChoice };
 
 type HouseholdBillRequest = { spaceId: string } & (
   | (HouseholdBillCommand & { requestId: string; expectedActor: string })

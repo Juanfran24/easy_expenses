@@ -35,6 +35,29 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
   const bill = { name: "Internet", defaultAmountMinor: 85000, categoryId: "internet", reminderOffsetsDays: [] };
   const recurrence = { frequency: "weekly", interval: 1, startsAt: dueAt, count: 2 };
 
+  test("los textos y recordatorios tienen los topes de Personal, sin bloquear un pago anterior a ellos", async () => {
+    const { space, call } = await fixture();
+    const limits = { name: "n".repeat(200), note: "t".repeat(1000), reminderOffsetsDays: Array(10).fill(1) };
+    const over = { name: "n".repeat(201), note: "t".repeat(1001), reminderOffsetsDays: Array(11).fill(1) };
+    const created = await call("create", { bill: { ...bill, ...limits }, dueAt });
+    const billRef = space.collection("bills").doc(created.billId);
+    for (const [field, value] of Object.entries(over)) {
+      await assert.rejects(call("create", { bill: { ...bill, [field]: value }, dueAt }), { code: "invalid-argument" });
+    }
+
+    await billRef.update(over);
+    const edit = (revision, changes) => call("edit", {
+      ...created, dueAt, expectedRevision: revision, bill: { ...bill, ...over, ...changes },
+    });
+    await edit(1, { defaultAmountMinor: 90000 });
+    assert.equal((await billRef.get()).get("defaultAmountMinor"), 90000);
+    for (const changes of [
+      { name: "x".repeat(201) }, { note: "x".repeat(1001) }, { reminderOffsetsDays: Array(11).fill(2) },
+    ]) await assert.rejects(edit(2, changes), { code: "invalid-argument" });
+    await edit(2, limits);
+    assert.equal((await billRef.get()).get("name"), limits.name);
+  });
+
   test("un reintento de creación y dos materializaciones conservan una cuota por día civil", async () => {
     const { space, call } = await fixture();
     const input = { requestId: randomUUID(), bill: { ...bill, recurrence }, dueAt };
@@ -160,6 +183,132 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
     const occurrence = await space.collection("billOccurrences").doc(occurrenceId).get();
     assert.equal(occurrence.get("status"), "scheduled");
     assert.equal(occurrence.get("linkedTransactionId"), undefined);
+  });
+
+  const statusOf = async (space, occurrenceId) =>
+    (await space.collection("billOccurrences").doc(occurrenceId).get()).get("status");
+
+  test("omitir una cuota la cierra una sola vez, sin crear un gasto, y su fecha no reaparece", async () => {
+    const { space, call } = await fixture();
+    const created = await call("create", { bill: { ...bill, recurrence }, dueAt });
+    const skip = { occurrenceId: created.occurrenceId, expectedRevision: 1, requestId: randomUUID() };
+    const result = await call("skip", skip, "editor");
+    assert.deepEqual(result, { occurrenceId: created.occurrenceId });
+    assert.deepEqual(await call("skip", skip, "editor"), result);
+    await assert.rejects(call("skip", { ...skip, requestId: randomUUID() }), { code: "failed-precondition" });
+    assert.equal(await statusOf(space, created.occurrenceId), "skipped");
+    assert.equal((await space.collection("transactions").get()).size, 0);
+    await call("materialize", { billId: created.billId });
+    const cuotas = await space.collection("billOccurrences").orderBy("dueAt").get();
+    assert.deepEqual(cuotas.docs.map((doc) => doc.get("status")), ["skipped", "scheduled"]);
+  });
+
+  test("omitir exige permiso de edición, una cuota pendiente y la revisión vigente", async () => {
+    const { space, call } = await fixture();
+    const { billId, occurrenceId } = await call("create", { bill, dueAt });
+    await space.collection("members").doc("viewer").set({ role: "viewer" });
+    await assert.rejects(call("skip", { occurrenceId, expectedRevision: 1 }, "viewer"), { code: "permission-denied" });
+    await call("edit", {
+      billId, occurrenceId, dueAt, expectedRevision: 1, bill: { ...bill, defaultAmountMinor: 90000 },
+    });
+    await assert.rejects(call("skip", { occurrenceId, expectedRevision: 1 }), { code: "failed-precondition" });
+    assert.equal(await statusOf(space, occurrenceId), "scheduled");
+    await call("pay", { occurrenceId, expectedRevision: 2 });
+    await assert.rejects(call("skip", { occurrenceId, expectedRevision: 2 }), { code: "failed-precondition" });
+    assert.equal(await statusOf(space, occurrenceId), "paid");
+  });
+
+  // Seis cuotas semanales: tres con fecha pasada, la de hoy y dos futuras.
+  async function repeating() {
+    const { space, call } = await fixture();
+    const day = 86_400_000;
+    // Medianoche de hoy en Bogotá.
+    const today = Math.floor((Date.now() - 5 * 3_600_000) / day) * day + 5 * 3_600_000;
+    const at = (weeks) => new Date(today + weeks * 7 * day).toISOString();
+    const rule = { frequency: "weekly", interval: 1, startsAt: at(-3), count: 6 };
+    const created = await call("create", { bill: { ...bill, recurrence: rule }, dueAt: at(-3) });
+    await call("materialize", { billId: created.billId });
+    const cuotas = space.collection("billOccurrences").orderBy("dueAt");
+    const ids = (await cuotas.get()).docs.map((doc) => doc.id);
+    await call("pay", { occurrenceId: ids[0] });
+    await call("skip", { occurrenceId: ids[1] });
+    return {
+      space, call, ids, billId: created.billId, billRef: space.collection("bills").doc(created.billId),
+      statuses: async () => (await cuotas.get()).docs.map((doc) => doc.get("status")),
+    };
+  }
+
+  for (const [due, expected] of [["keep", "scheduled"], ["skip", "skipped"]]) {
+    test(`dejar de repetir (${due}) omite lo posterior a hoy y no toca lo pagado ni lo omitido`, async () => {
+      const { call, billId, billRef, statuses } = await repeating();
+      assert.deepEqual(await statuses(), ["paid", "skipped", "scheduled", "scheduled", "scheduled", "scheduled"]);
+      const input = { billId, expectedRevision: 1, due, requestId: randomUUID() };
+      const result = await call("stopRepeating", input, "editor");
+      assert.deepEqual(result, { billId });
+      const after = ["paid", "skipped", expected, expected, "skipped", "skipped"];
+      assert.deepEqual(await statuses(), after);
+      const stopped = (await billRef.get()).data();
+      assert.equal(stopped.recurrence, null);
+      assert.equal(stopped.householdRevision, 2);
+      assert.equal(stopped.active, true);
+      assert.equal(stopped.name, bill.name);
+
+      assert.deepEqual(await call("stopRepeating", input, "editor"), result);
+      assert.equal((await billRef.get()).get("householdRevision"), 2);
+      await call("materialize", { billId });
+      assert.deepEqual(await statuses(), after);
+    });
+  }
+
+  test("dejar de repetir exige permiso, la revisión vigente y una elección válida", async () => {
+    const { space, call, billId, billRef, statuses } = await repeating();
+    const before = await statuses();
+    await space.collection("members").doc("viewer").set({ role: "viewer" });
+    const input = { billId, expectedRevision: 1, due: "skip" };
+    await assert.rejects(call("stopRepeating", input, "viewer"), { code: "permission-denied" });
+    await assert.rejects(call("stopRepeating", { ...input, expectedRevision: 0 }), { code: "failed-precondition" });
+    await assert.rejects(call("stopRepeating", { ...input, expectedRevision: undefined }), { code: "failed-precondition" });
+    await assert.rejects(call("stopRepeating", { ...input, due: "all" }), { code: "invalid-argument" });
+    assert.deepEqual(await statuses(), before);
+    assert.equal((await billRef.get()).get("householdRevision"), 1);
+
+    await call("stopRepeating", input);
+    await assert.rejects(call("stopRepeating", { ...input, expectedRevision: 2 }), { code: "failed-precondition" });
+  });
+
+  test("dejar de repetir mientras se generan cuotas no deja ninguna pendiente", async () => {
+    const { space, call } = await fixture();
+    const first = new Date(Date.now() + 86_400_000).toISOString();
+    const rule = { frequency: "weekly", interval: 1, startsAt: first };
+    for (let round = 0; round < 5; round += 1) {
+      const { billId } = await call("create", { bill: { ...bill, recurrence: rule }, dueAt: first });
+      await Promise.all([
+        call("materialize", { billId }),
+        call("stopRepeating", { billId, expectedRevision: 1, due: "keep" }),
+        call("materialize", { billId }, "editor"),
+      ]);
+      await call("materialize", { billId });
+      const cuotas = await space.collection("billOccurrences").where("billId", "==", billId).get();
+      assert.deepEqual([...new Set(cuotas.docs.map((doc) => doc.get("status")))], ["skipped"]);
+    }
+  });
+
+  test("pagar con una cuenta o una categoría archivada dice cuál es y no guarda nada", async () => {
+    const { space, call } = await fixture();
+    const account = space.collection("accounts").doc("nequi");
+    const category = space.collection("categories").doc("internet");
+    await Promise.all([account.set({ name: "Nequi", currency: "COP" }), category.update({ name: "Servicios" })]);
+    const { occurrenceId } = await call("create", { bill: { ...bill, defaultAccountId: account.id }, dueAt });
+    await account.update({ archivedAt: new Date() });
+    await assert.rejects(call("pay", { occurrenceId }), {
+      code: "invalid-argument", message: "La cuenta Nequi está archivada. Edita el pago y elige otra.",
+    });
+    await category.update({ archivedAt: new Date() });
+    await assert.rejects(call("pay", { occurrenceId }), {
+      code: "invalid-argument", message: "La categoría Servicios está archivada. Edita el pago y elige otra.",
+    });
+    assert.equal(await statusOf(space, occurrenceId), "scheduled");
+    assert.equal((await space.collection("transactions").get()).size, 0);
   });
 
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "";

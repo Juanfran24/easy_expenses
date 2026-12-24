@@ -27,9 +27,11 @@ import { Bill, SerializedBill, serializeBill } from "@/src/models/Bill";
 import { BillOccurrence, SerializedBillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
-import { createBill, updateBill } from "@/src/data/firebase/repositories/billsRepository";
+import { createBillWithFirstOccurrence, updateBill } from "@/src/data/firebase/repositories/billsRepository";
 import {
-  createBillOccurrence,
+  createMissingBillOccurrences,
+  listBillOccurrences,
+  stopRepeatingBill,
   updateBillOccurrence,
 } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
@@ -37,6 +39,8 @@ import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdB
 import { reconcileBillOccurrencesOnEdit } from "@/src/features/recurrence/materializeBillOccurrences";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { reconcileBillOccurrenceNotifications } from "@/src/features/notifications/billOccurrenceNotifications";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
+import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import CreateBillV2 from "./index";
 
 const mockNavigation = createNavigationMock();
@@ -68,20 +72,17 @@ jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
   listSpaceCategories: jest.fn(),
 }));
 jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
-  createBill: jest.fn(),
+  createBillWithFirstOccurrence: jest.fn(),
   updateBill: jest.fn(),
 }));
 // S-07.1: useMaterializeBillOccurrences (llamado tras guardar cuando hay
-// recurrencia) importa listBillOccurrences/createBillOccurrenceWithId de
-// este mismo módulo — se mockean aunque ningún caso de esta suite dependa
-// de su resultado (mockedCreateBill solo resuelve `{ id }`, así que
-// materializeBillOccurrences hace no-op por `recurrence`/`active`
-// ausentes), mismo motivo que billPaymentsRepository abajo.
+// recurrencia) usa listBillOccurrences/createMissingBillOccurrences de
+// este mismo módulo.
 jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
-  createBillOccurrence: jest.fn(),
   updateBillOccurrence: jest.fn(),
-  listBillOccurrences: jest.fn().mockResolvedValue([]),
-  createBillOccurrenceWithId: jest.fn(),
+  listBillOccurrences: jest.fn(),
+  createMissingBillOccurrences: jest.fn(),
+  stopRepeatingBill: jest.fn(),
 }));
 // S-06.5: usePayBillOccurrence/useUndoBillOccurrencePayment se exportan
 // desde el mismo barril `@/src/features/bills` que este archivo importa
@@ -129,9 +130,10 @@ jest.mock("@/src/services/payments", () => ({
 
 const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
-const mockedCreateBill = createBill as jest.Mock;
+const mockedCreateBill = createBillWithFirstOccurrence as jest.Mock;
 const mockedUpdateBill = updateBill as jest.Mock;
-const mockedCreateBillOccurrence = createBillOccurrence as jest.Mock;
+const mockedStopRepeatingBill = stopRepeatingBill as jest.Mock;
+const mockedCreateMissing = createMissingBillOccurrences as jest.Mock;
 const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
 const mockedListUserSpaceRefs = listUserSpaceRefs as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
@@ -216,6 +218,11 @@ const routeParamsFor = (bill: Bill, occurrence: BillOccurrence) => ({
   occurrence: serializeBillOccurrence(occurrence),
 });
 
+const created = {
+  bill: makeBill({ id: "bill-new" }),
+  occurrence: makeOccurrence({ id: "occ-new", billId: "bill-new" }),
+};
+
 let queryClient: ReturnType<typeof createTestQueryClient>;
 
 beforeEach(() => {
@@ -226,13 +233,17 @@ beforeEach(() => {
     seedStore({ activeSpaceId: SPACE_ID });
   });
   queryClient = createTestQueryClient();
+  // El temporizador de limpieza de una mutación (5 min) mantendría vivo el proceso de Jest.
+  queryClient.setDefaultOptions({ queries: { retry: false }, mutations: { gcTime: Infinity } });
   mockedListAccounts.mockReset().mockResolvedValue([account]);
   mockedListSpaceCategories.mockReset().mockResolvedValue([category]);
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: SPACE_ID, role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(testSpace);
   mockedCreateBill.mockReset();
   mockedUpdateBill.mockReset();
-  mockedCreateBillOccurrence.mockReset();
+  mockedStopRepeatingBill.mockReset().mockResolvedValue([]);
+  mockedCreateMissing.mockReset().mockResolvedValue([]);
+  (listBillOccurrences as jest.Mock).mockReset().mockResolvedValue([]);
   mockedUpdateBillOccurrence.mockReset();
   mockedReconcileBillOccurrencesOnEdit.mockReset().mockResolvedValue(undefined);
   mockedReconcileNotifications.mockReset().mockResolvedValue(undefined);
@@ -302,7 +313,6 @@ describe("CreateBillV2 - creación", () => {
     }));
     expect(call.mock.calls[1]).toEqual(call.mock.calls[0]);
     expect(mockedCreateBill).not.toHaveBeenCalled();
-    expect(mockedCreateBillOccurrence).not.toHaveBeenCalled();
     expect(alert).toHaveBeenCalledWith("Error", "Sin respuesta");
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
@@ -350,8 +360,7 @@ describe("CreateBillV2 - creación", () => {
   });
 
   it("crea el Bill y su primera BillOccurrence con los datos del formulario", async () => {
-    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
-    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    mockedCreateBill.mockResolvedValue(created);
     jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
@@ -368,19 +377,19 @@ describe("CreateBillV2 - creación", () => {
     expect(mockedCreateBill).toHaveBeenCalledWith(
       SPACE_ID,
       "u1",
-      expect.objectContaining({
-        name: "Arriendo",
-        defaultAmountMinor: 1_500_000,
-        currency: "COP",
-        categoryId: "cat-1",
-        recurrence: null,
-        reminderOffsetsDays: [],
-        timezone: TZ,
-      })
-    );
-    expect(mockedCreateBillOccurrence).toHaveBeenCalledWith(
-      SPACE_ID,
-      expect.objectContaining({ billId: "bill-new", amountMinor: 1_500_000 })
+      {
+        bill: expect.objectContaining({
+          name: "Arriendo",
+          defaultAmountMinor: 1_500_000,
+          currency: "COP",
+          categoryId: "cat-1",
+          recurrence: null,
+          reminderOffsetsDays: [],
+          timezone: TZ,
+        }),
+        dueAt: expect.any(Date),
+        attempt: {},
+      }
     );
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -412,8 +421,7 @@ describe("CreateBillV2 - creación", () => {
   });
 
   it("guarda una recurrencia semanal completa con weekday e intervalo", async () => {
-    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
-    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    mockedCreateBill.mockResolvedValue(created);
     jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
@@ -433,21 +441,136 @@ describe("CreateBillV2 - creación", () => {
       SPACE_ID,
       "u1",
       expect.objectContaining({
-        recurrence: expect.objectContaining({
-          frequency: "weekly",
-          interval: 1,
-          weekday: 1,
-          endsAt: null,
-          count: null,
+        bill: expect.objectContaining({
+          recurrence: expect.objectContaining({
+            frequency: "weekly",
+            interval: 1,
+            weekday: 1,
+            endsAt: null,
+            count: null,
+          }),
         }),
       })
     );
     act(() => tree.unmount());
   });
 
+  const fill = (tree: ReturnType<typeof renderer.create>) => act(() => {
+    inputByLabel(tree, "Nombre").props.onChangeText("Arriendo");
+    inputByLabel(tree, "Monto").props.onChangeText("1500000");
+    selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
+  });
+  const save = async (tree: ReturnType<typeof renderer.create>) => {
+    await act(async () => { await buttonByTitle(tree, "Crear pago programado").props.onPress(); });
+    await settle();
+  };
+
+  it("no deja escribir un nombre ni una nota más largos de lo que se puede guardar", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(inputByLabel(tree, "Nombre").props.maxLength).toBeLessThanOrEqual(200);
+    expect(inputByLabel(tree, "Nota (opcional)").props.maxLength).toBe(1000);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["Día del mes", ["", "0", "32", "45", "1,5", "1.5", "-3", "12 días"], "Escribe un día del 1 al 31.", "31"],
+    ["Repetir cada (meses)", ["", "0", "1,5", "2 meses", "366"], "Escribe un número entero del 1 al 365.", "2"],
+    ["Número de ocurrencias", ["", "0", "2.5", "12 pagos", "99999999999999999"], "Escribe un número entero mayor que cero.", "12"],
+  ])("«%s» solo acepta un entero válido y muestra el error bajo el campo", async (label, invalid, message, valid) => {
+    mockedCreateBill.mockResolvedValue(created);
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    fill(tree);
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+    act(() => selectByLabel(tree, "Fin").props.onChange("count"));
+    act(() => {
+      inputByLabel(tree, "Día del mes").props.onChangeText("15");
+      inputByLabel(tree, "Número de ocurrencias").props.onChangeText("6");
+    });
+
+    for (const text of invalid) {
+      act(() => inputByLabel(tree, label).props.onChangeText(text));
+      expect(inputByLabel(tree, label).props.errorText).toBeUndefined();
+      await save(tree);
+      expect([text, inputByLabel(tree, label).props.errorText]).toEqual([text, message]);
+    }
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockedCreateBill).not.toHaveBeenCalled();
+
+    act(() => inputByLabel(tree, label).props.onChangeText(valid));
+    await save(tree);
+    expect(mockedCreateBill).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("los números de una repetición que se quitó no impiden guardar", async () => {
+    mockedCreateBill.mockResolvedValue(created);
+    const tree = await renderScreen();
+    await settle();
+    fill(tree);
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+    act(() => inputByLabel(tree, "Día del mes").props.onChangeText("45"));
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange(""));
+
+    await save(tree);
+
+    expect(mockedCreateBill.mock.calls[0][2].bill.recurrence).toBeNull();
+    act(() => tree.unmount());
+  });
+
+  it("reintentar un guardado fallido usa el mismo intento, y uno sin confirmar se explica", async () => {
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedCreateBill
+      .mockRejectedValueOnce(new Error("Failed to get document because the client is offline."))
+      .mockRejectedValueOnce(new UnconfirmedWriteError(new Promise(() => {})))
+      .mockResolvedValue(created);
+    const tree = await renderScreen();
+    await settle();
+    fill(tree);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) await save(tree);
+
+    const attempts = mockedCreateBill.mock.calls.map(([, , input]) => input.attempt);
+    expect(attempts).toHaveLength(3);
+    expect(attempts[0]).toBeDefined();
+    expect(attempts[1]).toBe(attempts[0]);
+    expect(attempts[2]).toBe(attempts[0]);
+    expect(alert.mock.calls).toEqual([
+      ["Error", "No se pudo guardar el pago programado. Inténtalo de nuevo."],
+      ["Cambio sin confirmar", expect.stringContaining("no se duplicará")],
+    ]);
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("si fallan los recordatorios y las cuotas futuras, el pago ya guardado sigue siendo un éxito", async () => {
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    const recurrence = { frequency: "monthly" as const, interval: 1, dayOfMonth: 15, startsAt: new Date(), endsAt: null, count: null };
+    mockedCreateBill.mockResolvedValue({ ...created, bill: { ...created.bill, recurrence } });
+    mockedReconcileNotifications.mockRejectedValue(new Error("nativo"));
+    mockedCreateMissing.mockRejectedValue(new Error("sin red"));
+    const tree = await renderScreen();
+    await settle();
+    fill(tree);
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+    act(() => inputByLabel(tree, "Día del mes").props.onChangeText("15"));
+
+    await save(tree);
+
+    expect(mockedCreateMissing).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledTimes(2);
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
   it("los recordatorios seleccionados se envían como reminderOffsetsDays numéricos", async () => {
-    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
-    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    mockedCreateBill.mockResolvedValue(created);
     jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
@@ -467,7 +590,7 @@ describe("CreateBillV2 - creación", () => {
     expect(mockedCreateBill).toHaveBeenCalledWith(
       SPACE_ID,
       "u1",
-      expect.objectContaining({ reminderOffsetsDays: [3, 7] })
+      expect.objectContaining({ bill: expect.objectContaining({ reminderOffsetsDays: [3, 7] }) })
     );
     act(() => tree.unmount());
   });
@@ -481,8 +604,7 @@ describe("CreateBillV2 - creación", () => {
       dueAt,
       amountMinor: 1_500_000,
     });
-    mockedCreateBill.mockResolvedValue(newBill);
-    mockedCreateBillOccurrence.mockResolvedValue(newOccurrence);
+    mockedCreateBill.mockResolvedValue({ bill: newBill, occurrence: newOccurrence });
     jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
@@ -499,15 +621,16 @@ describe("CreateBillV2 - creación", () => {
 
     expect(mockedReconcileNotifications).toHaveBeenCalledWith(
       SPACE_ID,
-      { ...newBill, reminderOffsetsDays: [3] },
+      newBill,
       newOccurrence
     );
     act(() => tree.unmount());
   });
 
-  it("explica el beneficio al seleccionar el primer recordatorio y solicita permiso al confirmar", async () => {
+  // Android responde "denied" también cuando nunca se ha preguntado.
+  it.each(["undetermined", "denied"])("con permiso %s que aún se puede pedir, explica el beneficio al seleccionar el primer recordatorio y lo solicita al confirmar", async (status) => {
     mockedUseNotificationPermission.mockReturnValue({
-      data: { status: "undetermined", canAskAgain: true },
+      data: { status, canAskAgain: true },
       requestPermission: { mutate: mockRequestPermissionMutate },
     });
     const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
@@ -532,6 +655,7 @@ describe("CreateBillV2 - creación", () => {
       buttons?.[1].onPress?.();
     });
     expect(mockRequestPermissionMutate).toHaveBeenCalledTimes(1);
+    expect(buttonByTitle(tree, "Abrir Ajustes")).toBeUndefined();
     alertSpy.mockRestore();
     act(() => tree.unmount());
   });
@@ -550,17 +674,20 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.unmount());
   });
 
-  it("con permiso denegado conserva el recordatorio y permite abrir Ajustes", async () => {
+  it("con permiso denegado que ya no se puede pedir conserva el recordatorio y permite abrir Ajustes", async () => {
     mockedUseNotificationPermission.mockReturnValue({
       data: { status: "denied", canAskAgain: false },
       requestPermission: { mutate: mockRequestPermissionMutate },
     });
     const openSettingsSpy = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
 
     act(() => {
       tree.root.findByType(MultiSelectWithChips).props.onSelectionChange(["7"]);
     });
+
+    expect(alertSpy).not.toHaveBeenCalled();
 
     expect(
       tree.root
@@ -585,8 +712,7 @@ describe("CreateBillV2 - creación", () => {
       data: { status: "denied", canAskAgain: false },
       requestPermission: { mutate: mockRequestPermissionMutate },
     });
-    mockedCreateBill.mockResolvedValue({ id: "bill-new" });
-    mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
+    mockedCreateBill.mockResolvedValue(created);
     const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
 
@@ -602,7 +728,7 @@ describe("CreateBillV2 - creación", () => {
     expect(mockedCreateBill).toHaveBeenCalledWith(
       SPACE_ID,
       "u1",
-      expect.objectContaining({ reminderOffsetsDays: [3] })
+      expect.objectContaining({ bill: expect.objectContaining({ reminderOffsetsDays: [3] }) })
     );
     expect(mockNavigation.goBack).toHaveBeenCalled();
     alertSpy.mockRestore();
@@ -655,7 +781,25 @@ describe("CreateBillV2 — edición", () => {
     );
     expect(mockedUpdateBillOccurrence.mock.calls[0][2].status).toBeUndefined();
     expect(mockedCreateBill).not.toHaveBeenCalled();
-    expect(mockedCreateBillOccurrence).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["vaciarla la borra", "  ", null],
+    ["cambiarla la guarda", " Contrato 2 ", "Contrato 2"],
+  ])("nota en Personal: %s", async (_case, typed, saved) => {
+    mockRouteParams = routeParamsFor(makeBill({ note: "Contrato 1" }), makeOccurrence());
+    mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
+    mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
+    const tree = await renderScreen();
+    await settle();
+
+    act(() => inputByLabel(tree, "Nota (opcional)").props.onChangeText(typed));
+    await act(async () => {
+      buttonByTitle(tree, "Guardar cambios").props.onPress();
+    });
+
+    expect(mockedUpdateBill.mock.calls[0][2].note).toBe(saved);
     act(() => tree.unmount());
   });
 
@@ -818,23 +962,66 @@ describe("CreateBillV2 — edición", () => {
       act(() => tree.unmount());
     });
 
-    it("desactivar la recurrencia guarda sin mostrar el Alert de alcance", async () => {
-      const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const removeRecurrence = async () => {
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
-      act(() => {
-        selectByLabel(tree, "¿Se repite?").props.onChange("");
-      });
+      act(() => selectByLabel(tree, "¿Se repite?").props.onChange(""));
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      const [title, message, buttons] = alert.mock.calls[0];
+      return { tree, alert, title, message, buttons: buttons! };
+    };
 
-      await act(async () => {
-        buttonByTitle(tree, "Guardar cambios").props.onPress();
-      });
+    it.each([
+      [1, "Solo futuras", "onlyFuture"],
+      [2, "También la próxima", "alsoNext"],
+    ])("quitar la repetición en Personal pregunta y omite las cuotas futuras, no la editada (%i: %s)", async (index, text, scope) => {
+      const { tree, title, message, buttons } = await removeRecurrence();
+      expect(title).toBe("¿Cómo aplicar el cambio?");
+      expect(message).toBe("Al quitar la repetición, ¿quieres conservar la próxima cuota o también omitirla?");
+      expect(buttons[index].text).toBe(text);
+      expect(mockedUpdateBill).not.toHaveBeenCalled();
 
-      expect(
-        alertSpy.mock.calls.some(([title]) => title === "¿Cómo aplicar el cambio?")
-      ).toBe(false);
+      await act(async () => { buttons[index].onPress?.(); });
+      await settle();
+
+      expect(mockedStopRepeatingBill).toHaveBeenCalledWith(SPACE_ID, "bill-1", "keep", { occurrenceId: "occ-1", scope });
+      // La repetición se quita junto con las cuotas, en una sola operación.
+      expect(mockedUpdateBill.mock.calls[0][2].recurrence).toBeUndefined();
+      expect(mockedUpdateBillOccurrence).toHaveBeenCalledTimes(1);
       expect(mockedReconcileBillOccurrencesOnEdit).not.toHaveBeenCalled();
-      alertSpy.mockRestore();
+      expect(mockedCreateMissing).not.toHaveBeenCalled();
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it("si no se pueden omitir las cuotas futuras avisa y no da el cambio por guardado", async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      mockedStopRepeatingBill.mockRejectedValue(new Error("sin red"));
+      const { tree, alert, buttons } = await removeRecurrence();
+
+      await act(async () => { buttons[1].onPress?.(); });
+      await settle();
+
+      expect(alert).toHaveBeenLastCalledWith("Error", "No se pudo guardar el pago programado. Inténtalo de nuevo.");
+      expect(mockNavigation.goBack).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it("si fallan los recordatorios y las cuotas futuras, los cambios guardados siguen siendo un éxito", async () => {
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+      const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+      mockedReconcileNotifications.mockRejectedValue(new Error("nativo"));
+      mockedCreateMissing.mockRejectedValue(new Error("sin red"));
+      const tree = await renderScreen();
+      await settle();
+
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      await settle();
+
+      expect(consoleError).toHaveBeenCalledTimes(2);
+      expect(alert).not.toHaveBeenCalled();
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
       act(() => tree.unmount());
     });
   });
@@ -847,6 +1034,22 @@ describe("CreateBillV2 — errores de carga", () => {
     await settle();
 
     expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it("si falla una actualización con el formulario abierto, conserva lo escrito", async () => {
+    const tree = await renderScreen();
+    await settle();
+    act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
+
+    mockedListAccounts.mockRejectedValue(new Error("sin red"));
+    mockedListSpaceCategories.mockRejectedValue(new Error("sin red"));
+    await act(async () => { await queryClient.refetchQueries(); });
+    await settle();
+
+    expect(queryClient.getQueryState(queryKeys.accounts(SPACE_ID))?.status).toBe("error");
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    expect(inputByLabel(tree, "Nombre").props.value).toBe("Arriendo");
     act(() => tree.unmount());
   });
 });

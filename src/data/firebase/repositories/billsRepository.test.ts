@@ -1,5 +1,6 @@
-import { addDoc, collection, doc, getDoc, getDocs, query, updateDoc } from "firebase/firestore";
-import { createBill, getBill, listBills, updateBill } from "./billsRepository";
+import { addDoc, collection, doc, getDoc, getDocsFromServer, query, updateDoc, writeBatch } from "firebase/firestore";
+import { UnconfirmedWriteError } from "../documentAccess";
+import { createBill, createBillWithFirstOccurrence, getBill, listBills, updateBill } from "./billsRepository";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
@@ -14,8 +15,10 @@ jest.mock("firebase/firestore", () => ({
   orderBy: jest.fn(),
   addDoc: jest.fn(),
   getDoc: jest.fn(),
-  getDocs: jest.fn(),
+  getDocsFromServer: jest.fn(),
   updateDoc: jest.fn(),
+  writeBatch: jest.fn(),
+  deleteField: jest.fn(() => "__deleteField__"),
 }));
 
 jest.mock("./spacesRepository", () => ({ getSpace: jest.fn() }));
@@ -24,7 +27,7 @@ jest.mock("./spaceCategoriesRepository", () => ({ getSpaceCategory: jest.fn() })
 
 const mockedAddDoc = addDoc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
+const mockedGetDocs = getDocsFromServer as jest.Mock;
 const mockedUpdateDoc = updateDoc as jest.Mock;
 const mockedGetSpace = getSpace as jest.Mock;
 const mockedGetAccount = getAccount as jest.Mock;
@@ -179,6 +182,48 @@ describe("createBill", () => {
   });
 });
 
+describe("createBillWithFirstOccurrence", () => {
+  const bill = {
+    name: "Arriendo", defaultAmountMinor: 1_500_000, currency: "COP" as const, categoryId: "cat-expense",
+    recurrence: null, reminderOffsetsDays: [1], timezone: "America/Bogota",
+  };
+  const dueAt = new Date("2026-09-01T17:00:00Z");
+  const batch = { set: jest.fn(), commit: jest.fn() };
+  beforeEach(() => {
+    batch.set.mockReset();
+    batch.commit.mockReset().mockResolvedValue(undefined);
+    (writeBatch as jest.Mock).mockReset().mockReturnValue(batch);
+    let created = 0;
+    (doc as jest.Mock).mockImplementation((_parent, ...path: string[]) => ({ id: path[path.length - 1] ?? `nuevo-${(created += 1)}` }));
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+  });
+
+  it("guarda el pago y su primera cuota en un solo lote, y reintentar escribe los mismos documentos", async () => {
+    batch.commit.mockRejectedValueOnce(new Error("sin red"));
+    const attempt = {};
+    await expect(createBillWithFirstOccurrence("space-1", "u1", { bill, dueAt, attempt })).rejects.toThrow("sin red");
+    const saved = await createBillWithFirstOccurrence("space-1", "u1", { bill: { ...bill, name: "Arriendo apto" }, dueAt, attempt });
+
+    expect(batch.commit).toHaveBeenCalledTimes(2);
+    const [firstBill, firstCuota, secondBill, secondCuota] = batch.set.mock.calls;
+    expect(secondBill[0].id).toBe(firstBill[0].id);
+    expect(secondCuota[0].id).toBe(firstCuota[0].id);
+    expect(secondBill[1].createdAt).toBe(firstBill[1].createdAt);
+    expect(secondCuota[1].createdAt).toBe(firstCuota[1].createdAt);
+    expect(secondBill[1]).toMatchObject({ name: "Arriendo apto", active: true, createdBy: "u1", schemaVersion: 2 });
+    expect(secondCuota[1]).toMatchObject({ billId: saved.bill.id, dueAt, amountMinor: 1_500_000, status: "scheduled", schemaVersion: 2 });
+    expect(saved.occurrence).toMatchObject({ id: secondCuota[0].id, billId: secondBill[0].id });
+  });
+
+  it("no escribe nada si el pago no es válido", async () => {
+    await expect(createBillWithFirstOccurrence("space-1", "u1", {
+      bill: { ...bill, defaultAmountMinor: 0 }, dueAt, attempt: {},
+    })).rejects.toThrow(/Monto inválido/);
+    expect(writeBatch).not.toHaveBeenCalled();
+  });
+});
+
 describe("updateBill", () => {
   const existingBill = (overrides: Record<string, unknown> = {}) => ({
     id: "bill-1",
@@ -224,6 +269,18 @@ describe("updateBill", () => {
     expect(payload).toMatchObject({ note: "Nueva nota" });
   });
 
+  it("con note en null borra el campo, y si no llega no lo toca", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill({ note: "Vieja" }) });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+
+    await updateBill("space-1", "bill-1", { note: null });
+    await updateBill("space-1", "bill-1", { name: "Arriendo 2" });
+
+    expect(mockedUpdateDoc.mock.calls[0][1].note).toBe("__deleteField__");
+    expect(mockedUpdateDoc.mock.calls[1][1]).not.toHaveProperty("note");
+  });
+
   it("rechaza seleccionar explícitamente una categoría archivada", async () => {
     mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
     mockedGetSpace.mockResolvedValue(SPACE_COP);
@@ -256,6 +313,21 @@ describe("updateBill", () => {
     mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
     await updateBill("space-1", "bill-1", { note: "x" });
     expect(mockedUpdateDoc.mock.calls[0][1]).not.toHaveProperty("recurrence");
+  });
+
+  it("avisa si el servidor no confirma el cambio a tiempo", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedUpdateDoc.mockReturnValue(new Promise(() => {}));
+    jest.useFakeTimers();
+    try {
+      const result = expect(updateBill("space-1", "bill-1", { name: "x" })).rejects.toBeInstanceOf(UnconfirmedWriteError);
+      await jest.advanceTimersByTimeAsync(15_000);
+      await result;
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("puede desactivar la obligación (active: false)", async () => {

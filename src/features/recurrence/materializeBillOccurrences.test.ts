@@ -6,24 +6,24 @@ import {
   reconcileBillOccurrencesOnEdit,
 } from "./materializeBillOccurrences";
 import {
-  createBillOccurrenceWithId,
+  createMissingBillOccurrences,
   listBillOccurrences,
   updateBillOccurrence,
 } from "../../data/firebase/repositories/billOccurrencesRepository";
 
 jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
-  createBillOccurrenceWithId: jest.fn(),
+  createMissingBillOccurrences: jest.fn(),
   listBillOccurrences: jest.fn(),
   updateBillOccurrence: jest.fn(),
 }));
 
 const mockedListBillOccurrences = listBillOccurrences as jest.Mock;
-const mockedCreateBillOccurrenceWithId = createBillOccurrenceWithId as jest.Mock;
+const mockedCreateMissing = createMissingBillOccurrences as jest.Mock;
 const mockedUpdateBillOccurrence = updateBillOccurrence as jest.Mock;
 
 beforeEach(() => {
   mockedListBillOccurrences.mockReset();
-  mockedCreateBillOccurrenceWithId.mockReset();
+  mockedCreateMissing.mockReset();
   mockedUpdateBillOccurrence.mockReset();
 });
 
@@ -202,7 +202,7 @@ describe("materializeBillOccurrences", () => {
 
     expect(result).toEqual([]);
     expect(mockedListBillOccurrences).not.toHaveBeenCalled();
-    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+    expect(mockedCreateMissing).not.toHaveBeenCalled();
   });
 
   it("no genera ocurrencias para una obligación inactiva", async () => {
@@ -234,31 +234,53 @@ describe("materializeBillOccurrences", () => {
     const readBack = persisted.map((occurrence) => ({ ...occurrence }));
 
     expect(result).toEqual([]);
-    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+    expect(mockedCreateMissing).not.toHaveBeenCalled();
     expect(mockedUpdateBillOccurrence).not.toHaveBeenCalled();
     expect(readBack).toEqual(before);
     expect(readBack[1]).toEqual(before[1]);
   });
 
-  it("crea con createBillOccurrenceWithId solo las ocurrencias faltantes dentro del horizonte", async () => {
+  // El repositorio planifica con la obligación que lee en su transacción.
+  const createFrom = (stored: Bill) =>
+    mockedCreateMissing.mockImplementation(async (_spaceId, _billId, plan) => plan(stored));
+
+  it("crea solo las ocurrencias faltantes dentro del horizonte", async () => {
     mockedListBillOccurrences.mockResolvedValue([]);
-    mockedCreateBillOccurrenceWithId.mockImplementation((_spaceId, id) =>
-      Promise.resolve({ id, billId: "bill-1", status: "scheduled" })
-    );
+    createFrom(recurringBill);
 
     const result = await materializeBillOccurrences("space-1", recurringBill, 60);
 
     expect(mockedListBillOccurrences).toHaveBeenCalledWith("space-1", "bill-1");
-    expect(mockedCreateBillOccurrenceWithId).toHaveBeenCalled();
-    expect(result.length).toBe(mockedCreateBillOccurrenceWithId.mock.calls.length);
+    expect(mockedCreateMissing).toHaveBeenCalledWith("space-1", "bill-1", expect.any(Function));
+    expect(result.length).toBeGreaterThan(0);
+  });
+
+  it("si la regla cambió mientras tanto, genera las fechas de la vigente y no las de la que tenía en memoria", async () => {
+    mockedListBillOccurrences.mockResolvedValue([]);
+    createFrom({ ...recurringBill, defaultAmountMinor: 60_000, recurrence: { ...recurringBill.recurrence!, dayOfMonth: 20 } });
+
+    const result = await materializeBillOccurrences("space-1", recurringBill, 60);
+
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every(({ id, amountMinor }) => id.endsWith("-20") && amountMinor === 60_000)).toBe(true);
+  });
+
+  it("una fecha omitida no se vuelve a crear", async () => {
+    mockedListBillOccurrences.mockResolvedValue([]);
+    createFrom(recurringBill);
+    const all = await materializeBillOccurrences("space-1", recurringBill, 60);
+    const [omitted] = all;
+    mockedListBillOccurrences.mockResolvedValue([{ dueAt: omitted.dueAt, status: "skipped" }]);
+
+    const result = await materializeBillOccurrences("space-1", recurringBill, 60);
+
+    expect(result.map(({ id }) => id)).toEqual(all.slice(1).map(({ id }) => id));
   });
 
   it("ejecutar la materialización dos veces no duplica: la segunda vez no hay nada nuevo que crear", async () => {
     // Primera corrida: no hay ocurrencias, se generan candidatos.
     mockedListBillOccurrences.mockResolvedValueOnce([]);
-    mockedCreateBillOccurrenceWithId.mockImplementation((_spaceId, id, input) =>
-      Promise.resolve({ id, billId: input.billId, dueAt: input.dueAt, status: "scheduled" })
-    );
+    createFrom(recurringBill);
     const firstRun = await materializeBillOccurrences("space-1", recurringBill, 60);
     expect(firstRun.length).toBeGreaterThan(0);
 
@@ -266,10 +288,10 @@ describe("materializeBillOccurrences", () => {
     mockedListBillOccurrences.mockResolvedValueOnce(
       firstRun.map((occurrence) => ({ dueAt: occurrence.dueAt }))
     );
-    mockedCreateBillOccurrenceWithId.mockClear();
+    mockedCreateMissing.mockClear();
     const secondRun = await materializeBillOccurrences("space-1", recurringBill, 60);
 
     expect(secondRun).toEqual([]);
-    expect(mockedCreateBillOccurrenceWithId).not.toHaveBeenCalled();
+    expect(mockedCreateMissing).not.toHaveBeenCalled();
   });
 });
