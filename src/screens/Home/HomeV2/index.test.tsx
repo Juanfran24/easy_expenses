@@ -8,7 +8,7 @@ import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // React Query + buildDashboard.
 import React from "react";
 import renderer, { act } from "react-test-renderer";
-import { RefreshControl, Text } from "react-native";
+import { AppState, AppStateStatus, RefreshControl, Text } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
@@ -34,6 +34,8 @@ import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCateg
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
 import { formatMoney } from "@/src/domain/money";
+import * as dashboardModule from "@/src/features/home/buildDashboard";
+import * as insightsModule from "@/src/features/home/buildInsights";
 import { Account } from "@/src/models/Account";
 import { Bill, serializeBill } from "@/src/models/Bill";
 import { BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
@@ -87,6 +89,7 @@ jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
   payBillOccurrence: jest.fn(),
+  ArchivedBillReferenceError: class extends Error {},
 }));
 jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
   listSpaceCategories: jest.fn(),
@@ -264,16 +267,18 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+const screen = () => (
+  <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+    <ThemeProvider>
+      {withQueryClient(<HomeV2 />, queryClient)}
+    </ThemeProvider>
+  </SafeAreaProvider>
+);
+
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(
-      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        <ThemeProvider>
-          {withQueryClient(<HomeV2 />, queryClient)}
-        </ThemeProvider>
-      </SafeAreaProvider>
-    );
+    tree = renderer.create(screen());
   });
   return tree;
 };
@@ -700,6 +705,62 @@ const allCopy = (tree: ReturnType<typeof renderer.create>) => tree.root
   .flatMap(({ props }) => [props.accessibilityLabel, ...React.Children.toArray(props.children)])
   .filter((part) => typeof part === "string" || typeof part === "number")
   .join(" ");
+
+describe("HomeV2 — cálculo del resumen", () => {
+  const dueToday = makeOccurrence({ dueAt: new Date("2026-08-15T20:00:00.000Z") });
+  const openHome = async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([dueToday]);
+    const tree = await renderScreen();
+    await settle();
+    expect(findByText(tree, "Próximos (1)")).toHaveLength(1);
+    return tree;
+  };
+
+  it("no se repite en un render sin datos nuevos y sí cuando cambian", async () => {
+    const calculate = jest.spyOn(dashboardModule, "buildDashboard");
+    const calculateInsights = jest.spyOn(insightsModule, "buildInsights");
+    const tree = await openHome();
+    calculate.mockClear();
+    calculateInsights.mockClear();
+
+    jest.setSystemTime(new Date(NOW.getTime() + 60_000));
+    act(() => tree.update(screen()));
+    expect(calculate).not.toHaveBeenCalled();
+    expect(calculateInsights).not.toHaveBeenCalled();
+
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 77_000 })]);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["space", SPACE_ID] }); });
+    await settle();
+    expect(calculate).toHaveBeenCalled();
+    expect(tree.root.findByType(FlowOverview).props.expense).toBe(77_000);
+    act(() => tree.unmount());
+  });
+
+  it("se actualiza al pasar la medianoche del espacio con Inicio abierto", async () => {
+    const tree = await openHome();
+    act(() => { jest.advanceTimersByTime(14 * 60 * 60_000 + 60_000); }); // 00:01 en Bogota
+    expect(findByText(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(findByText(tree, "Próximos (1)")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("se actualiza al volver a la app otro día, también con cambio de mes", async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+    });
+    const tree = await openHome();
+    jest.setSystemTime(new Date("2026-09-02T15:00:00.000Z"));
+    act(() => listeners.forEach((listener) => listener("active")));
+    expect(findByText(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-09");
+    act(() => tree.unmount());
+  });
+});
 
 it("con los montos ocultos no queda ninguno en Inicio", async () => {
   mockedListAccounts.mockResolvedValue([account]);

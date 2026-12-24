@@ -19,6 +19,7 @@ import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
@@ -33,6 +34,7 @@ import { useGoalContributions, useGoals } from "@/src/features/goals";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
+import { useCivilDay } from "@/src/features/home/useCivilDay";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions";
@@ -171,20 +173,29 @@ const HomeV2 = () => {
 
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.space.baseCurrency ?? "COP";
-  const now = new Date();
+  // El resumen depende del día civil del espacio, no de la hora: con la misma
+  // fecha y los mismos datos no hace falta recalcularlo en cada render.
+  const civilDay = useCivilDay(timezone);
+  const clock = useMemo(() => ({ civilDay, timezone, now: new Date() }), [civilDay, timezone]);
+  const { now } = clock;
   const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
-  const dashboard = buildDashboard({
-    periodKey,
-    timezone,
-    now,
-    accounts,
-    transactions,
-    budgets,
-    savingsGoals: goals,
-    goalContributions,
-    billOccurrences: occurrences,
-    bills,
-  });
+  const periodOptions = useMemo(() => buildPeriodOptions(clock.timezone, clock.now), [clock]);
+  const dashboard = useMemo(
+    () =>
+      buildDashboard({
+        periodKey,
+        timezone: clock.timezone,
+        now: clock.now,
+        accounts,
+        transactions,
+        budgets,
+        savingsGoals: goals,
+        goalContributions,
+        billOccurrences: occurrences,
+        bills,
+      }),
+    [periodKey, clock, accounts, transactions, budgets, goals, goalContributions, occurrences, bills]
+  );
 
   const accountNameById = useMemo(
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name])),
@@ -194,15 +205,19 @@ const HomeV2 = () => {
     () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
     [categories]
   );
-  const insights = buildInsights({
-    money,
-    dashboard,
-    transactions,
-    timezone,
-    now,
-    baseCurrency: currency,
-    categoryNameById,
-  });
+  const insights = useMemo(
+    () =>
+      buildInsights({
+        money,
+        dashboard,
+        transactions,
+        timezone: clock.timezone,
+        now: clock.now,
+        baseCurrency: currency,
+        categoryNameById,
+      }),
+    [money, dashboard, transactions, clock, currency, categoryNameById]
+  );
 
   const loadError =
     accountsQuery.error ??
@@ -283,8 +298,8 @@ const HomeV2 = () => {
       payMutation.mutate(
         { occurrenceId: occurrence.id },
         {
-          onError: () => {
-            AppDialog.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
+          onError: (error) => {
+            AppDialog.alert("Error", error instanceof ArchivedBillReferenceError ? error.message : "No se pudo marcar como pagada. Inténtalo de nuevo.");
           },
         }
       );
@@ -394,7 +409,7 @@ const HomeV2 = () => {
           deltaLabel={dashboard.flow.netDeltaMinor !== 0 ? netDeltaLabel : ""}
           currency={currency}
           onRegister={activeSpace?.role === "viewer" ? undefined : () => navigation.navigate("CreateTransactionV2", undefined)}
-          periodSelector={<SelectField compact label="Mes del resumen" displayValue={formatMonth(periodKey)} value={periodKey} options={buildPeriodOptions(timezone, now)} onChange={setPeriodKey} testID="home-period-select" />}
+          periodSelector={<SelectField compact label="Mes del resumen" displayValue={formatMonth(periodKey)} value={periodKey} options={periodOptions} onChange={setPeriodKey} testID="home-period-select" />}
         />
 
         {hasObligations ? (

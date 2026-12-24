@@ -4,10 +4,12 @@ import {
   asDate,
   classifyLoadError,
   currencyStringToNumber,
+  dateKeyInTimeZone,
   getCategoryTransaction,
   isCategoryInUse,
   isDefaultCategory,
   isDuplicateCategoryName,
+  periodKeyInTimeZone,
   selectableCategories,
   toDate,
   toOptionalDate,
@@ -86,6 +88,28 @@ describe("toOptionalDate", () => {
   it("deja pasar null y undefined sin lanzar", () => {
     expect(toOptionalDate(null)).toBeNull();
     expect(toOptionalDate(undefined)).toBeUndefined();
+  });
+});
+
+describe("dateKeyInTimeZone", () => {
+  it("crea un solo formateador por zona, no uno por fecha", () => {
+    const create = jest.spyOn(Intl, "DateTimeFormat");
+    for (let day = 1; day <= 28; day += 1) {
+      dateKeyInTimeZone(new Date(Date.UTC(2026, 1, day, 12)), "Asia/Tokyo");
+      periodKeyInTimeZone(new Date(Date.UTC(2026, 1, day, 12)), "Asia/Tokyo");
+    }
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockRestore();
+  });
+
+  it("no mezcla zonas al reutilizar el formateador", () => {
+    const newYear = new Date("2027-01-01T03:00:00Z");
+    for (let round = 0; round < 2; round += 1) {
+      expect(dateKeyInTimeZone(newYear, "America/Bogota")).toBe("2026-12-31");
+      expect(dateKeyInTimeZone(newYear, "UTC")).toBe("2027-01-01");
+      expect(periodKeyInTimeZone(newYear, "America/Bogota")).toBe("2026-12");
+      expect(periodKeyInTimeZone(newYear, "UTC")).toBe("2027-01");
+    }
   });
 });
 

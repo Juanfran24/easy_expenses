@@ -6,6 +6,7 @@ import { RootStackParamList } from "../navigation";
 import { Category } from "../models/Category";
 import { Transaction } from "../models/Transaction";
 import { Payment } from "../models/Payment";
+import { formatterByZone } from "./dateFormat";
 
 export const Navigation = () => {
   const navigation =
@@ -38,13 +39,14 @@ export const asDate = (value: Date | string): Date =>
 // S-07.1, segundo consumidor real (features/recurrence/recurrenceEngine.ts
 // necesita la misma clave de día calendario para IDs deterministas de
 // ocurrencia) — mismo criterio que combineDateKeepingTime arriba.
+const dateKeyFormatter = formatterByZone("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export const dateKeyInTimeZone = (date: Date, timezone: string): string =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  dateKeyFormatter(timezone).format(date);
 
 export const periodKeyInTimeZone = (date: Date, timezone: string): string =>
   dateKeyInTimeZone(date, timezone).slice(0, 7);

@@ -6,14 +6,17 @@ import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // secundario, igual que antes no tenía botón de archivar ni fila editable.
 
 import React from "react";
-import { Animated, AccessibilityInfo, Text } from "react-native";
+import { Animated, AccessibilityInfo, FlatList, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
 import { AppButton } from "@/src/components/AppButton";
-import { DetailAction, DetailScene } from "@/src/components/DetailScene";
+import { AppDialog } from "@/src/components/AppDialog";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { DetailAction } from "@/src/components/DetailScene";
+import EmptyState from "@/src/components/EmptyState";
 import { FilterChip } from "@/src/components/FilterChip";
 import { Account } from "@/src/models/Account";
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
@@ -154,15 +157,23 @@ const renderScreen = async () => {
   return tree;
 };
 
+const menuButtons = (tree: ReturnType<typeof renderer.create>) =>
+  tree.root.findAllByProps({ accessibilityLabel: "Más opciones de la cuenta" });
+
+const openMenu = (tree: ReturnType<typeof renderer.create>) =>
+  act(async () => menuButtons(tree)[0].props.onPress());
+
+const press = (tree: ReturnType<typeof renderer.create>, title: string) =>
+  act(async () => tree.root.findAllByType(AppButton).find((button) => button.props.title === title)!.props.onPress());
+
 describe("AccountDetail", () => {
   it("muestra el detalle v2 de la misma cuenta al lector sin acciones de escritura", async () => {
     (listUserSpaceRefs as jest.Mock).mockResolvedValue([{ spaceId: "space-1", role: "viewer" }]);
     mockedListTransactions.mockResolvedValue([makeTransaction({ payee: "Mercado QA" })]);
     const tree = await renderScreen();
-    const scene = tree.root.findByType(DetailScene);
-    expect(scene.props.title).toBe("Nequi");
-    expect(scene.props.onMore).toBeUndefined();
+    expect(menuButtons(tree)).toHaveLength(0);
     const texts = tree.root.findAllByType(Text).map(({ props }) => props.children);
+    expect(texts).toContain("Nequi");
     expect(texts).toContain("Mercado QA");
     expect(texts.some((text) => typeof text === "string" && text.includes("80.000"))).toBe(true);
     expect(tree.root.findAllByType(DetailAction)).toHaveLength(0);
@@ -229,19 +240,14 @@ describe("AccountDetail", () => {
 
     const tree = await renderScreen();
 
-    expect(
-      tree.root.findAllByProps({ accessibilityLabel: "Más opciones de la cuenta" })
-    ).toHaveLength(0);
+    expect(menuButtons(tree)).toHaveLength(0);
     act(() => tree.unmount());
   });
 
   it("el menú secundario permite editar (navega a CreateAccount con los datos)", async () => {
     const tree = await renderScreen();
 
-    const menuButton = tree.root.findByType(DetailScene);
-    await act(async () => {
-      menuButton.props.onMore();
-    });
+    await openMenu(tree);
 
     const editButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Editar cuenta")!;
     await act(async () => {
@@ -260,26 +266,61 @@ describe("AccountDetail", () => {
 
     const tree = await renderScreen();
 
-    const menuButton = tree.root.findByType(DetailScene);
-    await act(async () => {
-      menuButton.props.onMore();
-    });
-
-    const archiveButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Archivar cuenta")!;
-    await act(async () => {
-      archiveButton.props.onPress();
-    });
-
-    const confirmButton = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Archivar")!;
-    await act(async () => {
-      confirmButton.props.onPress();
-    });
+    await openMenu(tree);
+    await press(tree, "Archivar cuenta");
+    await press(tree, "Archivar");
 
     expect(mockedUpdateAccount).toHaveBeenCalledWith(
       "space-1",
       "acc-1",
       expect.objectContaining({ archivedAt: expect.any(Date) })
     );
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    { archivedAt: null, menu: "Archivar cuenta", confirm: "Archivar", title: "No se pudo archivar la cuenta" },
+    { archivedAt: new Date("2026-02-01"), menu: "Restaurar cuenta", confirm: "Restaurar", title: "No se pudo restaurar la cuenta" },
+  ])("si falla «$menu» cierra la confirmación y lo avisa", async ({ archivedAt, menu, confirm, title }) => {
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+    mockedListAccounts.mockResolvedValue([makeAccount({ archivedAt })]);
+    mockedUpdateAccount.mockRejectedValue(new Error("unavailable"));
+
+    const tree = await renderScreen();
+    await openMenu(tree);
+    await press(tree, menu);
+    await press(tree, confirm);
+
+    expect(alert).toHaveBeenCalledWith(title, "La cuenta sigue como estaba. Revisa tu conexión e inténtalo de nuevo.");
+    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+    alert.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it("con un historial largo pinta solo las filas cercanas y conserva cabecera y filtros", async () => {
+    mockedListTransactions.mockResolvedValue(
+      Array.from({ length: 300 }, (_, index) => makeTransaction({ id: `tx-${index}`, payee: `Compra ${index}` }))
+    );
+
+    const tree = await renderScreen();
+    await act(async () => {});
+
+    const list = tree.root.findByType(FlatList);
+    expect(list.props.data).toHaveLength(300);
+    const rows = list.findAllByType(Text).filter(({ props }) => /^Compra \d+$/.test(String(props.children)));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(60);
+    expect(list.findAllByType(FilterChip).map(({ props }) => props.label)).toEqual(["Todos", "Este mes", "Mes anterior", "Últimos 30 días"]);
+    expect(list.findAllByType(DetailAction)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it("sin movimientos muestra el estado vacío debajo de los filtros", async () => {
+    const tree = await renderScreen();
+    await act(async () => {});
+    const list = tree.root.findByType(FlatList);
+    expect(list.findByType(EmptyState).props.title).toBe("Sin movimientos en este periodo.");
+    expect(list.findAllByType(FilterChip)).toHaveLength(4);
     act(() => tree.unmount());
   });
 
@@ -297,8 +338,12 @@ describe("AccountDetail", () => {
 it("con los montos ocultos no enseña el saldo ni los movimientos", async () => {
   mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 20000 })]);
   const tree = await renderScreen();
-  expect(JSON.stringify(tree.toJSON())).toMatch(/\$\s\d/);
+  // Todo lo que se ve o se lee en voz alta, sin las props internas de la lista.
+  const shown = () => tree.root.findAll(({ type }) => typeof type === "string")
+    .flatMap(({ props }) => [props.accessibilityLabel, props.children].flat())
+    .filter((value) => typeof value === "string").join("");
+  expect(shown().match(/\$\s\d/g)).toHaveLength(2);
   act(() => useHiddenAmounts.setState({ hidden: true }));
-  expect(JSON.stringify(tree.toJSON())).not.toMatch(/\$\s\d/);
+  expect(shown()).not.toMatch(/\$\s\d/);
   act(() => tree.unmount());
 });
