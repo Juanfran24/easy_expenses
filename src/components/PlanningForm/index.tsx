@@ -10,7 +10,7 @@ const { colors } = darkTheme;
 
 interface PlanningFormProps {
   title: string;
-  description: string;
+  description?: string;
   onBack: () => void;
   amount?: React.ReactNode;
   amountError?: string;
@@ -43,7 +43,7 @@ export function PlanningForm({ title, description, onBack, amount, amountError, 
       refreshControl={refreshControl}
     >
       <ScreenBackHeader title={title} onBack={onBack} />
-      <Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium>
+      {description ? <Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium> : null}
       {amount ? (
         <View onLayout={(event) => { amountTop.current = event.nativeEvent.layout.y; }}>
           {emblem ? (

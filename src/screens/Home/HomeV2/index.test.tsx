@@ -597,6 +597,20 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
+  it("pagar dos seguidos no pierde el error del primero", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ id: "occ-1" }), makeOccurrence({ id: "occ-2" })]);
+    mockedPayBillOccurrence.mockRejectedValueOnce(new Error("sin red"));
+    const tree = await renderScreen();
+    await settle();
+    const [first, second] = tree.root.findAllByType(BillCard);
+    await act(async () => { first.props.onMarkPaid(); second.props.onMarkPaid(); });
+    await settle();
+    expect(AppDialog.alert).toHaveBeenCalledWith("No se marcó como pagado", "Revisa tu conexión e inténtalo de nuevo.");
+    act(() => tree.unmount());
+  });
+
   it("los títulos de «Pagos programados» llevan el total, y «Ver todos» abre Pagos", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     mockedListBills.mockResolvedValue([bill]);

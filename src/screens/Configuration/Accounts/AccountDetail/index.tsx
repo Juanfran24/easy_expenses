@@ -15,6 +15,7 @@ import { BottomSheet } from "@/src/components/BottomSheet";
 import EmptyState from "@/src/components/EmptyState";
 import ErrorState from "@/src/components/ErrorState";
 import Skeleton from "@/src/components/Skeleton";
+import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
 import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { RootStackParamList } from "@/src/navigation";
@@ -52,7 +53,9 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
   const isTransferOut = transaction.type === "transfer" && transaction.sourceAccountId === accountId;
   const isIncoming = transaction.type === "income" || (transaction.type === "transfer" && !isTransferOut);
   const sign = isIncoming ? "+" : "-";
-  const amountColor = isIncoming ? color.positive : color.negative;
+  // Un movimiento anulado no cuenta en el saldo.
+  const isVoid = transaction.status === "void";
+  const amountColor = isVoid ? color.textMuted : isIncoming ? color.positive : color.negative;
   const label =
     transaction.type === "transfer"
       ? isTransferOut
@@ -68,6 +71,7 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
           {formatDay(transaction.occurredAt, timezone)}
           {transaction.note ? ` · ${transaction.note}` : ""}
         </Typography.Caption>
+        {isVoid ? <StatusBadge label="Anulado" tone="negative" icon="block" /> : null}
       </View>
       <Typography.BodyMedium styles={{ color: amountColor }}>
         {sign}

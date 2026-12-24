@@ -73,9 +73,10 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const { blockingMessage, isInitialLoading, offline } = summarizeLoad([goalsQuery, contributionsQuery, accountsQuery]);
   const refetchAll = useCallback(async () => { await Promise.all([goalsQuery.refetch(), contributionsQuery.refetch(), accountsQuery.refetch()]); }, [goalsQuery, contributionsQuery, accountsQuery]);
   const refresh = useCallback(async () => { setRefreshing(true); await refetchAll(); setRefreshing(false); }, [refetchAll]);
-  if (blockingMessage) return <View style={styles.container}><ErrorState message={blockingMessage} onRetry={refetchAll} /></View>;
-  if (isInitialLoading) return <View style={styles.container}><FlexBox style={styles.skeletons}>{[0,1,2].map((i) => <Skeleton key={i} width="100%" height={100} borderRadius={12} />)}</FlexBox></View>;
-  if (!goal) return <View style={styles.container}><ErrorState message={offline ? "No pudimos abrir esta meta. Revisa tu conexión e inténtalo de nuevo." : "No encontramos esta meta. Puede que alguien la haya eliminado."} onRetry={refetchAll} /></View>;
+  const withoutGoal = (content: React.ReactNode) => <PlanningForm title="Aportes" onBack={() => navigation.goBack()}>{content}</PlanningForm>;
+  if (blockingMessage) return withoutGoal(<ErrorState message={blockingMessage} onRetry={refetchAll} />);
+  if (isInitialLoading) return withoutGoal(<FlexBox style={styles.skeletons}>{[0,1,2].map((i) => <Skeleton key={i} width="100%" height={100} borderRadius={12} />)}</FlexBox>);
+  if (!goal) return withoutGoal(<ErrorState message={offline ? "No pudimos abrir esta meta. Revisa tu conexión e inténtalo de nuevo." : "No encontramos esta meta. Puede que alguien la haya eliminado."} onRetry={refetchAll} />);
   const sourceOptions = selectableAccounts(accounts).filter((account) => account.id !== goal.linkedAccountId).map((account) => ({ label: account.name, value: account.id }));
   const submit = async () => {
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
@@ -228,7 +229,6 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
 };
 export default GoalContributions;
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: color.canvas },
   skeletons: { padding: 24, gap: 16 },
   sourceOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   secondary: { color: color.textSecondary },

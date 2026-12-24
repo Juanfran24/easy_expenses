@@ -411,7 +411,7 @@ describe("CreateBillV2 - creación", () => {
 
       expect(call).toHaveBeenCalledTimes(1);
       expect(mockNavigation.goBack).toHaveBeenCalledTimes(closed);
-      expect(alert.mock.lastCall![0]).toBe(closed ? "Cambio sin confirmar" : "Ese pago ya estaba guardado");
+      expect(alert.mock.lastCall![0]).toBe(closed ? "Cambio sin confirmar" : "Se guardó el pago que enviaste antes");
       act(() => tree.unmount());
     });
   });
@@ -845,6 +845,29 @@ describe("CreateBillV2 — edición", () => {
     act(() => tree.unmount());
   });
 
+  it("si solo se guardó una parte, lo dice, no sale y reintentar la completa", async () => {
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedUpdateBill
+      .mockRejectedValueOnce(new Error("sin red"))
+      .mockRejectedValueOnce(new UnconfirmedWriteError(new Promise(() => {})))
+      .mockResolvedValue({ id: "bill-1" });
+    mockedUpdateBillOccurrence.mockRejectedValueOnce(new Error("sin red")).mockResolvedValue({ id: "occ-1" });
+    const tree = await renderScreen();
+    await settle();
+
+    for (let attempt = 0; attempt < 3; attempt += 1) await act(async () => { buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+    expect(alert.mock.calls.map(([title]) => title)).toEqual([
+      "No se guardó el pago", "El cambio quedó a medias", "El cambio quedó a medias",
+    ]);
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+
+    await act(async () => { buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+    expect(mockedUpdateBillOccurrence).toHaveBeenCalledTimes(2);
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
   it("guarda cambios llamando a updateBill y updateBillOccurrence, nunca a create", async () => {
     mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
     mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
@@ -1232,7 +1255,7 @@ describe("CreateBillV2 — edición", () => {
       await act(async () => { buttons[1].onPress?.(); });
       await settle();
 
-      expect(alert).toHaveBeenLastCalledWith("No se guardó el pago", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
+      expect(alert).toHaveBeenLastCalledWith("El cambio quedó a medias", expect.stringContaining("toca «Guardar cambios» otra vez"));
       expect(mockNavigation.goBack).not.toHaveBeenCalled();
       act(() => tree.unmount());
     });

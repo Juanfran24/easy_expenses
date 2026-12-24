@@ -196,6 +196,18 @@ describe("AccountDetail", () => {
     act(() => tree.unmount());
   });
 
+  it("un movimiento anulado se marca, porque no cuenta en el saldo", async () => {
+    mockedListTransactions.mockResolvedValue([
+      makeTransaction({ id: "tx-1", payee: "Mercado" }),
+      makeTransaction({ id: "tx-2", payee: "Internet", status: "void" }),
+    ]);
+    const tree = await renderScreen();
+    const texts = tree.root.findAllByType(Text).map(({ props }) => props.children);
+    expect(texts.filter((text) => text === "Anulado")).toHaveLength(1);
+    expect(texts.some((text) => typeof text === "string" && text.includes("80.000"))).toBe(true);
+    act(() => tree.unmount());
+  });
+
   it("'Registrar movimiento' navega a CreateTransactionV2", async () => {
     const tree = await renderScreen();
 

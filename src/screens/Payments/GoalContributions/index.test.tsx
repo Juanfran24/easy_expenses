@@ -20,6 +20,7 @@ import { GoalContributionAlreadySavedError } from "@/src/features/goals/goalInva
 import { useActiveSpace } from "@/src/features/spaces";
 import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
+import { PlanningForm } from "@/src/components/PlanningForm";
 import { SavingsGoal } from "@/src/models/SavingsGoal";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import { seedStore } from "@/src/test/storeTestHelpers";
@@ -38,6 +39,14 @@ const setSpace = (id: string, role?: "editor" | "viewer") => {
 };
 beforeEach(() => { setSpace("space-1", "editor"); (useRoute as jest.Mock).mockReturnValue({ params: { goalId: "g1" } }); (useGoals as jest.Mock).mockReturnValue(query([goal])); (useGoalContributions as jest.Mock).mockReturnValue(query([])); (useAccounts as jest.Mock).mockReturnValue(query([{ id: "source", name: "Origen", archivedAt: null }])); (useContributeToGoal as jest.Mock).mockReturnValue({ mutateAsync, isPending: false }); mutateAsync.mockClear(); (useUndoGoalContribution as jest.Mock).mockReturnValue({ mutateAsync: undo, isPending: false }); undo.mockReset().mockResolvedValue({}); });
 it("muestra resumen, vacío y formulario", () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findByType(GoalCard)).toBeTruthy(); expect(tree.root.findByType(EmptyState).props.title).toContain("aún no tiene aportes"); expect(tree.root.findAllByType(AmountField)).toHaveLength(1); act(() => tree.unmount()); });
+it("si la meta ya no existe se puede volver", () => {
+  (useGoals as jest.Mock).mockReturnValue(query([]));
+  let tree!: ReturnType<typeof renderer.create>;
+  act(() => { tree = renderer.create(<Screen />); });
+  expect(tree.root.findAllByType(Text).some((node) => String(node.props.children).startsWith("No encontramos esta meta"))).toBe(true);
+  expect(tree.root.findByType(PlanningForm).props.onBack).toEqual(expect.any(Function));
+  act(() => tree.unmount());
+});
 it("registra aporte manual", async () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); act(() => tree.root.findByType(AmountField).props.onChangeAmount(25)); const button = tree.root.findAllByType(AppButton).find((item) => item.props.title === "Aportar")!; await act(async () => { await button.props.onPress(); }); expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ goalId: "g1", source: "manual", amountMinor: 25 })); act(() => tree.unmount()); });
 it.each([
   ["paused", "Esta meta está en pausa. Reactívala en «Editar meta» para aportar."],

@@ -269,15 +269,13 @@ const HomeV2 = () => {
   const handleMarkPaid = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
       if (!canEditPersonal) return;
-      payMutation.mutate(
-        { occurrenceId: occurrence.id },
-        {
-          onSuccess: () => notifySuccess("Pago registrado"),
-          onError: (error) => {
-            if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
-            AppDialog.alert("No se marcó como pagado", error instanceof ArchivedBillReferenceError ? error.message : "Revisa tu conexión e inténtalo de nuevo.");
-          },
-        }
+      // Con mutate, pagar otro antes de la respuesta perdería el aviso de este.
+      payMutation.mutateAsync({ occurrenceId: occurrence.id }).then(
+        () => notifySuccess("Pago registrado"),
+        (error: unknown) => {
+          if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+          AppDialog.alert("No se marcó como pagado", error instanceof ArchivedBillReferenceError ? error.message : "Revisa tu conexión e inténtalo de nuevo.");
+        },
       );
     },
     [canEditPersonal, notifySuccess, payMutation]

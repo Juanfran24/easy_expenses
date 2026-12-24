@@ -379,6 +379,8 @@ const CreateBillV2 = () => {
         ? restartRecurrence(previousRecurrence, newRecurrence, editingOccurrence.dueAt, editingBill.timezone)
         : continued;
       let synchronizationFailed = false;
+      // Editar en Personal son varias escrituras: si una falla, las demás no se envían solas al volver la conexión.
+      let halfSaved = false;
       try {
         if (household) {
           if (!activeSpaceId || !user?.uid || !stillAllowed?.()) return;
@@ -404,8 +406,8 @@ const CreateBillV2 = () => {
           if (!stillAllowed()) return;
           if (result.recovered) {
             AppDialog.alert(
-              "Ese pago ya estaba guardado",
-              "Si quieres otro con estos datos, toca «Crear pago programado» otra vez.",
+              "Se guardó el pago que enviaste antes",
+              "Los datos que ves ahora todavía no se guardan. Para corregir ese pago, ábrelo en Pagos. Para crear otro con estos datos, toca «Crear pago programado».",
             );
             return;
           }
@@ -423,7 +425,11 @@ const CreateBillV2 = () => {
               reminderOffsetsDays: reminderOffsets.map(Number),
               note: note.trim() || null,
             },
+          }).catch((error: unknown) => {
+            halfSaved = error instanceof UnconfirmedWriteError;
+            throw error;
           });
+          halfSaved = true;
           if (!isOccurrenceLocked) {
             await updateOccurrenceMutation.mutateAsync({
               occurrenceId: editingOccurrence.id,
@@ -483,6 +489,13 @@ const CreateBillV2 = () => {
       } catch (error) {
         if (household && !stillAllowed?.()) return;
         console.error("Error al guardar la obligación:", error);
+        if (halfSaved) {
+          AppDialog.alert(
+            "El cambio quedó a medias",
+            "Sigue en esta pantalla y toca «Guardar cambios» otra vez cuando tengas conexión. Si sales ahora, el pago puede quedar con datos viejos o repetido.",
+          );
+          return;
+        }
         if (error instanceof UnconfirmedWriteError) {
           AppDialog.alert("Cambio sin confirmar", error.message);
           return;
