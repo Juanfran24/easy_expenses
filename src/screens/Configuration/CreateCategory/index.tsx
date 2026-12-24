@@ -32,6 +32,11 @@ const ICONS = {
   pets: "Mascotas", "fitness-center": "Deporte", flight: "Viajes",
   "phone-android": "Telefonía", checkroom: "Ropa", construction: "Mantenimiento",
   savings: "Ahorro", payments: "Cobros", computer: "Tecnología",
+  "directions-bus": "Bus", "shopping-bag": "Compras", chair: "Muebles", "two-wheeler": "Moto",
+  "local-parking": "Parqueadero", "content-cut": "Belleza", "child-care": "Hijos", "volunteer-activism": "Donaciones",
+  "local-bar": "Licor", "smoking-rooms": "Cigarrillos", casino: "Juegos y lotería", subscriptions: "Suscripciones",
+  "credit-card": "Tarjeta de crédito", "health-and-safety": "Seguridad social", "account-balance": "Impuestos",
+  badge: "Honorarios", storefront: "Ventas", "home-work": "Arriendos", undo: "Reembolsos",
 } as const satisfies Partial<Record<React.ComponentProps<typeof MaterialIcons>["name"], string>>;
 const TYPES = { expense: "Gasto", income: "Ingreso" } as const;
 type Params = RootStackParamList["CreateCategory"];

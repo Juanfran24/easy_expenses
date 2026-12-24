@@ -139,18 +139,20 @@ describe("filterTransactionsList", () => {
     ).toEqual(["tx-void"]);
   });
 
-  it("filtra por naturaleza de costo variable", () => {
+  it("separa los gastos que se repiten del día a día, sin mezclar ingresos", () => {
     const transactions = [
       makeTransaction({ id: "tx-variable", costNature: "variable" }),
       makeTransaction({ id: "tx-fixed", costNature: "fixed" }),
       makeTransaction({ id: "tx-unmarked", costNature: undefined }),
+      makeTransaction({ id: "tx-income", type: "income", costNature: undefined }),
     ];
     expect(
       filterTransactionsList(transactions, {
         ...baseFilters,
         costNature: "variable",
       }).map((transaction) => transaction.id)
-    ).toEqual(["tx-variable"]);
+    ).toEqual(["tx-variable", "tx-unmarked"]);
+    expect(filterTransactionsList(transactions, { ...baseFilters, costNature: "fixed" }).map(({ id }) => id)).toEqual(["tx-fixed"]);
   });
 
   it("combina tipo, estado y búsqueda en un solo recorrido", () => {

@@ -135,8 +135,8 @@ const STATUS_FILTER_OPTIONS: {
 const COST_NATURE_FILTER_OPTIONS: { label: string; value: CostNatureFilter }[] =
   [
     { label: "Todas", value: "all" },
-    { label: "Fijo", value: "fixed" },
-    { label: "Variable", value: "variable" },
+    { label: "Gastos que se repiten", value: "fixed" },
+    { label: "Gastos del día a día", value: "variable" },
   ];
 
 const normalize = (text: string) =>
@@ -864,7 +864,7 @@ const TransactionsListV2 = () => {
               testID="filter-chip-status"
             />
             <FilterSheetChip
-              label="Naturaleza"
+              label="Repetición"
               options={COST_NATURE_FILTER_OPTIONS}
               value={costNature}
               allValue="all"
@@ -888,7 +888,7 @@ const TransactionsListV2 = () => {
               ? `Estado: ${TRANSACTION_STATUS_LABELS[status]}`
               : null,
             costNature !== "all"
-              ? `Naturaleza: ${costNature === "fixed" ? "Fijo" : "Variable"}`
+              ? costNature === "fixed" ? "Gastos que se repiten" : "Gastos del día a día"
               : null,
           ]
             .filter(Boolean)

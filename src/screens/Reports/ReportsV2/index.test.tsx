@@ -444,7 +444,7 @@ describe("ReportsV2", () => {
     });
 
     const fixedCard = tree.root.find(
-      (node) => node.props.accessibilityHint === "Ver movimientos: gastos fijos" && typeof node.props.onPress === "function"
+      (node) => node.props.accessibilityHint === "Ver movimientos: gastos que se repiten" && typeof node.props.onPress === "function"
     );
     act(() => fixedCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("TransactionsListV2", {
@@ -547,7 +547,7 @@ describe("ReportsV2", () => {
     expect(copy).toContain(`${formatMoney(30_000, "COP")} más que en jul.`);
     expect(copy).toContain("Sin gastos en jul.");
     expect(copy).toContain("Te quedó el 40 % de lo que ingresó");
-    expect(copy).toContain("Todo fijo");
+    expect(copy).toContain("Todo se repite");
     act(() => tree.unmount());
   });
 

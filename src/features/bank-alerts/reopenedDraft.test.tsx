@@ -50,6 +50,7 @@ jest.mock("@/src/features/spaces", () => ({
 jest.mock("@/src/features/accounts", () => ({
   useAccounts: () => ({ data: [{ id: "acc-1", name: "Nequi", currency: "COP" }] }),
 }));
+jest.mock("@/src/features/categories/hooks/useSaveSpaceCategory", () => ({ useSaveSpaceCategory: jest.fn() }));
 jest.mock("@/src/features/categories/hooks/useSpaceCategories", () => ({
   useSpaceCategories: () => ({ data: [{ id: "cat-1", name: "Mercado", type: "expense" }] }),
 }));

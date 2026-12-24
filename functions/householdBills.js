@@ -233,6 +233,7 @@ async function changePayment(tx, context, bill, cycles, occurrence, input) {
   tx.create(transaction, {
     type: "expense", status: "posted", amountMinor, currency, occurredAt: paidAt,
     accountId, categoryId: bill.categoryId, payee: bill.name, billOccurrenceId: occurrenceId,
+    ...(bill.recurrence ? { costNature: "fixed" } : {}),
     createdBy: uid, updatedBy: uid, createdAt: now, updatedAt: now, schemaVersion: 2,
   });
   tx.update(occurrence.ref, {

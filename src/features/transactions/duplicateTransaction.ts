@@ -5,7 +5,7 @@ import { FinanceTransaction } from "../../models/FinanceTransaction";
 // Puro: construye el borrador que se pasa a `CreateTransactionV2` como una
 // creación nueva (`isEditing: false`), no como una edición — reutiliza el
 // formulario v2 tal cual en vez de duplicar su lógica de guardado.
-// `billOccurrenceId`/`recurringOccurrenceId`/`legacyId`/`migratedAt`/
+// `costNature`/`billOccurrenceId`/`recurringOccurrenceId`/`legacyId`/`migratedAt`/
 // `paidByMemberId` se omiten a propósito (no se copian del original): una
 // copia es una transacción nueva, no continúa el linaje ni los vínculos de
 // la original. `id` se conserva sin usarse — `CreateTransactionV2` no lo lee
@@ -26,7 +26,6 @@ export const buildDuplicateTransactionDraft = (
   categoryId: original.categoryId,
   payee: original.payee,
   note: original.note,
-  costNature: original.costNature,
   createdBy: original.createdBy,
   updatedBy: original.updatedBy,
   createdAt: now,

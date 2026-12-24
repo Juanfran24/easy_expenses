@@ -129,7 +129,7 @@ const buildVariableExpenseTrendInsight = (
       if (
         transaction.status !== "posted" ||
         transaction.type !== "expense" ||
-        transaction.costNature !== "variable" ||
+        transaction.costNature === "fixed" ||
         transaction.currency !== baseCurrency
       ) {
         return result;
@@ -153,7 +153,7 @@ const buildVariableExpenseTrendInsight = (
   const direction = percentChange < 0 ? "bajó" : "subió";
   return {
     id: "variableExpenseTrend",
-    message: `El gasto variable ${direction} ${Math.abs(
+    message: `Tu gasto del día a día ${direction} ${Math.abs(
       percentChange
     )}% frente al mes anterior.`,
     navigation: {

@@ -33,7 +33,7 @@ describe("buildDuplicateTransactionDraft", () => {
     expect(draft.categoryId).toBe("cat-1");
     expect(draft.payee).toBe("Éxito");
     expect(draft.note).toBe("Mercado semanal");
-    expect(draft.costNature).toBe("variable");
+    expect(draft.costNature).toBeUndefined();
     expect(draft.type).toBe("expense");
   });
 

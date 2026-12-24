@@ -17,7 +17,7 @@ import { PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
-import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useUserSpaces } from "@/src/features/spaces";
 import {
@@ -47,10 +47,10 @@ import { combineDateAndTimeInZone } from "../../../../functions/recurrenceCalend
 type CreateBillV2RouteProp = RouteProp<RootStackParamList, "CreateBillV2">;
 
 const RECURRENCE_OPTIONS = [
-  { label: "Ninguna", value: "" },
-  { label: "Semanal", value: "weekly" },
-  { label: "Mensual", value: "monthly" },
-  { label: "Anual", value: "yearly" },
+  { label: "No", value: "" },
+  { label: "Cada semana", value: "weekly" },
+  { label: "Cada mes", value: "monthly" },
+  { label: "Cada año", value: "yearly" },
 ];
 
 const END_OPTIONS = [
@@ -155,7 +155,6 @@ const CreateBillV2 = () => {
   const categoriesQuery = useSpaceCategories();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
-  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
 
   const createBillMutation = useCreateBill();
   const updateBillMutation = useUpdateBill();
@@ -238,13 +237,6 @@ const CreateBillV2 = () => {
       })),
     ],
     [accounts, accountId]
-  );
-  const categoryItems = useMemo(
-    () =>
-      selectableSpaceCategories(categories, "expense", categoryId ? [categoryId] : []).map(
-        (category) => ({ label: category.name, value: category.id })
-      ),
-    [categories, categoryId]
   );
 
   const loadError = accountsQuery.error ?? categoriesQuery.error;
@@ -577,25 +569,20 @@ const CreateBillV2 = () => {
           onChange={setAccountId}
         />
 
-        <SelectField
+        <CategoryField
           label="Categoría de gasto"
-          placeholder={
-            categoriesQuery.isLoading
-              ? "Cargando categorías..."
-              : categoryItems.length === 0
-              ? "No hay categorías de gasto todavía"
-              : "Seleccionar"
-          }
-          options={categoryItems}
+          type="expense"
           value={categoryId}
           onChange={setCategoryId}
+          disabled={isSaving}
+          onCreateNew={activeSpace ? () => navigation.navigate("CreateCategory", { spaceId: activeSpace.id, type: "expense", lockType: true }) : undefined}
         />
 
       </PlanFormGroup>
 
       <PlanFormGroup title="Repetición y recordatorios">
         <SelectField
-          label="Repetición"
+          label="¿Se repite?"
           value={frequency}
           onChange={(value) => setFrequency(value as Frequency)}
           options={RECURRENCE_OPTIONS}

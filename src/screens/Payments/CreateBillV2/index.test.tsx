@@ -394,7 +394,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
     act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
     act(() => {
-      selectByLabel(tree, "Repetición").props.onChange("weekly");
+      selectByLabel(tree, "¿Se repite?").props.onChange("weekly");
     });
 
     await act(async () => {
@@ -421,7 +421,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
     act(() => inputByLabel(tree, "Monto").props.onChangeText("1500000"));
     act(() => selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1"));
-    act(() => selectByLabel(tree, "Repetición").props.onChange("weekly"));
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("weekly"));
     act(() => selectByLabel(tree, "Día de la semana").props.onChange("1"));
 
     await act(async () => {
@@ -822,7 +822,7 @@ describe("CreateBillV2 — edición", () => {
       const tree = await renderScreen();
       await settle();
       act(() => {
-        selectByLabel(tree, "Repetición").props.onChange("");
+        selectByLabel(tree, "¿Se repite?").props.onChange("");
       });
 
       await act(async () => {

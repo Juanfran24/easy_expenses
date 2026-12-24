@@ -106,6 +106,7 @@ export const payBillOccurrence = async (
     categoryId: bill.categoryId,
     payee: bill.name,
     billOccurrenceId: occurrence.id,
+    costNature: bill.recurrence ? "fixed" as const : undefined,
     createdBy: uid,
     updatedBy: uid,
     createdAt: now,

@@ -115,6 +115,7 @@ const TransactionDetailV2 = () => {
   const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
   const formattedDate = formatDayTime(transaction.occurredAt, activeSpace?.space.timezone);
 
+  const repeats = transaction.type === "expense" && transaction.costNature === "fixed";
   const linkedEntityLabel = transaction.billOccurrenceId
     ? "Un pago programado"
     : transaction.recurringOccurrenceId
@@ -256,6 +257,8 @@ const TransactionDetailV2 = () => {
           <DetailRow label="Fecha" value={formattedDate} />
           {isHousehold ? <DetailRow label="Autor" value={authorLabel} /> : null}
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
+          {repeats ? <DetailRow label="¿Se repite?" value="Sí" /> : null}
+          {repeats && transaction.status !== "void" ? <AppButton variant="text" title="Ver pagos programados" onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })} /> : null}
           {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
           {managedInPlan && transaction.status !== "void"
             ? <Typography.BodyMedium>Para deshacer este pago, ve a Plan › Pagos.</Typography.BodyMedium>

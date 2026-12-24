@@ -27,6 +27,7 @@ import {
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAccounts } from "@/src/features/accounts";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions/hooks/useTransactions";
@@ -290,7 +291,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
               onChange={setDestination} disabled={locked || busy}
               suggestion={suggest(recent?.destinationAccountId, destination, accountOptions, setDestination)}
               errorText={destination && account === destination ? "Elige dos cuentas distintas." : undefined} />
-            : <SelectField label="Categoría" placeholder="Elegir categoría" value={category || null} options={categoryOptions}
+            : <CategoryField type={type} value={category || null}
               suggestion={suggest(recent?.categoryId, category, categoryOptions, setCategory)}
               onChange={setCategory} disabled={locked || busy} />}
         </> : null}

@@ -34,6 +34,10 @@ export interface SelectFieldProps {
   /** Text shown instead of the selected option's label (for example «Repetición: todas»). */
   displayValue?: string;
   footerAction?: { label: string; onPress: () => void };
+  /** Icon of the selected option. */
+  icon?: React.ComponentProps<typeof MaterialIcons>["name"];
+  /** Replaces the list inside the sheet. */
+  renderSheet?: (close: () => void) => React.ReactNode;
   /** Recent value offered next to the label; it is applied only when tapped. */
   suggestion?: { label: string; onPress: () => void };
 }
@@ -70,6 +74,8 @@ export const SelectField = ({
   chip = false,
   displayValue,
   footerAction,
+  icon,
+  renderSheet,
   suggestion,
 }: SelectFieldProps) => {
   const compact = compactProp || chip;
@@ -135,6 +141,7 @@ export const SelectField = ({
           pressed && !isInert && styles.pressedOpacity,
         ]}
       >
+        {icon ? <MaterialIcons name={icon} size={20} color={tone.icon} style={styles.icon} importantForAccessibility="no" /> : null}
         <Typography.BodyLarge
           numberOfLines={wrapValue ? undefined : 1}
           styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
@@ -163,7 +170,8 @@ export const SelectField = ({
         </Typography.Caption>
       ) : null}
 
-      <BottomSheet visible={visible} onClose={close} title={label} keyboardAware={searchable} testID={testID ? `${testID}-sheet` : undefined}>
+      <BottomSheet visible={visible} onClose={close} title={label} keyboardAware={searchable || !!renderSheet} testID={testID ? `${testID}-sheet` : undefined}>
+        {renderSheet ? visible ? renderSheet(close) : null : <>
         {searchable ? (
           <View style={styles.searchRow}>
             <MaterialIcons name="search" size={20} color={color.textMuted} />
@@ -227,6 +235,7 @@ export const SelectField = ({
             </Pressable>
           ) : undefined}
         />
+        </>}
       </BottomSheet>
     </View>
   );
@@ -249,6 +258,7 @@ const styles = StyleSheet.create({
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
   chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, backgroundColor: color.surface },
   compactText: { flexShrink: 1, fontSize: 14 },
+  icon: { marginRight: spacing[12] },
   disabledBox: {
     opacity: 0.5,
   },

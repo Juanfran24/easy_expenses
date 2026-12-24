@@ -10,10 +10,9 @@ import { OptionalFields, PlanFormGroup, PlanningForm } from "@/src/components/Pl
 import Typography from "@/src/components/Typography";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { SelectField } from "@/src/components/SelectField";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useCreateBudget, useUpdateBudget } from "@/src/features/budgets";
-import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
-import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildPeriodOptions } from "@/src/features/period";
 import type { UserSpace } from "@/src/features/spaces";
 import { BudgetScope, deserializeBudget } from "@/src/models/Budget";
@@ -46,13 +45,6 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const timezone =
     activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const categoriesQuery = useSpaceCategories();
-  const categories = categoriesQuery.data ?? [];
-  const expenseCategoryOptions = selectableSpaceCategories(
-    categories,
-    "expense",
-    editingBudget?.categoryId ? [editingBudget.categoryId] : []
-  ).map((category) => ({ label: category.name, value: category.id }));
   const periodOptions = useMemo(() => buildPeriodOptions(timezone), [timezone]);
 
   const [periodKey, setPeriodKey] = useState(() => {
@@ -169,16 +161,12 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           disabled={isEditing}
         />
         {scope === "category" ? (
-          <SelectField
-            label="Categoría"
+          <CategoryField
+            type="expense"
             value={categoryId}
-            options={expenseCategoryOptions}
             onChange={setCategoryId}
-            disabled={isEditing}
-            footerAction={!isEditing && !isMutating && categoriesQuery.isSuccess ? {
-              label: "Crear categoría",
-              onPress: () => { if (beginWrite()) navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type: "expense", lockType: true }); },
-            } : undefined}
+            disabled={isEditing || isMutating}
+            onCreateNew={() => { if (beginWrite()) navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type: "expense", lockType: true }); }}
           />
         ) : null}
       </PlanFormGroup>

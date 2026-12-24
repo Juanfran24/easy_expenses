@@ -596,7 +596,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     const chips = tree.root.findAllByType(FilterChip);
     expect(chips.find((chip) => chip.props.label === "Categoría: Mercado")?.props.selected).toBe(true);
     expect(chips.find((chip) => chip.props.label === "Estado: Publicada")?.props.selected).toBe(true);
-    expect(chips.find((chip) => chip.props.label === "Naturaleza: Variable")?.props.selected).toBe(true);
+    expect(chips.find((chip) => chip.props.label === "Repetición: Gastos del día a día")?.props.selected).toBe(true);
     act(() => tree.unmount());
   });
 
@@ -688,7 +688,7 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
     act(() => tree.unmount());
   });
 
-  it("el chip de naturaleza filtra client-side los gastos variables", async () => {
+  it("el chip de naturaleza filtra en el teléfono los gastos del día a día", async () => {
     const items = [
       makeTransaction({ id: "tx-variable", costNature: "variable" }),
       makeTransaction({ id: "tx-fixed", costNature: "fixed" }),
@@ -700,14 +700,14 @@ describe("TransactionsListV2 — datos, agrupación y virtualización", () => {
 
     const callsBefore = mockedListTransactionsPage.mock.calls.length;
     await openFilterSheet(tree, "filter-chip-costnature");
-    await tapOptionByLabel(tree, "Variable");
+    await tapOptionByLabel(tree, "Gastos del día a día");
     await settle();
 
     const sectionList = tree.root.findByType(SectionList);
     const visibleIds = sectionList.props.sections.flatMap((s: { data: FinanceTransaction[] }) =>
       s.data.map((transaction) => transaction.id)
     );
-    expect(visibleIds).toEqual(["tx-variable"]);
+    expect(visibleIds).toEqual(["tx-variable", "tx-unmarked"]);
     expect(mockedListTransactionsPage.mock.calls.length).toBe(callsBefore);
     act(() => tree.unmount());
   });

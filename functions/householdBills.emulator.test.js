@@ -141,6 +141,16 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?
     assert.equal((await space.collection("billOccurrences").doc(occurrenceId).get()).get("status"), "scheduled");
   });
 
+  test("solo el gasto de un pago que se repite queda marcado como repetido", async () => {
+    const { space, call } = await fixture();
+    for (const [input, expected] of [[bill, undefined], [{ ...bill, recurrence }, "fixed"]]) {
+      const { occurrenceId } = await call("create", { bill: input, dueAt });
+      const { transactionId } = await call("pay", { occurrenceId });
+      const paid = await space.collection("transactions").doc(transactionId).get();
+      assert.equal(paid.get("costNature"), expected);
+    }
+  });
+
   test("deshacer reabre la cuota si su único gasto vinculado ya está anulado", async () => {
     const { space, call } = await fixture();
     const { occurrenceId } = await call("create", { bill, dueAt });

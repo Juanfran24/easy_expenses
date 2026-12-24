@@ -347,7 +347,7 @@ describe("buildInsights", () => {
       expect(insights).toEqual([
         {
           id: "variableExpenseTrend",
-          message: "El gasto variable bajó 20% frente al mes anterior.",
+          message: "Tu gasto del día a día bajó 20% frente al mes anterior.",
           navigation: {
             type: "transactions",
             period: "thisMonth",
@@ -369,7 +369,7 @@ describe("buildInsights", () => {
         })
       );
 
-      expect(insights[0].message).toBe("El gasto variable subió 20% frente al mes anterior.");
+      expect(insights[0].message).toBe("Tu gasto del día a día subió 20% frente al mes anterior.");
     });
 
     it("sin gasto variable el mes anterior, no genera el insight (no hay base de comparación)", () => {
@@ -395,18 +395,19 @@ describe("buildInsights", () => {
       expect(insights).toEqual([]);
     });
 
-    it("ignora transacciones sin costNature (fijo/variable no marcado) al calcular el total", () => {
-      // Una transacción grande sin costNature conviviendo con la marcada
-      // "variable": si el selector la incluyera por error, el total (y el
-      // signo/magnitud del cambio) sería completamente distinto al 20% de
-      // bajada esperado — prueba directa de que se excluye, no solo de que
-      // el resultado "da igual".
+    it("cuenta lo que no está marcado e ignora lo que se repite", () => {
       const insights = buildInsights(
         makeInsightsParams({
           transactions: [
             variableTx("2026-08", 80_000, "current"),
             makeTransaction({
               id: "tx-sin-marcar",
+              occurredAt: new Date("2026-08-20T15:00:00.000Z"),
+              amountMinor: 40_000,
+            }),
+            makeTransaction({
+              id: "tx-arriendo",
+              costNature: "fixed",
               occurredAt: new Date("2026-08-20T15:00:00.000Z"),
               amountMinor: 999_999,
             }),
@@ -415,7 +416,7 @@ describe("buildInsights", () => {
         })
       );
 
-      expect(insights[0].message).toBe("El gasto variable bajó 20% frente al mes anterior.");
+      expect(insights[0].message).toBe("Tu gasto del día a día subió 20% frente al mes anterior.");
     });
   });
 

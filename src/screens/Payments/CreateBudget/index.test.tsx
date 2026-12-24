@@ -196,7 +196,10 @@ describe("CreateBudget - creación", () => {
       field(tree, "Alcance").props.onChange("category");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
     });
-    act(() => field(tree, "Categoría").props.footerAction.onPress());
+    const tap = (label: string) => act(() => tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0].props.onPress());
+    await act(async () => { await jest.advanceTimersByTimeAsync(10); });
+    tap("Categoría");
+    tap("Crear categoría");
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateCategory", { spaceId: "space-1", type: "expense", lockType: true });
     expect(tree.root.findByType(AmountField).props.amountMinor).toBe(50_000);
     act(() => tree.unmount());

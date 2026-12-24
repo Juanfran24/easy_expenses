@@ -134,6 +134,19 @@ describe("payBillOccurrence", () => {
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 
+  it("marca como repetido el gasto de un pago que se repite", async () => {
+    mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
+    mockedGetBill.mockResolvedValue(billFixture({ recurrence: { frequency: "monthly", interval: 1, startsAt: new Date() } }));
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+    mockedDoc.mockReturnValue({ id: "tx-new" });
+    const set = jest.fn();
+    mockedWriteBatch.mockReturnValue({ set, update: jest.fn(), commit: jest.fn().mockResolvedValue(undefined) });
+    await payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" });
+    expect(set.mock.calls[0][1]).toMatchObject({ costNature: "fixed", billOccurrenceId: "occ-1" });
+  });
+
   it("crea la transacción de gasto y actualiza la ocurrencia en un solo batch, usando la cuenta prevista del Bill", async () => {
     mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
     mockedGetBill.mockResolvedValue(billFixture());
@@ -166,6 +179,8 @@ describe("payBillOccurrence", () => {
       updatedBy: "u1",
       schemaVersion: 2,
     });
+
+    expect(transactionPayload).not.toHaveProperty("costNature");
 
     expect(batchUpdate).toHaveBeenCalledTimes(1);
     const [, occurrencePayload] = batchUpdate.mock.calls[0];
