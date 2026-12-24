@@ -23,6 +23,8 @@ import { deserializeFinanceTransaction, FinanceTransaction, serializeFinanceTran
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { getTransaction, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { undoBillOccurrencePayment } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { AppDialog } from "@/src/components/AppDialog";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
@@ -53,6 +55,15 @@ jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   getTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
+jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
+  undoBillOccurrencePayment: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/householdBillsRepository", () => ({
+  manageHouseholdBill: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/householdFunctions", () => ({
+  newHouseholdRequestId: jest.fn(),
+}));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
 }));
@@ -68,6 +79,7 @@ const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
 const mockedGetTransaction = jest.mocked(getTransaction);
 const mockedUpdateTransaction = jest.mocked(updateTransaction);
+const mockedUndoBillOccurrencePayment = jest.mocked(undoBillOccurrencePayment);
 
 let loopSpy: jest.SpyInstance;
 beforeAll(() => {
@@ -146,6 +158,7 @@ beforeEach(() => {
   mockedListSpaceCategories.mockReset().mockResolvedValue(existingCategories);
   mockedGetTransaction.mockReset().mockImplementation(async () => deserializeFinanceTransaction(mockRouteParams.transaction));
   mockedUpdateTransaction.mockReset();
+  mockedUndoBillOccurrencePayment.mockReset();
   mockNavigation.navigate.mockReset();
 });
 
@@ -468,6 +481,66 @@ describe("TransactionDetailV2 - acciones", () => {
     expect(tree.root.findAllByType(AppButton).some((b) => b.props.title === "Editar")).toBe(
       false
     );
+    act(() => tree.unmount());
+  });
+
+  describe("gasto de un pago programado Personal", () => {
+    const confirmVoid = async (tree: ReturnType<typeof renderer.create>) => {
+      act(() => buttonByTitle(tree, "Anular movimiento").props.onPress());
+      await act(async () => {
+        tree.root.findByType(ConfirmDialog).findAllByType(AppButton)
+          .find((button) => button.props.title === "Anular")!.props.onPress();
+      });
+      await settle();
+    };
+
+    beforeEach(() => {
+      jest.mocked(getSpace).mockResolvedValueOnce({ id: "space-1", type: "personal", timezone: "America/Bogota" } as Space);
+      mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ billOccurrenceId: "occ-1" })) };
+    });
+
+    it("anularlo deshace también el pago, lo dice al confirmar y actualiza Plan", async () => {
+      mockedUndoBillOccurrencePayment.mockImplementation(async () => {
+        mockedGetTransaction.mockResolvedValue(makeTransaction({ billOccurrenceId: "occ-1", status: "void" }));
+        return { occurrenceId: "occ-1", transactionId: "tx-1" };
+      });
+      queryClient.setQueryData(queryKeys.billOccurrences("space-1"), []);
+      const tree = await renderScreen();
+      await settle();
+
+      expect(tree.root.findByType(ConfirmDialog).props.message).toContain("El pago programado volverá a quedar pendiente en Plan.");
+      await confirmVoid(tree);
+
+      expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledWith("space-1", "u1", { occurrenceId: "occ-1", transactionId: "tx-1" });
+      expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+      expect(queryClient.getQueryState(queryKeys.billOccurrences("space-1"))?.isInvalidated).toBe(true);
+      expect(buttonByTitle(tree, "Anular movimiento")).toBeUndefined();
+      expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("si no se puede deshacer, no anula el gasto suelto y avisa", async () => {
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+      const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+      mockedUndoBillOccurrencePayment.mockRejectedValue(new Error("sin conexión"));
+      const tree = await renderScreen();
+      await settle();
+      await confirmVoid(tree);
+
+      expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledWith("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
+      act(() => tree.unmount());
+      alert.mockRestore();
+      consoleError.mockRestore();
+    });
+  });
+
+  it("en un espacio compartido el gasto de un pago programado se sigue gestionando desde Plan", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ billOccurrenceId: "occ-1" })) };
+    const tree = await renderScreen();
+    await settle();
+    expect(buttonByTitle(tree, "Anular movimiento")).toBeUndefined();
+    expect(JSON.stringify(tree.toJSON())).toContain("Para deshacer este pago, ve a Plan › Pagos.");
     act(() => tree.unmount());
   });
 

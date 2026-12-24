@@ -27,9 +27,10 @@ export default function ResetPassword() {
   const reset = async () => {
     if (submitting.current) return;
     setAttempted(true); setError(null);
-    if (!email) { setError("Escribe el correo de tu cuenta."); return; }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) { setError("Escribe el correo de tu cuenta."); return; }
     submitting.current = true; setBusy(true);
-    try { await handleResetPassword(email); setSent(true); notifySuccess("Solicitud de recuperación enviada"); }
+    try { await handleResetPassword(trimmedEmail); setSent(true); notifySuccess("Solicitud de recuperación enviada"); }
     catch { /* AuthProvider retains its mapped recovery error. */ }
     finally { submitting.current = false; setBusy(false); }
   };
@@ -39,7 +40,7 @@ export default function ResetPassword() {
       <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
       <Typography.TitleSmall>Solicitud enviada</Typography.TitleSmall>
       <Typography.BodyMedium styles={authStyles.secondary}>Si hay una cuenta asociada a este correo, recibirás un enlace para cambiar tu contraseña:</Typography.BodyMedium>
-      <Typography.BodyLarge styles={authStyles.email}>{email}</Typography.BodyLarge>
+      <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
       <Typography.BodyMedium styles={authStyles.secondary}>Revisa también la carpeta de spam. Cuando hayas cambiado la contraseña, vuelve para iniciar sesión.</Typography.BodyMedium>
       <AppButton title="Volver a iniciar sesión" onPress={() => navigation.navigate("Login")} />
       <AuthLink label="Usar otro correo" onPress={() => { setSent(false); setAttempted(false); setError(null); }} />

@@ -30,7 +30,6 @@ export interface TransactionsListFilter {
 // offset.
 export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 20) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
-  const periodKey = useStore((state) => filter.budgetMonth ? null : state.periodKey);
   const budgetPeriodKey = filter.budgetMonth?.periodKey;
   const budgetTimezone = filter.budgetMonth?.timezone;
   const budgetRange = useMemo(
@@ -40,12 +39,12 @@ export const useTransactionsList = (filter: TransactionsListFilter, pageSize = 2
     [budgetPeriodKey, budgetTimezone],
   );
   const { startAt, endAt, endBefore } =
-    budgetRange ?? resolvePeriodRange(filter.period, undefined, periodKey);
+    budgetRange ?? resolvePeriodRange(filter.period);
 
   return useInfiniteQuery({
     queryKey: [
       ...queryKeys.transactionsList(activeSpaceId ?? "no-space", filter, pageSize),
-      budgetRange ? ["budget-month", budgetPeriodKey, budgetTimezone] : periodKey ?? "calendar",
+      budgetRange ? ["budget-month", budgetPeriodKey, budgetTimezone] : "calendar",
     ],
     queryFn: ({ pageParam }: { pageParam?: TransactionsPageCursor }) =>
       listTransactionsPage(

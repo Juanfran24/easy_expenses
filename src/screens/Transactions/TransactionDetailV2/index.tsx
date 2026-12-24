@@ -19,6 +19,7 @@ import { getTransaction } from "@/src/data/firebase/repositories/transactionsRep
 import { formatMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
+import { useUndoBillOccurrencePayment } from "@/src/features/bills/hooks/useUndoBillOccurrencePayment";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDuplicateTransactionDraft } from "@/src/features/transactions/duplicateTransaction";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
@@ -86,6 +87,8 @@ const TransactionDetailV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const updateTransactionMutation = useUpdateTransaction();
+  const undoPaymentMutation = useUndoBillOccurrencePayment();
+  const isChangingStatus = updateTransactionMutation.isPending || undoPaymentMutation.isPending;
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
@@ -159,6 +162,14 @@ const TransactionDetailV2 = () => {
   const changeStatus = async (nextStatus: TransactionStatus) => {
     if (!user?.uid || !canWrite || managedInPlan) return;
     try {
+      // Anular solo el gasto dejaría el pago como «Pagado» en Plan.
+      if (nextStatus === "void" && transaction.billOccurrenceId) {
+        await undoPaymentMutation.mutateAsync({
+          occurrenceId: transaction.billOccurrenceId,
+          transactionId: transaction.id,
+        });
+        return;
+      }
       await updateTransactionMutation.mutateAsync({
         transactionId: transaction.id,
         patch: { status: nextStatus },
@@ -271,9 +282,9 @@ const TransactionDetailV2 = () => {
         {canWrite ? <View style={styles.actions}>
           {canConfirm ? (
             <AppButton
-              title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
+              title={isChangingStatus ? "Confirmando..." : "Confirmar"}
               onPress={handleConfirm}
-              loading={updateTransactionMutation.isPending}
+              loading={isChangingStatus}
               variant="primary"
             />
           ) : null}
@@ -283,9 +294,9 @@ const TransactionDetailV2 = () => {
           </View>
           {canVoid ? (
             <AppButton
-              title={updateTransactionMutation.isPending ? "Anulando..." : "Anular movimiento"}
+              title={isChangingStatus ? "Anulando..." : "Anular movimiento"}
               onPress={handleVoid}
-              loading={updateTransactionMutation.isPending}
+              loading={isChangingStatus}
               variant="text"
               borderless
               textAndIconColor={color.negative}
@@ -296,10 +307,12 @@ const TransactionDetailV2 = () => {
       <ConfirmDialog
         visible={canVoid && confirmVoidVisible}
         title="Anular movimiento"
-        message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.`}
+        message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.${
+          transaction.billOccurrenceId ? " El pago programado volverá a quedar pendiente en Plan." : ""
+        }`}
         confirmLabel="Anular"
         tone="destructive"
-        loading={updateTransactionMutation.isPending}
+        loading={isChangingStatus}
         onConfirm={handleVoidConfirm}
         onCancel={() => setConfirmVoidVisible(false)}
       />

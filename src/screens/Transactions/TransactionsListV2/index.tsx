@@ -66,6 +66,7 @@ import {
   TransactionStatus,
   serializeFinanceTransaction,
 } from "@/src/models/FinanceTransaction";
+import { useStore } from "@/src/store";
 import { classifyLoadError, Navigation } from "@/src/utils";
 import type { RootStackParamList } from "@/src/navigation";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
@@ -428,15 +429,20 @@ const TransactionsListV2 = () => {
   const clearBankAlertTray = useCallback(() => {
     navigation.dispatch({ ...CommonActions.setParams({ bankAlertTray: undefined }), source: route.key });
   }, [navigation, route.key]);
+  const timezone =
+    activeSpace?.space.timezone ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Inicio's links say "this month" but mean the month chosen there, so the list names it.
+  const [homePeriodKey] = useState(() =>
+    listParams?.period === "thisMonth" ? useStore.getState().periodKey : null,
+  );
   const routeMonth = activeSpaceId === originSpaceId.current
     ? listParams?.reportMonth ?? listParams?.budgetMonth
+      ?? (homePeriodKey ? { periodKey: homePeriodKey, timezone } : undefined)
     : undefined;
   const periodOptions: FilterSheetOption<ListPeriod>[] = routeMonth
     ? [{ label: formatMonth(routeMonth.periodKey), value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
     : TRANSACTION_PERIOD_OPTIONS;
-  const timezone =
-    activeSpace?.space.timezone ??
-    Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);

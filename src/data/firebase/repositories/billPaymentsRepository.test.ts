@@ -1,5 +1,5 @@
 import { collection, doc, getDoc, writeBatch } from "firebase/firestore";
-import { payBillOccurrence, undoBillOccurrencePayment } from "./billPaymentsRepository";
+import { ArchivedBillReferenceError, payBillOccurrence, undoBillOccurrencePayment } from "./billPaymentsRepository";
 import { getBill } from "./billsRepository";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
@@ -245,20 +245,19 @@ describe("payBillOccurrence", () => {
     expect(mockedGetAccount).toHaveBeenCalledWith("space-1", "unassigned");
   });
 
-  it("rechaza si la cuenta prevista está archivada, sin comprometer el batch", async () => {
+  it.each([
+    ["cuenta", { name: "Nequi", archivedAt: new Date("2026-01-01") }, {}, "La cuenta Nequi está archivada. Edita el pago y elige otra."],
+    ["categoría", {}, { name: "Vivienda", archivedAt: new Date("2026-01-01") }, "La categoría Vivienda está archivada. Edita el pago y elige otra."],
+  ])("con la %s archivada dice qué cambiar, sin comprometer el batch", async (_, account, category, message) => {
     mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
-    mockedGetBill.mockResolvedValue(billFixture());
     mockedGetSpace.mockResolvedValue(SPACE_COP);
-    mockedGetAccount.mockResolvedValue({
-      id: "acc-1",
-      currency: "COP",
-      archivedAt: new Date("2026-01-01"),
-    });
-    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+    mockedGetAccount.mockResolvedValue({ ...activeAccount("acc-1"), ...account });
+    mockedGetSpaceCategory.mockResolvedValue({ ...expenseCategory("cat-rent"), ...category });
 
-    await expect(payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })).rejects.toThrow(
-      /archivada/
-    );
+    const error = await payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" }).catch((reason) => reason);
+
+    expect(error).toBeInstanceOf(ArchivedBillReferenceError);
+    expect(error.message).toBe(message);
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 });
@@ -279,6 +278,17 @@ describe("undoBillOccurrencePayment", () => {
     await expect(
       undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1" })
     ).rejects.toThrow(/no tiene una transacción vinculada/);
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it("no anula otro gasto si el pago se deshizo y se volvió a pagar mientras tanto", async () => {
+    mockedGetDoc
+      .mockResolvedValueOnce(occurrenceSnapshot({ status: "paid", linkedTransactionId: "tx-2" }))
+      .mockResolvedValueOnce(transactionSnapshot());
+
+    await expect(
+      undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1", transactionId: "tx-1" })
+    ).rejects.toThrow(/ya no está vinculada/);
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 

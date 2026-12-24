@@ -11,6 +11,7 @@ import renderer, { act } from "react-test-renderer";
 import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
 import { TextField } from "@/src/components/TextField";
+import { AuthLink } from "../AuthShell";
 import Login from "./index";
 import { withAuthSafeArea } from "../authTestScreen";
 
@@ -137,6 +138,27 @@ describe("Login", () => {
         (c) => typeof c === "string" && c.includes("a@a.com")
       )
     ).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("quita los espacios del correo al enviar y al pasar a recuperar la contraseña, no los de la contraseña", async () => {
+    mockHandleLogin.mockResolvedValue(undefined);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(withAuthSafeArea(<Login />)); });
+    const [emailInput, passwordInput] = tree.root.findAllByType(TextField);
+    const submit = () => act(async () => {
+      tree.root.findAllByType(AppButton).find((b) => b.props.title === "Iniciar sesión")!.props.onPress();
+    });
+    act(() => { emailInput.props.onChangeText("  "); passwordInput.props.onChangeText(" secret 123 "); });
+    await submit();
+    expect(mockHandleLogin).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(Text).map((t) => t.props.children)).toContain("Escribe tu correo y contraseña para continuar.");
+
+    act(() => emailInput.props.onChangeText(" a@a.com "));
+    await submit();
+    expect(mockHandleLogin).toHaveBeenCalledWith("a@a.com", " secret 123 ");
+    act(() => tree.root.findAllByType(AuthLink).find((link) => link.props.label === "¿Olvidaste tu contraseña?")!.props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith("ResetPassword", { email: "a@a.com" });
     act(() => tree.unmount());
   });
 

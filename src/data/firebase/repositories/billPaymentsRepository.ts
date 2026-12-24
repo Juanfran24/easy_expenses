@@ -31,6 +31,14 @@ export interface PayBillOccurrenceInput {
   paidAt?: Date;
 }
 
+// Reintentar no lo resuelve: el mensaje dice qué cambiar y se puede mostrar tal cual.
+export class ArchivedBillReferenceError extends Error {
+  constructor(reference: string) {
+    super(`${reference} está archivada. Edita el pago y elige otra.`);
+    this.name = "ArchivedBillReferenceError";
+  }
+}
+
 export interface PayBillOccurrenceResult {
   occurrenceId: string;
   transactionId: string;
@@ -84,6 +92,9 @@ export const payBillOccurrence = async (
     getAccount(spaceId, accountId),
     getSpaceCategory(spaceId, bill.categoryId),
   ]);
+
+  if (account.archivedAt) throw new ArchivedBillReferenceError(`La cuenta ${account.name}`);
+  if (category.archivedAt) throw new ArchivedBillReferenceError(`La categoría ${category.name}`);
 
   const candidate: TransactionCandidate = {
     type: "expense",
@@ -140,6 +151,8 @@ export const payBillOccurrence = async (
 
 export interface UndoBillOccurrencePaymentInput {
   occurrenceId: string;
+  // Gasto que se quiere anular, cuando se parte de él y no del pago.
+  transactionId?: string;
 }
 
 export interface UndoBillOccurrencePaymentResult {
@@ -172,6 +185,10 @@ export const undoBillOccurrencePayment = async (
   const linkedTransactionId = occurrence.linkedTransactionId;
   if (!linkedTransactionId) {
     throw new Error(`La ocurrencia "${occurrence.id}" no tiene una transacción vinculada para deshacer.`);
+  }
+
+  if (input.transactionId && input.transactionId !== linkedTransactionId) {
+    throw new Error(`La transacción ${input.transactionId} ya no está vinculada a la ocurrencia "${occurrence.id}".`);
   }
 
   const transactionRef = doc(database, "spaces", spaceId, "transactions", linkedTransactionId);

@@ -26,9 +26,10 @@ export default function Login() {
   const onLogin = async () => {
     if (submitting.current) return;
     setAttempted(true); setError(null);
-    if (!email || !password) { setError("Escribe tu correo y contraseña para continuar."); return; }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) { setError("Escribe tu correo y contraseña para continuar."); return; }
     submitting.current = true; setBusy("email");
-    try { await handleLogin(email, password); notifySuccess("Sesión iniciada"); }
+    try { await handleLogin(trimmedEmail, password); notifySuccess("Sesión iniciada"); }
     catch (err) {
       const code = err instanceof FirebaseError ? err.code : undefined;
       const message = err instanceof Error ? err.message : "";
@@ -46,7 +47,7 @@ export default function Login() {
     <View style={authStyles.fields}>
       <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoComplete="email" autoCapitalize="none" value={email} onChangeText={setEmail} disabled={!!busy} />
       <TextField label="Contraseña" placeholder="Tu contraseña" type="password" autoCapitalize="none" autoComplete="current-password" value={password} onChangeText={setPassword} disabled={!!busy} />
-      <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigation.navigate("ResetPassword", { email })} disabled={!!busy} />
+      <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigation.navigate("ResetPassword", { email: email.trim() })} disabled={!!busy} />
       {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
     </View>
     <AppButton title="Iniciar sesión" onPress={onLogin} loading={busy === "email"} disabled={busy === "google"} />

@@ -81,6 +81,23 @@ describe("Register", () => {
     act(() => tree.unmount());
   });
 
+  it("quita los espacios del correo al enviar y al confirmar", async () => {
+    mockHandleRegister.mockResolvedValue(undefined);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(withAuthSafeArea(<Register />)); });
+    fillForm(tree);
+    act(() => tree.root.findAllByType(TextField)[1].props.onChangeText(" a@a.com "));
+    act(() => tree.root.findAllByProps({ accessibilityRole: "checkbox" })
+      .find((node) => typeof node.props.onPress === "function")!.props.onPress());
+    await act(async () => {
+      tree.root.findAllByType(AppButton).find((b) => b.props.title === "Crear cuenta")!.props.onPress();
+    });
+
+    expect(mockHandleRegister).toHaveBeenCalledWith("a@a.com", "secret123", "Juan", "v1");
+    expect(tree.root.findAllByType(Text).map((t) => t.props.children)).toContain("a@a.com");
+    act(() => tree.unmount());
+  });
+
   it("muestra los requisitos de contraseña antes del submit", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {

@@ -40,7 +40,7 @@ export default function Register() {
     if (!password.trim()) { setError("Elige una contraseña para tu cuenta."); return; }
     if (password !== confirmPassword) { setConfirmationError("Las contraseñas no coinciden."); return; }
     submitting.current = true; setBusy("email");
-    try { await handleRegister(email, password, username, privacyNoticeVersion); setVerificationSent(true); notifySuccess("Registro completado. Revisa tu correo."); }
+    try { await handleRegister(email.trim(), password, username, privacyNoticeVersion); setVerificationSent(true); notifySuccess("Registro completado. Revisa tu correo."); }
     catch (err) {
       const code = err instanceof FirebaseError ? err.code : undefined;
       const message = err instanceof Error ? err.message : "";
@@ -59,7 +59,7 @@ export default function Register() {
       <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
       <Typography.TitleSmall>Revisa tu correo</Typography.TitleSmall>
       <Typography.BodyMedium styles={authStyles.secondary}>Enviamos un enlace de verificación a:</Typography.BodyMedium>
-      <Typography.BodyLarge styles={authStyles.email}>{email}</Typography.BodyLarge>
+      <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
       <Typography.BodyMedium styles={authStyles.secondary}>Abre el enlace y después vuelve para iniciar sesión. Si no lo encuentras, revisa la carpeta de spam.</Typography.BodyMedium>
       <AppButton title="Ir a iniciar sesión" onPress={goToLogin} />
     </View> : <>

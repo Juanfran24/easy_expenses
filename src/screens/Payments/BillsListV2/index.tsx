@@ -25,6 +25,7 @@ import {
   useBillOccurrences,
   useBills,
 } from "@/src/features/bills";
+import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { spacing } from "@/src/shared/theme/spacing";
@@ -199,7 +200,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         {
           onError: (error) => {
             if (household && stillAllowed()) void refetchAll();
-            if (stillAllowed()) AppDialog.alert("Error", household ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
+            if (stillAllowed()) AppDialog.alert("Error", household || error instanceof ArchivedBillReferenceError ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
           },
         }
       );

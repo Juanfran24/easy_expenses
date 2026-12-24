@@ -37,6 +37,7 @@ import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurr
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import {
+  ArchivedBillReferenceError,
   payBillOccurrence,
   undoBillOccurrencePayment,
 } from "@/src/data/firebase/repositories/billPaymentsRepository";
@@ -79,6 +80,7 @@ jest.mock("@/src/features/notifications/householdBillReminders", () => ({
 jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
   payBillOccurrence: jest.fn(),
   undoBillOccurrencePayment: jest.fn(),
+  ArchivedBillReferenceError: class extends Error {},
 }));
 // storeTestHelpers importa el store real, que importa services/transactions
 // y services/payments a nivel de módulo (mismo motivo documentado en
@@ -238,6 +240,10 @@ const cardIds = (tree: renderer.ReactTestRenderer) =>
   tree.root.findAllByType(BillCard).map(({ props }) => props.occurrence.id);
 const findText = (tree: renderer.ReactTestRenderer, value: string) =>
   tree.root.findAllByType(Text).find(({ props }) => props.children === value);
+// The button names its payment for screen readers, so tests look for the visible title.
+const payButton = (tree: renderer.ReactTestRenderer) =>
+  tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Marcar pagado")!;
+
 const findButton = (tree: renderer.ReactTestRenderer, label: string) =>
   tree.root.find(({ props }) => props.accessibilityRole === "button"
     && props.accessibilityLabel === label && typeof props.onPress === "function");
@@ -459,7 +465,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     });
     const tree = await renderScreen();
     await settle();
-    await act(async () => { findButton(tree, "Marcar pagado").props.onPress(); });
+    await act(async () => { payButton(tree).props.onPress(); });
     await settle();
     expect(call).toHaveBeenCalledWith(expect.objectContaining({
       action: "pay", spaceId: SPACE_ID, occurrenceId: occurrence.id,
@@ -475,11 +481,8 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     const tree = await renderScreen();
     await settle();
 
-    const payButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Marcar pagado")!;
     await act(async () => {
-      payButton.props.onPress();
+      payButton(tree).props.onPress();
       await Promise.resolve();
     });
 
@@ -505,7 +508,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     expect(cardIds(tree)).toEqual(["oldest"]);
     expect(findText(tree, "2 cuotas vencidas")).toBeDefined();
     await act(async () => {
-      findButton(tree, "Marcar pagado").props.onPress();
+      payButton(tree).props.onPress();
     });
     await settle();
 
@@ -525,11 +528,8 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     const tree = await renderScreen();
     await settle();
 
-    const payButton = tree.root
-      .findAllByType(AppButton)
-      .find((b) => b.props.title === "Marcar pagado")!;
     await act(async () => {
-      payButton.props.onPress();
+      payButton(tree).props.onPress();
       await Promise.resolve();
     });
     await settle();
@@ -538,6 +538,21 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       "Error",
       "No se pudo marcar como pagado. Inténtalo de nuevo."
     );
+    act(() => tree.unmount());
+  });
+
+  it("si la cuenta está archivada, dice qué cambiar en lugar de pedir otro intento", async () => {
+    const message = "La cuenta Nequi está archivada. Edita el pago y elige otra.";
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    mockedPayBillOccurrence.mockRejectedValue(new ArchivedBillReferenceError(message));
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+
+    const tree = await renderScreen();
+    await settle();
+    await act(async () => { payButton(tree).props.onPress(); });
+    await settle();
+
+    expect(alertSpy).toHaveBeenCalledWith("Error", message);
     act(() => tree.unmount());
   });
 

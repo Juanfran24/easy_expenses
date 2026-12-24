@@ -493,6 +493,44 @@ describe("TransactionsListV2 — drill-down por presupuesto", () => {
     },
   );
 
+  it("«Este mes» y «Mes anterior» siguen el calendario aunque Inicio muestre otro mes", async () => {
+    act(() => seedStore({ periodKey: "2025-11" }));
+    const tree = await renderScreen();
+    await settle();
+    const now = new Date();
+    for (const [label, offset] of [["Este mes", 0], ["Mes anterior", -1]] as const) {
+      await openFilterSheet(tree, "filter-chip-period");
+      await tapOptionByLabel(tree, label);
+      await settle();
+      expect(mockedListTransactionsPage).toHaveBeenLastCalledWith("space-1", expect.objectContaining({
+        startAt: new Date(now.getFullYear(), now.getMonth() + offset, 1),
+      }), 20, undefined);
+    }
+    act(() => tree.unmount());
+  });
+
+  it("desde Inicio abre el mes elegido allí y lo dice, y «Este mes» sigue siendo el actual", async () => {
+    mockRouteName = "TransactionsListV2";
+    mockRouteParams = { period: "thisMonth", type: "expense", status: "posted" };
+    act(() => seedStore({ periodKey: "2025-11" }));
+    const tree = await renderScreen();
+    await settle();
+
+    expect(mockedListTransactionsPage).toHaveBeenLastCalledWith("space-1", expect.objectContaining({
+      startAt: new Date("2025-11-01T05:00:00Z"), endBefore: new Date("2025-12-01T05:00:00Z"),
+    }), 20, undefined);
+    expect(tree.root.findAllByType(PressableType).some(({ props }) => props.accessibilityLabel === "Periodo: Nov. 2025")).toBe(true);
+
+    await openFilterSheet(tree, "filter-chip-period");
+    await tapOptionByLabel(tree, "Este mes");
+    await settle();
+    const now = new Date();
+    expect(mockedListTransactionsPage).toHaveBeenLastCalledWith("space-1", expect.objectContaining({
+      startAt: new Date(now.getFullYear(), now.getMonth(), 1),
+    }), 20, undefined);
+    act(() => tree.unmount());
+  });
+
   it.each([
     { hasFirstMatch: false, hasNextMatch: true, fails: false },
     { hasFirstMatch: false, hasNextMatch: true, fails: true },
