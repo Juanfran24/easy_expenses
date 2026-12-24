@@ -110,7 +110,7 @@ export default function Configuration() {
           <SettingsRow icon="bell" title="Notificaciones" subtitle={notificationLabel} onPress={() => void openSettings()} />
           {Platform.OS === "android" ? <SettingsRow icon="zap" title="Detección de movimientos" subtitle="Registra más fácil lo que avisa tu banco" onPress={() => navigation.navigate("BankAlertDetection")} /> : null}
         </View>
-        <Typography.Caption styles={styles.muted}>Se activan en los ajustes del teléfono. Los recordatorios se eligen en cada pago programado.</Typography.Caption>
+        <Typography.Caption styles={styles.muted}>Las notificaciones se activan en los ajustes del teléfono. Los recordatorios se eligen en cada pago programado.</Typography.Caption>
       </View>
 
       <View style={styles.section}>

@@ -178,7 +178,7 @@ const TransactionRow = React.memo(
 
     const subtitle = isTransfer
       ? `${sourceAccountName ?? "Cuenta"} → ${destinationAccountName ?? "Cuenta"}`
-      : [accountName, categoryName].filter(Boolean).join(" · ") || "Sin cuenta";
+      : [accountName, categoryName === title ? undefined : categoryName].filter(Boolean).join(" · ") || "Sin cuenta";
 
     const amountTone = isVoid
       ? theme.colors.textMuted
