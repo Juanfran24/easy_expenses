@@ -40,6 +40,7 @@ import type { HouseholdBillCommand } from "@/src/data/firebase/repositories/hous
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { useReconcileBillOccurrenceNotifications } from "@/src/features/bills/hooks/useReconcileBillOccurrenceNotifications";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
+import { planBillOccurrenceReminders, REMINDER_HOUR_TEXT } from "@/src/features/notifications/billReminderContent";
 import { continueRecurrence, restartRecurrence, startsNewSeries } from "@/src/features/recurrence/continueRecurrence";
 import { RecurrenceEditScope } from "@/src/features/recurrence/recurrenceEngine";
 import { Bill, deserializeBill, RecurrenceRule } from "@/src/models/Bill";
@@ -248,6 +249,19 @@ const CreateBillV2 = () => {
     chosenDayOfMonth, endType, endsAt, countText, reminderOffsets, note,
   ]);
   const notifySuccess = useSuccessNotice();
+
+  const [openedAt] = useState(() => new Date());
+  const reminderHint = () => {
+    const upcoming = planBillOccurrenceReminders(
+      { reminderOffsetsDays: reminderOffsets.map(Number), timezone: editingBill?.timezone ?? timezone }, { dueAt }, openedAt,
+    ).map(({ offsetDays }) => String(offsetDays));
+    const missed = isOccurrenceLocked ? [] : REMINDER_OPTIONS
+      .filter(({ value }) => reminderOffsets.includes(value) && !upcoming.includes(value))
+      .map(({ label }) => `«${label}»`);
+    if (missed.length === 0) return `Te avisaremos a las ${REMINDER_HOUR_TEXT}`;
+    const late = `Avisamos a las ${REMINDER_HOUR_TEXT} Para este pago ya pasó la hora de ${missed.join(", ")}`;
+    return frequency === "" ? `${late}.` : `${late}; desde el siguiente sí te avisaremos.`;
+  };
 
   const handleReminderSelectionChange = (values: string[]) => {
     const hadNoReminders = reminderOffsets.length === 0;
@@ -745,6 +759,9 @@ const CreateBillV2 = () => {
           selectedValues={reminderOffsets}
           onSelectionChange={handleReminderSelectionChange}
         />
+        {reminderOffsets.length > 0 && notificationPermission?.status === "granted" ? (
+          <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>{reminderHint()}</Typography.Caption>
+        ) : null}
         {reminderOffsets.length > 0 && notificationPermission && notificationPermission.status !== "granted" ? (
           <View style={styles.reminderPermissionHint}>
             <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>

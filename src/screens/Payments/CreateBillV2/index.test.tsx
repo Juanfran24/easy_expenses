@@ -845,6 +845,19 @@ describe("CreateBillV2 — edición", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    ["2099-08-20T17:00:00.000Z", "", "Te avisaremos a las 10:00 a. m."],
+    ["2020-08-20T17:00:00.000Z", "", "Avisamos a las 10:00 a. m. Para este pago ya pasó la hora de «1 día antes»."],
+    ["2020-08-20T17:00:00.000Z", "monthly", "Avisamos a las 10:00 a. m. Para este pago ya pasó la hora de «1 día antes»; desde el siguiente sí te avisaremos."],
+  ])("dice a qué hora avisa y si para este pago ya pasó (%s %s)", async (dueAt, frequency, hint) => {
+    mockRouteParams = routeParamsFor(makeBill({ reminderOffsetsDays: [1] }), makeOccurrence({ dueAt: new Date(dueAt) }));
+    const tree = await renderScreen();
+    await settle();
+    if (frequency) act(() => selectByLabel(tree, "¿Se repite?").props.onChange(frequency));
+    expect(tree.root.findAllByType(Text).filter(({ props }) => props.children === hint)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
   it("si solo se guardó una parte, lo dice, no sale y reintentar la completa", async () => {
     const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     jest.spyOn(console, "error").mockImplementation(() => {});

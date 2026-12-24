@@ -81,9 +81,24 @@ describe("planBillOccurrenceReminders", () => {
     );
 
     expect(reminders).toEqual([
-      { offsetDays: 0, triggerAt: new Date("2026-08-20T17:00:00.000Z") },
-      { offsetDays: 1, triggerAt: new Date("2026-08-19T17:00:00.000Z") },
+      { offsetDays: 0, triggerAt: new Date("2026-08-20T15:00:00.000Z") },
+      { offsetDays: 1, triggerAt: new Date("2026-08-19T15:00:00.000Z") },
     ]);
+  });
+
+  it("suena a las 10:00 a. m. del día que toca en la zona del pago, sin importar a qué hora se creó", () => {
+    const plan = (dueAt: string, now: string) => planBillOccurrenceReminders(
+      bill({ reminderOffsetsDays: [0, 1] }), occurrence({ dueAt: new Date(dueAt) }), new Date(now),
+    ).map(({ triggerAt }) => triggerAt.toISOString());
+
+    // 11:30 p. m. del 31 de agosto en Bogotá: en UTC ya es septiembre.
+    expect(plan("2026-09-01T04:30:00.000Z", "2026-08-01T00:00:00.000Z"))
+      .toEqual(["2026-08-31T15:00:00.000Z", "2026-08-30T15:00:00.000Z"]);
+    expect(plan("2026-09-01T17:00:00.000Z", "2026-08-01T00:00:00.000Z"))
+      .toEqual(["2026-09-01T15:00:00.000Z", "2026-08-31T15:00:00.000Z"]);
+    // Creado hoy a las 9:59 a. m. todavía suena; a las 10:00 ya no.
+    expect(plan("2026-08-20T14:59:00.000Z", "2026-08-20T14:59:00.000Z")).toEqual(["2026-08-20T15:00:00.000Z"]);
+    expect(plan("2026-08-20T15:00:00.000Z", "2026-08-20T15:00:00.000Z")).toEqual([]);
   });
 
   it("devuelve vacío cuando reminderOffsetsDays está vacío", () => {
@@ -102,8 +117,8 @@ describe("reconcileBillOccurrenceNotifications", () => {
     await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence(future));
 
     expect(mockedSchedule.mock.calls.map(([request]) => request.trigger)).toEqual([
-      { type: "date", date: new Date("2099-08-19T17:00:00.000Z"), channelId: "bill-reminders" },
-      { type: "date", date: new Date("2099-08-17T17:00:00.000Z"), channelId: "bill-reminders" },
+      { type: "date", date: new Date("2099-08-19T15:00:00.000Z"), channelId: "bill-reminders" },
+      { type: "date", date: new Date("2099-08-17T15:00:00.000Z"), channelId: "bill-reminders" },
     ]);
     expect(mockedSchedule.mock.calls[0][0].content).toEqual({
       title: "Arriendo vence pronto",
