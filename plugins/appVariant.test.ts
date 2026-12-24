@@ -10,10 +10,25 @@ const STAGING = {
   EAS_BUILD_PROFILE: undefined,
   EXPO_PUBLIC_BANK_ALERTS_SMS: undefined,
 };
-type Env = Partial<Record<keyof typeof STAGING, string>>;
-const NAMES = Object.keys(STAGING) as (keyof typeof STAGING)[];
-
 const PRODUCTION_ID = "easy-expenses-api";
+/** What the EAS builder has for the store bundle, with invented identifiers. */
+const PRODUCTION = {
+  EAS_BUILD_PROFILE: "production",
+  EXPO_PUBLIC_API_KEY: "production-key",
+  EXPO_PUBLIC_AUTH_DOMAIN: `${PRODUCTION_ID}.firebaseapp.com`,
+  EXPO_PUBLIC_PROJECT_ID: PRODUCTION_ID,
+  EXPO_PUBLIC_STORAGE_BUCKET: `${PRODUCTION_ID}.firebasestorage.app`,
+  EXPO_PUBLIC_MESSAGING_SENDER_ID: "123456789012",
+  EXPO_PUBLIC_APP_ID: "1:123456789012:web:0a1b2c",
+  EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB: "123456789012-abc.apps.googleusercontent.com",
+  EXPO_PUBLIC_PRIVACY_POLICY_URL: "https://platario.app/privacidad",
+  EXPO_PUBLIC_BANK_ALERTS_SMS: "false",
+  EXPO_PUBLIC_BANK_ALERT_QA: undefined,
+};
+type Name = keyof typeof STAGING | keyof typeof PRODUCTION;
+type Env = Partial<Record<Name, string>>;
+const NAMES = Object.keys({ ...STAGING, ...PRODUCTION }) as Name[];
+
 const NORMAL_APP = [APP_NAME, "platario", "app.platario"];
 const QA_APP = [`${APP_NAME} Alertas QA`, "platarioalertsqa", "app.platario.alertsqa"];
 
@@ -90,14 +105,60 @@ describe("APP_VARIANT", () => {
   });
 
   it("el perfil production rechaza el canal SMS", () => {
-    const message = errorOf({ EAS_BUILD_PROFILE: "production", EXPO_PUBLIC_BANK_ALERTS_SMS: "true" });
+    const message = errorOf({ ...PRODUCTION, EXPO_PUBLIC_BANK_ALERTS_SMS: "true" });
     expect(message).toContain("EXPO_PUBLIC_BANK_ALERTS_SMS");
     expect(message).toContain("EAS_BUILD_PROFILE");
   });
 
   // Same parsing as the plugin switch: only the exact "true" declares the channel.
   it.each([undefined, "", "false", "TRUE", "1"])("el perfil production acepta EXPO_PUBLIC_BANK_ALERTS_SMS=%p", (value) => {
-    expect(resolveApp({ EAS_BUILD_PROFILE: "production", EXPO_PUBLIC_BANK_ALERTS_SMS: value })).toEqual(NORMAL_APP);
+    expect(resolveApp({ ...PRODUCTION, EXPO_PUBLIC_BANK_ALERTS_SMS: value })).toEqual(NORMAL_APP);
+  });
+
+  it.each<[Name, (string | undefined)[]]>([
+    ["EXPO_PUBLIC_API_KEY", [undefined, "", " "]],
+    ["EXPO_PUBLIC_PROJECT_ID", [undefined, "easy-expenses-staging", "demo-easy-expenses-rc0"]],
+    ["EXPO_PUBLIC_AUTH_DOMAIN", [undefined, "easy-expenses-staging.firebaseapp.com", "localhost"]],
+    ["EXPO_PUBLIC_STORAGE_BUCKET", [undefined, "easy-expenses-staging.firebasestorage.app"]],
+    ["EXPO_PUBLIC_MESSAGING_SENDER_ID", [undefined, " "]],
+    // Both start with the project number, so another project's value shows.
+    ["EXPO_PUBLIC_APP_ID", [undefined, "1:999999999999:web:0a1b2c"]],
+    ["EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB", [undefined, "999999999999-abc.apps.googleusercontent.com"]],
+    ["EXPO_PUBLIC_PRIVACY_POLICY_URL", [
+      undefined, "platario.app/privacidad", "http://platario.app/privacidad",
+      "https://staging.platario.app/privacidad", "https://easy-expenses-STAGING.web.app/privacidad",
+    ]],
+    ["EXPO_PUBLIC_USE_FIREBASE_EMULATOR", ["true"]],
+    ["EXPO_PUBLIC_BANK_ALERT_QA", ["true"]],
+  ])("el perfil production se detiene si %s falta o no es de producción", (name, values) => {
+    for (const value of values) {
+      const message = errorOf({ ...PRODUCTION, [name]: value });
+      expect(message).toContain(name);
+      if (value?.trim() && value !== "true") expect(message).not.toContain(value);
+    }
+  });
+
+  it("el perfil production nombra a la vez todo lo que falta", () => {
+    const message = errorOf({ EAS_BUILD_PROFILE: "production" });
+    const required = Object.keys(PRODUCTION).filter((name) => name !== "EAS_BUILD_PROFILE" && !name.includes("BANK_ALERT"));
+    expect(required).toHaveLength(8);
+    for (const name of required) expect(message).toContain(name);
+  });
+
+  it("el perfil production rechaza la app de pruebas, aunque apunte bien a staging", () => {
+    expect(errorOf({ ...STAGING, EAS_BUILD_PROFILE: "production" })).toContain("APP_VARIANT");
+    expect(errorOf({ ...PRODUCTION, APP_VARIANT: "alertsqa", EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true" })).toContain("APP_VARIANT");
+  });
+
+  it.each(["false", ""])("el perfil production acepta las opciones de prueba apagadas con %p", (value) => {
+    const env = { ...PRODUCTION, APP_VARIANT: "", EXPO_PUBLIC_USE_FIREBASE_EMULATOR: value, EXPO_PUBLIC_BANK_ALERT_QA: value };
+    expect(resolveApp(env)).toEqual(NORMAL_APP);
+  });
+
+  // EAS CLI evaluates the file on the computer without the profile name.
+  it.each([undefined, "development", "preview"])("con el perfil %p no exige variables ni un proyecto concreto", (value) => {
+    expect(resolveApp({ EAS_BUILD_PROFILE: value })).toEqual(NORMAL_APP);
+    expect(resolveApp({ EAS_BUILD_PROFILE: value, EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true", EXPO_PUBLIC_BANK_ALERT_QA: "true" })).toEqual(NORMAL_APP);
   });
 
   it.each([undefined, "development", "preview"])("con el perfil %p se puede compilar el canal SMS", (value) => {

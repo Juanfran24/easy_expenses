@@ -15,13 +15,24 @@
       }
     },
     "production": {
+      "distribution": "store",
+      "environment": "production",
+      "credentialsSource": "remote",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_BANK_ALERTS_SMS": "false"
+      },
+      "android": {
+        "buildType": "app-bundle"
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
   }
 }
