@@ -114,11 +114,15 @@ documento:
 | **Staging** (`easy-expenses-staging`) | Proyecto real creado, Firestore Native en `nam5` (misma región que prod), `firestore.rules`/`firestore.indexes.json` del repo desplegados, Authentication con Email/Password habilitado, App Check para Firestore en modo monitor (`Unenforced`) | **S-03.3** ✅ — verificado con una prueba en vivo (dos usuarios reales, ver ficha de sesión) |
 | **Producción** (`easy-expenses-api`) | Único proyecto que la app real usa. Tiene las reglas de agosto de 2026; faltan las actuales, los índices, las Functions y la web | **No se toca sin autorización explícita** (prohibición permanente del §2 del plan). Pasos en la [lista de salida](qa/2026-12-24-lista-de-salida.md) |
 
-**Riesgo que sigue igual**: el emulador (y ahora staging) son opt-in por
-configuración manual, no el default. Si alguien no cambia su `.env` local,
-sigue hablando con producción sin ningún aviso en la app. Candidato de mejora
-para una sesión futura (no bloqueante): un indicador visual en dev de contra
-qué proyecto está hablando la app.
+**Qué avisa y qué se detiene**: los emuladores y staging se eligen a mano; si nadie
+cambia `.env`, la app habla con producción.
+
+- **En el equipo**, sin `APP_VARIANT`, `app.config.ts` escribe en la consola a qué
+  proyecto apunta: «ATENCIÓN: Platario apunta a PRODUCCIÓN (easy-expenses-api)», otro
+  proyecto, los emuladores o ninguno. Aparece al ejecutar `expo start`, `prebuild` o
+  Gradle. **Solo avisa, no se detiene**; dentro de la app no se muestra nada.
+- **En EAS**, todo perfil distinto de `production` se detiene si apunta a producción
+  ([sección 8](#8-compilación-de-producción)).
 
 **Reglas v1 completas desde S-03.2**: `firestore.rules` exige que
 `request.auth.uid` sea el dueño del documento (no solo que haya sesión),
@@ -343,7 +347,8 @@ a evaluar `app.config.ts` y genera el JavaScript con las variables de ese moment
   `EXPO_NO_DOTENV` no es `1` ni `true`. Las demás variables no se comprueban.
 - Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se comprueba ninguna de esas cuatro.
 - Si falta `APP_VARIANT`, **la comprobación no actúa**: el paquete seguiría siendo el de
-  pruebas, pero el JavaScript podría tomar los valores de producción de `.env`.
+  pruebas, pero el JavaScript podría tomar los valores de producción de `.env`. La
+  consola avisa a qué proyecto apunta: si dice «PRODUCCIÓN», cancelar.
 
 ```powershell
 $env:EXPO_NO_DOTENV = "1"
@@ -419,13 +424,26 @@ los servidores de EAS. Los pasos para publicarlo están en la
 No puede saber a qué proyecto pertenece la clave de API, ni si el número del proyecto es
 el de producción, ni si la política responde. Eso se revisa en la lista de salida.
 
+### Los demás perfiles
+
+`development`, `preview` y cualquier otro perfil son para pruebas. El build se detiene si
+`EXPO_PUBLIC_PROJECT_ID` o `EXPO_PUBLIC_AUTH_DOMAIN` faltan o son de `easy-expenses-api`.
+Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se exigen, porque no se usa ningún proyecto
+real. Tampoco aquí se puede saber a qué proyecto pertenece la clave de API.
+
+Cada perfil toma las variables del entorno de EAS con su mismo nombre (`environment` en
+`eas.json`). Hay que definir las de staging en `development` y en `preview` antes del primer
+build. La app de `development` carga después el JavaScript de Metro, que usa el `.env` del
+equipo: ahí vale el aviso de la consola, no esta comprobación.
+
 ### Dónde actúa
 
 Depende de `EAS_BUILD_PROFILE`, que [solo existe en los servidores de EAS][eas-variables].
 Antes de subir el código, EAS CLI también evalúa `app.config.ts` en el equipo, dos veces:
 primero solo con el `env` de `eas.json` y después con las variables del proyecto. Ahí la
 comprobación no actúa, y por eso `eas build` no falla por una variable que aún no se ha
-cargado.
+cargado. En esa evaluación la consola puede avisar de que falta el proyecto o nombrar otro:
+el que cuenta es el del servidor.
 
 - **No añadir `EAS_BUILD_PROFILE` a `eas.json`** ni dejarla en la terminal: la primera
   evaluación fallaría siempre.

@@ -21,12 +21,14 @@ if (isAlertsQa && process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR !== "true") {
 }
 
 const bankAlertsSms = process.env.EXPO_PUBLIC_BANK_ALERTS_SMS === "true";
+const productionProject = "easy-expenses-api";
+const usesEmulators = process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === "true";
 
 // Only the EAS builder sets EAS_BUILD_PROFILE. EAS CLI also evaluates this file on
 // the computer, first without the project's variables, and must not stop there.
 if (process.env.EAS_BUILD_PROFILE === "production") {
   const env = process.env;
-  const project = "easy-expenses-api";
+  const project = productionProject;
   const senderId = env.EXPO_PUBLIC_MESSAGING_SENDER_ID?.trim();
   const privacyUrl = env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim().toLowerCase() ?? "";
   const invalid = [
@@ -47,6 +49,34 @@ if (process.env.EAS_BUILD_PROFILE === "production") {
   ].filter(Boolean);
   if (invalid.length > 0) {
     throw new Error(`EAS_BUILD_PROFILE=production only builds the store app. Check ${invalid.join(", ")}; see docs/ENTORNOS.md §8`);
+  }
+}
+
+// Any other EAS profile builds an app for testing, which must not reach real accounts.
+if (process.env.EAS_BUILD_PROFILE && process.env.EAS_BUILD_PROFILE !== "production" && !usesEmulators) {
+  const invalid = ["EXPO_PUBLIC_PROJECT_ID", "EXPO_PUBLIC_AUTH_DOMAIN"].filter((name) => {
+    const value = process.env[name]?.trim();
+    return !value || value === productionProject || value.startsWith(`${productionProject}.`);
+  });
+  if (invalid.length > 0) {
+    throw new Error(`Only EAS_BUILD_PROFILE=production builds against the production project. Check ${invalid.join(", ")}; see docs/ENTORNOS.md §8`);
+  }
+}
+
+// On the computer, .env decides the project and nothing else shows which one it is.
+// It goes to stderr: some tools read the configuration from stdout.
+if (!isAlertsQa && !process.env.EAS_BUILD_PROFILE) {
+  const project = process.env.EXPO_PUBLIC_PROJECT_ID?.trim();
+  const notice = usesEmulators ? "Platario usa los emuladores locales de Firebase."
+    : !project ? "Platario no tiene proyecto de Firebase: falta EXPO_PUBLIC_PROJECT_ID."
+      : project === productionProject
+        ? `ATENCIÓN: Platario apunta a PRODUCCIÓN (${project}). Lo que hagas afecta a cuentas reales. Ver docs/ENTORNOS.md §3.`
+        : `Platario apunta al proyecto de Firebase ${project}.`;
+  // Expo evaluates this file many times in the same process.
+  const shown = globalThis as { platarioProjectNotice?: string };
+  if (shown.platarioProjectNotice !== notice) {
+    shown.platarioProjectNotice = notice;
+    console.warn(`\n${notice}\n`);
   }
 }
 

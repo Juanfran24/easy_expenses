@@ -55,9 +55,18 @@ function errorOf(env: Env): string {
   throw new Error("app.config.ts did not throw");
 }
 
+/** What a build for testing has: a project that is not production. */
+const TESTING = { EXPO_PUBLIC_PROJECT_ID: "easy-expenses-staging", EXPO_PUBLIC_AUTH_DOMAIN: "easy-expenses-staging.firebaseapp.com" };
+
 describe("APP_VARIANT", () => {
   const original = NAMES.map((name) => [name, process.env[name]] as const);
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    delete (globalThis as { platarioProjectNotice?: string }).platarioProjectNotice;
+    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
   afterEach(() => {
+    warn.mockRestore();
     for (const [name, value] of original) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -156,12 +165,67 @@ describe("APP_VARIANT", () => {
   });
 
   // EAS CLI evaluates the file on the computer without the profile name.
-  it.each([undefined, "development", "preview"])("con el perfil %p no exige variables ni un proyecto concreto", (value) => {
-    expect(resolveApp({ EAS_BUILD_PROFILE: value })).toEqual(NORMAL_APP);
-    expect(resolveApp({ EAS_BUILD_PROFILE: value, EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true", EXPO_PUBLIC_BANK_ALERT_QA: "true" })).toEqual(NORMAL_APP);
+  it("sin perfil no exige variables ni un proyecto concreto", () => {
+    expect(resolveApp({})).toEqual(NORMAL_APP);
+    expect(resolveApp({ EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true", EXPO_PUBLIC_BANK_ALERT_QA: "true" })).toEqual(NORMAL_APP);
+    expect(resolveApp({ EXPO_PUBLIC_BANK_ALERTS_SMS: "true" })).toEqual(NORMAL_APP);
   });
 
-  it.each([undefined, "development", "preview"])("con el perfil %p se puede compilar el canal SMS", (value) => {
-    expect(resolveApp({ EAS_BUILD_PROFILE: value, EXPO_PUBLIC_BANK_ALERTS_SMS: "true" })).toEqual(NORMAL_APP);
+  describe.each(["development", "preview", "otro"])("perfil %s", (profile) => {
+    const env = { ...TESTING, EAS_BUILD_PROFILE: profile };
+
+    it("compila contra otro proyecto o contra los emuladores, también con el canal SMS", () => {
+      expect(resolveApp(env)).toEqual(NORMAL_APP);
+      expect(resolveApp({ ...env, EXPO_PUBLIC_BANK_ALERTS_SMS: "true" })).toEqual(NORMAL_APP);
+      expect(resolveApp({ EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true" })).toEqual(NORMAL_APP);
+    });
+
+    it.each<[Name, string | undefined]>([
+      ["EXPO_PUBLIC_PROJECT_ID", undefined],
+      ["EXPO_PUBLIC_PROJECT_ID", " "],
+      ["EXPO_PUBLIC_PROJECT_ID", PRODUCTION_ID],
+      ["EXPO_PUBLIC_PROJECT_ID", ` ${PRODUCTION_ID} `],
+      ["EXPO_PUBLIC_AUTH_DOMAIN", undefined],
+      ["EXPO_PUBLIC_AUTH_DOMAIN", `${PRODUCTION_ID}.firebaseapp.com`],
+    ])("se detiene con %s=%p", (name, value) => {
+      const message = errorOf({ ...env, [name]: value });
+      expect(message).toContain(name);
+      expect(message).toContain("docs/ENTORNOS.md");
+      expect(message).not.toContain(PRODUCTION_ID);
+    });
+  });
+
+  describe("aviso al compilar en el equipo", () => {
+    const notice = (env: Env) => {
+      resolveApp(env);
+      return warn.mock.calls.flat().join("\n");
+    };
+
+    it("dice con claridad que apunta a producción, una sola vez", () => {
+      expect(notice({ EXPO_PUBLIC_PROJECT_ID: PRODUCTION_ID })).toMatch(/PRODUCCIÓN.*easy-expenses-api/);
+      resolveApp({ EXPO_PUBLIC_PROJECT_ID: PRODUCTION_ID });
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Env, RegExp]>([
+      ["otro proyecto", TESTING, /easy-expenses-staging/],
+      ["los emuladores", { EXPO_PUBLIC_PROJECT_ID: PRODUCTION_ID, EXPO_PUBLIC_USE_FIREBASE_EMULATOR: "true" }, /emuladores/],
+      ["ninguno", {}, /EXPO_PUBLIC_PROJECT_ID/],
+    ])("nombra %s, sin alarmar con producción", (_name, env, expected) => {
+      const message = notice(env);
+      expect(message).toMatch(expected);
+      expect(message).not.toContain("PRODUCCIÓN");
+    });
+
+    it("no aparece en la variante de pruebas ni en los servidores de EAS", () => {
+      expect(notice(STAGING)).toBe("");
+      expect(notice(PRODUCTION)).toBe("");
+      expect(notice({ ...TESTING, EAS_BUILD_PROFILE: "preview" })).toBe("");
+    });
+  });
+
+  it("cada perfil de eas.json usa las variables de su propio entorno", () => {
+    const { build } = jest.requireActual("../eas.json");
+    for (const profile of ["development", "preview", "production"]) expect(build[profile].environment).toBe(profile);
   });
 });
