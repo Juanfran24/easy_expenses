@@ -3,12 +3,14 @@ import { BillOccurrence } from "../../models/BillOccurrence";
 import { listBills } from "../../data/firebase/repositories/billsRepository";
 import { listBillOccurrences } from "../../data/firebase/repositories/billOccurrencesRepository";
 import { reconcileBillOccurrenceNotifications } from "./billOccurrenceNotifications";
+import { setBillReminderOwner } from "./billReminderOwner";
 import { reconcileSpaceBillNotifications } from "./reconcileSpaceBillNotifications";
 
 jest.mock("../../data/firebase/repositories/billsRepository", () => ({ listBills: jest.fn() }));
 jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
   listBillOccurrences: jest.fn(),
 }));
+jest.mock("expo-notifications", () => ({ getAllScheduledNotificationsAsync: jest.fn().mockResolvedValue([]) }));
 jest.mock("./billOccurrenceNotifications", () => ({
   reconcileBillOccurrenceNotifications: jest.fn(),
 }));
@@ -37,6 +39,18 @@ it("reconcilia cada ocurrencia con su propia obligación", async () => {
   expect(mockedReconcile).toHaveBeenCalledTimes(2);
   expect(mockedReconcile).toHaveBeenCalledWith("space-1", bills[0], occurrences[0]);
   expect(mockedReconcile).toHaveBeenCalledWith("space-1", bills[1], occurrences[1]);
+});
+
+it("si la sesión cambia mientras lee, no programa los pagos de la anterior", async () => {
+  await setBillReminderOwner("u1");
+  mockedListBills.mockResolvedValue([bill("bill-1")]);
+  mockedListOccurrences.mockImplementation(async () => {
+    await setBillReminderOwner("u2");
+    return [occurrence("occ-1", "bill-1")];
+  });
+
+  await reconcileSpaceBillNotifications("space-1");
+  expect(mockedReconcile).not.toHaveBeenCalled();
 });
 
 it("omite una ocurrencia cuyo billId no se resuelve", async () => {

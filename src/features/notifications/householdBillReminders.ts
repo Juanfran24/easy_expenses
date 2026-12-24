@@ -2,15 +2,8 @@ import * as Notifications from "expo-notifications";
 import type { Bill } from "../../models/Bill";
 import type { BillOccurrence } from "../../models/BillOccurrence";
 import { buildNotificationContent, planBillOccurrenceReminders } from "./billReminderContent";
+import { serially } from "./billReminderOwner";
 import { getNotificationPermissionState } from "./notificationPermissions";
-
-let queue: Promise<void> = Promise.resolve();
-
-function serially(work: () => Promise<void>) {
-  const pending = queue.catch(() => undefined).then(work);
-  queue = pending;
-  return pending;
-}
 
 export function reconcileHouseholdBillReminders(
   uid: string,
@@ -54,16 +47,13 @@ export function reconcileHouseholdBillReminders(
   });
 }
 
-export function clearHouseholdBillReminders(filter: { exceptUid: string | undefined } | { uid: string; spaceId: string }) {
+export function clearHouseholdBillReminders({ uid, spaceId }: { uid: string; spaceId: string }) {
   return serially(async () => {
     const existing = await Notifications.getAllScheduledNotificationsAsync();
     for (const request of existing) {
       const data = request.content.data;
-      if (typeof data?.householdBillSpace !== "string") continue;
-      const shouldClear = "exceptUid" in filter
-        ? filter.exceptUid !== data.householdBillUser
-        : filter.spaceId === data.householdBillSpace && filter.uid === data.householdBillUser;
-      if (shouldClear) await Notifications.cancelScheduledNotificationAsync(request.identifier);
+      if (data?.householdBillSpace !== spaceId || data.householdBillUser !== uid) continue;
+      await Notifications.cancelScheduledNotificationAsync(request.identifier);
     }
   });
 }

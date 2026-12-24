@@ -142,9 +142,9 @@ const field = (tree: renderer.ReactTestRenderer, label: string) =>
 const submit = (tree: renderer.ReactTestRenderer, title: string) =>
   tree.root.findAllByType(AppButton).find((candidate) => candidate.props.title === title)!;
 
-const openPreferences = (tree: renderer.ReactTestRenderer) => {
-  const control = tree.root.find((node) => node.props.accessibilityLabel === "Preferencias" && typeof node.props.onPress === "function");
-  if (!control.props.accessibilityState.expanded) act(() => control.props.onPress());
+const expectNoRepeatOption = (tree: renderer.ReactTestRenderer) => {
+  expect(tree.root.findAllByType(Switch)).toHaveLength(0);
+  expect(tree.root.findAll((node) => node.props.accessibilityLabel === "Preferencias")).toHaveLength(0);
 };
 
 describe("CreateBudget - creación", () => {
@@ -219,12 +219,11 @@ describe("CreateBudget - creación", () => {
     mockedCreateBudget.mockResolvedValue({ id: "new-budget" });
     const tree = await renderScreen();
 
+    expectNoRepeatOption(tree);
     act(() => field(tree, "Alcance").props.onChange("category"));
-    openPreferences(tree);
     act(() => {
       field(tree, "Categoría").props.onChange("cat-1");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
-      tree.root.findByType(Switch).props.onValueChange(true);
     });
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
@@ -234,7 +233,6 @@ describe("CreateBudget - creación", () => {
       categoryId: "cat-1",
       limitMinor: 50_000,
       currency: "COP",
-      repeatsMonthly: true,
     });
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -303,19 +301,16 @@ describe("CreateBudget — edición", () => {
     act(() => tree.unmount());
   });
 
-  it("actualiza únicamente límite y repetición mensual", async () => {
+  it.each([false, true])("actualiza únicamente el límite (repeatsMonthly guardado: %s)", async (repeatsMonthly) => {
+    mockRouteParams = { budget: serializeBudget({ ...editingBudget, repeatsMonthly }) };
     mockedUpdateBudget.mockResolvedValue({ id: editingBudget.id });
     const tree = await renderScreen();
-    openPreferences(tree);
-    act(() => {
-      tree.root.findByType(AmountField).props.onChangeAmount(90_000);
-      tree.root.findByType(Switch).props.onValueChange(true);
-    });
+    expectNoRepeatOption(tree);
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(90_000));
     await act(async () => submit(tree, "Guardar cambios").props.onPress());
 
     expect(mockedUpdateBudget).toHaveBeenCalledWith("space-1", editingBudget.id, {
       limitMinor: 90_000,
-      repeatsMonthly: true,
     });
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     expect(mockNavigation.goBack).toHaveBeenCalled();

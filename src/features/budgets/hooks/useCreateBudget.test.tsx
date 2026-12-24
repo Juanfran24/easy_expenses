@@ -28,7 +28,6 @@ const input: NewBudgetInput = {
   scope: "total",
   limitMinor: 1_000_000,
   currency: "COP",
-  repeatsMonthly: true,
 };
 
 const captureLatest = (result: ReturnType<typeof useCreateBudget>) => {

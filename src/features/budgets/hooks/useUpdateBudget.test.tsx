@@ -68,7 +68,7 @@ describe("useUpdateBudget", () => {
 
     await act(async () => {
       await expect(
-        latest!.mutateAsync({ budgetId: "budget-1", patch: { repeatsMonthly: false } })
+        latest!.mutateAsync({ budgetId: "budget-1", patch: { limitMinor: 750_000 } })
       ).rejects.toThrow("No hay un espacio activo");
     });
     expect(mockedUpdateBudget).not.toHaveBeenCalled();

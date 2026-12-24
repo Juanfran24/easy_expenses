@@ -4,6 +4,7 @@ import { BillOccurrence } from "../../models/BillOccurrence";
 import { updateBillOccurrence } from "../../data/firebase/repositories/billOccurrencesRepository";
 import { getNotificationPermissionState } from "./notificationPermissions";
 import { buildNotificationContent, planBillOccurrenceReminders } from "./billReminderContent";
+import { billReminderOwner, serially } from "./billReminderOwner";
 
 export { planBillOccurrenceReminders, type BillReminderTrigger } from "./billReminderContent";
 
@@ -21,6 +22,7 @@ export const reconcileBillOccurrenceNotifications = async (
   bill: Bill,
   occurrence: BillOccurrence
 ): Promise<void> => {
+  const uid = billReminderOwner();
   const existingIds = occurrence.notificationIds ?? [];
   await Promise.all(
     existingIds.map((id) =>
@@ -39,17 +41,24 @@ export const reconcileBillOccurrenceNotifications = async (
   const reminders =
     permission.status === "granted" ? planBillOccurrenceReminders(bill, occurrence) : [];
 
-  const newIds = await Promise.all(
-    reminders.map((reminder) =>
-      Notifications.scheduleNotificationAsync({
-        content: { ...buildNotificationContent(bill, occurrence), data: { personalBillSpace: spaceId } },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: reminder.triggerAt,
-        },
-      })
-    )
-  );
+  const newIds = await serially(async () => {
+    // La sesión pudo cambiar durante las esperas.
+    if (!uid || billReminderOwner() !== uid) return [];
+    return Promise.all(
+      reminders.map((reminder) =>
+        Notifications.scheduleNotificationAsync({
+          content: {
+            ...buildNotificationContent(bill, occurrence),
+            data: { personalBillSpace: spaceId, personalBillUser: uid },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: reminder.triggerAt,
+          },
+        })
+      )
+    );
+  });
 
   if (newIds.length > 0 || existingIds.length > 0) {
     await updateBillOccurrence(spaceId, occurrence.id, { notificationIds: newIds });

@@ -28,12 +28,10 @@ export interface NewBudgetInput {
   categoryId?: string;
   limitMinor: number;
   currency: CurrencyCode;
-  repeatsMonthly: boolean;
 }
 
 export interface BudgetUpdateInput {
   limitMinor?: number;
-  repeatsMonthly?: boolean;
 }
 
 const resolveCategory = async (
@@ -85,6 +83,8 @@ export const createBudget = async (
   const now = new Date();
   const payload = stripUndefined({
     ...input,
+    // Sin uso en la app, pero las reglas lo exigen al crear.
+    repeatsMonthly: false,
     createdBy: uid,
     createdAt: now,
     updatedAt: now,

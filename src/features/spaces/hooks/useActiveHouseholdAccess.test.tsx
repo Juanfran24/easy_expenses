@@ -21,6 +21,7 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 jest.mock("@/src/database", () => ({ auth: { get currentUser() { return mockUser; } } }));
 jest.mock("@/src/services/transactions", () => ({}));
 jest.mock("@/src/services/payments", () => ({}));
+jest.mock("@/src/features/notifications/BillReminderNotificationHost", () => ({ BillReminderNotificationHost: () => null }));
 jest.mock("@/src/navigation/auth", () => () => null);
 jest.mock("@/src/layout/WorkspaceHalo", () => ({ WorkspaceHalo: () => null }));
 jest.mock("@/src/navigation", () => {

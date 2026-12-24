@@ -81,8 +81,19 @@ export function useGoogleAuth() {
     }
   };
 
+  // Al cerrar sesión: sin esto, el siguiente «Continuar con Google» entraría con
+  // la misma cuenta sin preguntar. Si falla, la sesión de la app ya está cerrada.
+  const forgetGoogleAccount = async () => {
+    try {
+      await GoogleSignin.signOut();
+    } catch {
+      // Nada que deshacer.
+    }
+  };
+
   return {
     handleGoogleAuth,
+    forgetGoogleAccount,
     userCredential,
     error,
     // `AuthProvider` lo usa como señal de "listo para intentar el login" (ver

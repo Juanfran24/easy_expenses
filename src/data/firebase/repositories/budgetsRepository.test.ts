@@ -59,7 +59,6 @@ const validInput = {
   scope: "total" as const,
   limitMinor: 500_000,
   currency: "COP",
-  repeatsMonthly: false,
 };
 
 const budgetSnapshot = (overrides: Record<string, unknown> = {}) => ({
@@ -67,6 +66,7 @@ const budgetSnapshot = (overrides: Record<string, unknown> = {}) => ({
   exists: () => true,
   data: () => ({
     ...validInput,
+    repeatsMonthly: false,
     createdBy: "u1",
     createdAt: NOW,
     updatedAt: NOW,
@@ -106,6 +106,15 @@ describe("createBudget", () => {
       "2026-08_total"
     );
     expect(mockedSetDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("guarda repeatsMonthly en false, que las reglas exigen al crear", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetDoc.mockResolvedValue({ exists: () => false });
+
+    await createBudget("space-1", "u1", validInput);
+
+    expect(mockedSetDoc.mock.calls[0][1]).toMatchObject({ repeatsMonthly: false });
   });
 
   it("arma el id determinista para scope category", async () => {
@@ -157,26 +166,16 @@ describe("updateBudget", () => {
     expect(mockedUpdateDoc).not.toHaveBeenCalled();
   });
 
-  it("solo manda campos editables y updatedAt en el patch", async () => {
-    mockedGetDoc.mockResolvedValue(budgetSnapshot());
+  it.each([false, true])("solo manda el límite y updatedAt en el patch (repeatsMonthly guardado: %s)", async (repeatsMonthly) => {
+    mockedGetDoc.mockResolvedValue(budgetSnapshot({ repeatsMonthly }));
     mockedGetSpace.mockResolvedValue(SPACE_COP);
 
-    await updateBudget("space-1", "2026-08_total", {
-      limitMinor: 600_000,
-      repeatsMonthly: true,
-    });
+    await updateBudget("space-1", "2026-08_total", { limitMinor: 600_000 });
 
     const payload = mockedUpdateDoc.mock.calls[0][1];
-    expect(Object.keys(payload).sort()).toEqual([
-      "limitMinor",
-      "repeatsMonthly",
-      "updatedAt",
-    ]);
-    expect(payload).toMatchObject({ limitMinor: 600_000, repeatsMonthly: true });
+    expect(Object.keys(payload).sort()).toEqual(["limitMinor", "updatedAt"]);
+    expect(payload.limitMinor).toBe(600_000);
     expect(payload.updatedAt).toBeInstanceOf(Date);
-    expect(payload).not.toHaveProperty("periodKey");
-    expect(payload).not.toHaveProperty("scope");
-    expect(payload).not.toHaveProperty("categoryId");
   });
 
   it("permite editar un presupuesto de categoría aunque esa categoría se haya archivado después de crearlo", async () => {
@@ -208,6 +207,7 @@ describe("listBudgets/getBudget", () => {
       {
         id: "2026-08_total",
         ...validInput,
+        repeatsMonthly: false,
         createdBy: "u1",
         createdAt: NOW,
         updatedAt: NOW,

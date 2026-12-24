@@ -13,6 +13,7 @@ import { AccountDeletionScreen } from "../features/account-deletion/AccountDelet
 import { launchBrand } from "../components/LaunchSplash/brand";
 import RootStack from "../navigation";
 import AuthStack from "../navigation/auth";
+import { BillReminderNotificationHost } from "../features/notifications/BillReminderNotificationHost";
 import { WorkspaceHalo } from "./WorkspaceHalo";
 import RootLayout from "./index";
 
@@ -27,8 +28,9 @@ jest.mock("react", () => ({
   lazy: () => jest.requireMock("../features/account-deletion/AccountDeletionScreen").AccountDeletionScreen,
 }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
-// Covered by its own tests; here it would need the full spaces module.
+// Covered by their own tests; here they would need the full spaces module.
 jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
+jest.mock("../features/notifications/BillReminderNotificationHost", () => ({ BillReminderNotificationHost: () => null }));
 // What the sign-out dialog reads on Android.
 jest.mock("../features/bank-alerts/detection/settings", () => ({ readDetection: jest.fn().mockResolvedValue(null) }));
 jest.mock("../features/bank-alerts/drafts/draftStore", () => ({ readPendingDraftIds: jest.fn().mockResolvedValue(["draft-1"]) }));
@@ -86,6 +88,13 @@ beforeEach(() => {
 afterEach(() => {
   if (tree) act(() => tree.unmount());
   jest.restoreAllMocks();
+});
+
+it("escucha los recordatorios de pago desde antes de abrir el espacio", () => {
+  auth.mockReturnValue({ user, workspaceStatus: "loading", handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  expect(shell()).toHaveLength(0);
+  expect(tree.root.findAllByType(BillReminderNotificationHost)).toHaveLength(1);
 });
 
 it("permite solicitar el borrado de la cuenta pendiente sin abrir su espacio", async () => {

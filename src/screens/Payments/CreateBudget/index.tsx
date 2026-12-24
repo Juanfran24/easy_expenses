@@ -5,10 +5,7 @@ import { AmountField } from "@/src/components/AmountField";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
-import AppSwitch from "@/src/components/Inputs/AppSwitch";
-import { OptionalFields, PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
-import Typography from "@/src/components/Typography";
-import { darkTheme } from "@/src/shared/theme/semantic";
+import { PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { SelectField } from "@/src/components/SelectField";
 import { CategoryField } from "@/src/features/categories/CategoryField";
 import { isSafeAmountMinor } from "@/src/domain/money";
@@ -60,13 +57,8 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const [limitMinor, setLimitMinor] = useState<number | null>(
     editingBudget?.limitMinor ?? null
   );
-  // Hoy `repeatsMonthly` es solo un campo de datos: activarlo no materializa
-  // presupuestos futuros automáticamente. Ese mecanismo aún no existe.
-  const [repeatsMonthly, setRepeatsMonthly] = useState(
-    editingBudget?.repeatsMonthly ?? false
-  );
   const [limitError, setLimitError] = useState<string | undefined>();
-  const discard = useDiscardChanges(navigation, [periodKey, scope, categoryId, limitMinor, repeatsMonthly]);
+  const discard = useDiscardChanges(navigation, [periodKey, scope, categoryId, limitMinor]);
   const notifySuccess = useSuccessNotice();
 
   const createMutation = useCreateBudget();
@@ -90,7 +82,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       if (isEditing && editingBudget) {
         await updateMutation.mutateAsync({
           budgetId: editingBudget.id,
-          patch: { limitMinor, repeatsMonthly },
+          patch: { limitMinor },
         });
       } else {
         await createMutation.mutateAsync({
@@ -99,7 +91,6 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           categoryId: scope === "category" ? categoryId ?? undefined : undefined,
           limitMinor,
           currency,
-          repeatsMonthly,
         });
       }
       discard.markSaved();
@@ -170,14 +161,6 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           />
         ) : null}
       </PlanFormGroup>
-      <OptionalFields title="Preferencias" hint={repeatsMonthly ? "Repetición mensual marcada" : "Repetición mensual"} initiallyOpen={repeatsMonthly}>
-        <AppSwitch
-          label="Repetir mensualmente"
-          value={repeatsMonthly}
-          onValueChange={setRepeatsMonthly}
-        />
-        <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>Esta preferencia no crea presupuestos futuros automáticamente.</Typography.Caption>
-      </OptionalFields>
     </PlanningForm>
   );
 };

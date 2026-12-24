@@ -30,6 +30,8 @@ import { queryClient } from "../../data/react-query/queryClient";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { clearDetection } from "../../features/bank-alerts/detection/settings";
 import { syncPendingNotice } from "../../features/bank-alerts/notification";
+import { clearSharedExports } from "../../features/export/deliverFile";
+import { setBillReminderOwner } from "../../features/notifications/billReminderOwner";
 import { useStore } from "../../store";
 
 jest.mock("../../database", () => ({ auth: {} }));
@@ -104,6 +106,10 @@ jest.mock("../../features/bank-alerts/detection/settings", () => ({
 jest.mock("../../features/bank-alerts/notification", () => ({
   syncPendingNotice: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock("../../features/notifications/billReminderOwner", () => ({
+  setBillReminderOwner: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../../features/export/deliverFile", () => ({ clearSharedExports: jest.fn() }));
 jest.mock("firebase/auth", () => ({
   onAuthStateChanged: jest.fn(),
   signOut: jest.fn().mockResolvedValue(undefined),
@@ -167,6 +173,7 @@ beforeEach(() => {
   useStore.getState().reset();
   mockedUseGoogleAuth.mockReset().mockReturnValue({
     handleGoogleAuth: jest.fn(),
+    forgetGoogleAccount: jest.fn(),
     userCredential: null,
     error: null,
     request: null,
@@ -1111,6 +1118,106 @@ describe("AuthProvider — alertas bancarias detectadas", () => {
     expect(kept().at(-1)).toBeUndefined();
     act(() => tree.unmount());
     delete auth.currentUser;
+  });
+});
+
+describe("AuthProvider — lo que la persona deja en el teléfono", () => {
+  let notifyAuth!: (user: User | null) => Promise<void>;
+  let tree!: ReturnType<typeof renderer.create>;
+  const forgetGoogleAccount = jest.fn();
+  const owners = () => jest.mocked(setBillReminderOwner).mock.calls;
+  const LogoutProbe = () => {
+    const { user, handleLogout } = useAuth();
+    return <Text onPress={() => handleLogout()}>{user?.uid ?? "sin sesión"}</Text>;
+  };
+  const start = async () => {
+    await act(async () => { tree = renderer.create(<AuthProvider><LogoutProbe /></AuthProvider>); });
+  };
+  const logout = () => act(async () => { await tree.root.findByType(Text).props.onPress(); });
+
+  beforeEach(() => {
+    jest.mocked(setBillReminderOwner).mockClear();
+    jest.mocked(clearSharedExports).mockClear();
+    forgetGoogleAccount.mockReset();
+    mockedUseGoogleAuth.mockReturnValue({ handleGoogleAuth: jest.fn(), forgetGoogleAccount, error: null, request: true });
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => {
+      notifyAuth = cb;
+      return jest.fn();
+    });
+  });
+  afterEach(() => act(() => tree.unmount()));
+
+  it("no toca nada mientras se comprueba la sesión, y con ella indica de quién son los recordatorios", async () => {
+    await start();
+    expect(owners()).toEqual([]);
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(owners()).toEqual([["u1"], ["u1", "space-1"]]);
+    expect(clearSharedExports).not.toHaveBeenCalled();
+  });
+
+  it("en un arranque sin conexión conserva los recordatorios de la persona", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockedGetCutoverFlag.mockRejectedValue(new Error("unavailable"));
+    await start();
+    await act(async () => { await notifyAuth(makeUser()); });
+    // Sin el espacio no se decide sobre los que no dicen de quién son.
+    expect(owners()).toEqual([["u1"]]);
+    consoleError.mockRestore();
+  });
+
+  it("al salir quita los recordatorios, el Excel y la cuenta de Google, y al volver a entrar los programa otra vez", async () => {
+    await start();
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(mockedReconcileSpaceBillNotifications).toHaveBeenCalledTimes(1);
+    await logout();
+    expect(owners().at(-1)).toEqual([undefined]);
+    expect(clearSharedExports).toHaveBeenCalledTimes(1);
+    expect(forgetGoogleAccount).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(owners().slice(-2)).toEqual([["u1"], ["u1", "space-1"]]);
+    expect(mockedReconcileSpaceBillNotifications).toHaveBeenCalledTimes(2);
+    expect(mockedReconcileSpaceBillNotifications).toHaveBeenLastCalledWith("space-1");
+  });
+
+  it("también los quita si la sesión termina por eliminar la cuenta, sin pasar por «Cerrar sesión»", async () => {
+    await start();
+    await act(async () => { await notifyAuth(makeUser()); });
+    await act(async () => { await notifyAuth(null); });
+    expect(owners().at(-1)).toEqual([undefined]);
+    expect(clearSharedExports).toHaveBeenCalledTimes(1);
+  });
+
+  it("no los quita mientras la misma cuenta recupera su autorización", async () => {
+    const { auth } = jest.requireMock("../../database");
+    const user = makeUser();
+    auth.currentUser = user;
+    await start();
+    await act(async () => { await notifyAuth(user); });
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) =>
+      key === "easy-expenses:privacy-consent:u1" ? JSON.stringify({ version: "v1" }) : null);
+    await act(async () => { await notifyAuth(user); });
+    await act(async () => { await notifyAuth(user); });
+    expect(owners().every(([uid]) => uid === "u1")).toBe(true);
+    expect(clearSharedExports).not.toHaveBeenCalled();
+  });
+
+  it("si no se pudo cerrar la sesión, no olvida la cuenta de Google", async () => {
+    await start();
+    await act(async () => { await notifyAuth(makeUser()); });
+    jest.mocked(signOut).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await expect(tree.root.findByType(Text).props.onPress()).rejects.toThrow("offline"); });
+    expect(forgetGoogleAccount).not.toHaveBeenCalled();
+  });
+
+  it("programa los recordatorios después de crear las cuotas que faltaban", async () => {
+    let finish!: () => void;
+    mockedMaterializeSpaceRecurrences.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await start();
+    await act(async () => { await notifyAuth(makeUser()); });
+    expect(mockedReconcileSpaceBillNotifications).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(mockedReconcileSpaceBillNotifications).toHaveBeenCalledWith("space-1");
   });
 });
 

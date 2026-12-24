@@ -3,6 +3,7 @@ import { Bill } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
 import { updateBillOccurrence } from "../../data/firebase/repositories/billOccurrencesRepository";
 import { getNotificationPermissionState } from "./notificationPermissions";
+import { setBillReminderOwner } from "./billReminderOwner";
 import {
   planBillOccurrenceReminders,
   reconcileBillOccurrenceNotifications,
@@ -10,6 +11,7 @@ import {
 
 jest.mock("expo-notifications", () => ({
   SchedulableTriggerInputTypes: { DATE: "date" },
+  getAllScheduledNotificationsAsync: jest.fn().mockResolvedValue([]),
   cancelScheduledNotificationAsync: jest.fn(),
   scheduleNotificationAsync: jest.fn(),
 }));
@@ -54,7 +56,8 @@ const occurrence = (overrides: Partial<BillOccurrence> = {}): BillOccurrence => 
   ...overrides,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await setBillReminderOwner("u1");
   mockedCancel.mockReset().mockResolvedValue(undefined);
   mockedSchedule.mockReset();
   mockedUpdateOccurrence.mockReset().mockResolvedValue({ id: "occ-1" });
@@ -148,7 +151,7 @@ describe("reconcileBillOccurrenceNotifications", () => {
     expect(mockedSchedule.mock.calls[0][0].content).toEqual({
       title: "⚠︎ Vencimiento: Arriendo",
       body: expect.stringMatching(/^.+ · /),
-      data: { personalBillSpace: "space-1" },
+      data: { personalBillSpace: "space-1", personalBillUser: "u1" },
     });
     expect(mockedUpdateOccurrence).toHaveBeenCalledWith("space-1", "occ-1", {
       notificationIds: ["new-1", "new-2"],

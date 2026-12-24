@@ -19,6 +19,7 @@ import { auth } from "../database";
 import { PrivacyNotice } from "../features/privacy-consent/PrivacyNotice";
 import { privacyPolicyUrl } from "../features/privacy-consent/notice";
 import { BankAlertNotificationHost } from "../features/bank-alerts/BankAlertNotificationHost";
+import { BillReminderNotificationHost } from "../features/notifications/BillReminderNotificationHost";
 
 const AccountDeletionScreen = lazy(async () => ({
   default: (await import("../features/account-deletion/AccountDeletionScreen")).AccountDeletionScreen,
@@ -230,6 +231,7 @@ export default function RootLayout({ introVisible = false }: { introVisible?: bo
   }}>
     <WorkspaceLayout introVisible={introVisible} />
     <BankAlertNotificationHost introVisible={introVisible} />
+    <BillReminderNotificationHost />
     {deletion && !invalidRequest ? <Modal presentationStyle="fullScreen" statusBarTranslucent onRequestClose={close}>
       <SafeAreaView style={styles.scene} edges={["bottom", "left", "right"]}>
         <Suspense fallback={<AppButton variant="text" title="Volver" onPress={close} />}>
