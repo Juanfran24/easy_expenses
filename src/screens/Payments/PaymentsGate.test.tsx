@@ -13,39 +13,30 @@ import GoalsList from "./GoalsList";
 let mockParams: BottomTabParamList["Plan"];
 let mockRole: "owner" | "editor" | "viewer";
 let mockSpaceType: "personal" | "household";
+let mockFocus = 0;
 const mockTabs = { setParams: jest.fn() };
 
 jest.mock("@react-navigation/native", () => ({
   useRoute: () => ({ params: mockParams }),
   useNavigation: () => mockTabs,
-  useFocusEffect: jest.requireActual("react").useEffect,
+  // `mockFocus` changes when the tab loses and regains focus.
+  useFocusEffect: (effect: () => void) => jest.requireActual("react").useEffect(effect, [effect, mockFocus]),
 }));
 jest.mock("@/src/features/spaces", () => ({
   useActiveSpace: () => ({ activeSpace: { role: mockRole, space: { type: mockSpaceType } } }),
 }));
 jest.mock("@/src/features/spaces/ui/SpaceHeader", () => ({ SpaceHeader: () => null }));
-jest.mock("@/src/components/BottomSheet", () => ({ BottomSheet: () => null }));
-jest.mock("@/src/utils", () => ({ Navigation: () => ({ navigate: jest.fn() }) }));
 jest.mock("./BillsListV2", () => () => null);
 jest.mock("./BudgetsList", () => () => null);
 jest.mock("./GoalsList", () => () => null);
 
 let tree: renderer.ReactTestRenderer;
-let back: (() => boolean | null | undefined) | undefined;
-const remove = jest.fn();
 
 beforeEach(() => {
   mockParams = undefined;
   mockRole = "owner";
   mockSpaceType = "personal";
-  mockTabs.setParams.mockClear();
-  back = undefined;
-  remove.mockClear();
-  jest.spyOn(BackHandler, "addEventListener").mockImplementation((event, handler) => {
-    expect(event).toBe("hardwareBackPress");
-    back = () => handler({ type: "hardwareBackPress", timeStamp: 0 });
-    return { remove };
-  });
+  mockTabs.setParams.mockReset();
 });
 
 afterEach(() => {
@@ -65,9 +56,52 @@ const mount = () => act(() => { tree = renderer.create(screen()); });
 const button = (label: string) => tree.root.findAllByProps({ accessibilityLabel: label })
   .find((entry) => typeof entry.props.onPress === "function")!;
 const open = (label: string) => act(() => button(label).props.onPress());
+const blurAndFocus = () => { mockFocus += 1; act(() => tree.update(screen())); };
 const lists = [BillsListV2, BudgetsList, GoalsList];
 
-it("consume el mes de Reportes una vez y admite otra entrada después de Atrás", () => {
+const shown = () => lists.filter((list) => tree.root.findAllByType(list).length > 0);
+const texts = () => tree.root.findAllByType(Text).map(({ props }) => props.children);
+
+it("abre en Pagos, con el título Plan y sin portada ni flecha de volver", () => {
+  mount();
+  expect(shown()).toEqual([BillsListV2]);
+  expect(button("Pagos").props.accessibilityState.selected).toBe(true);
+  expect(tree.root.findAllByProps({ accessibilityRole: "header" }).some(({ props }) => props.children === "Plan")).toBe(true);
+  expect(texts()).not.toContain("Mi plan");
+  expect(button("Volver a Mi plan")).toBeUndefined();
+});
+
+it("no intercepta el botón atrás de Android", () => {
+  const listen = jest.spyOn(BackHandler, "addEventListener");
+  mount();
+  open("Metas");
+  expect(listen).not.toHaveBeenCalled();
+});
+
+it("sigue en la última sección al regresar a la pestaña", () => {
+  mount();
+  open("Metas");
+  blurAndFocus();
+  expect(shown()).toEqual([GoalsList]);
+});
+
+it("abre la sección que pide un enlace, aunque la persona haya cambiado después", () => {
+  mockParams = { section: "goals" };
+  mockTabs.setParams.mockImplementation((patch) => { mockParams = { ...mockParams, ...patch }; });
+  mount();
+  expect(shown()).toEqual([GoalsList]);
+
+  open("Presupuestos");
+  expect(mockParams?.section).toBeUndefined();
+  blurAndFocus();
+  expect(shown()).toEqual([BudgetsList]);
+
+  mockParams = { section: "bills" };
+  act(() => tree.update(screen()));
+  expect(shown()).toEqual([BillsListV2]);
+});
+
+it("consume el mes de Reportes una vez y admite otra entrada después", () => {
   const month = { spaceId: "space-1", periodKey: "2026-07" };
   mockParams = { section: "budgets", budgetPreview: month };
   mockTabs.setParams.mockImplementation((patch) => { mockParams = { ...mockParams, ...patch }; });
@@ -78,7 +112,7 @@ it("consume el mes de Reportes una vez y admite otra entrada después de Atrás"
   expect(mockParams.budgetPreview).toBeUndefined();
   act(() => tree.update(screen()));
   expect(list()).toBe(first);
-  act(() => { back?.(); });
+  open("Pagos");
   open("Presupuestos");
   expect(list().props.initialMonth).toBeUndefined();
   mockParams = { section: "budgets", budgetPreview: month };
@@ -87,80 +121,21 @@ it("consume el mes de Reportes una vez y admite otra entrada después de Atrás"
 });
 
 it.each([
-  ["Pagos programados", BillsListV2],
-  ["Presupuestos", BudgetsList],
-  ["Metas de ahorro", GoalsList],
-] as const)("abre %s desde Mi plan y vuelve con la cabecera", (label, list) => {
+  ["personal", "owner", true],
+  ["personal", "viewer", false],
+  ["household", "owner", true],
+  ["household", "editor", true],
+  ["household", "viewer", false],
+] as const)("en un espacio %s, %s ve las tres secciones y crear es %s", (type, role, canCreate) => {
+  mockSpaceType = type;
+  mockRole = role;
   mount();
   const spaceHeader = tree.root.findByType(SpaceHeader);
-  expect(lists.every((component) => tree.root.findAllByType(component).length === 0)).toBe(true);
-  open(label);
-  expect(tree.root.findByType(list).props.canCreate).toBe(true);
-  expect(tree.root.findByType(SpaceHeader)).toBe(spaceHeader);
-  open("Volver a Mi plan");
-  expect(tree.root.findAllByType(list)).toHaveLength(0);
-  expect(button(label)).toBeDefined();
-});
-
-it("cambia entre listas de Plan y mantiene Pagos de Hogar en lectura para Lector", () => {
-  mockSpaceType = "household";
-  mockRole = "viewer";
-  mount();
-  open("Presupuestos");
-  open("Pagos");
-  expect(button("Pagos").props.accessibilityState.selected).toBe(true);
-  expect(tree.root.findByType(BillsListV2).props.canCreate).toBe(false);
-  open("Metas");
-  expect(tree.root.findByType(GoalsList)).toBeDefined();
-  expect(tree.root.findAllByType(BillsListV2)).toHaveLength(0);
-});
-
-it.each(["personal", "household"] as const)("mantiene el fondo v2 en las tres secciones de %s", (type) => {
-  mockSpaceType = type;
-  mockRole = type === "household" ? "viewer" : "owner";
-  mount();
-  for (const label of ["Pagos programados", "Presupuestos", "Metas de ahorro"]) {
+  (["Pagos", "Presupuestos", "Metas"] as const).forEach((label, index) => {
     open(label);
+    expect(shown()).toEqual([lists[index]]);
+    expect(tree.root.findByType(lists[index]).props.canCreate).toBe(canCreate);
     expect(tree.root.findByType(SpaceScreen).props.background).toBeTruthy();
-    open("Volver a Mi plan");
-  }
-});
-
-it("abre la sección indicada por la ruta y limpia el parámetro con Atrás de Android", () => {
-  mockParams = { section: "goals" };
-  mockTabs.setParams.mockImplementation(() => { mockParams = undefined; });
-  mount();
-  expect(tree.root.findAllByType(GoalsList)).toHaveLength(1);
-
-  act(() => { expect(back?.()).toBe(true); });
-  expect(mockTabs.setParams).toHaveBeenCalledWith({ section: undefined });
-  expect(remove).toHaveBeenCalled();
-  expect(tree.root.findAllByType(GoalsList)).toHaveLength(0);
-  expect(button("Metas de ahorro")).toBeDefined();
-
-  mockParams = { section: "budgets" };
-  act(() => tree.update(screen()));
-  expect(tree.root.findAllByType(BudgetsList)).toHaveLength(1);
-});
-
-it.each(["editor", "viewer"] as const)("mantiene la navegación de consulta para %s", (role) => {
-  mockRole = role;
-  mount();
-  expect(tree.root.findAllByType(Text).some(({ props }) => props.children === "Añadir al plan")).toBe(role === "editor");
-  (["Pagos programados", "Presupuestos", "Metas de ahorro"] as const).forEach((label, index) => {
-    open(label);
-    expect(tree.root.findByType(lists[index]).props.canCreate).toBe(role === "editor");
-    open("Volver a Mi plan");
+    expect(tree.root.findByType(SpaceHeader)).toBe(spaceHeader);
   });
-});
-
-it.each(["owner", "editor"] as const)("habilita Pagos de Hogar para %s", (role) => {
-  mockSpaceType = "household";
-  mockRole = role;
-  mount();
-  open("Pagos programados");
-  expect(tree.root.findByType(BillsListV2).props.canCreate).toBe(true);
-  open("Volver a Mi plan");
-  open("Presupuestos");
-  expect(tree.root.findByType(BudgetsList).props.canCreate).toBe(true);
 });

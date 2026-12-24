@@ -10,7 +10,7 @@
 | --- | --- |
 | Plataforma | Solo Android. iOS queda fuera: no hay cuenta de Apple ni se ha probado el arranque. |
 | Pantallas nuevas | Primero boceto HTML aprobado. Lo que no cambia pantallas se implementa ya. |
-| Historial en el teléfono | No se implementa: el responsable pidió dejarlo pendiente. Incluye el cambio de `updatedAt`, que su diseño pide antes de la primera versión pública. |
+| Historial en el teléfono | Aprobado por partes el 24 de diciembre: la hora del servidor en los movimientos entra en esta versión; la base local, durante la prueba cerrada. |
 | Dejar de repetir | No se usa `active: false`. Se quita la repetición y las cuotas futuras pasan a `skipped`. Lo pagado no se toca. |
 | Deshacer un aporte | Se borra el aporte y, en la misma operación, se anula su transferencia. Anular la transferencia desde Movimientos hace lo mismo. |
 | Nota y comercio | Vaciar el campo lo borra. `null` significa «borrar»; ausente, «no cambiar». |

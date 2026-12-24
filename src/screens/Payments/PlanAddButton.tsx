@@ -3,15 +3,21 @@ import { Pressable, StyleSheet } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
 import { darkTheme } from "@/src/shared/theme/semantic";
-import { planSections, type PlanSection } from "@/src/components/PlanningForm/sections";
 
 const { colors } = darkTheme;
+const labels = {
+  bills: "Nuevo pago",
+  budgets: "Nuevo presupuesto",
+  goals: "Nueva meta",
+} as const;
+export type PlanSection = keyof typeof labels;
+
 const bottom = 95;
 const height = 48;
 export const planAddListPadding = bottom + height + 16;
 
 export function PlanAddButton({ section, onPress }: { section: PlanSection; onPress: () => void }) {
-  const label = planSections[section].add;
+  const label = labels[section];
   return (
     <Pressable
       accessibilityRole="button"
