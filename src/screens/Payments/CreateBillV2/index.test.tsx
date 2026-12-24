@@ -6,7 +6,8 @@
 // S-05.7): no hay lookup contra useBills()/useBillOccurrences() aquí.
 
 import React from "react";
-import { Alert, Linking, Text, TextInput } from "react-native";
+import { Linking, Text, TextInput } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -282,7 +283,7 @@ describe("CreateBillV2 - creación", () => {
     const call = jest.mocked(manageHouseholdBill);
     call.mockRejectedValueOnce(new Error("Sin respuesta"))
       .mockResolvedValueOnce({ billId: "created", occurrenceId: "first" });
-    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
     act(() => {
@@ -316,7 +317,7 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.unmount());
   });
   it("bloquea un nombre vacío y no llama al repositorio", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
@@ -324,14 +325,14 @@ describe("CreateBillV2 - creación", () => {
       buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Error", "El nombre del pago es obligatorio.");
+    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "El nombre del pago es obligatorio.");
     expect(mockedCreateBill).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     act(() => tree.unmount());
   });
 
   it("bloquea sin categoría seleccionada", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
@@ -342,7 +343,7 @@ describe("CreateBillV2 - creación", () => {
       buttonByTitle(tree, "Crear pago programado").props.onPress();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith("Error", "Selecciona una categoría de gasto.");
+    expect(alertSpy).toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría de gasto.");
     expect(mockedCreateBill).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     act(() => tree.unmount());
@@ -351,7 +352,7 @@ describe("CreateBillV2 - creación", () => {
   it("crea el Bill y su primera BillOccurrence con los datos del formulario", async () => {
     mockedCreateBill.mockResolvedValue({ id: "bill-new" });
     mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -386,7 +387,7 @@ describe("CreateBillV2 - creación", () => {
   });
 
   it("repetición semanal sin día seleccionado bloquea guardar", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
@@ -402,7 +403,7 @@ describe("CreateBillV2 - creación", () => {
     });
 
     expect(alertSpy).toHaveBeenCalledWith(
-      "Error",
+      "Revisa los datos",
       "Selecciona el día de la semana de la repetición."
     );
     expect(mockedCreateBill).not.toHaveBeenCalled();
@@ -413,7 +414,7 @@ describe("CreateBillV2 - creación", () => {
   it("guarda una recurrencia semanal completa con weekday e intervalo", async () => {
     mockedCreateBill.mockResolvedValue({ id: "bill-new" });
     mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -447,7 +448,7 @@ describe("CreateBillV2 - creación", () => {
   it("los recordatorios seleccionados se envían como reminderOffsetsDays numéricos", async () => {
     mockedCreateBill.mockResolvedValue({ id: "bill-new" });
     mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -482,7 +483,7 @@ describe("CreateBillV2 - creación", () => {
     });
     mockedCreateBill.mockResolvedValue(newBill);
     mockedCreateBillOccurrence.mockResolvedValue(newOccurrence);
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
@@ -509,7 +510,7 @@ describe("CreateBillV2 - creación", () => {
       data: { status: "undetermined", canAskAgain: true },
       requestPermission: { mutate: mockRequestPermissionMutate },
     });
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
 
     act(() => {
@@ -536,7 +537,7 @@ describe("CreateBillV2 - creación", () => {
   });
 
   it("no solicita permiso si las notificaciones ya están activadas", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
 
     act(() => {
@@ -586,7 +587,7 @@ describe("CreateBillV2 - creación", () => {
     });
     mockedCreateBill.mockResolvedValue({ id: "bill-new" });
     mockedCreateBillOccurrence.mockResolvedValue({ id: "occ-new" });
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
 
     act(() => inputByLabel(tree, "Nombre").props.onChangeText("Arriendo"));
@@ -627,7 +628,7 @@ describe("CreateBillV2 — edición", () => {
   it("guarda cambios llamando a updateBill y updateBillOccurrence, nunca a create", async () => {
     mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
     mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -662,7 +663,7 @@ describe("CreateBillV2 — edición", () => {
     const updatedDueAt = new Date("2099-09-10T17:00:00.000Z");
     mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
     mockedUpdateBillOccurrence.mockResolvedValue({ id: "occ-1" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
     const tree = await renderScreen();
     await settle();
 
@@ -686,7 +687,7 @@ describe("CreateBillV2 — edición", () => {
       makeOccurrence({ status: "paid", paidAt: new Date("2026-08-15T13:00:00.000Z") })
     );
     mockedUpdateBill.mockResolvedValue({ id: "bill-1" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -732,7 +733,7 @@ describe("CreateBillV2 — edición", () => {
     });
 
     it("sin cambio de patrón guarda sin preguntar ni reconciliar", async () => {
-      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
 
@@ -749,7 +750,7 @@ describe("CreateBillV2 — edición", () => {
     });
 
     it("al cambiar el patrón, Solo futuras reconcilia con onlyFuture", async () => {
-      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
       act(() => inputByLabel(tree, "Día del mes").props.onChangeText("25"));
@@ -790,7 +791,7 @@ describe("CreateBillV2 — edición", () => {
     });
 
     it("al cambiar el patrón, También la próxima reconcilia con alsoNext", async () => {
-      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
       act(() => inputByLabel(tree, "Día del mes").props.onChangeText("25"));
@@ -818,7 +819,7 @@ describe("CreateBillV2 — edición", () => {
     });
 
     it("desactivar la recurrencia guarda sin mostrar el Alert de alcance", async () => {
-      const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
       const tree = await renderScreen();
       await settle();
       act(() => {

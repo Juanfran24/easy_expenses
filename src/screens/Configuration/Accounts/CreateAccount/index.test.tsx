@@ -4,7 +4,8 @@
 // persiste el texto formateado.
 
 import React from "react";
-import { Alert, Switch } from "react-native";
+import { Switch } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -159,7 +160,7 @@ describe("CreateAccount — creación", () => {
 
   it("crea la cuenta con la moneda del espacio activo, sortOrder al final y el saldo escrito", async () => {
     mockedCreateAccount.mockResolvedValue({ id: "acc-new" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -256,7 +257,7 @@ describe("CreateAccount — edición", () => {
 
   it("guarda cambios llamando a updateAccount, no a createAccount, y no cambia sortOrder", async () => {
     mockedUpdateAccount.mockResolvedValue({ id: "acc-1" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();

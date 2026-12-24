@@ -130,7 +130,8 @@ function CategorySheet({ own, suggested, spaceId, value, onSelect, onCreateNew }
           ? <ActivityIndicator size="small" color={color.brand} />
           : <MaterialIcons name={item.icon as IconName} size={24} color={options.selected ? color.onBrand : options.isOwn ? color.brand : color.textPrimary} importantForAccessibility="no" />}
       </View>
-      <Typography.Caption styles={styles.tileLabel}>{item.name}</Typography.Caption>
+      {/* A long word shrinks to fit instead of breaking in two. */}
+      <Typography.Caption {...(item.name.trim().includes(" ") ? {} : { numberOfLines: 1, adjustsFontSizeToFit: true })} styles={styles.tileLabel}>{item.name}</Typography.Caption>
     </Pressable>
   );
 
@@ -189,7 +190,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing[12], paddingBottom: spacing[16] },
   heading: { color: color.textSecondary, marginHorizontal: spacing[8], marginTop: spacing[8], marginBottom: spacing[8] },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing[12] },
-  tile: { alignItems: "center", gap: spacing[4], paddingHorizontal: 2 },
+  tile: { alignItems: "center", gap: spacing[4], paddingHorizontal: 3 },
   tileLabel: { color: color.textPrimary, textAlign: "center" },
   circle: { width: 52, height: 52, borderRadius: 26, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
   ownCircle: { backgroundColor: color.brandStrong },

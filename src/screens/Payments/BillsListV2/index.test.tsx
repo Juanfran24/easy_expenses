@@ -3,7 +3,8 @@
 // de prueba.
 
 import React from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
@@ -519,7 +520,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
   it('un fallo al marcar pagado muestra una alerta y conserva la obligación como programada', async () => {
     mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
     mockedPayBillOccurrence.mockRejectedValue(new Error("boom"));
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -653,12 +654,12 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
     act(() => tree.unmount());
   });
 
-  it("un fallo al deshacer muestra una alerta y mantiene el diálogo abierto", async () => {
+  it("un fallo al deshacer cierra la confirmación y muestra el error, una ventana a la vez", async () => {
     mockedListBillOccurrences.mockResolvedValue([
       makeOccurrence({ status: "paid", paidAt: new Date("2026-08-10"), linkedTransactionId: "tx-1" }),
     ]);
     mockedUndoBillOccurrencePayment.mockRejectedValue(new Error("boom"));
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -680,7 +681,7 @@ describe("BillsListV2 - Marcar pagado / Deshacer pago (S-06.5, U-06.3)", () => {
       "Error",
       "No se pudo deshacer el pago. Inténtalo de nuevo."
     );
-    expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(true);
+    expect(tree.root.findAllByType(ConfirmDialog).some((node) => node.props.visible)).toBe(false);
 
     act(() => tree.unmount());
   });

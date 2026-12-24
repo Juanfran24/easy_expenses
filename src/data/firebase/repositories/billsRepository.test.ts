@@ -121,6 +121,17 @@ describe("createBill", () => {
     expect(mockedAddDoc).not.toHaveBeenCalled();
   });
 
+  it("guarda la repetición sin campos vacíos, que Firestore rechaza", async () => {
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    mockedAddDoc.mockResolvedValue({ id: "new-bill" });
+    await createBill("space-1", "u1", {
+      ...validInput, recurrence: { frequency: "monthly", interval: 1, weekday: undefined, dayOfMonth: 5, startsAt: new Date(), endsAt: null, count: null },
+    });
+    const [, payload] = mockedAddDoc.mock.calls[mockedAddDoc.mock.calls.length - 1];
+    expect(Object.keys(payload.recurrence)).toEqual(["frequency", "interval", "dayOfMonth", "startsAt", "endsAt", "count"]);
+  });
+
   it("crea la obligación activa con los datos provistos", async () => {
     mockedGetSpace.mockResolvedValue(SPACE_COP);
     mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
@@ -226,6 +237,25 @@ describe("updateBill", () => {
       updateBill("space-1", "bill-1", { categoryId: "cat-otra" })
     ).rejects.toThrow(/archivada/);
     expect(mockedUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ frequency: "weekly" as const, interval: 1, weekday: 2, dayOfMonth: undefined, startsAt: new Date("2026-08-04") }, { frequency: "weekly", interval: 1, weekday: 2, startsAt: new Date("2026-08-04") }],
+    [null, null],
+  ])("al editar guarda la repetición sin campos vacíos y permite quitarla", async (recurrence, expected) => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    await updateBill("space-1", "bill-1", { recurrence });
+    expect(mockedUpdateDoc.mock.calls[0][1].recurrence).toStrictEqual(expected);
+  });
+
+  it("no toca la repetición si no cambia", async () => {
+    mockedGetDoc.mockResolvedValue({ exists: () => true, ...existingBill() });
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-expense"));
+    await updateBill("space-1", "bill-1", { note: "x" });
+    expect(mockedUpdateDoc.mock.calls[0][1]).not.toHaveProperty("recurrence");
   });
 
   it("puede desactivar la obligación (active: false)", async () => {

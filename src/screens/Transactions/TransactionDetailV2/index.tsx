@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useActiveSpace } from "@/src/features/spaces";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -164,7 +165,8 @@ const TransactionDetailV2 = () => {
       });
     } catch (error) {
       console.error("Error al cambiar el estado de la transacción:", error);
-      Alert.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
+      setConfirmVoidVisible(false);
+      AppDialog.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
     }
   };
 
@@ -258,12 +260,13 @@ const TransactionDetailV2 = () => {
           {isHousehold ? <DetailRow label="Autor" value={authorLabel} /> : null}
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
           {repeats ? <DetailRow label="¿Se repite?" value="Sí" /> : null}
-          {repeats && transaction.status !== "void" ? <AppButton variant="text" title="Ver pagos programados" onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })} /> : null}
           {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
           {managedInPlan && transaction.status !== "void"
             ? <Typography.BodyMedium>Para deshacer este pago, ve a Plan › Pagos.</Typography.BodyMedium>
             : null}
         </View>
+
+        {repeats && transaction.status !== "void" ? <AppButton variant="secondary" title="Ver pagos programados" nameIcon="event-repeat" onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })} /> : null}
 
         {canWrite ? <View style={styles.actions}>
           {canConfirm ? (

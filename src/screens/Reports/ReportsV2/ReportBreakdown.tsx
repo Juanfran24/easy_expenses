@@ -108,7 +108,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
             })}
           </>
         ) : null}
-        <Typography.Caption styles={styles.muted}>Se calcula con los pagos programados que se repiten. No tienes que clasificar nada.</Typography.Caption>
+        <Typography.Caption styles={styles.note}>Se calcula con los pagos programados que se repiten. No tienes que clasificar nada.</Typography.Caption>
       </View>
     </>
   );
@@ -207,6 +207,7 @@ const styles = StyleSheet.create({
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
   text: { color: colors.textPrimary },
   muted: { color: colors.textMuted },
+  note: { color: colors.textMuted, marginTop: 4 },
   accent: { color: colors.brandPrimary, flexShrink: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   rail: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: immersiveChrome.surface },

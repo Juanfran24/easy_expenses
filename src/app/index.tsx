@@ -19,6 +19,7 @@ import { fonts } from "../shared/theme/typography";
 import { configureNotificationHandler } from "../features/notifications/notificationSetup";
 import { startHiddenAmounts } from "../features/hidden-amounts/persistence";
 import { LaunchSplash } from "../components/LaunchSplash";
+import { AppDialogHost } from "../components/AppDialog";
 import { SuccessNoticeHost, SuccessNoticeProvider } from "../components/SuccessNotice";
 
 // SplashScreen.preventAutoHideAsync is called in index.js, before this file loads.
@@ -91,6 +92,7 @@ export function AppGate() {
             <RootLayout introVisible={showIntro} />
           </NavigationContainer>
           <SuccessNoticeHost />
+          <AppDialogHost />
         </SuccessNoticeProvider>
       ) : null}
       {showIntro ? <LaunchSplash ready={!isLoadingSignIn} onLayout={revealIntro} onFinished={finishIntro} /> : null}

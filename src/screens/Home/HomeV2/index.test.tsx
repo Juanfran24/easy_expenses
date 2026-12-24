@@ -8,7 +8,8 @@ import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // React Query + buildDashboard.
 import React from "react";
 import renderer, { act } from "react-test-renderer";
-import { Alert, RefreshControl, Text } from "react-native";
+import { RefreshControl, Text } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
@@ -255,7 +256,7 @@ beforeEach(() => {
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: SPACE_ID, role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(space);
   mockNavigation.navigate.mockReset();
-  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
 });
 
 afterEach(() => {

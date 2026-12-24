@@ -1,5 +1,6 @@
 import React from "react";
-import { Alert, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -128,7 +129,7 @@ beforeEach(() => {
     if (event === "beforeRemove") beforeRemoveListener = callback;
     return jest.fn();
   });
-  alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -262,7 +263,7 @@ describe("CreateTransactionV2 — creación", () => {
     await act(async () => submit(tree).props.onPress());
     expect(select(tree, "Categoría").props.errorText).toBe("Selecciona una categoría.");
     expect(mockedCreateTransaction).not.toHaveBeenCalled();
-    expect(Alert.alert).not.toHaveBeenCalledWith("Error", "Selecciona una categoría.");
+    expect(AppDialog.alert).not.toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría.");
     act(() => tree.unmount());
   });
 
@@ -403,7 +404,7 @@ describe("CreateTransactionV2 — ¿se repite?", () => {
     fillMonthly(tree);
     await act(async () => submit(tree).props.onPress());
     expect(mockedCreateTransaction).toHaveBeenCalledTimes(1);
-    expect(Alert.alert).toHaveBeenCalledWith("El gasto quedó registrado", expect.stringContaining("Pagos programados"));
+    expect(AppDialog.alert).toHaveBeenCalledWith("El gasto quedó registrado", expect.stringContaining("Pagos programados"));
     expect(mockNavigation.goBack).toHaveBeenCalled();
     consoleSpy.mockRestore();
     act(() => tree.unmount());
@@ -462,7 +463,7 @@ describe("CreateTransactionV2 — navegación y edición", () => {
     const event = { preventDefault: jest.fn(), data: { action: { type: "GO_BACK" } } };
     act(() => beforeRemoveListener!(event));
     expect(event.preventDefault).not.toHaveBeenCalled();
-    expect((Alert.alert as jest.Mock).mock.calls.some((call) => call[0] === "Descartar cambios")).toBe(false);
+    expect((AppDialog.alert as jest.Mock).mock.calls.some((call) => call[0] === "Descartar cambios")).toBe(false);
     act(() => tree.unmount());
   });
 

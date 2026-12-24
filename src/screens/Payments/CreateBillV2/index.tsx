@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { formatDayTime } from "@/src/utils/dateFormat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Linking, StyleSheet, View } from "react-native";
+import { Linking, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { TextField } from "@/src/components/TextField";
@@ -209,7 +210,7 @@ const CreateBillV2 = () => {
       values.length > 0 &&
       notificationPermission?.status === "undetermined"
     ) {
-      Alert.alert(
+      AppDialog.alert(
         "Recibe un aviso a tiempo",
         "Actívalas para que te avisemos antes de que venza este pago.",
         [
@@ -256,7 +257,7 @@ const CreateBillV2 = () => {
     const stillAllowed = household ? beginHouseholdWrite() : null;
     if (!canWrite || isSaving || (household && !stillAllowed)) return;
     if (!name.trim()) {
-      Alert.alert("Error", "El nombre del pago es obligatorio.");
+      AppDialog.alert("Revisa los datos", "El nombre del pago es obligatorio.");
       return;
     }
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
@@ -265,29 +266,29 @@ const CreateBillV2 = () => {
     }
     setAmountError(undefined);
     if (!categoryId) {
-      Alert.alert("Error", "Selecciona una categoría de gasto.");
+      AppDialog.alert("Revisa los datos", "Selecciona una categoría de gasto.");
       return;
     }
     if (frequency === "weekly" && weekday === "") {
-      Alert.alert("Error", "Selecciona el día de la semana de la repetición.");
+      AppDialog.alert("Revisa los datos", "Selecciona el día de la semana de la repetición.");
       return;
     }
     if (frequency === "monthly" && !dayOfMonth) {
-      Alert.alert("Error", "Indica el día del mes de la repetición.");
+      AppDialog.alert("Revisa los datos", "Indica el día del mes de la repetición.");
       return;
     }
     const interval = parseInt(intervalText, 10);
     if (frequency !== "" && (!Number.isInteger(interval) || interval < 1)) {
-      Alert.alert("Error", "El intervalo de repetición debe ser un número entero mayor que cero.");
+      AppDialog.alert("Revisa los datos", "El intervalo de repetición debe ser un número entero mayor que cero.");
       return;
     }
     if (frequency !== "" && endType === "date" && !endsAt) {
-      Alert.alert("Error", "Selecciona la fecha de fin de la repetición.");
+      AppDialog.alert("Revisa los datos", "Selecciona la fecha de fin de la repetición.");
       return;
     }
     const count = parseInt(countText, 10);
     if (frequency !== "" && endType === "count" && (!Number.isInteger(count) || count < 1)) {
-      Alert.alert("Error", "El número de ocurrencias debe ser un entero mayor que cero.");
+      AppDialog.alert("Revisa los datos", "El número de ocurrencias debe ser un entero mayor que cero.");
       return;
     }
 
@@ -330,7 +331,7 @@ const CreateBillV2 = () => {
           });
           if (!stillAllowed()) return;
           if (result.recovered) {
-            Alert.alert(
+            AppDialog.alert(
               "Envío anterior recuperado",
               "El pago anterior ya estaba guardado. Si quieres guardar estos datos como otro pago, pulsa Crear pago programado de nuevo.",
             );
@@ -426,7 +427,7 @@ const CreateBillV2 = () => {
         const message = household && error instanceof Error && error.message
           ? error.message
           : "No se pudo guardar el pago programado. Inténtalo de nuevo.";
-        Alert.alert("Error", message);
+        AppDialog.alert("Error", message);
       }
     };
 
@@ -447,7 +448,7 @@ const CreateBillV2 = () => {
       && (editingOccurrence.dueAt.getTime() !== dueAt.getTime() || !previousRecurrence);
     const saveWithScope = (scope?: RecurrenceEditScope) => {
       if (!chooseAnchor) return proceedSave(scope);
-      Alert.alert(
+      AppDialog.alert(
         "Fecha de la repetición",
         "¿Quieres mantener el ciclo de esta cuota o iniciar la repetición desde este vencimiento?",
         [
@@ -460,7 +461,7 @@ const CreateBillV2 = () => {
 
     const removingRecurrence = household && !!previousRecurrence && !newRecurrence;
     if (recurrencePatternChanged || removingRecurrence) {
-      Alert.alert(
+      AppDialog.alert(
         "¿Cómo aplicar el cambio?",
         removingRecurrence
           ? "Al quitar la repetición, ¿quieres conservar la próxima cuota o también omitirla?"

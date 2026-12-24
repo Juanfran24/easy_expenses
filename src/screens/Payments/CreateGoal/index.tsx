@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
@@ -64,7 +65,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const isPending = createMutation.isPending || updateMutation.isPending || statusMutation.isPending || deleteMutation.isPending;
   const submit = async () => {
     if (!name.trim()) {
-      Alert.alert("Error", "El nombre de la meta es obligatorio.");
+      AppDialog.alert("Revisa los datos", "El nombre de la meta es obligatorio.");
       return;
     }
     if (targetAmountMinor === null || !isSafeAmountMinor(targetAmountMinor)) {
@@ -79,11 +80,11 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       notifySuccess(editingGoal ? "Meta actualizada" : "Meta creada");
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
-      Alert.alert("Error", error instanceof Error ? error.message : "No se pudo guardar la meta.");
+      AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo guardar la meta.");
     }
   };
-  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { Alert.alert("Error", error instanceof Error ? error.message : "No se pudo cambiar el estado."); } };
-  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { Alert.alert("Error", error instanceof Error ? error.message : "No se pudo completar la acción."); } };
+  const toggleStatus = async () => { if (!editingGoal) return; const next = status === "active" ? "paused" : "active"; try { await statusMutation.mutateAsync({ goalId: editingGoal.id, status: next }); setStatus(next); } catch (error) { AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo cambiar el estado."); } };
+  const confirmAction = async () => { if (!editingGoal || !dialog) return; try { if (dialog === "archive") await statusMutation.mutateAsync({ goalId: editingGoal.id, status: "archived" }); else await deleteMutation.mutateAsync(editingGoal.id); setDialog(null); discard.leaveAfterSave(() => navigation.goBack()); } catch (error) { setDialog(null); AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo completar la acción."); } };
   const withWrite = (action: () => Promise<void>) => () => {
     if (beginWrite()) return action();
   };

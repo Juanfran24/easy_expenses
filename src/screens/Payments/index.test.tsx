@@ -11,7 +11,8 @@
 // para ese campo.
 
 import React from "react";
-import { Alert, Animated, Text } from "react-native";
+import { Animated, Text } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
@@ -189,7 +190,7 @@ describe("Payments", () => {
     seedStore({ payments });
 
     let confirmHandler: (() => void) | undefined;
-    jest.spyOn(Alert, "alert").mockImplementation((_title, _msg, buttons) => {
+    jest.spyOn(AppDialog, "alert").mockImplementation((_title, _msg, buttons) => {
       confirmHandler = buttons?.[1]?.onPress as (() => void) | undefined;
     });
 

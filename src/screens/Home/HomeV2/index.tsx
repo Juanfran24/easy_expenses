@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { LinearGradient } from "expo-linear-gradient";
@@ -283,7 +284,7 @@ const HomeV2 = () => {
         { occurrenceId: occurrence.id },
         {
           onError: () => {
-            Alert.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
+            AppDialog.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
           },
         }
       );

@@ -14,5 +14,6 @@ module.exports = {
     // documentadas como pendiente real en la ficha de S-01.5.
     'react-hooks/refs': 'off',
     'react-hooks/set-state-in-effect': 'off',
+    'no-restricted-imports': ['error', { paths: [{ name: 'react-native', importNames: ['Alert'], message: 'Usa AppDialog (src/components/AppDialog): la alerta nativa ignora el tema de la app.' }] }],
   },
 };

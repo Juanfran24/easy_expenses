@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -198,7 +199,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         {
           onError: (error) => {
             if (household && stillAllowed()) void refetchAll();
-            if (stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
+            if (stillAllowed()) AppDialog.alert("Error", household ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
           },
         }
       );
@@ -215,7 +216,9 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
       {
         onSuccess: () => setPendingUndo((current) => current === pendingUndo ? null : current),
         onError: (error) => {
-          if (pendingUndo.stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo deshacer el pago. Inténtalo de nuevo.");
+          if (!pendingUndo.stillAllowed()) return;
+          setPendingUndo((current) => current === pendingUndo ? null : current);
+          AppDialog.alert("Error", household ? error.message : "No se pudo deshacer el pago. Inténtalo de nuevo.");
         },
       }
     );

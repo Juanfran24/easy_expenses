@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
@@ -115,7 +116,7 @@ const CreateAccount = () => {
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
       console.error("Error al guardar la cuenta:", error);
-      Alert.alert("Error", "No se pudo guardar la cuenta");
+      AppDialog.alert("Error", "No se pudo guardar la cuenta");
     }
   };
 

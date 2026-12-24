@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Alert } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
@@ -82,7 +82,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     }
     setLimitError(undefined);
     if (scope === "category" && !categoryId) {
-      Alert.alert("Error", "Selecciona una categoría.");
+      AppDialog.alert("Revisa los datos", "Selecciona una categoría.");
       return;
     }
 
@@ -110,7 +110,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     } catch (error) {
       if (!stillAllowed()) return;
       console.error("Error al guardar el presupuesto:", error);
-      Alert.alert(
+      AppDialog.alert(
         "Error",
         error instanceof Error
           ? error.message

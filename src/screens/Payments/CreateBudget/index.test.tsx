@@ -1,5 +1,6 @@
 import React from "react";
-import { Alert, Switch } from "react-native";
+import { Switch } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AmountField } from "@/src/components/AmountField";
@@ -114,7 +115,7 @@ beforeEach(() => {
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(space);
   mockNavigation.goBack.mockReset();
-  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -258,7 +259,7 @@ describe("CreateBudget - creación", () => {
     });
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
-    expect(Alert.alert).toHaveBeenCalledWith("Error", "Selecciona una categoría.");
+    expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "Selecciona una categoría.");
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -269,7 +270,7 @@ describe("CreateBudget - creación", () => {
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
-    expect(Alert.alert).toHaveBeenCalledWith(
+    expect(AppDialog.alert).toHaveBeenCalledWith(
       "Error",
       "Ya existe un presupuesto para este alcance."
     );

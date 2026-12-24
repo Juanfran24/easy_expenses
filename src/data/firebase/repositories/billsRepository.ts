@@ -71,6 +71,9 @@ export const getBill = async (spaceId: string, billId: string): Promise<Bill> =>
 // actualización explícita (`updateBill({ active: false })`), mismo criterio
 // que `archivedAt` en accounts pero con el campo que el plan §9 fija para
 // Bill.
+// Firestore rejects `undefined` at any depth, and a rule only has the day its frequency uses.
+const toRecurrenceData = (recurrence: RecurrenceRule | null | undefined) => recurrence && stripUndefined(recurrence);
+
 export const createBill = async (
   spaceId: string,
   uid: string,
@@ -83,6 +86,7 @@ export const createBill = async (
   const now = new Date();
   const payload = stripUndefined({
     ...input,
+    recurrence: toRecurrenceData(input.recurrence),
     active: true,
     createdBy: uid,
     createdAt: now,
@@ -125,7 +129,7 @@ export const updateBill = async (
   };
   validateBillInvariants(candidate, context);
 
-  const payload = stripUndefined({ ...patch, updatedAt: new Date() });
+  const payload = stripUndefined({ ...patch, recurrence: toRecurrenceData(patch.recurrence), updatedAt: new Date() });
   await updateDoc(billRef, payload);
   return { id: billId };
 };

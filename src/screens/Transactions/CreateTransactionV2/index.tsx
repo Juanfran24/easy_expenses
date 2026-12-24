@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Alert, LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
+import { LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
@@ -249,7 +250,7 @@ const CreateTransactionV2 = () => {
       }
     } catch (error) {
       console.error("Error al guardar la transacción:", error);
-      Alert.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
+      AppDialog.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
       return;
     }
 
@@ -271,7 +272,7 @@ const CreateTransactionV2 = () => {
         });
       } catch (error) {
         console.error("Error al programar el próximo pago:", error);
-        Alert.alert(
+        AppDialog.alert(
           "El gasto quedó registrado",
           "No pudimos programar el próximo pago. Revisa Pagos programados y, si no aparece, créalo ahí."
         );

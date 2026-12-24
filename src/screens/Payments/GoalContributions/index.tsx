@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { formatDay, formatDayTime } from "@/src/utils/dateFormat";
-import { Alert, RefreshControl, StyleSheet, View } from "react-native";
+import { RefreshControl, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
@@ -72,7 +73,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
     }
     setAmountError(undefined);
     if (source === "transfer" && !sourceAccountId) {
-      Alert.alert("Error", "Selecciona una cuenta de origen.");
+      AppDialog.alert("Revisa los datos", "Selecciona una cuenta de origen.");
       return;
     }
     try {
@@ -85,7 +86,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
       discard.markSaved([null, source, sourceAccountId, occurredAt, ""]);
       notifySuccess("Aporte registrado");
     } catch (error) {
-      Alert.alert("Error", error instanceof Error ? error.message : "No se pudo registrar el aporte.");
+      AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo registrar el aporte.");
     }
   };
   const canContribute = canWrite && goal.status === "active";
