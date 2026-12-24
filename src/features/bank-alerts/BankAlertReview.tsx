@@ -150,7 +150,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const range = useMemo(() => dayRange(date, timezone), [date, timezone]);
   const history = useQuery({
     queryKey: ["space", spaceId, "transactions", "bank-alert-day", uid, date, timezone],
-    queryFn: () => listTransactionsPage(spaceId, range, 100, undefined, "server"),
+    queryFn: () => listTransactionsPage(spaceId, range, 100),
     retry: false,
     networkMode: "always",
     refetchOnMount: "always",

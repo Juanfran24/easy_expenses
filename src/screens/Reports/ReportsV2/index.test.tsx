@@ -219,9 +219,7 @@ describe("ReportsV2", () => {
     protectedScreen();
 
     source.mockImplementation(ordinaryRead);
-    mockedListTransactions.mockImplementation(async (_id, _limit, readSource) =>
-      [makeTransaction({ amountMinor: readSource === "server" ? 42_000 : 20_000 })]
-    );
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 42_000 })]);
     await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
     expect(screenCopy(tree)).toContain("CATEGORIA-CENTINELA");
     expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(42_000);
@@ -237,7 +235,7 @@ describe("ReportsV2", () => {
     await act(async () => { await queryClient.refetchQueries(); });
 
     let resolveServer!: (rows: FinanceTransaction[]) => void;
-    mockedListTransactions.mockImplementation(async (_id, _limit, source) => source === "server"
+    mockedListTransactions.mockImplementation(async (id) => id === SPACE_ID
       ? new Promise<FinanceTransaction[]>((resolve) => { resolveServer = resolve; })
       : [makeTransaction()]);
     let retry!: Promise<void>;

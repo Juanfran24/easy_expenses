@@ -44,7 +44,7 @@ it("guarda el mes actual leyendo todo el historial del servidor, y avisa", async
   jest.mocked(saveWorkbook).mockResolvedValue(true);
   expect(tree.root.findByType(PeriodStepper).props.onNext).toBeUndefined();
   await press("Guardar en el teléfono");
-  expect(listTransactions).toHaveBeenCalledWith("space-1", undefined, "server");
+  expect(listTransactions).toHaveBeenCalledWith("space-1");
   expect(saveWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "platario-2026-08.xlsx");
   expect(mockNotify).toHaveBeenCalledWith("Archivo guardado");
   expect(tree.root.findAllByType(SegmentedTabs)).toHaveLength(0);

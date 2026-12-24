@@ -81,7 +81,7 @@ function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Sou
     let ready = false;
     try {
       // From the server: without connection the phone could hold only part of the history.
-      const transactions = await listTransactions(space.id, undefined, "server");
+      const transactions = await listTransactions(space.id);
       const { sheets, decimals, fileName, count } = buildMovementsExport({ transactions, accounts, categories, currency: baseCurrency, timezone, range, todayKey: today });
       if (!count) { setMessage("No hay movimientos en este periodo."); return; }
       const bytes = buildXlsx(sheets, decimals);

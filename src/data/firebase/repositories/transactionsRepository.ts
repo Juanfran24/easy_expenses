@@ -110,9 +110,7 @@ const resolveReferences = async (spaceId: string, candidate: TransactionCandidat
 // S-05.6, esto es una cota simple, no ese mecanismo.
 export const listTransactions = async (
   spaceId: string,
-  limitCount?: number,
-  // Ya lee siempre del servidor: se retira cuando ExportMovements deje de pasarlo.
-  _source?: "server"
+  limitCount?: number
 ): Promise<FinanceTransaction[]> => {
   const constraints: QueryConstraint[] = [orderBy("occurredAt", "desc")];
   if (limitCount !== undefined) {
@@ -175,9 +173,7 @@ export const listTransactionsPage = async (
   spaceId: string,
   filter: TransactionsPageFilter = {},
   pageSize: number,
-  cursor?: TransactionsPageCursor,
-  // Ya lee siempre del servidor: se retira cuando BankAlertReview deje de pasarlo.
-  _source?: "server"
+  cursor?: TransactionsPageCursor
 ): Promise<TransactionsPage> => {
   const direction = filter.order ?? "desc";
   const constraints: QueryConstraint[] = [];
