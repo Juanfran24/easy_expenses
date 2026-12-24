@@ -32,6 +32,7 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID, a
       accessibilityRole="button"
       accessibilityLabel={displayLabel}
       accessibilityState={{ selected }}
+      hitSlop={subtle ? undefined : { top: 6, bottom: 6 }}
       style={({ pressed }) => [styles.chip, selected && styles.chipSelected, subtle && { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: selected ? darkTheme.colors.brandText : darkTheme.colors.borderSubtle, backgroundColor: selected ? darkTheme.colors.brandSubtle : darkTheme.colors.surfaceCard }, pressed && styles.pressedOpacity]}
     >
       <Typography.LabelMedium styles={{ color: textColor, ...(subtle ? { flexShrink: 1 } : {}) }}>
@@ -40,7 +41,8 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID, a
       {selected && onClear ? (
         <Pressable
           onPress={onClear}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          // 48 dp around the icon without leaving the chip, so it grows more towards the label.
+          hitSlop={{ top: 16, bottom: 16, left: 20, right: 12 }}
           accessibilityRole="button"
           accessibilityLabel={`Quitar filtro ${label}`}
         >

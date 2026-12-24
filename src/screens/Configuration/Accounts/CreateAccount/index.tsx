@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
@@ -20,6 +21,7 @@ import { ACCOUNT_TYPE_OPTIONS, useAccounts, useCreateAccount, useUpdateAccount }
 import { useUserSpaces } from "@/src/features/spaces";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
+import { appearanceSwatches } from "@/src/shared/theme/appearanceSwatches";
 import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 import { radius } from "@/src/shared/theme/radius";
@@ -45,6 +47,7 @@ const COLOR_PALETTE = [
   "#3BC3FD",
   "#74DB6B",
 ];
+const colorName = (hex: string) => appearanceSwatches.find(([, value]) => value === hex)?.[0];
 
 const CreateAccount = () => {
   const navigation = Navigation();
@@ -174,12 +177,14 @@ const CreateAccount = () => {
               <Pressable
                 key={paletteColor}
                 accessibilityRole="button"
-                accessibilityLabel={`Color ${paletteColor}`}
+                accessibilityLabel={`Color: ${colorName(paletteColor)}`}
                 accessibilityState={{ selected: accountColor === paletteColor }}
                 onPress={() => setAccountColor(paletteColor)}
                 style={({ pressed }) => [styles.swatchControl, accountColor === paletteColor && styles.swatchSelected, pressed && styles.pressed]}
               >
-                <View style={[styles.swatch, { backgroundColor: paletteColor }]} />
+                <View style={[styles.swatch, { backgroundColor: paletteColor }]}>
+                  {accountColor === paletteColor ? <MaterialIcons name="check" size={16} color={color.onBrand} importantForAccessibility="no" /> : null}
+                </View>
               </Pressable>
             ))}
           </View>
@@ -204,6 +209,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
   },
   swatchSelected: {
     borderColor: color.brand,

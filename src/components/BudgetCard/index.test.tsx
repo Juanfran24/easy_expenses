@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { formatMoney } from "@/src/domain/money";
 import { BudgetProgress } from "@/src/features/budgets";
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 import { IconButton } from "../IconButton";
 import StatusBadge from "../StatusBadge";
 import BudgetCard from "./index";
@@ -121,6 +122,37 @@ describe("BudgetCard", () => {
 
     act(() => tree.root.findByType(TouchableOpacity).props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("el lector de pantalla dice los mismos datos que muestra la tarjeta", () => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <BudgetCard title="Alimentación" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+      );
+    });
+
+    const { accessibilityLabel } = tree.root.findByType(TouchableOpacity).props;
+    expect(accessibilityLabel).toMatch(/^Ver movimientos de Alimentación\. /);
+    const shown = allTexts(tree).filter((text) => text !== "Alimentación" && !String(text).startsWith("[icon"));
+    expect(shown).toHaveLength(5);
+    for (const text of shown) expect(accessibilityLabel).toContain(text);
+    act(() => tree.unmount());
+  });
+
+  it("con los montos ocultos, el lector de pantalla tampoco los dice", () => {
+    useHiddenAmounts.setState({ hidden: true });
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <BudgetCard title="Alimentación" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+      );
+    });
+
+    expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe(
+      "Ver movimientos de Alimentación. Llevas monto oculto. Te quedan monto oculto. 50% del límite. Límite: monto oculto. Ritmo esperado: 40% - Proyección: monto oculto"
+    );
     act(() => tree.unmount());
   });
 

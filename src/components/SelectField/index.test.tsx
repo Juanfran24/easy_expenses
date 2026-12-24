@@ -3,7 +3,7 @@
 // (anexo §6.4) por un bottom sheet temático anclado por layout.
 
 import React from "react";
-import { AccessibilityInfo, Animated, FlatList, Modal, Pressable, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SelectField } from "./index";
@@ -232,6 +232,42 @@ describe("SelectField", () => {
     });
     const texts = tree.root.findAllByType(Text);
     expect(texts.some((t) => t.props.children === "Selecciona un método de pago")).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  // What the phone receives, not what the component was given.
+  const nativeButton = (tree: renderer.ReactTestRenderer, label: string) =>
+    tree.root.find(({ type, props }) => typeof type === "string" && props.accessibilityRole === "button" && props.accessibilityLabel === label);
+
+  it.each([
+    ["el valor elegido", "cash", undefined, "Efectivo"],
+    ["que aún no hay valor", null, undefined, "Selecciona una opción"],
+    ["el texto propio del campo", "cash", "Pago: efectivo", "Pago: efectivo"],
+  ])("el lector de pantalla dice %s junto a la etiqueta", (_case, value, displayValue, spoken) => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(withSafeArea(
+        <SelectField label="Tipo de pago" value={value} displayValue={displayValue} onChange={jest.fn()} options={items} />
+      ));
+    });
+    expect(nativeButton(tree, "Tipo de pago").props.accessibilityValue.text).toBe(spoken);
+    act(() => tree.unmount());
+  });
+
+  it("el chip y el buscador se tocan en 48 dp sin cambiar de tamaño", () => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(withSafeArea(
+        <SelectField chip label="Categoría" value="cat-1" onChange={jest.fn()} options={manyItems} />
+      ));
+    });
+    const chip = nativeButton(tree, "Categoría: Categoría 1");
+    const { minHeight } = StyleSheet.flatten(chip.props.style);
+    expect(minHeight).toBe(44);
+    expect(minHeight + chip.props.hitSlop.top + chip.props.hitSlop.bottom).toBeGreaterThanOrEqual(48);
+
+    act(() => tree.root.findAllByType(PressableType)[0].props.onPress());
+    expect(StyleSheet.flatten(tree.root.findByType(TextInput).props.style).minHeight).toBeGreaterThanOrEqual(48);
     act(() => tree.unmount());
   });
 });

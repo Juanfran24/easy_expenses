@@ -64,6 +64,19 @@ it("lista monto, fecha y comercio de cada borrador", async () => {
   act(() => tree.unmount());
 });
 
+it("cada botón dice de qué alerta es", async () => {
+  const drafts = await savedDrafts();
+  const tree = await render(<PendingAlertsSheet uid="u1" spaceId="space-1" drafts={drafts}
+    onClose={jest.fn()} onChanged={jest.fn()} />);
+  const labels = tree.root
+    .findAll(({ type, props }) => typeof type === "string" && props.accessibilityRole === "button")
+    .map(({ props }) => props.accessibilityLabel).filter((label) => label !== "Cerrar");
+  const first = `${formatMoney(4_000, "COP")}, TIENDA QA, 3 dic. 2026, 10:15 a. m.`;
+  const second = `${formatMoney(9_000, "COP")}, Comercio sin identificar, 4 dic. 2026`;
+  expect(labels).toEqual([`Revisar: ${first}`, `Descartar: ${first}`, `Revisar: ${second}`, `Descartar: ${second}`]);
+  act(() => tree.unmount());
+});
+
 it("al guardar desde la revisión consume el borrador y refresca el contador", async () => {
   const [first] = await savedDrafts();
   const tree = await render(<PendingAlertsEntry />);

@@ -55,6 +55,8 @@ export interface SemanticTheme {
     overlay: string;
     success: string;
     danger: string;
+    /** Error text: `danger` stays below 4.5:1 on elevated surfaces. */
+    dangerText: string;
   };
 }
 
@@ -93,6 +95,7 @@ export const darkTheme: SemanticTheme = {
     overlay: `${midnightEmerald.canvas}CC`,
     success: palette.emerald400,
     danger: palette.rose400,
+    dangerText: palette.rose300,
   },
 };
 
@@ -131,5 +134,6 @@ export const lightTheme: SemanticTheme = {
     overlay: "rgba(15, 23, 42, 0.5)",
     success: palette.emerald600,
     danger: palette.rose600,
+    dangerText: palette.rose600,
   },
 };

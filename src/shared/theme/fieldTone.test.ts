@@ -1,5 +1,6 @@
 import { resolveFieldTone } from "./fieldTone";
 import { color, getContrastRatio } from "./colors";
+import { darkTheme } from "./semantic";
 
 describe("resolveFieldTone", () => {
   it("default: el borde del campo sigue visible sobre superficies elevadas", () => {
@@ -23,9 +24,15 @@ describe("resolveFieldTone", () => {
   it("error tiene prioridad sobre focused", () => {
     expect(resolveFieldTone({ focused: true, error: true })).toMatchObject({
       border: color.negative,
-      label: color.negative,
-      helper: color.negative,
+      label: darkTheme.colors.dangerText,
+      helper: darkTheme.colors.dangerText,
     });
+  });
+
+  it.each(["canvas", "surface", "surfaceElevated"] as const)("el texto de error se lee sobre %s", (background) => {
+    const { label, helper } = resolveFieldTone({ error: true });
+    expect(getContrastRatio(label, color[background])).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(helper, color[background])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("disabled atenúa todo a textMuted incluso si error o focused son true", () => {

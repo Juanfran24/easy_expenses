@@ -4,7 +4,7 @@
 // persiste el texto formateado.
 
 import React from "react";
-import { Switch } from "react-native";
+import { StyleSheet, Switch } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -16,6 +16,7 @@ import { TextField } from "@/src/components/TextField";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { Account } from "@/src/models/Account";
+import { getContrastRatio } from "@/src/shared/theme/colors";
 import {
   createAccount,
   listAccounts,
@@ -223,6 +224,32 @@ describe("CreateAccount — creación", () => {
     });
 
     expect(mockedCreateAccount).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateAccount — color", () => {
+  const swatches = (tree: renderer.ReactTestRenderer) => tree.root.findAll(({ type, props }) =>
+    typeof type === "string" && props.accessibilityRole === "button" && String(props.accessibilityLabel).startsWith("Color: "));
+  const mark = (swatch: renderer.ReactTestInstance) =>
+    swatch.findAll(({ type, props }) => typeof type === "string" && props.children === "[icon:check]");
+
+  it("cada color tiene nombre y el elegido lleva una marca, no solo otro borde", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(swatches(tree).map(({ props }) => props.accessibilityLabel)).toEqual([
+      "Color: Blanco", "Color: Menta", "Color: Violeta", "Color: Rosa", "Color: Naranja", "Color: Coral", "Color: Azul", "Color: Verde",
+    ]);
+    for (const [index, { props }] of swatches(tree).entries()) {
+      act(() => props.onClick());
+      const chosen = swatches(tree).filter((swatch) => swatch.props.accessibilityState.selected);
+      expect(chosen.map((swatch) => swatch.props.accessibilityLabel)).toEqual([props.accessibilityLabel]);
+      expect(swatches(tree).map((swatch) => mark(swatch).length)).toEqual(swatches(tree).map((_swatch, position) => position === index ? 1 : 0));
+
+      const background = chosen[0].findAll(({ type, props: view }) => typeof type === "string" && !!StyleSheet.flatten(view.style)?.backgroundColor)[0];
+      expect(getContrastRatio(mark(chosen[0])[0].props.color, StyleSheet.flatten(background.props.style).backgroundColor)).toBeGreaterThanOrEqual(3);
+    }
     act(() => tree.unmount());
   });
 });

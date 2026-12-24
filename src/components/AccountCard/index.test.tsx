@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
+import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 import { AccountCard } from "./index";
 
 // Desde RN 0.81, `Pressable` es `React.memo(...)` — ver AppButton/index.test.tsx.
@@ -66,14 +67,29 @@ describe("AccountCard", () => {
     act(() => tree.unmount());
   });
 
-  it("expone accessibilityLabel con el nombre de la cuenta", () => {
+  it.each([
+    ["el saldo y el tipo", {}, /^Ver detalle de Nequi\. \$\s200\.000\. Billetera digital$/],
+    ["que está archivada", { archived: true }, /\. Billetera digital\. Archivada$/],
+    ["que no suma al total", { includeInTotal: false }, /\. Billetera digital\. No incluida en el total$/],
+  ])("el lector de pantalla dice %s", (_case, props, spoken) => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<AccountCard {...baseProps} {...props} />);
+    });
+
+    expect(tree.root.findAllByType(PressableType)[0].props.accessibilityLabel).toMatch(spoken);
+    act(() => tree.unmount());
+  });
+
+  it("con los montos ocultos, el lector de pantalla tampoco dice el saldo", () => {
+    useHiddenAmounts.setState({ hidden: true });
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<AccountCard {...baseProps} />);
     });
 
-    const card = tree.root.findAllByType(PressableType)[0];
-    expect(card.props.accessibilityLabel).toBe("Ver detalle de Nequi");
+    expect(tree.root.findAllByType(PressableType)[0].props.accessibilityLabel)
+      .toBe("Ver detalle de Nequi. monto oculto. Billetera digital");
     act(() => tree.unmount());
   });
 });

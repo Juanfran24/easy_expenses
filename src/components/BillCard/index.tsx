@@ -96,6 +96,7 @@ export const BillCard = ({
         <AppButton
           variant="secondary"
           title={isMutating ? "Marcando..." : "Marcar pagado"}
+          accessibilityLabel={!isMutating ? `Marcar pagado: ${occurrence.billName}. ${status.text}` : undefined}
           loading={isMutating}
           onPress={onMarkPaid}
         />

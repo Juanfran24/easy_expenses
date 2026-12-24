@@ -60,7 +60,7 @@ export const AppDialogHost = () => {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
       <View style={styles.overlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessible={false} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessible={false} importantForAccessibility="no" />
         <View style={styles.card} accessibilityViewIsModal>
           <ScrollView style={styles.copy} contentContainerStyle={styles.copyContent}>
             <Typography.H6.SemiBold accessibilityRole="header">{current.title}</Typography.H6.SemiBold>

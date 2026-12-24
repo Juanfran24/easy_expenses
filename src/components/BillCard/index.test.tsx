@@ -245,6 +245,7 @@ describe("BillCard", () => {
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Marcando...")!;
     expect(button).toBeDefined();
     expect(button.props.loading).toBe(true);
+    expect(tree.root.findAll(({ props }) => props.accessibilityLabel === "Marcando..." && props.accessibilityState?.busy).length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -274,7 +275,7 @@ describe("BillCard", () => {
       props.accessibilityRole === "button" && typeof props.onPress === "function"
     ));
     expect(review.findAllByType(AppButton)).toHaveLength(0);
-    expect(pay.props.accessibilityLabel).toBe("Marcar pagado");
+    expect(pay.props.accessibilityLabel).toBe(`Marcar pagado: ${name}. Venció el 20 de ago.`);
     act(() => pay.props.onPress());
     expect(onPay).toHaveBeenCalledTimes(1);
     expect(onReview).not.toHaveBeenCalled();

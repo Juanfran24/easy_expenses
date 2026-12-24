@@ -6,7 +6,7 @@ import { FlexBetween } from "../FlexBox/FlexBetween";
 import { IconButton } from "../IconButton";
 import StatusBadge, { StatusBadgeTone } from "../StatusBadge";
 import { color } from "@/src/shared/theme/colors";
-import { CurrencyCode } from "@/src/domain/money";
+import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { BudgetHealthStatus, BudgetProgress } from "@/src/features/budgets";
 import { budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
@@ -54,6 +54,11 @@ export const BudgetCard = ({
   const progressPercent = Math.round(progress.progressRatio * 100);
   const expectedPacePercent = Math.round(progress.expectedPaceRatio * 100);
   const barWidth = `${Math.min(progress.progressRatio, 1) * 100}%` as `${number}%`;
+  const spentText = `Llevas ${money(progress.spentMinor, currency)}`;
+  const remainingText = budgetRemainingText(progress.remainingMinor, (minor) => money(minor, currency));
+  const percentText = `${progressPercent}% del límite`;
+  const limitText = `Límite: ${money(limitMinor, currency)}`;
+  const paceText = `Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`;
 
   const content = (
     <>
@@ -73,9 +78,9 @@ export const BudgetCard = ({
 
       <FlexBetween style={styles.amountRow}>
         <Typography.P4.Regular>
-          {`Llevas ${money(progress.spentMinor, currency)}`}
+          {spentText}
         </Typography.P4.Regular>
-        <StatusBadge label={budgetRemainingText(progress.remainingMinor, (minor) => money(minor, currency))} tone={status.tone} icon={status.icon} />
+        <StatusBadge label={remainingText} tone={status.tone} icon={status.icon} />
       </FlexBetween>
 
       <View style={styles.progressTrack}>
@@ -87,15 +92,15 @@ export const BudgetCard = ({
         />
       </View>
       <Typography.P4.Regular styles={styles.progressLabel}>
-        {`${progressPercent}% del límite`}
+        {percentText}
       </Typography.P4.Regular>
 
       <FlexBox style={styles.details}>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Límite: ${money(limitMinor, currency)}`}
+          {limitText}
         </Typography.P4.Regular>
         <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`}
+          {paceText}
         </Typography.P4.Regular>
       </FlexBox>
     </>
@@ -110,7 +115,8 @@ export const BudgetCard = ({
       style={styles.card}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Ver movimientos de ${title}`}
+      // The label replaces everything inside the card, so it repeats what the card shows.
+      accessibilityLabel={describeMaskedMoney([`Ver movimientos de ${title}`, spentText, remainingText, percentText, limitText, paceText].join(". "))}
     >
       {content}
     </TouchableOpacity>

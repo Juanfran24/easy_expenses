@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet, Text } from "react-native";
 import { FirebaseError } from "firebase/app";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -7,6 +8,7 @@ import { DateTimeField } from "@/src/components/DateTimeField";
 import { PeriodStepper } from "@/src/components/PeriodStepper";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
+import { color, getContrastRatio } from "@/src/shared/theme/colors";
 import { formatMonth } from "@/src/utils/dateFormat";
 import { saveWorkbook, shareWorkbook } from "./deliverFile";
 import { ExportMovements } from "./ExportMovements";
@@ -61,6 +63,8 @@ it("comparte un rango propio y no deja exportarlo al revés", async () => {
   act(() => field("Desde").props.onChange(new Date("2026-09-01T15:00:00Z")));
   expect(button("Compartir").props.disabled).toBe(true);
   expect(copy()).toContain("«Desde» debe ser anterior a «Hasta».");
+  const warning = tree.root.findAllByType(Text).find(({ props }) => props.children === "«Desde» debe ser anterior a «Hasta».")!;
+  expect(getContrastRatio(String(StyleSheet.flatten(warning.props.style).color), color.surfaceElevated)).toBeGreaterThanOrEqual(4.5);
   act(() => field("Desde").props.onChange(new Date("2026-08-02T15:00:00Z")));
   await press("Compartir");
   expect(shareWorkbook).toHaveBeenCalledWith(expect.any(Uint8Array), "platario-2026-08-02-a-2026-08-15.xlsx");

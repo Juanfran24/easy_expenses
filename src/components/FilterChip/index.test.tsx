@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, Text } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { FilterChip } from "./index";
 
@@ -61,6 +61,31 @@ describe("FilterChip", () => {
 
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(onPress).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["default", 36],
+    ["subtle", 48],
+  ] as const)("el chip %s y su botón de quitar se tocan en 48 dp sin salirse del chip", (appearance, height) => {
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(<FilterChip label="Archivadas" selected appearance={appearance} onPress={jest.fn()} onClear={jest.fn()} />);
+    });
+
+    const [chip, clear] = tree.root.findAll(({ type, props }) => typeof type === "string" && props.accessibilityRole === "button");
+    const { minHeight, paddingHorizontal } = StyleSheet.flatten(chip.props.style);
+    const chipSlop = chip.props.hitSlop?.top ?? 0;
+    expect(minHeight).toBe(height);
+    expect(minHeight + 2 * chipSlop).toBeGreaterThanOrEqual(48);
+    // Chips are 8 dp apart: the added area stays in the gap.
+    expect(chipSlop).toBeLessThan(8);
+
+    const icon = 16;
+    const { top, bottom, left, right } = clear.props.hitSlop;
+    expect(icon + top + bottom).toBeGreaterThanOrEqual(48);
+    expect(icon + left + right).toBeGreaterThanOrEqual(48);
+    expect(right).toBeLessThanOrEqual(paddingHorizontal);
     act(() => tree.unmount());
   });
 

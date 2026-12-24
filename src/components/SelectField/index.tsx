@@ -87,6 +87,7 @@ export const SelectField = ({
   const helperMessage = hasError ? errorText : helperText;
 
   const selectedOption = options.find((option) => option.value === value) ?? null;
+  const shownValue = displayValue ?? selectedOption?.label ?? placeholder;
   const searchable = options.length > SEARCH_THRESHOLD;
   const filteredOptions = useMemo(() => {
     if (!searchable || query.trim() === "") return options;
@@ -130,8 +131,10 @@ export const SelectField = ({
         disabled={isInert}
         accessibilityRole="button"
         accessibilityLabel={compact ? `${label}: ${selectedOption?.label ?? placeholder}` : label}
+        accessibilityValue={compact ? undefined : { text: shownValue }}
         accessibilityHint={helperMessage}
         accessibilityState={{ disabled, expanded: visible }}
+        hitSlop={chip ? { top: 2, bottom: 2 } : undefined}
         style={({ pressed }) => [
           styles.box,
           { borderColor: tone.border },
@@ -146,7 +149,7 @@ export const SelectField = ({
           numberOfLines={wrapValue ? undefined : 1}
           styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
         >
-          {displayValue ?? (selectedOption ? selectedOption.label : placeholder)}
+          {shownValue}
         </Typography.BodyLarge>
         {loading ? (
           <ActivityIndicator size="small" color={tone.icon} />
@@ -280,6 +283,8 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    // Taller than its row: 48 dp to tap, 44 dp drawn.
+    minHeight: 48,
     color: color.textPrimary,
     fontFamily: "Figtree_Regular",
     fontSize: 16,

@@ -12,7 +12,9 @@ import { useActiveSpace } from "@/src/features/spaces";
 import type { SpaceCategory, SpaceCategoryType } from "@/src/models/SpaceCategory";
 import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
+import { palette } from "@/src/shared/theme/tokens";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -184,8 +186,8 @@ const styles = StyleSheet.create({
   search: { flexDirection: "row", alignItems: "center", gap: spacing[8], marginHorizontal: spacing[20], marginTop: spacing[8], paddingHorizontal: spacing[16], minHeight: 48, borderRadius: radius.control, borderWidth: 1, borderColor: color.border },
   searchInput: { flex: 1, color: color.textPrimary, fontFamily: "Figtree_Regular", fontSize: 16 },
   create: { flexDirection: "row", alignItems: "center", gap: spacing[8], minHeight: 48, paddingHorizontal: spacing[20], paddingVertical: spacing[8] },
-  createLabel: { color: color.brand, flexShrink: 1 },
-  error: { color: color.negative, paddingHorizontal: spacing[20], paddingBottom: spacing[8] },
+  createLabel: { color: palette.mint400, flexShrink: 1 },
+  error: { color: darkTheme.colors.dangerText, paddingHorizontal: spacing[20], paddingBottom: spacing[8] },
   scroll: { flexShrink: 1 },
   content: { paddingHorizontal: spacing[12], paddingBottom: spacing[16] },
   heading: { color: color.textSecondary, marginHorizontal: spacing[8], marginTop: spacing[8], marginBottom: spacing[8] },

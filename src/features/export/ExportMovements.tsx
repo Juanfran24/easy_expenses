@@ -116,7 +116,7 @@ function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Sou
           </View>
         )}
         {reversed || message ? (
-          <Typography.BodyMedium accessibilityLiveRegion="polite" styles={{ color: colors.expense }}>
+          <Typography.BodyMedium accessibilityLiveRegion="polite" styles={{ color: colors.dangerText }}>
             {reversed ? "«Desde» debe ser anterior a «Hasta»." : message}
           </Typography.BodyMedium>
         ) : null}

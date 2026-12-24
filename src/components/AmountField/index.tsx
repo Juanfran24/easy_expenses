@@ -4,6 +4,7 @@ import Typography from "../Typography";
 import { TextField } from "../TextField";
 import { CurrencyCode, formatMoney, formatMoneyInput, parseMoneyInput } from "@/src/domain/money";
 import { color } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { useKeyboardField } from "@/src/components/KeyboardForm";
 
 export interface AmountFieldProps {
@@ -113,7 +114,7 @@ export const AmountField = ({
         selectTextOnFocus={!amountMinor}
         style={styles.amount}
       />
-    {errorText || helperText ? <Typography.Caption accessibilityLiveRegion={errorText ? "polite" : "none"} styles={{ color: errorText ? "#FDA4AF" : color.textSecondary, textAlign: "center" }}>{errorText ?? helperText}</Typography.Caption> : null}
+    {errorText || helperText ? <Typography.Caption accessibilityLiveRegion={errorText ? "polite" : "none"} styles={{ color: errorText ? darkTheme.colors.dangerText : color.textSecondary, textAlign: "center" }}>{errorText ?? helperText}</Typography.Caption> : null}
   </View>;
 
   return (

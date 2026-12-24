@@ -1,4 +1,5 @@
 import { color } from "./colors";
+import { darkTheme } from "./semantic";
 
 export interface FieldToneInput {
   error?: boolean;
@@ -34,9 +35,9 @@ export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): 
   if (error) {
     return {
       border: color.negative,
-      label: color.negative,
+      label: darkTheme.colors.dangerText,
       text: color.textPrimary,
-      helper: color.negative,
+      helper: darkTheme.colors.dangerText,
       icon: color.negative,
     };
   }

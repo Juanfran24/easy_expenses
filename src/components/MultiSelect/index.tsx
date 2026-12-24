@@ -35,6 +35,12 @@ type Props = {
   onBlur?: () => void;
 };
 
+// Half of the 8 dp between chips. The chip needs it too: on Android its button
+// gets no touch that falls outside the chip.
+const CHIP_HIT_SLOP = { top: 4, bottom: 4, right: 4 };
+// 48 dp wide; the height stops at 36 so that it never removes the chip in the next row.
+const REMOVE_HIT_SLOP = { top: 11, bottom: 11, left: 21, right: 13 };
+
 const MultiSelectWithChips: React.FC<Props> = ({
   label = "Seleccionar",
   options,
@@ -120,6 +126,9 @@ const MultiSelectWithChips: React.FC<Props> = ({
                 key={option.value}
                 style={styles.option}
                 onPress={() => toggleSelect(option.value)}
+                accessibilityRole="checkbox"
+                accessibilityLabel={option.label}
+                accessibilityState={{ checked: isSelected }}
               >
                 <MaterialIcons
                   name={isSelected ? "check-box" : "check-box-outline-blank"}
@@ -158,9 +167,14 @@ const MultiSelectWithChips: React.FC<Props> = ({
               const label =
                 options.find((o) => o.value === value)?.label ?? value;
               return (
-                <View key={value} style={styles.chip}>
+                <View key={value} style={styles.chip} hitSlop={CHIP_HIT_SLOP}>
                   <Text style={styles.chipText}>{label}</Text>
-                  <TouchableOpacity onPress={() => removeChip(value)}>
+                  <TouchableOpacity
+                    onPress={() => removeChip(value)}
+                    hitSlop={REMOVE_HIT_SLOP}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Quitar ${label}`}
+                  >
                     <MaterialIcons
                       name="cancel"
                       size={14}

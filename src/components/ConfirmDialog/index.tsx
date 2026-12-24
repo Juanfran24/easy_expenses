@@ -45,12 +45,10 @@ export const ConfirmDialog = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleCancel}>
-      <Pressable
-        style={styles.overlay}
-        onPress={handleCancel}
-        accessibilityLabel="Cerrar"
-      >
-        <Pressable style={styles.card} onPress={() => {}}>
+      <View style={styles.overlay}>
+        {/* Behind the card, not around it: a screen reader would read the whole dialog as one element. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleCancel} accessible={false} importantForAccessibility="no" />
+        <View style={styles.card}>
           <Typography.H6.SemiBold>{title}</Typography.H6.SemiBold>
           <Typography.BodyLarge styles={styles.message}>{message}</Typography.BodyLarge>
           <FlexBox style={[styles.actions, stacked && styles.stacked]}>
@@ -71,8 +69,8 @@ export const ConfirmDialog = ({
               />
             </View>
           </FlexBox>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
