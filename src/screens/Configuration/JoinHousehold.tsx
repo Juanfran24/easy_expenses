@@ -17,7 +17,9 @@ import { auth } from "@/src/database";
 import { Navigation } from "@/src/utils";
 import { rememberHouseholdRejoin } from "@/src/features/spaces/hooks/useUserSpaces";
 
-const codeSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{32}$/);
+// El código puede llegar solo o dentro del mensaje con el que se comparte.
+const codeSchema = z.string().transform((text) => text.split(/\s+/).find((word) => /^[A-Za-z0-9_-]{32}$/.test(word)))
+  .pipe(z.string());
 
 export function JoinHousehold({ user }: { user: User }) {
   const client = useQueryClient();

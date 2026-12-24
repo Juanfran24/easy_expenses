@@ -302,7 +302,8 @@ it("permite pegar un código desde Personal y reintentar sin cambiar el espacio 
   expect(jest.mocked(usePreventRemove).mock.lastCall?.[0]).toBe(true);
   await act(async () => row("Unirme").props.onPress());
   expect(manage).not.toHaveBeenCalled();
-  act(() => field!.props.onChangeText(` ${invitation} `));
+  // WhatsApp copia el mensaje compartido completo, no solo el código.
+  act(() => field!.props.onChangeText(`Usa este código en Platario → Configuración → Espacios → Unirme a un espacio:\n${invitation} `));
   await act(async () => row("Unirme").props.onPress());
   expect(text("No pudimos unirte al espacio. Inténtalo otra vez con el mismo código.")).toBeDefined();
   await act(async () => row("Unirme").props.onPress());
