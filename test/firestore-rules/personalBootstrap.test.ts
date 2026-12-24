@@ -211,17 +211,23 @@ it("reserva el ID canónico para Personal y para el UID correspondiente", async 
 
 it("exige crear el espacio propio al dar de alta la membresía inicial y su índice", async () => {
   const db = client();
-  const spaceId = "hogar-inicial";
+  const spaceId = "personal-inicial";
   await expect(setDoc(member(db, spaceId), { ...owner, displayNameSnapshot: "Uno", joinedAt: NOW }))
     .rejects.toMatchObject({ code: "permission-denied" });
   await expect(setDoc(ownRef(db, spaceId), owner))
     .rejects.toMatchObject({ code: "permission-denied" });
-  const batch = writeBatch(db);
-  batch.set(doc(db, "spaces", spaceId), spaceData(UID, "household"));
-  batch.set(member(db, spaceId), { ...owner, displayNameSnapshot: "Uno", joinedAt: NOW });
-  batch.set(ownRef(db, spaceId), owner);
-  await batch.commit();
-  expect((await readBootstrap(db, spaceId)).space).toMatchObject({ ownerId: UID, type: "household" });
+  const create = (type: string) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "spaces", spaceId), spaceData(UID, type));
+    batch.set(member(db, spaceId), { ...owner, displayNameSnapshot: "Uno", joinedAt: NOW });
+    batch.set(ownRef(db, spaceId), owner);
+    return batch.commit();
+  };
+  // Un espacio compartido solo nace en Functions, tenga el ID que tenga.
+  await expect(create("household")).rejects.toMatchObject({ code: "permission-denied" });
+  await expect(create("group")).rejects.toMatchObject({ code: "permission-denied" });
+  await create("personal");
+  expect((await readBootstrap(db, spaceId)).space).toMatchObject({ ownerId: UID, type: "personal" });
 });
 
 it("reserva los IDs de creación de Hogar para el servidor", async () => {
