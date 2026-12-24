@@ -3,6 +3,8 @@ import { formatMoney } from "../../domain/money";
 import type { Bill } from "../../models/Bill";
 import type { BillOccurrence } from "../../models/BillOccurrence";
 
+export const BILL_REMINDER_CHANNEL_ID = "bill-reminders";
+
 export interface BillReminderTrigger {
   offsetDays: number;
   triggerAt: Date;
@@ -23,7 +25,8 @@ export const planBillOccurrenceReminders = (
 export const buildNotificationContent = (
   bill: Pick<Bill, "name" | "currency" | "timezone">,
   occurrence: Pick<BillOccurrence, "dueAt" | "amountMinor">,
+  offsetDays: number,
 ) => ({
-  title: `⚠︎ Vencimiento: ${bill.name}`,
+  title: offsetDays === 0 ? `Hoy vence ${bill.name}` : `${bill.name} vence pronto`,
   body: `${formatDay(occurrence.dueAt, bill.timezone)} · ${formatMoney(occurrence.amountMinor, bill.currency)}`,
 });

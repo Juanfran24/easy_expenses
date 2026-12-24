@@ -1,5 +1,4 @@
 import * as Notifications from "expo-notifications";
-import { updateBillOccurrence } from "../../data/firebase/repositories/billOccurrencesRepository";
 import type { Bill } from "../../models/Bill";
 import type { BillOccurrence } from "../../models/BillOccurrence";
 import { reconcileBillOccurrenceNotifications } from "./billOccurrenceNotifications";
@@ -20,13 +19,10 @@ jest.mock("expo-notifications", () => ({
     return id;
   }),
 }));
-jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
-  updateBillOccurrence: jest.fn().mockResolvedValue({ id: "occ-1" }),
-}));
 jest.mock("./notificationPermissions", () => ({ getNotificationPermissionState: jest.fn() }));
 
 const bill = {
-  id: "bill-1", name: "Arriendo", currency: "COP", reminderOffsetsDays: [1], timezone: "America/Bogota",
+  id: "bill-1", name: "Arriendo", currency: "COP", reminderOffsetsDays: [1], timezone: "America/Bogota", active: true,
 } as Bill;
 const occurrence = {
   id: "occ-1", billId: "bill-1", dueAt: new Date("2099-08-20T17:00:00.000Z"), amountMinor: 800_000, status: "scheduled",
@@ -46,7 +42,6 @@ beforeEach(() => {
     "old-other": { personalBillSpace: "space-2" },
     "old-bare": {},
   }).forEach(([id, data]) => mockScheduled.set(id, data));
-  jest.mocked(updateBillOccurrence).mockClear();
   jest.mocked(getNotificationPermissionState).mockReset().mockResolvedValue({ status: "granted", canAskAgain: true });
 });
 
@@ -72,7 +67,7 @@ it("al volver a entrar, reconciliar los programa de nuevo a nombre de la persona
   await setBillReminderOwner(undefined);
   await setBillReminderOwner("u1");
   await reconcileBillOccurrenceNotifications("space-1", bill, { ...occurrence, notificationIds: ["own-personal"] });
-  expect([...mockScheduled.values()]).toEqual([{ personalBillSpace: "space-1", personalBillUser: "u1" }]);
+  expect([...mockScheduled.values()]).toEqual([expect.objectContaining({ personalBillSpace: "space-1", personalBillUser: "u1" })]);
 });
 
 it.each([

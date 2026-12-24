@@ -18,6 +18,9 @@ import { BillReminderNotificationHost } from "./BillReminderNotificationHost";
 // Igual que trayNavigation.test.tsx: el núcleo real de React Navigation con
 // navegadores mínimos y las rutas de la app. El store del espacio también es real.
 
+// Dibujar el diálogo por primera vez pasa de 5 s con el equipo ocupado.
+jest.setTimeout(15000);
+
 const mockTaps = new Set<(response: NotificationResponse) => void>();
 let mockLast: NotificationResponse | null = null;
 jest.mock("expo-notifications", () => ({

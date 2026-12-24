@@ -1,30 +1,31 @@
 import * as Notifications from "expo-notifications";
 import { Bill } from "../../models/Bill";
 import { BillOccurrence } from "../../models/BillOccurrence";
-import { updateBillOccurrence } from "../../data/firebase/repositories/billOccurrencesRepository";
 import { getNotificationPermissionState } from "./notificationPermissions";
 import { setBillReminderOwner } from "./billReminderOwner";
 import {
+  cancelBillOccurrenceNotifications,
   planBillOccurrenceReminders,
   reconcileBillOccurrenceNotifications,
 } from "./billOccurrenceNotifications";
 
+// Los avisos programados en el teléfono, por identificador.
+const mockPhone = new Map<string, Notifications.NotificationRequestInput>();
+let mockNextId = 0;
 jest.mock("expo-notifications", () => ({
   SchedulableTriggerInputTypes: { DATE: "date" },
-  getAllScheduledNotificationsAsync: jest.fn().mockResolvedValue([]),
-  cancelScheduledNotificationAsync: jest.fn(),
-  scheduleNotificationAsync: jest.fn(),
-}));
-jest.mock("../../data/firebase/repositories/billOccurrencesRepository", () => ({
-  updateBillOccurrence: jest.fn(),
+  getAllScheduledNotificationsAsync: jest.fn(async () =>
+    [...mockPhone].map(([identifier, request]) => ({ identifier, ...request }))),
+  cancelScheduledNotificationAsync: jest.fn(async (id: string) => { mockPhone.delete(id); }),
+  scheduleNotificationAsync: jest.fn(async (request: Notifications.NotificationRequestInput) => {
+    mockPhone.set(`new-${++mockNextId}`, request);
+  }),
 }));
 jest.mock("./notificationPermissions", () => ({
   getNotificationPermissionState: jest.fn(),
 }));
 
-const mockedCancel = Notifications.cancelScheduledNotificationAsync as jest.Mock;
 const mockedSchedule = Notifications.scheduleNotificationAsync as jest.Mock;
-const mockedUpdateOccurrence = updateBillOccurrence as jest.Mock;
 const mockedGetPermission = getNotificationPermissionState as jest.Mock;
 
 const bill = (overrides: Partial<Bill> = {}): Bill => ({
@@ -56,11 +57,18 @@ const occurrence = (overrides: Partial<BillOccurrence> = {}): BillOccurrence => 
   ...overrides,
 });
 
+const future = { dueAt: new Date("2099-08-20T17:00:00.000Z") };
+const left = () => [...mockPhone.keys()];
+// Programado por una versión que guardaba el identificador en la cuota, no la cuota en el aviso.
+const addOld = (id: string) => mockPhone.set(id, {
+  content: { title: "Anterior", data: { personalBillSpace: "space-1", personalBillUser: "u1" } }, trigger: null,
+});
+
 beforeEach(async () => {
   await setBillReminderOwner("u1");
-  mockedCancel.mockReset().mockResolvedValue(undefined);
-  mockedSchedule.mockReset();
-  mockedUpdateOccurrence.mockReset().mockResolvedValue({ id: "occ-1" });
+  mockPhone.clear();
+  mockNextId = 0;
+  mockedSchedule.mockClear();
   mockedGetPermission.mockReset().mockResolvedValue({ status: "granted", canAskAgain: false });
 });
 
@@ -90,71 +98,61 @@ describe("planBillOccurrenceReminders", () => {
 });
 
 describe("reconcileBillOccurrenceNotifications", () => {
-  it("cancela siempre todos los ids existentes", async () => {
-    await reconcileBillOccurrenceNotifications(
-      "space-1",
-      bill({ reminderOffsetsDays: [] }),
-      occurrence({ notificationIds: ["old-1", "old-2"] })
-    );
+  it("programa los recordatorios futuros correctos y repetirlo no cambia nada", async () => {
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence(future));
 
-    expect(mockedCancel).toHaveBeenCalledTimes(2);
-    expect(mockedCancel).toHaveBeenCalledWith("old-1");
-    expect(mockedCancel).toHaveBeenCalledWith("old-2");
-  });
-
-  it("no programa y limpia notificationIds cuando la ocurrencia no está scheduled", async () => {
-    await reconcileBillOccurrenceNotifications(
-      "space-1",
-      bill(),
-      occurrence({ status: "paid", notificationIds: ["old-1"] })
-    );
-
-    expect(mockedCancel).toHaveBeenCalledWith("old-1");
-    expect(mockedSchedule).not.toHaveBeenCalled();
-    expect(mockedGetPermission).not.toHaveBeenCalled();
-    expect(mockedUpdateOccurrence).toHaveBeenCalledWith("space-1", "occ-1", {
-      notificationIds: [],
-    });
-  });
-
-  it("no programa sin permiso granted y persiste el borrado de ids cancelados", async () => {
-    mockedGetPermission.mockResolvedValue({ status: "denied", canAskAgain: false });
-
-    await reconcileBillOccurrenceNotifications(
-      "space-1",
-      bill(),
-      occurrence({ notificationIds: ["old-1"] })
-    );
-
-    expect(mockedCancel).toHaveBeenCalledWith("old-1");
-    expect(mockedSchedule).not.toHaveBeenCalled();
-    expect(mockedUpdateOccurrence).toHaveBeenCalledWith("space-1", "occ-1", {
-      notificationIds: [],
-    });
-  });
-
-  it("programa los recordatorios futuros correctos y persiste los ids nuevos", async () => {
-    mockedSchedule.mockResolvedValueOnce("new-1").mockResolvedValueOnce("new-2");
-
-    await reconcileBillOccurrenceNotifications(
-      "space-1",
-      bill({ reminderOffsetsDays: [1, 3] }),
-      occurrence({ dueAt: new Date("2099-08-20T17:00:00.000Z"), notificationIds: ["old"] })
-    );
-
-    expect(mockedCancel).toHaveBeenCalledWith("old");
-    expect(mockedSchedule).toHaveBeenCalledTimes(2);
     expect(mockedSchedule.mock.calls.map(([request]) => request.trigger)).toEqual([
-      { type: "date", date: new Date("2099-08-19T17:00:00.000Z") },
-      { type: "date", date: new Date("2099-08-17T17:00:00.000Z") },
+      { type: "date", date: new Date("2099-08-19T17:00:00.000Z"), channelId: "bill-reminders" },
+      { type: "date", date: new Date("2099-08-17T17:00:00.000Z"), channelId: "bill-reminders" },
     ]);
     expect(mockedSchedule.mock.calls[0][0].content).toEqual({
-      title: "⚠︎ Vencimiento: Arriendo",
+      title: "Arriendo vence pronto",
       body: expect.stringMatching(/^.+ · /),
-      data: { personalBillSpace: "space-1", personalBillUser: "u1" },
+      data: {
+        personalBillSpace: "space-1", personalBillUser: "u1", personalBillOccurrence: "occ-1", personalBillKey: expect.any(String),
+      },
     });
-    expect(mockedUpdateOccurrence).toHaveBeenCalledWith("space-1", "occ-1", {
-      notificationIds: ["new-1", "new-2"],
-    });
+
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence(future));
+    expect(left()).toEqual(["new-1", "new-2"]);
   });
+
+  it("el mismo día dice que vence hoy", async () => {
+    await reconcileBillOccurrenceNotifications("space-1", bill({ reminderOffsetsDays: [0] }), occurrence(future));
+    expect(mockedSchedule.mock.calls[0][0].content.title).toBe("Hoy vence Arriendo");
+  });
+
+  it("al cambiar la fecha, el monto o los días de aviso sustituye solo los de esa cuota", async () => {
+    await reconcileBillOccurrenceNotifications("space-1", bill({ reminderOffsetsDays: [1] }), occurrence({ ...future, id: "occ-2" }));
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence(future));
+    await reconcileBillOccurrenceNotifications("space-1", bill({ reminderOffsetsDays: [1] }), occurrence({ ...future, amountMinor: 5 }));
+    expect(left()).toEqual(["new-1", "new-4"]);
+  });
+
+  it.each(["paid", "skipped"] as const)("una cuota %s queda sin avisos, también los de una versión anterior", async (status) => {
+    addOld("old-1");
+    addOld("old-other");
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence({ ...future, id: "occ-2" }));
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence(future));
+    await reconcileBillOccurrenceNotifications(
+      "space-1", bill(), occurrence({ ...future, status, notificationIds: ["old-1", "de-otro-telefono"] }),
+    );
+    expect(left()).toEqual(["old-other", "new-1", "new-2"]);
+  });
+
+  it("sin permiso cancela los que hubiera y no programa", async () => {
+    addOld("old-1");
+    mockedGetPermission.mockResolvedValue({ status: "denied", canAskAgain: false });
+    await reconcileBillOccurrenceNotifications("space-1", bill(), occurrence({ ...future, notificationIds: ["old-1"] }));
+    expect(left()).toEqual([]);
+  });
+});
+
+it("cancelBillOccurrenceNotifications retira los de las cuotas omitidas y deja los demás", async () => {
+  addOld("old-1");
+  for (const id of ["occ-1", "occ-2", "occ-3"]) {
+    await reconcileBillOccurrenceNotifications("space-1", bill({ reminderOffsetsDays: [1] }), occurrence({ ...future, id }));
+  }
+  await cancelBillOccurrenceNotifications("space-1", [{ id: "occ-1", notificationIds: ["old-1"] }, { id: "occ-3" }]);
+  expect(left()).toEqual(["new-2"]);
 });
