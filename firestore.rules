@@ -539,7 +539,8 @@ service cloud.firestore {
           && data.createdBy == request.auth.uid
           && data.updatedBy == request.auth.uid
           && data.createdAt is timestamp
-          && data.updatedAt is timestamp
+          // Hora del servidor: permite pedir solo lo cambiado desde la última vez.
+          && data.updatedAt == request.time
           && data.schemaVersion == 2;
       }
 
@@ -561,7 +562,7 @@ service cloud.firestore {
              'sourceAccountId', 'destinationAccountId', 'categoryId', 'payee',
              'note', 'costNature', 'status', 'paidByMemberId', 'updatedBy', 'updatedAt']
           )
-          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
           && data.updatedBy == request.auth.uid
           && (!('type' in changed) || data.type in ['income', 'expense', 'transfer'])
           && (!('amountMinor' in changed) || isPositiveSafeInt(data.amountMinor))

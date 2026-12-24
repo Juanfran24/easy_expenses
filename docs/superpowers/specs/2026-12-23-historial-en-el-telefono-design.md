@@ -1,6 +1,6 @@
 # Historial guardado en el teléfono
 
-**Estado:** diseño aprobado el 23 de diciembre de 2026. Implementación pendiente, a la espera del responsable.
+**Estado:** diseño aprobado el 23 de diciembre de 2026. El 24 de diciembre el responsable autorizó solo la parte del servidor: reglas, app y funciones ya guardan `updatedAt` con la hora del servidor, sin desplegar. La base en el teléfono sigue pendiente.
 
 ## Problema
 
@@ -10,7 +10,9 @@
 
 - La primera vez descarga el espacio completo. Después muestra lo guardado y pide solo los movimientos con `updatedAt` posterior a la última sincronización, con unos minutos de solape.
 - Base local `expo-sqlite` con SQLCipher. La clave va en `expo-secure-store` y la base queda fuera de las copias de seguridad.
-- `updatedAt` pasa a ser la hora del servidor en la app, las funciones y las reglas (`request.time`). `accountDeletionWorker` también debe actualizarlo cuando cambia movimientos.
+- `updatedAt` es la hora del servidor en la app, las funciones y las reglas (`request.time`). `accountDeletionWorker` también lo actualiza cuando cambia movimientos.
+- Mientras una escritura está pendiente, la app lee una hora estimada con el reloj del teléfono. No sirve para guardar hasta dónde se sincronizó: usar solo documentos sin `hasPendingWrites`.
+- La consulta por `updatedAt` dentro de un espacio usa el índice automático del campo; no hay que añadir ninguno.
 - Se borra al cerrar sesión, eliminar la cuenta o perder acceso a un espacio.
 - Comprobación periódica: contar en el servidor y, si no coincide, descargar todo de nuevo. También ante una base dañada o un cambio de formato.
 - Los movimientos se anulan, nunca se borran, así que un cambio siempre llega por `updatedAt`.

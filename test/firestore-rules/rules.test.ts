@@ -29,6 +29,7 @@ import {
   getDocs,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -786,7 +787,7 @@ describe("spaces/{spaceId}/transactions", () => {
     createdBy: ALICE,
     updatedBy: ALICE,
     createdAt: NOW,
-    updatedAt: NOW,
+    updatedAt: serverTimestamp(),
     schemaVersion: 2,
     ...overrides,
   });
@@ -798,9 +799,27 @@ describe("spaces/{spaceId}/transactions", () => {
     await assertSucceeds(setDoc(ref, financeTransactionDoc()));
     await assertSucceeds(getDoc(ref));
     await assertSucceeds(
-      updateDoc(ref, { amountMinor: 60000, updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { amountMinor: 60000, updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertFails(deleteDoc(ref));
+  });
+
+  // De esta hora depende pedir solo lo cambiado desde la última vez: un reloj atrasado perdería cambios.
+  test("solo se acepta la hora del servidor como última modificación", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+    const saved = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+    const created = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-2");
+
+    for (const updatedAt of [new Date(), NOW, new Date(Date.now() + 3_600_000), null, "hoy"]) {
+      await assertFails(setDoc(created, financeTransactionDoc({ updatedAt })));
+      await assertFails(updateDoc(saved, { amountMinor: 60000, updatedAt }));
+    }
+    await assertFails(updateDoc(saved, { amountMinor: 60000 }));
+    await assertFails(updateDoc(saved, { amountMinor: 60000, updatedAt: deleteField() }));
+
+    await assertSucceeds(setDoc(created, financeTransactionDoc()));
+    await assertSucceeds(updateDoc(saved, { amountMinor: 60000, updatedAt: serverTimestamp() }));
   });
 
   test("un editor puede crear y actualizar transacciones", async () => {
@@ -812,7 +831,7 @@ describe("spaces/{spaceId}/transactions", () => {
       setDoc(ref, financeTransactionDoc({ createdBy: BOB, updatedBy: BOB }))
     );
     await assertSucceeds(
-      updateDoc(ref, { amountMinor: 1000, updatedBy: BOB, updatedAt: new Date() })
+      updateDoc(ref, { amountMinor: 1000, updatedBy: BOB, updatedAt: serverTimestamp() })
     );
   });
 
@@ -832,7 +851,7 @@ describe("spaces/{spaceId}/transactions", () => {
       updateDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1"), {
         amountMinor: 1,
         updatedBy: BOB,
-        updatedAt: new Date(),
+        updatedAt: serverTimestamp(),
       })
     );
   });
@@ -885,9 +904,9 @@ describe("spaces/{spaceId}/transactions", () => {
     await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
     const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
 
-    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: new Date() }));
-    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: new Date() }));
-    await assertFails(updateDoc(ref, { schemaVersion: 1, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { schemaVersion: 1, updatedAt: serverTimestamp() }));
   });
 
   test("una transacción pendiente puede publicarse o anularse, pero una anulada es terminal", async () => {
@@ -900,13 +919,13 @@ describe("spaces/{spaceId}/transactions", () => {
     const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-pending");
 
     await assertSucceeds(
-      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertSucceeds(
-      updateDoc(ref, { status: "void", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "void", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertFails(
-      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
   });
 
@@ -923,7 +942,7 @@ describe("spaces/{spaceId}/transactions", () => {
         sourceAccountId: "acc-1",
         destinationAccountId: "acc-2",
         updatedBy: ALICE,
-        updatedAt: new Date(),
+        updatedAt: serverTimestamp(),
       })
     );
   });
@@ -933,13 +952,13 @@ describe("spaces/{spaceId}/transactions", () => {
     await addMember("space-1", BOB, "viewer");
     await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc({ [field]: "Texto" }));
     const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
-    const meta = { updatedBy: ALICE, updatedAt: new Date() };
+    const meta = { updatedBy: ALICE, updatedAt: serverTimestamp() };
 
     await assertFails(updateDoc(ref, { [field]: null, ...meta }));
     await assertFails(updateDoc(ref, { [field]: 7, ...meta }));
     await assertFails(
       updateDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1"), {
-        [field]: deleteField(), updatedBy: BOB, updatedAt: new Date(),
+        [field]: deleteField(), updatedBy: BOB, updatedAt: serverTimestamp(),
       })
     );
     await assertSucceeds(updateDoc(ref, { [field]: deleteField(), ...meta }));
@@ -951,7 +970,7 @@ describe("spaces/{spaceId}/transactions", () => {
     await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
     await assertFails(
       updateDoc(doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1"), {
-        [field]: deleteField(), updatedBy: ALICE, updatedAt: new Date(),
+        [field]: deleteField(), updatedBy: ALICE, updatedAt: serverTimestamp(),
       })
     );
   });

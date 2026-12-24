@@ -1,4 +1,4 @@
-import { collection, deleteField, doc, getDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDoc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { database } from "../../../database";
 import { stripUndefined } from "../../../services/helpers";
 import { UNASSIGNED_ACCOUNT_ID } from "../../../models/Account";
@@ -121,7 +121,7 @@ export const payBillOccurrence = async (
     createdBy: uid,
     updatedBy: uid,
     createdAt: now,
-    updatedAt: now,
+    updatedAt: serverTimestamp(),
     schemaVersion: 2 as const,
   });
 
@@ -202,7 +202,7 @@ export const undoBillOccurrencePayment = async (
 
   const now = new Date();
   const batch = writeBatch(database);
-  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: now });
+  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: serverTimestamp() });
   batch.update(occurrenceRef, {
     status: "scheduled",
     paidAt: deleteField(),

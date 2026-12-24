@@ -29,6 +29,7 @@ Todo lo que falta, en orden, desde el 24 de diciembre de 2026 hasta publicar. Su
 
 - [ ] **5. Publicar en staging, en este orden** · [PC] · Claude con autorización
   - Incluye lo que ya faltaba: la web de eliminación con «espacio» y el nombre «Miembro del espacio».
+  - **Las reglas nuevas rompen las versiones de prueba ya instaladas.** Exigen que la fecha de cambio de cada movimiento la ponga el servidor; una app anterior no podrá crear, editar ni anular movimientos, ni marcar pagos en el espacio Personal. Instalar la del punto 6 justo después.
 
     ```powershell
     npx firebase deploy --only firestore:indexes --project easy-expenses-staging

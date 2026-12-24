@@ -4,7 +4,7 @@ const { after, test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const { deleteApp, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { DocumentReference, Query, Transaction, getFirestore } = require("firebase-admin/firestore");
+const { DocumentReference, Query, Timestamp, Transaction, getFirestore } = require("firebase-admin/firestore");
 
 if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
   test("Eliminación de cuenta requiere Firestore Emulator", { skip: true }, () => {});
@@ -300,6 +300,8 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     const shared = `shared-${other}`;
     const expense = db.doc(`spaces/${shared}/transactions/retained`);
     const secondExpense = db.doc(`spaces/${shared}/transactions/same-payer`);
+    const account = db.doc(`spaces/${shared}/accounts/cash`);
+    const before = Timestamp.fromMillis(Date.now() - 60_000);
     const audit = db.doc(`spaces/${shared}/membershipAudit/prior-exit`);
     const ownLegacy = db.doc(`categories/own-${uid}`);
     const otherLegacy = db.doc(`categories/other-${uid}`);
@@ -308,8 +310,9 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
       seedSpace(personal, "personal", uid, [], false),
       seedSpace(solo, "household", uid, [], false),
       seedSpace(shared, "household", other),
-      expense.set({ amountMinor: 7200, status: "posted", createdBy: uid, updatedBy: other, paidByMemberId: uid }),
-      secondExpense.set({ amountMinor: 200, createdBy: other, updatedBy: uid, paidByMemberId: uid }),
+      expense.set({ amountMinor: 7200, status: "posted", createdBy: uid, updatedBy: other, paidByMemberId: uid, updatedAt: before }),
+      secondExpense.set({ amountMinor: 200, createdBy: other, updatedBy: uid, paidByMemberId: uid, updatedAt: before }),
+      account.set({ name: "Efectivo", createdBy: uid, updatedAt: before }),
       audit.set({ actorUid: other, action: "removeMember", memberUid: uid }),
       db.doc(`spaces/${personal}/accounts/preserved-until-request`).set({ openingBalanceMinor: 100 }),
       db.doc(`spaces/${solo}/bills/nested/cycles/2026-12`).set({ amountMinor: 500 }),
@@ -341,8 +344,10 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     assert.equal((await secondExpense.get()).get("paidByMemberId"), retained.paidByMemberId);
     assert.deepEqual(retained, {
       amountMinor: 7200, status: "posted", createdBy: "deleted-account", updatedBy: other,
-      paidByMemberId: retained.paidByMemberId,
+      paidByMemberId: retained.paidByMemberId, updatedAt: retained.updatedAt,
     });
+    for (const { updatedAt } of [retained, (await secondExpense.get()).data()]) assert.ok(updatedAt.toMillis() > before.toMillis());
+    assert.deepEqual((await account.get()).data(), { name: "Efectivo", createdBy: "deleted-account", updatedAt: before });
     assert.deepEqual((await audit.get()).data(), { actorUid: other, action: "removeMember" });
     assert.equal((await db.doc(`spaces/${shared}`).get()).get("ownerId"), other);
   });
@@ -354,7 +359,8 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     const ids = Array.from({ length: 12 }, (_, i) => `!${uid}-${String(i).padStart(2, "0")}`);
     const first = db.collection(`spaces/${ids[0]}/transactions`);
     const last = db.doc(`spaces/${ids.at(-1)}/transactions/expense`);
-    const data = { amountMinor: 549, createdBy: uid, updatedBy: uid, paidByMemberId: uid };
+    const lastSync = Timestamp.now();
+    const data = { amountMinor: 549, createdBy: uid, updatedBy: uid, paidByMemberId: uid, updatedAt: Timestamp.fromMillis(lastSync.toMillis() - 60_000) };
     const batch = db.batch();
     for (const id of ids) {
       batch.set(db.doc(`spaces/${id}`), { type: "household", name: id, ownerId: "unrelated-owner" });
@@ -396,10 +402,15 @@ if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? "")) {
     await processAccountDeletion(db, auth, uid);
     assert.deepEqual(await status(), { status: "completed" });
     const clean = { amountMinor: 549, createdBy: "deleted-account", updatedBy: "deleted-account" };
-    const rows = await first.get();
+    // Quien sincroniza después pide solo lo cambiado: ahí deben llegar todos los movimientos tocados.
+    const rows = await first.where("updatedAt", ">=", lastSync).orderBy("updatedAt").get();
     assert.equal(rows.size, 101);
-    for (const row of rows.docs) assert.deepEqual(row.data(), { ...clean, paidByMemberId: alias });
-    const { paidByMemberId, ...rest } = (await last.get()).data();
+    for (const row of rows.docs) {
+      const { updatedAt: _updatedAt, ...retained } = row.data();
+      assert.deepEqual(retained, { ...clean, paidByMemberId: alias });
+    }
+    const { paidByMemberId, updatedAt, ...rest } = (await last.get()).data();
+    assert.ok(updatedAt.toMillis() >= lastSync.toMillis());
     assert.deepEqual(rest, clean);
     assert.match(paidByMemberId, /^deleted-member-[a-f0-9]{64}$/);
     assert.notEqual(paidByMemberId, alias);

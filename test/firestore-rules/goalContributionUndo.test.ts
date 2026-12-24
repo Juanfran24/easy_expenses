@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, getDoc, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import {
   getGoalContributionByTransaction,
   undoGoalContribution,
@@ -172,7 +172,7 @@ test("las reglas no dejan borrar el aporte si su transferencia sigue vigente", a
   await seed({ "goalContributions/c-1": byTransfer(40), "transactions/tx-1": transfer(40), "transactions/tx-2": transfer(40) });
   await assertFails(deleteDoc(at("goalContributions/c-1")));
 
-  const voidPatch = { status: "void", updatedBy: "editor", updatedAt: NOW };
+  const voidPatch = { status: "void", updatedBy: "editor", updatedAt: serverTimestamp() };
   const wrongTransfer = writeBatch(mockDatabase);
   wrongTransfer.delete(at("goalContributions/c-1"));
   wrongTransfer.update(at("transactions/tx-2"), voidPatch);

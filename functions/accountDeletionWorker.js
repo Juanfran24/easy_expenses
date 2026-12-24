@@ -67,7 +67,11 @@ async function removeSharedIdentity(db, jobRef, uid, aliasSalt, runId) {
   // Search by person: an actor can leave a Hogar before requesting deletion, and a retry only finds what is left.
   // Each pair needs a collection group index in firestore.indexes.json; the emulator does not require it.
   const replace = (name, field, valueFor) => changeMatchingDocs(db, db.collectionGroup(name).where(field, "==", uid),
-    (tx, doc) => tx.update(doc.ref, { [field]: valueFor(doc) }));
+    (tx, doc) => tx.update(doc.ref, {
+      [field]: valueFor(doc),
+      // Phones ask for the transactions changed since their last sync.
+      ...(name === "transactions" ? { updatedAt: FieldValue.serverTimestamp() } : {}),
+    }));
   for (const name of authorCollections) await replace(name, "createdBy", () => deletedAuthor);
   await replace("transactions", "updatedBy", () => deletedAuthor);
   // Keep the accounting relationship without linking the payer across Hogares.

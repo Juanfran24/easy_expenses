@@ -3,7 +3,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDocFromServer, type DocumentData, type QueryDocumentSnapshot } from "firebase/firestore";
+import {
+  disableNetwork, doc, enableNetwork, getDocFromCache, getDocFromServer, serverTimestamp, setDoc, updateDoc,
+  type DocumentData, type QueryDocumentSnapshot,
+} from "firebase/firestore";
 import { accountFromFirestore } from "../../src/data/firebase/converters/account";
 import { billFromFirestore } from "../../src/data/firebase/converters/bill";
 import { billOccurrenceFromFirestore } from "../../src/data/firebase/converters/billOccurrence";
@@ -45,8 +48,15 @@ const send = async (write: object, bearer: string) => (await fetch(`http://${hos
   body: JSON.stringify({ writes: [write] }),
 })).status;
 const nameOf = (path: string) => `${database}/documents/${path}`;
-const commit = (path: string, data: Data, fieldPaths?: string[]) =>
-  send({ update: { name: nameOf(path), fields: encodeFields(data) }, ...(fieldPaths ? { updateMask: { fieldPaths } } : {}) }, token);
+// En los movimientos, las reglas exigen que `updatedAt` lo ponga el servidor.
+const commit = (path: string, { updatedAt, ...data }: Data, fieldPaths?: string[]) => {
+  const byServer = path.includes("/transactions/");
+  return send({
+    update: { name: nameOf(path), fields: encodeFields(byServer ? data : { ...data, updatedAt }) },
+    ...(fieldPaths ? { updateMask: { fieldPaths: fieldPaths.filter((field) => !byServer || field !== "updatedAt") } } : {}),
+    ...(byServer ? { updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] } : {}),
+  }, token);
+};
 // El emulador acepta «owner» como administrador: escribe sin pasar por las reglas.
 const seed = (path: string, data: Data) => send({ update: { name: nameOf(path), fields: encodeFields(data) } }, "owner");
 const remove = (path: string) => send({ delete: nameOf(path) }, "owner");
@@ -236,4 +246,20 @@ test("los documentos con todos los campos al máximo caben en el límite de expr
     await expect(commit(`spaces/s/${collection}/old`, patch, Object.keys(patch))).resolves.toBe(ALLOWED);
     await readBack(`spaces/s/${collection}/old`, collection);
   }
+});
+
+test("un movimiento cuya hora aún no confirma el servidor se puede leer; uno guardado sin hora, no", async () => {
+  const ref = doc(db, "spaces/s/transactions/pending");
+  const read = async () => financeTransactionFromFirestore(await getDocFromCache(ref) as QueryDocumentSnapshot<DocumentData>);
+  await disableNetwork(db);
+  const writes = [setDoc(ref, { ...collections.transactions.base, updatedAt: serverTimestamp() })];
+  expect((await getDocFromCache(ref)).get("updatedAt")).toBeNull();
+  expect((await read()).updatedAt).toBeInstanceOf(Date);
+  writes.push(updateDoc(ref, { amountMinor: 2, updatedAt: serverTimestamp() }));
+  expect(await read()).toMatchObject({ amountMinor: 2, updatedAt: expect.any(Date) });
+  await enableNetwork(db);
+  await Promise.all(writes);
+
+  await seed("spaces/s/transactions/broken", { ...collections.transactions.base, updatedAt: null });
+  await expect(readBack("spaces/s/transactions/broken", "transactions")).rejects.toThrow(/toDate/);
 });

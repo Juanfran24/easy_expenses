@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { collection, doc, getDocFromServer, getDocsFromServer, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, doc, getDocFromServer, getDocsFromServer, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 
 let env: RulesTestEnvironment;
 const projectId = "easy-expenses-rules-test";
@@ -65,7 +65,7 @@ it("un editor de Hogar puede registrar un gasto común, pero no saltarse el fluj
   const expense = {
     type: "expense", status: "posted", amountMinor: 2000, currency: "COP", occurredAt: now,
     accountId: "unassigned", categoryId: "internet", createdBy: "editor", updatedBy: "editor",
-    createdAt: now, updatedAt: now, schemaVersion: 2,
+    createdAt: now, updatedAt: serverTimestamp(), schemaVersion: 2,
   };
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
@@ -76,7 +76,7 @@ it("un editor de Hogar puede registrar un gasto común, pero no saltarse el fluj
   const db = env.authenticatedContext("editor").firestore();
   await assertSucceeds(setDoc(doc(db, `${path}/transactions/ordinary`), expense));
   await assertFails(setDoc(doc(db, `${path}/transactions/forged`), { ...expense, billOccurrenceId: "quota" }));
-  await assertFails(updateDoc(doc(db, `${path}/transactions/linked`), { status: "void", updatedAt: now }));
+  await assertFails(updateDoc(doc(db, `${path}/transactions/linked`), { status: "void", updatedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(db, `${path}/bills/internet`), {
     name: "Internet", defaultAmountMinor: 2000, currency: "COP", categoryId: "internet",
     recurrence: null, reminderOffsetsDays: [], timezone: "America/Bogota", active: true,
@@ -151,7 +151,7 @@ it("un Hogar conserva atribuciones históricas y bloquea volver a asignar un pag
   const expense = {
     type: "expense", status: "posted", amountMinor: 2000, currency: "COP", occurredAt: now,
     accountId: "unassigned", categoryId: "internet", createdBy: editor, updatedBy: editor,
-    createdAt: now, updatedAt: now, schemaVersion: 2,
+    createdAt: now, updatedAt: serverTimestamp(), schemaVersion: 2,
   };
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
@@ -160,8 +160,8 @@ it("un Hogar conserva atribuciones históricas y bloquea volver a asignar un pag
     await setDoc(doc(db, `${path}/transactions/old`), { ...expense, paidByMemberId: former });
   });
   const db = env.authenticatedContext(editor).firestore();
-  await assertSucceeds(updateDoc(doc(db, `${path}/transactions/old`), { note: "Histórico", updatedAt: now }));
+  await assertSucceeds(updateDoc(doc(db, `${path}/transactions/old`), { note: "Histórico", updatedAt: serverTimestamp() }));
   await assertSucceeds(setDoc(doc(db, `${path}/transactions/current`), { ...expense, paidByMemberId: editor }));
-  await assertFails(updateDoc(doc(db, `${path}/transactions/current`), { paidByMemberId: former, updatedAt: now }));
+  await assertFails(updateDoc(doc(db, `${path}/transactions/current`), { paidByMemberId: former, updatedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(db, `${path}/transactions/new`), { ...expense, paidByMemberId: former }));
 });
