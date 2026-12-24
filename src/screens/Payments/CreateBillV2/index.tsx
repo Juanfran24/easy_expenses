@@ -732,16 +732,18 @@ const CreateBillV2 = () => {
           selectedValues={reminderOffsets}
           onSelectionChange={handleReminderSelectionChange}
         />
-        {reminderOffsets.length > 0 && notificationPermission?.status === "denied" && !canRequestNotifications ? (
+        {reminderOffsets.length > 0 && notificationPermission && notificationPermission.status !== "granted" ? (
           <View style={styles.reminderPermissionHint}>
             <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>
-              Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio.
+              {canRequestNotifications
+                ? "Las notificaciones están desactivadas. Actívalas para recibir este recordatorio."
+                : "Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio."}
             </Typography.Caption>
             <AppButton
               variant="text"
-              title="Abrir Ajustes"
-              nameIcon="settings"
-              onPress={() => Linking.openSettings()}
+              title={canRequestNotifications ? "Activar notificaciones" : "Abrir Ajustes"}
+              nameIcon={canRequestNotifications ? "notifications" : "settings"}
+              onPress={() => canRequestNotifications ? requestNotificationPermission.mutate() : Linking.openSettings()}
             />
           </View>
         ) : null}

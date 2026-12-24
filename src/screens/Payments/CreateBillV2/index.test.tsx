@@ -747,6 +747,9 @@ describe("CreateBillV2 - creación", () => {
     });
     expect(mockRequestPermissionMutate).toHaveBeenCalledTimes(1);
     expect(buttonByTitle(tree, "Abrir Ajustes")).toBeUndefined();
+    // Quien cerró la explicación con «Ahora no» sigue viendo que el aviso no sonará y puede activarlo.
+    act(() => buttonByTitle(tree, "Activar notificaciones").props.onPress());
+    expect(mockRequestPermissionMutate).toHaveBeenCalledTimes(2);
     alertSpy.mockRestore();
     act(() => tree.unmount());
   });
