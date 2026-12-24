@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
@@ -68,10 +68,10 @@ export const BillCard = ({
       </View>
       <View style={styles.row}>
         <Typography.Caption styles={styles.muted}>{subtitle}</Typography.Caption>
-        <View style={styles.status}>
-          {status.icon ? <MaterialIcons name={status.icon} size={16} color={status.color} importantForAccessibility="no" /> : null}
-          <Typography.Caption styles={{ color: status.color, flexShrink: 1 }}>{status.text}</Typography.Caption>
-        </View>
+        <Typography.Caption styles={[styles.status, { color: status.color }]} accessibilityLabel={status.text}>
+          {status.icon ? <><MaterialIcons name={status.icon} size={16} />{" "}</> : null}
+          <Text>{status.text}</Text>
+        </Typography.Caption>
       </View>
       {originalDue ? <Typography.Caption styles={styles.muted}>{originalDue}</Typography.Caption> : null}
       {overdueCount > 1 ? (
@@ -132,6 +132,7 @@ const styles = StyleSheet.create({
   name: { color: color.textPrimary, flexShrink: 1 },
   amount: { color: color.textPrimary, fontVariant: ["tabular-nums"] },
   muted: { color: color.textMuted, flexShrink: 1 },
-  status: { flexDirection: "row", alignItems: "center", gap: spacing[4], flexShrink: 1 },
+  // Ocupa el resto de la fila: con el ancho justo, Android partía «Vence hoy» en dos líneas.
+  status: { flexGrow: 1, flexShrink: 1, textAlign: "right" },
   pressed: { opacity: 0.7 },
 });

@@ -32,7 +32,7 @@ const baseOccurrence: BillOccurrenceWithBill = {
 };
 
 const allTexts = (tree: ReturnType<typeof renderer.create>) =>
-  tree.root.findAllByType(Text).map((t) => t.props.children);
+  tree.root.findAllByType(Text).map((t) => React.Children.toArray(t.props.children).filter((child) => typeof child === "string").join(""));
 const createCard = (card: React.ReactElement) => renderer.create(<ThemeProvider>{card}</ThemeProvider>);
 
 describe("BillCard", () => {

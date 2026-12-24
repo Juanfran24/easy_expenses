@@ -154,9 +154,9 @@ const MultiSelectWithChips: React.FC<Props> = ({
 
   return (
     <View>
-      <Typography.H6.Regular styles={error && { color: color.negative }}>
+      <Typography.LabelMedium styles={error && { color: color.negative }}>
         {label}
-      </Typography.H6.Regular>
+      </Typography.LabelMedium>
 
       <TouchableOpacity
         style={{
