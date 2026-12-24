@@ -4,6 +4,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { ScrollView } from "react-native";
 import { PlanAddButton } from "../PlanAddButton";
+import { PlanEmptyState } from "../PlanEmptyState";
+import { AppButton } from "@/src/components/AppButton";
 import BudgetCard from "@/src/components/BudgetCard";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
@@ -168,6 +170,7 @@ describe("BudgetsList", () => {
     const tree = await renderScreen();
 
     expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -192,6 +195,7 @@ describe("BudgetsList", () => {
     await settle();
 
     const error = tree.root.findByType(ErrorState);
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
     await act(async () => {
       await error.props.onRetry();
     });
@@ -204,15 +208,36 @@ describe("BudgetsList", () => {
     const tree = await renderScreen(true, { spaceId: SPACE_ID, periodKey: "2026-07" });
     await settle();
 
-    expect(tree.root.findByType(EmptyState).props.title).toBe(
-      "Aún no tienes presupuestos para este mes."
-    );
+    expect(tree.root.findByType(PlanEmptyState).props.title).toBe("Ponle un límite a tus gastos");
+    expect(tree.root.findAllByType(PlanAddButton)).toHaveLength(0);
+    expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title)).toEqual(["Crear presupuesto"]);
+    act(() => tree.root.findByType(AppButton).props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", { initialMonth: { spaceId: SPACE_ID, periodKey: "2026-07" } });
+    expect(useStore.getState().periodKey).toBe("2026-08");
+    act(() => tree.unmount());
+  });
+
+  it("si solo falta el del mes elegido, no vuelve a explicar los presupuestos y crear queda abajo", async () => {
+    mockedListBudgets.mockResolvedValue([makeBudget()]);
+    const tree = await renderScreen(true, { spaceId: SPACE_ID, periodKey: "2026-07" });
+    await settle();
+
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
+    expect(tree.root.findByType(EmptyState).props.title).toBe("Aún no tienes presupuestos para este mes.");
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
     const button = tree.root.findByType(PlanAddButton);
-    expect(button.findAllByProps({ accessibilityLabel: "Nuevo presupuesto" }).length).toBeGreaterThan(0);
     expect(tree.root.findByType(ScrollView).findAllByType(PlanAddButton)).toHaveLength(0);
     act(() => button.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBudget", { initialMonth: { spaceId: SPACE_ID, periodKey: "2026-07" } });
-    expect(useStore.getState().periodKey).toBe("2026-08");
+    act(() => tree.unmount());
+  });
+
+  it("sin presupuestos, quien solo mira no ve una invitación a crear", async () => {
+    const tree = await renderScreen(false);
+    await settle();
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
+    expect(tree.root.findByType(EmptyState).props.description).toBeUndefined();
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -227,7 +252,7 @@ describe("BudgetsList", () => {
       label: "Agosto de 2026",
       value: "2026-08",
     });
-    expect(tree.root.findByType(EmptyState)).toBeTruthy();
+    expect(tree.root.findByType(PlanEmptyState)).toBeTruthy();
     act(() => tree.unmount());
   });
 
@@ -338,6 +363,24 @@ describe("BudgetsList", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    ["los presupuestos", mockedListBudgets],
+    ["los movimientos", mockedListTransactions],
+  ])("sin red y sin %s dice que falta conexión y deja reintentar", async (_label, source) => {
+    mockedListBudgets.mockResolvedValue([makeBudget()]);
+    source.mockRejectedValueOnce(new FirebaseError("unavailable", "Sin conexión"));
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+    expect(tree.root.findAllByType(BudgetCard)).toHaveLength(0);
+
+    await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+    await settle();
+    expect(tree.root.findAllByType(BudgetCard)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
   it.each([true, false])("muestra el banner offline y conserva el selector (con caché: %s)", async (hasCache) => {
     mockedListBudgets.mockResolvedValue(hasCache ? [makeBudget()] : []);
     const tree = await renderScreen();
@@ -351,7 +394,7 @@ describe("BudgetsList", () => {
     expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
     expect(tree.root.findByType(SelectField).props.value).toBe("2026-08");
     expect(tree.root.findAllByType(BudgetCard)).toHaveLength(hasCache ? 1 : 0);
-    expect(tree.root.findAllByType(EmptyState)).toHaveLength(hasCache ? 0 : 1);
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(hasCache ? 0 : 1);
     act(() => tree.unmount());
   });
 });

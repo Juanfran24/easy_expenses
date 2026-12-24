@@ -24,6 +24,8 @@ import { listAccounts } from "@/src/data/firebase/repositories/accountsRepositor
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { getTransaction, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
 import { undoBillOccurrencePayment } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { getGoalContributionByTransaction } from "@/src/data/firebase/repositories/goalContributionsRepository";
+import type { GoalContribution } from "@/src/models/GoalContribution";
 import { AppDialog } from "@/src/components/AppDialog";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -58,6 +60,9 @@ jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
 jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
   undoBillOccurrencePayment: jest.fn(),
 }));
+jest.mock("@/src/data/firebase/repositories/goalContributionsRepository", () => ({
+  getGoalContributionByTransaction: jest.fn(),
+}));
 jest.mock("@/src/data/firebase/repositories/householdBillsRepository", () => ({
   manageHouseholdBill: jest.fn(),
 }));
@@ -79,6 +84,7 @@ const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
 const mockedGetTransaction = jest.mocked(getTransaction);
 const mockedUpdateTransaction = jest.mocked(updateTransaction);
+const mockedGetContribution = jest.mocked(getGoalContributionByTransaction);
 const mockedUndoBillOccurrencePayment = jest.mocked(undoBillOccurrencePayment);
 
 let loopSpy: jest.SpyInstance;
@@ -154,11 +160,14 @@ beforeEach(() => {
     seedStore({ activeSpaceId: "space-1" });
   });
   queryClient = createTestQueryClient();
+  // El temporizador de limpieza (5 min) mantendría vivo el proceso de Jest.
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } });
   mockedListAccounts.mockReset().mockResolvedValue(existingAccounts);
   mockedListSpaceCategories.mockReset().mockResolvedValue(existingCategories);
   mockedGetTransaction.mockReset().mockImplementation(async () => deserializeFinanceTransaction(mockRouteParams.transaction));
   mockedUpdateTransaction.mockReset();
   mockedUndoBillOccurrencePayment.mockReset();
+  mockedGetContribution.mockReset().mockResolvedValue(null);
   mockNavigation.navigate.mockReset();
 });
 
@@ -244,6 +253,30 @@ describe("TransactionDetailV2 — contenido", () => {
     expect(tree.root.findAllByType(ErrorState)).toHaveLength(1);
     expect(JSON.stringify(tree.toJSON())).not.toContain("12.000");
     expect(buttonByTitle(tree, "Duplicar")).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["las cuentas", mockedListAccounts],
+    ["el movimiento", mockedGetTransaction],
+  ])("si se pierde la conexión al releer %s, conserva el detalle", async (_label, source) => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+    const tree = await renderScreen();
+    await settle();
+    source.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["space", "space-1"] }); });
+    await settle();
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).toContain("12.000");
+    act(() => tree.unmount());
+  });
+
+  it("sin red y sin las cuentas dice que falta conexión", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    mockedListAccounts.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
     act(() => tree.unmount());
   });
 
@@ -532,6 +565,53 @@ describe("TransactionDetailV2 - acciones", () => {
       act(() => tree.unmount());
       alert.mockRestore();
       consoleError.mockRestore();
+    });
+  });
+
+  describe("transferencia que puede ser un aporte a una meta", () => {
+    const IS_CONTRIBUTION = "También se quitará el aporte de la meta.";
+    const MAY_BE_CONTRIBUTION = "Si es un aporte a una meta, también se quitará de ella.";
+    const transfer = (overrides: Partial<FinanceTransaction> = {}) => makeTransaction({
+      type: "transfer", accountId: undefined, categoryId: undefined, sourceAccountId: "acc-1", destinationAccountId: "acc-2", ...overrides,
+    });
+    const message = async (transaction: FinanceTransaction) => {
+      mockRouteParams = { transaction: serializeFinanceTransaction(transaction) };
+      const tree = await renderScreen();
+      await settle();
+      const text = tree.root.findByType(ConfirmDialog).props.message as string;
+      act(() => tree.unmount());
+      return text;
+    };
+
+    it("si lo es, dice que se quita de la meta", async () => {
+      mockedGetContribution.mockResolvedValue({ id: "contribution" } as GoalContribution);
+      expect(await message(transfer())).toContain(IS_CONTRIBUTION);
+      expect(mockedGetContribution).toHaveBeenCalledWith("space-1", "tx-1");
+    });
+
+    it("si no lo es, no habla de metas", async () => {
+      expect(await message(transfer())).not.toContain("meta");
+    });
+
+    it.each([
+      ["aún carga", () => mockedGetContribution.mockReturnValue(new Promise(() => {}))],
+      ["falló", () => mockedGetContribution.mockRejectedValue(new FirebaseError("unavailable", "offline"))],
+    ])("si la consulta %s, no da por hecho que no lo sea", async (_label, arrange) => {
+      arrange();
+      expect(await message(transfer())).toContain(MAY_BE_CONTRIBUTION);
+    });
+
+    it("no gasta lecturas en gastos ni en transferencias anuladas", async () => {
+      expect(await message(makeTransaction())).not.toContain("meta");
+      await message(transfer({ status: "void" }));
+      expect(mockedGetContribution).not.toHaveBeenCalled();
+    });
+
+    it("no consulta para quien solo mira", async () => {
+      queryClient.setQueryDefaults(queryKeys.spaces("u1"), { staleTime: Infinity });
+      queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role: "viewer" }]);
+      await message(transfer());
+      expect(mockedGetContribution).not.toHaveBeenCalled();
     });
   });
 

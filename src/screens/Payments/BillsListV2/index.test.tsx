@@ -3,7 +3,7 @@
 // de prueba.
 
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act, ReactTestInstance } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -12,7 +12,9 @@ import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { SelectField } from "@/src/components/SelectField";
+import { BillActionsSheet } from "@/src/components/BillActionsSheet";
 import { PlanAddButton } from "../PlanAddButton";
+import { PlanEmptyState } from "../PlanEmptyState";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
@@ -33,7 +35,7 @@ import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
-import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
+import { listBillOccurrences, skipBillOccurrence } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listUserSpaceRefs, getSpace } from "@/src/data/firebase/repositories/spacesRepository";
 import { manageHouseholdBill } from "@/src/data/firebase/repositories/householdBillsRepository";
 import {
@@ -62,6 +64,7 @@ jest.mock("@/src/data/firebase/repositories/billsRepository", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
   listBillOccurrences: jest.fn(),
+  skipBillOccurrence: jest.fn(),
 }));
 jest.mock("@/src/data/firebase/repositories/spacesRepository", () => ({
   listUserSpaceRefs: jest.fn(),
@@ -247,6 +250,8 @@ const payButton = (tree: renderer.ReactTestRenderer) =>
 const findButton = (tree: renderer.ReactTestRenderer, label: string) =>
   tree.root.find(({ props }) => props.accessibilityRole === "button"
     && props.accessibilityLabel === label && typeof props.onPress === "function");
+const openSheet = (tree: renderer.ReactTestRenderer) =>
+  act(() => tree.root.findByType(BillCard).props.onPress());
 const filter = (tree: renderer.ReactTestRenderer, label: string) =>
   tree.root.findAllByType(SelectField).find(({ props }) => props.label === label)!;
 const select = (tree: renderer.ReactTestRenderer, option: string) => act(() => {
@@ -273,14 +278,39 @@ describe("BillsListV2 — estados de carga", () => {
     act(() => tree.unmount());
   });
 
-  it('sin obligaciones muestra "No tienes pagos programados."', async () => {
+  it("sin obligaciones explica para qué sirve y ofrece un solo botón para crear", async () => {
     mockedListBills.mockResolvedValue([]);
     const tree = await renderScreen();
     await settle();
 
-    const empty = tree.root.findAllByType(EmptyState);
-    expect(empty).toHaveLength(1);
-    expect(empty[0].props.title).toBe("No tienes pagos programados.");
+    expect(findText(tree, "Anota lo que pagas cada mes")).toBeDefined();
+    expect(findText(tree, "Arriendo, internet, el gimnasio. Verás cuánto viene y cuándo vence, y te avisamos antes si quieres.")).toBeDefined();
+    expect(tree.root.findAllByType(PlanAddButton)).toHaveLength(0);
+    expect(tree.root.findAllByType(AppButton).map(({ props }) => props.title)).toEqual(["Agregar un pago"]);
+    act(() => tree.root.findByType(AppButton).props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", undefined);
+    act(() => tree.unmount());
+  });
+
+  it("sin obligaciones, quien solo mira no ve una invitación a crear", async () => {
+    mockedListBills.mockResolvedValue([]);
+    const tree = await renderScreen(false);
+    await settle();
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
+    expect(tree.root.findByType(EmptyState).props.title).toBe("No tienes pagos programados.");
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["mientras cargan", () => mockedListBills.mockReturnValue(new Promise(() => {}))],
+    ["si fallaron", () => mockedListBills.mockRejectedValue(new Error("boom"))],
+  ])("no dice que no hay pagos %s", async (_label, arrange) => {
+    arrange();
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findAllByType(PlanEmptyState)).toHaveLength(0);
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
     act(() => tree.unmount());
   });
 });
@@ -394,23 +424,27 @@ describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
     act(() => tree.unmount());
   });
 
-  it("el viewer puede abrir el detalle de pagos en Pendientes e Historial, sin marcar ni deshacer", async () => {
+  it("el viewer consulta un pago pendiente en la hoja y uno del historial en el detalle, sin acciones", async () => {
     mockedListBillOccurrences.mockResolvedValue([makeOccurrence(), ...paidSameMinute]);
     const tree = await renderScreen(false);
     await settle();
 
-    for (const tab of ["Pendientes", "Historial"]) {
-      if (tab === "Historial") select(tree, tab);
-      const card = tree.root.findAllByType(BillCard)[0];
-      expect(card).toBeDefined();
-      expect(card.props.onMarkPaid).toBeUndefined();
-      expect(card.props.onUndo).toBeUndefined();
-      expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
-      act(() => card.props.onPress());
-      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateBillV2", expect.objectContaining({
-        occurrence: expect.objectContaining({ id: card.props.occurrence.id }),
-      }));
-    }
+    const firstCard = () => tree.root.findAllByType(BillCard)[0];
+    expect(firstCard().props.onMarkPaid).toBeUndefined();
+    act(() => firstCard().props.onPress());
+    expect(tree.root.findByType(BillActionsSheet).props.canWrite).toBe(false);
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+    act(() => tree.root.findByType(BillActionsSheet).props.onClose());
+
+    select(tree, "Historial");
+    expect(firstCard().props.onUndo).toBeUndefined();
+    act(() => firstCard().props.onPress());
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateBillV2", expect.objectContaining({
+      occurrence: expect.objectContaining({ id: firstCard().props.occurrence.id }),
+    }));
+    expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
     expect(mockedPayBillOccurrence).not.toHaveBeenCalled();
     expect(mockedUndoBillOccurrencePayment).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -436,21 +470,136 @@ describe("BillsListV2 — navegación al formulario (S-06.4)", () => {
     act(() => tree.unmount());
   });
 
-  it("tocar una tarjeta navega a CreateBillV2 con el Bill/BillOccurrence serializados", async () => {
+  it("tocar un pago pendiente abre la hoja, y Editar lleva al formulario con el Bill/BillOccurrence serializados", async () => {
     const bill = makeBill();
     const occurrence = makeOccurrence();
     mockedListBillOccurrences.mockResolvedValue([occurrence]);
 
     const tree = await renderScreen();
     await settle();
+    openSheet(tree);
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+    expect(tree.root.findByType(BillActionsSheet).props).toMatchObject({
+      bill, occurrence, occurrences: [occurrence], accountName: "Nequi", categoryName: "Vivienda", canWrite: true,
+    });
 
-    const card = tree.root.findByType(BillCard);
-    act(() => card.props.onPress());
-
+    act(() => findButton(tree, "Editar. Monto, fecha, cuenta o recordatorios").props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", {
       bill: serializeBill(bill),
       occurrence: serializeBillOccurrence(occurrence),
     });
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("cierra la hoja si el pago deja de estar pendiente, y no la reabre si vuelve a estarlo", async () => {
+    const occurrence = makeOccurrence();
+    mockedListBillOccurrences.mockResolvedValue([occurrence]);
+    const tree = await renderScreen();
+    await settle();
+    openSheet(tree);
+    const put = (status: BillOccurrence["status"]) => act(async () => {
+      queryClient.setQueryData(queryKeys.billOccurrences(SPACE_ID), [{ ...occurrence, status }]);
+    });
+    await put("skipped");
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    await put("scheduled");
+    expect(cardIds(tree)).toEqual(["occ-1"]);
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("omitir desde la hoja saca el pago de Pendientes", async () => {
+    const occurrence = makeOccurrence();
+    mockedListBillOccurrences.mockResolvedValue([occurrence]);
+    jest.mocked(skipBillOccurrence).mockImplementation(async () => {
+      mockedListBillOccurrences.mockResolvedValue([{ ...occurrence, status: "skipped" }]);
+      return [];
+    });
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    openSheet(tree);
+    act(() => findButton(tree, "Omitir este pago. Saldrá de tus pendientes").props.onPress());
+    // En Jest la plataforma es iOS: la pregunta espera a que la hoja se cierre.
+    act(() => tree.root.findByType(BillActionsSheet).findByType(Modal).props.onDismiss());
+    await act(async () => { alertSpy.mock.calls[0][2]!.find(({ text }) => text === "Omitir pago")!.onPress!(); });
+    await settle();
+    expect(skipBillOccurrence).toHaveBeenCalledWith(SPACE_ID, "occ-1");
+    expect(cardIds(tree)).toEqual([]);
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+});
+
+describe("BillsListV2 - un solo camino para pagar", () => {
+  const paying = () => {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    mockedPayBillOccurrence.mockImplementation(() => new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
+    return { resolve: () => resolve(), reject: (error: Error) => reject(error) };
+  };
+  const sheet = (tree: renderer.ReactTestRenderer) => tree.root.findByType(BillActionsSheet);
+
+  it("paga una vez aunque la fila y la hoja lo pidan a la vez", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    const save = paying();
+    const tree = await renderScreen();
+    await settle();
+    const markFromRow = tree.root.findByType(BillCard).props.onMarkPaid;
+    openSheet(tree);
+    await act(async () => {
+      void sheet(tree).props.onMarkPaid();
+      markFromRow();
+      markFromRow();
+    });
+    expect(mockedPayBillOccurrence).toHaveBeenCalledTimes(1);
+    await act(async () => save.resolve());
+    act(() => tree.unmount());
+  });
+
+  it("no abre la hoja de un pago que se está guardando", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    const save = paying();
+    const tree = await renderScreen();
+    await settle();
+    await act(async () => { payButton(tree).props.onPress(); });
+    act(() => tree.root.findByType(BillCard).props.onPress());
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
+    await act(async () => save.resolve());
+    act(() => tree.unmount());
+  });
+
+  it("un fallo desde la hoja se avisa una sola vez", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    const save = paying();
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    openSheet(tree);
+    await act(async () => { findButton(tree, "Marcar pagado").props.onPress(); });
+    await act(async () => save.reject(new Error("boom")));
+    act(() => sheet(tree).findByType(Modal).props.onDismiss());
+    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(["No se pudo marcar como pagado"]);
+    act(() => tree.unmount());
+  });
+
+  it("sin respuesta en 15 segundos libera la hoja y no vuelve a enviar el pago", async () => {
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    const save = paying();
+    const alertSpy = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    const tree = await renderScreen();
+    await settle();
+    openSheet(tree);
+    await act(async () => { findButton(tree, "Marcar pagado").props.onPress(); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+    act(() => sheet(tree).findByType(Modal).props.onDismiss());
+    expect(alertSpy).toHaveBeenCalledWith("Cambio sin confirmar", expect.any(String), expect.any(Array));
+    await act(async () => { alertSpy.mock.calls[0][2]![0].onPress!(); });
+    await act(async () => { findButton(tree, "Marcar pagado").props.onPress(); });
+    expect(mockedPayBillOccurrence).toHaveBeenCalledTimes(1);
+    await act(async () => save.resolve());
+    expect(tree.root.findAllByType(BillActionsSheet)).toHaveLength(0);
     act(() => tree.unmount());
   });
 });
@@ -719,6 +868,22 @@ describe("BillsListV2 — layout responsivo", () => {
 });
 
 describe("BillsListV2 — offline", () => {
+  it.each([
+    ["los pagos", mockedListBills],
+    ["sus fechas", mockedListBillOccurrences],
+  ])("sin red y sin %s dice que falta conexión y deja reintentar", async (_label, source) => {
+    source.mockRejectedValueOnce(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+
+    await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+    await settle();
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
   it("con caché disponible muestra OfflineBanner en vez de bloquear la pantalla", async () => {
     mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ id: "occ-1" })]);
     const tree = await renderScreen();

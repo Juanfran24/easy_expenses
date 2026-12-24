@@ -1,10 +1,12 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { FirebaseError } from "firebase/app";
 import { formatDay, formatDayTime } from "@/src/utils/dateFormat";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
+import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
@@ -20,15 +22,17 @@ import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
-import { isSafeAmountMinor } from "@/src/domain/money";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
+import { describeMaskedMoney, isSafeAmountMinor } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
-import { calculateGoalProgress, useContributeToGoal, useGoalContributions, useGoals } from "@/src/features/goals";
+import { calculateGoalProgress, useContributeToGoal, useGoalContributions, useGoals, useUndoGoalContribution } from "@/src/features/goals";
+import { GoalContributionAlreadySavedError } from "@/src/features/goals/goalInvariants";
 import type { UserSpace } from "@/src/features/spaces";
-import { GoalContributionSource } from "@/src/models/GoalContribution";
+import type { GoalContribution, GoalContributionSource } from "@/src/models/GoalContribution";
 import { RootStackParamList } from "@/src/navigation";
 import { color } from "@/src/shared/theme/colors";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
 import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAccess";
 
 type RouteProps = RouteProp<RootStackParamList, "GoalContributions">;
@@ -50,19 +54,20 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const navigation = Navigation(); const { params } = useRoute<RouteProps>(); const [refreshing, setRefreshing] = useState(false);
   const canWrite = canWritePlan(activeSpace.role);
   const beginWrite = usePlanWriteGuard(activeSpace.space.id, canWrite);
-  const goalsQuery = useGoals(); const contributionsQuery = useGoalContributions(); const accountsQuery = useAccounts(); const contributeMutation = useContributeToGoal();
+  const goalsQuery = useGoals(); const contributionsQuery = useGoalContributions(); const accountsQuery = useAccounts(); const contributeMutation = useContributeToGoal(); const undoMutation = useUndoGoalContribution();
   const goal = goalsQuery.data?.find((candidate) => candidate.id === params.goalId);
   const contributions = useMemo(() => (contributionsQuery.data ?? []).filter((item) => item.goalId === params.goalId).sort((a,b) => b.occurredAt.getTime() - a.occurredAt.getTime()), [contributionsQuery.data, params.goalId]);
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]); const accountNames = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a.name])), [accounts]);
   const [amountMinor, setAmountMinor] = useState<number | null>(null); const [source, setSource] = useState<GoalContributionSource>("manual"); const [sourceAccountId, setSourceAccountId] = useState<string | null>(null); const [occurredAt, setOccurredAt] = useState(new Date()); const [note, setNote] = useState(""); const [amountError, setAmountError] = useState<string>();
   const discard = useDiscardChanges(navigation, [amountMinor, source, sourceAccountId, occurredAt, note]);
   const notifySuccess = useSuccessNotice();
-  const loadError = goalsQuery.error ?? contributionsQuery.error ?? accountsQuery.error; const noCachedGoal = !goal;
-  const isInitialLoading = (goalsQuery.isLoading || contributionsQuery.isLoading || accountsQuery.isLoading) && noCachedGoal && !loadError;
-  const { offline, message } = loadError ? classifyLoadError(loadError) : { offline: false, message: "" };
+  const attempt = useRef<WriteAttempt>({});
+  const [undoTarget, setUndoTarget] = useState<{ item: GoalContribution; stillAllowed: () => boolean } | null>(null);
+  if (undoTarget && !canWrite) setUndoTarget(null);
+  const { blockingMessage, isInitialLoading, offline } = summarizeLoad([goalsQuery, contributionsQuery, accountsQuery]);
   const refetchAll = useCallback(async () => { await Promise.all([goalsQuery.refetch(), contributionsQuery.refetch(), accountsQuery.refetch()]); }, [goalsQuery, contributionsQuery, accountsQuery]);
   const refresh = useCallback(async () => { setRefreshing(true); await refetchAll(); setRefreshing(false); }, [refetchAll]);
-  if (loadError && !offline && noCachedGoal) return <View style={styles.container}><ErrorState message={message} onRetry={refetchAll} /></View>;
+  if (blockingMessage) return <View style={styles.container}><ErrorState message={blockingMessage} onRetry={refetchAll} /></View>;
   if (isInitialLoading) return <View style={styles.container}><FlexBox style={styles.skeletons}>{[0,1,2].map((i) => <Skeleton key={i} width="100%" height={100} borderRadius={12} />)}</FlexBox></View>;
   if (!goal) return <View style={styles.container}><ErrorState message="Meta no encontrada." onRetry={refetchAll} /></View>;
   const sourceOptions = selectableAccounts(accounts).filter((account) => account.id !== goal.linkedAccountId).map((account) => ({ label: account.name, value: account.id }));
@@ -77,19 +82,52 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
       return;
     }
     try {
-      const values = { goalId: goal.id, amountMinor, occurredAt, note: note.trim() || undefined };
+      const values = { goalId: goal.id, amountMinor, occurredAt, note: note.trim() || undefined, attempt: attempt.current };
       await contributeMutation.mutateAsync(source === "transfer" && sourceAccountId
         ? { ...values, source, sourceAccountId }
         : { ...values, source: "manual" });
+      attempt.current = {};
       setAmountMinor(null);
       setNote("");
       discard.markSaved([null, source, sourceAccountId, occurredAt, ""]);
       notifySuccess("Aporte registrado");
     } catch (error) {
-      AppDialog.alert("Error", error instanceof Error ? error.message : "No se pudo registrar el aporte.");
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+      if (error instanceof GoalContributionAlreadySavedError) {
+        attempt.current = {};
+        return AppDialog.alert("Aporte ya registrado", error.message);
+      }
+      // Los mensajes de Firebase llegan en inglés.
+      AppDialog.alert("Error", error instanceof Error && !(error instanceof FirebaseError)
+        ? error.message
+        : "No pudimos registrar el aporte. Revisa tu conexión e inténtalo de nuevo.");
     }
   };
   const canContribute = canWrite && goal.status === "active";
+  const progress = calculateGoalProgress(goal, contributions);
+
+  const requestUndo = (item: GoalContribution) => {
+    const stillAllowed = beginWrite();
+    if (stillAllowed) setUndoTarget({ item, stillAllowed });
+  };
+  const confirmUndo = async () => {
+    if (!undoTarget?.stillAllowed()) return;
+    try {
+      await undoMutation.mutateAsync(undoTarget.item.id);
+      setUndoTarget(null);
+      notifySuccess("Aporte deshecho");
+    } catch (error) {
+      setUndoTarget(null);
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+      AppDialog.alert("No se pudo deshacer el aporte", "Sigue registrado. Revisa tu conexión e inténtalo de nuevo.");
+    }
+  };
+  const describeUndo = ({ amountMinor: undone, currency, source: from, sourceAccountId: account }: GoalContribution) => {
+    const result = `${goal.name} quedará con ${money(progress.contributedMinor - undone, currency)}.`;
+    return from === "transfer"
+      ? `${result} También se anula la transferencia y los ${money(undone, currency)} vuelven a ${accountNames[account ?? ""] ?? "la cuenta de origen"}.`
+      : result;
+  };
 
   return (
     <PlanningForm
@@ -132,14 +170,14 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
           </PlanFormGroup>
           <OptionalFields title="Fecha y nota" hint={formatDayTime(occurredAt, activeSpace.space.timezone)}>
             <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={activeSpace.space.timezone} />
-            <TextField label="Nota (opcional)" value={note} onChangeText={setNote} />
+            <TextField label="Nota (opcional)" value={note} onChangeText={setNote} maxLength={1000} />
           </OptionalFields>
         </>
       ) : canWrite ? (
         <Typography.BodyMedium styles={styles.secondary}>La meta debe estar activa para recibir aportes.</Typography.BodyMedium>
       ) : null}
       <PlanFormGroup title="Progreso de la meta">
-        <GoalCard goal={goal} progress={calculateGoalProgress(goal, contributions)} />
+        <GoalCard goal={goal} progress={progress} />
       </PlanFormGroup>
       <PlanFormGroup title="Aportes registrados">
         {contributions.length === 0 ? (
@@ -150,13 +188,37 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
               <Typography.BodyMedium>{formatDay(item.occurredAt, activeSpace.space.timezone)}</Typography.BodyMedium>
               <Typography.LabelLarge styles={styles.amount}>{money(item.amountMinor, item.currency)}</Typography.LabelLarge>
             </View>
-            <Typography.Caption styles={styles.secondary}>
-              {item.source === "transfer" ? `Transferencia desde ${accountNames[item.sourceAccountId ?? ""] ?? "Cuenta"}` : "Aporte manual"}
-            </Typography.Caption>
+            <View style={styles.rowDetail}>
+              <Typography.Caption styles={[styles.secondary, styles.source]}>
+                {item.source === "transfer" ? `Transferencia desde ${accountNames[item.sourceAccountId ?? ""] ?? "Cuenta"}` : "Aporte manual"}
+              </Typography.Caption>
+              {canWrite ? (
+                <Pressable
+                  onPress={() => requestUndo(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Deshacer el aporte de ${describeMaskedMoney(money(item.amountMinor, item.currency))} del ${formatDay(item.occurredAt, activeSpace.space.timezone)}`}
+                  style={({ pressed }) => [styles.undo, pressed && styles.pressed]}
+                >
+                  <MaterialIcons name="undo" size={18} color={color.brand} importantForAccessibility="no" />
+                  <Typography.LabelMedium styles={styles.undoLabel}>Deshacer</Typography.LabelMedium>
+                </Pressable>
+              ) : null}
+            </View>
             {item.note ? <Typography.Caption>{item.note}</Typography.Caption> : null}
           </View>
         ))}
       </PlanFormGroup>
+      <ConfirmDialog
+        visible={!!undoTarget}
+        title="¿Deshacer este aporte?"
+        message={undoTarget ? describeUndo(undoTarget.item) : ""}
+        cancelLabel="Volver"
+        confirmLabel="Deshacer"
+        tone="destructive"
+        loading={undoMutation.isPending}
+        onConfirm={confirmUndo}
+        onCancel={() => setUndoTarget(null)}
+      />
     </PlanningForm>
   );
 };
@@ -168,5 +230,10 @@ const styles = StyleSheet.create({
   secondary: { color: color.textSecondary },
   row: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border, paddingBottom: 12, gap: 4 },
   rowHeader: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
+  rowDetail: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 8 },
+  source: { flexShrink: 1 },
+  undo: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 4 },
+  undoLabel: { color: color.brand },
+  pressed: { opacity: 0.6 },
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
 });

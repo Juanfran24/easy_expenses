@@ -16,11 +16,13 @@ import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { getTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { formatMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
 import { useUndoBillOccurrencePayment } from "@/src/features/bills/hooks/useUndoBillOccurrencePayment";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { useGoalContributionForTransaction } from "@/src/features/goals/hooks/useGoalContributionForTransaction";
 import { buildDuplicateTransactionDraft } from "@/src/features/transactions/duplicateTransaction";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import {
@@ -35,7 +37,7 @@ import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { formatDayTime } from "@/src/utils/dateFormat";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { classifyLoadError, Navigation, summarizeLoad } from "@/src/utils";
 
 type TransactionDetailV2RouteProp = RouteProp<RootStackParamList, "TransactionDetailV2">;
 
@@ -136,8 +138,17 @@ const TransactionDetailV2 = () => {
   const canConfirm = canWrite && !managedInPlan && transaction.status === "pending";
   if (!canVoid && confirmVoidVisible) setConfirmVoidVisible(false);
 
+  const contributionQuery = useGoalContributionForTransaction(transaction.id, inScope && isTransfer && canVoid);
+  // Mientras carga o si falló, no se sabe: anular también quitaría el aporte, así que se avisa.
+  const contributionNotice = !isTransfer ? ""
+    : contributionQuery.data ? " También se quitará el aporte de la meta."
+    : contributionQuery.isSuccess ? ""
+    : " Si es un aporte a una meta, también se quitará de ella.";
+
   const loadError = transactionQuery.error ?? accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = !inScope || transactionQuery.isError || accountsQuery.isError || categoriesQuery.isError;
+  const { blockingMessage } = summarizeLoad([transactionQuery, accountsQuery, categoriesQuery]);
+  // Solo la falta de red deja seguir viendo lo cargado: un acceso retirado oculta el movimiento.
+  const hasBlockingError = !inScope || !!blockingMessage || (transactionQuery.isError && !classifyLoadError(transactionQuery.error).offline);
   const isLoading = accountsQuery.isLoading || categoriesQuery.isLoading;
 
   const handleEdit = () => {
@@ -177,6 +188,7 @@ const TransactionDetailV2 = () => {
     } catch (error) {
       console.error("Error al cambiar el estado de la transacción:", error);
       setConfirmVoidVisible(false);
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
       AppDialog.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
     }
   };
@@ -309,7 +321,7 @@ const TransactionDetailV2 = () => {
         title="Anular movimiento"
         message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.${
           transaction.billOccurrenceId ? " El pago programado volverá a quedar pendiente en Plan." : ""
-        }`}
+        }${contributionNotice}`}
         confirmLabel="Anular"
         tone="destructive"
         loading={isChangingStatus}
