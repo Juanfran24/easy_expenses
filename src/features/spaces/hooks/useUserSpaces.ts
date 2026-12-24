@@ -72,8 +72,11 @@ export const listUserSpaces = async (
 // siempre resuelve a un único espacio personal; el mismo hook sirve sin
 // cambios cuando PR-11 permita pertenecer a varios.
 export const useUserSpaces = () => {
-  const { user } = useAuth();
+  const { user, workspaceStatus } = useAuth();
   const uid = user?.uid;
+  // Hay avisos montados antes de crear el espacio Personal: leer entonces dejaría
+  // guardada una lista vacía y una cuenta nueva no podría entrar.
+  const isPreparing = workspaceStatus === "loading" || workspaceStatus === "error";
 
   return useQuery({
     queryKey: queryKeys.spaces(uid ?? "anonymous"),
@@ -84,6 +87,6 @@ export const useUserSpaces = () => {
       return entries.filter(({ space }) => !departed?.has(space.id))
         .map(({ role, space }) => ({ space, role: roles?.get(space.id) ?? role }));
     },
-    enabled: !!uid,
+    enabled: !!uid && !isPreparing,
   });
 };
