@@ -15,7 +15,7 @@ import {
 import { database } from "../../../database";
 import { isSafeAmountMinor } from "../../../domain/money";
 import { stripUndefined } from "../../../services/helpers";
-import { dateKeyInTimeZone, toOptionalDate } from "../../../utils";
+import { dateKeyInTimeZone } from "../../../utils";
 import type { Bill } from "../../../models/Bill";
 import { BillOccurrence, BillOccurrenceStatus } from "../../../models/BillOccurrence";
 import { summarizeStopRepeating, type DueChoice } from "../../../features/bills/billCancellation";
@@ -52,14 +52,6 @@ export interface BillOccurrenceUpdateInput {
   series?: Pick<Bill, "recurrence" | "timezone">;
 }
 
-// Fecha que la serie le dio a una cuota movida de día, como en los espacios compartidos.
-// Sin ella, la materialización volvería a crear esa fecha.
-export type SeriesBillOccurrence = BillOccurrence & { cycleDueAt?: Date };
-const occurrenceFromFirestore: typeof billOccurrenceFromFirestore = (snapshot): SeriesBillOccurrence => ({
-  ...billOccurrenceFromFirestore(snapshot),
-  cycleDueAt: toOptionalDate(snapshot.data().cycleDueAt) ?? undefined,
-});
-
 const NULLABLE_FIELDS = ["paidAt", "paidFromAccountId", "linkedTransactionId"] as const;
 
 const assertSafeAmount = (amountMinor: number | undefined) => {
@@ -75,7 +67,7 @@ const assertSafeAmount = (amountMinor: number | undefined) => {
 export const listBillOccurrences = async (
   spaceId: string,
   billId?: string
-): Promise<SeriesBillOccurrence[]> => {
+): Promise<BillOccurrence[]> => {
   const constraints: QueryConstraint[] = [];
   if (billId) constraints.push(where("billId", "==", billId));
   constraints.push(orderBy("dueAt", "asc"));
@@ -84,7 +76,7 @@ export const listBillOccurrences = async (
     collection(database, "spaces", spaceId, "billOccurrences"),
     ...constraints
   );
-  return listFromServer(q, occurrenceFromFirestore);
+  return listFromServer(q, billOccurrenceFromFirestore);
 };
 
 export const getBillOccurrence = async (
@@ -185,7 +177,7 @@ export const updateBillOccurrence = async (
   if (!snapshot.exists()) {
     throw new Error(`Ocurrencia no encontrada: ${occurrenceId}`);
   }
-  const existing: SeriesBillOccurrence = occurrenceFromFirestore(snapshot);
+  const existing = billOccurrenceFromFirestore(snapshot);
 
   if (patch.status !== undefined) {
     assertValidBillOccurrenceStatusTransition(existing.status, patch.status);

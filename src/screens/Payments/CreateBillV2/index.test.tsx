@@ -292,6 +292,16 @@ const buttonByTitle = (tree: ReturnType<typeof renderer.create>, title: string) 
   tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!;
 
 describe("CreateBillV2 - creación", () => {
+  const fill = (tree: ReturnType<typeof renderer.create>) => act(() => {
+    inputByLabel(tree, "Nombre").props.onChangeText("Arriendo");
+    inputByLabel(tree, "Monto").props.onChangeText("1500000");
+    selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
+  });
+  const save = async (tree: ReturnType<typeof renderer.create>) => {
+    await act(async () => { await buttonByTitle(tree, "Crear pago programado").props.onPress(); });
+    await settle();
+  };
+
   it("Hogar reintenta el mismo envío tras perder la respuesta sin escribir desde el cliente", async () => {
     mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
     const call = jest.mocked(manageHouseholdBill);
@@ -321,7 +331,6 @@ describe("CreateBillV2 - creación", () => {
     act(() => tree.unmount());
   });
   it.each([
-    ["internal", "internal", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí."],
     ["already-exists", "Ya existe una cuota para el ciclo elegido.", "Ya hay un pago de esta repetición en esa fecha. Elige otra."],
     ["failed-precondition", "Los ciclos de esta obligación necesitan revisión.", "Algo cambió mientras tanto. Vuelve a Pagos, actualiza la lista e inténtalo de nuevo."],
     ["permission-denied", "No puedes gestionar los pagos de este Hogar.", "Ya no puedes cambiar los pagos de este espacio."],
@@ -342,6 +351,69 @@ describe("CreateBillV2 - creación", () => {
     await settle();
     expect(alert.mock.calls).toEqual([["No se guardó el pago", shown]]);
     act(() => tree.unmount());
+  });
+
+  describe("en un espacio compartido, sin respuesta del servidor", () => {
+    const call = jest.mocked(manageHouseholdBill);
+    let alert: jest.SpyInstance;
+    beforeEach(() => {
+      mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
+      call.mockReset();
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ["crear", undefined, "Crear pago programado"],
+      ["editar", routeParamsFor(makeBill(), makeOccurrence()), "Guardar cambios"],
+    ])("%s dice que falta confirmar, y repetirlo envía lo mismo", async (_case, params, button) => {
+      mockRouteParams = params;
+      call.mockRejectedValueOnce(Object.assign(new Error("internal"), { code: "functions/internal" }))
+        .mockResolvedValueOnce({ billId: "bill-1", occurrenceId: "first" });
+      const tree = await renderScreen();
+      await settle();
+      fill(tree);
+      const press = async () => {
+        await act(async () => { await buttonByTitle(tree, button).props.onPress(); });
+        await settle();
+      };
+      await press();
+      expect(alert.mock.calls).toEqual([["Cambio sin confirmar", expect.stringContaining("No pudimos confirmar el cambio.")]]);
+      expect(mockNavigation.goBack).not.toHaveBeenCalled();
+      await press();
+      expect(call.mock.calls[1]).toEqual(call.mock.calls[0]);
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    it.each([
+      ["con los mismos datos termina", "Arriendo", 1],
+      ["con otros datos avisa de que ya estaba guardado", "Internet", 0],
+    ])("si la creación llega tarde, repetirla no crea otro pago: %s", async (_case, name, closed) => {
+      let respond!: (result: { billId: string; occurrenceId: string }) => void;
+      call.mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+      const tree = await renderScreen();
+      await settle();
+      fill(tree);
+      jest.useFakeTimers();
+      await act(async () => {
+        void buttonByTitle(tree, "Crear pago programado").props.onPress();
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      jest.useRealTimers();
+      expect(alert.mock.calls.map(([title]) => title)).toEqual(["Cambio sin confirmar"]);
+
+      await act(async () => { respond({ billId: "bill-1", occurrenceId: "first" }); });
+      await settle();
+      act(() => inputByLabel(tree, "Nombre").props.onChangeText(name));
+      await save(tree);
+
+      expect(call).toHaveBeenCalledTimes(1);
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(closed);
+      expect(alert.mock.lastCall![0]).toBe(closed ? "Cambio sin confirmar" : "Ese pago ya estaba guardado");
+      act(() => tree.unmount());
+    });
   });
 
   it("mantiene el título y Atrás en su propia cabecera", async () => {
@@ -483,16 +555,6 @@ describe("CreateBillV2 - creación", () => {
     );
     act(() => tree.unmount());
   });
-
-  const fill = (tree: ReturnType<typeof renderer.create>) => act(() => {
-    inputByLabel(tree, "Nombre").props.onChangeText("Arriendo");
-    inputByLabel(tree, "Monto").props.onChangeText("1500000");
-    selectByLabel(tree, "Categoría de gasto").props.onChange("cat-1");
-  });
-  const save = async (tree: ReturnType<typeof renderer.create>) => {
-    await act(async () => { await buttonByTitle(tree, "Crear pago programado").props.onPress(); });
-    await settle();
-  };
 
   it("no deja escribir un nombre ni una nota más largos de lo que se puede guardar", async () => {
     const tree = await renderScreen();

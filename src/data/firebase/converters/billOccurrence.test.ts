@@ -38,6 +38,17 @@ describe("billOccurrenceFromFirestore", () => {
     });
   });
 
+  it("conserva la fecha de la serie de una cuota movida", () => {
+    const now = new Date();
+    const cycleDueAt = new Date("2026-09-01T00:00:00.000Z");
+    const occurrence = billOccurrenceFromFirestore(fakeSnapshot("occ-1", {
+      billId: "bill-1", dueAt: now, cycleDueAt: Timestamp.fromDate(cycleDueAt), amountMinor: 1, status: "scheduled",
+      createdAt: now, updatedAt: now, schemaVersion: 2,
+    }));
+
+    expect(occurrence.cycleDueAt).toEqual(cycleDueAt);
+  });
+
   it("mapea una ocurrencia pagada con transacción vinculada y paidAt", () => {
     const now = new Date();
     const paidAt = Timestamp.fromDate(new Date("2026-08-20T12:00:00.000Z"));

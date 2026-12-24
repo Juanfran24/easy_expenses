@@ -29,6 +29,7 @@ export const billOccurrenceFromFirestore = (
     paidFromAccountId: parsed.paidFromAccountId ?? null,
     linkedTransactionId: parsed.linkedTransactionId ?? null,
     dueAt: toDate(raw.dueAt),
+    cycleDueAt: toOptionalDate(raw.cycleDueAt) ?? undefined,
     paidAt: toOptionalDate(raw.paidAt) ?? null,
     migratedAt: toOptionalDate(raw.migratedAt) ?? undefined,
     createdAt: toDate(raw.createdAt),

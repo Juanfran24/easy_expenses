@@ -3,6 +3,7 @@ import { database } from "../../../database";
 import { stripUndefined } from "../../../services/helpers";
 import { UNASSIGNED_ACCOUNT_ID } from "../../../models/Account";
 import {
+  ArchivedBillReferenceError,
   assertSingleLinkedTransaction,
   assertValidBillOccurrenceStatusTransition,
 } from "../../../features/bills/billInvariants";
@@ -32,13 +33,7 @@ export interface PayBillOccurrenceInput {
   paidAt?: Date;
 }
 
-// Reintentar no lo resuelve: el mensaje dice qué cambiar y se puede mostrar tal cual.
-export class ArchivedBillReferenceError extends Error {
-  constructor(reference: string) {
-    super(`${reference} está archivada. Edita el pago y elige otra.`);
-    this.name = "ArchivedBillReferenceError";
-  }
-}
+export { ArchivedBillReferenceError };
 
 export interface PayBillOccurrenceResult {
   occurrenceId: string;

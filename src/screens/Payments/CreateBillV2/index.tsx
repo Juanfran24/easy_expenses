@@ -35,7 +35,7 @@ import { useReconcileBillOccurrencesOnEdit } from "@/src/features/bills/hooks/us
 import { useHouseholdBillCommand } from "@/src/features/bills/hooks/useHouseholdBillCommand";
 import { syncSavedHouseholdBill } from "@/src/features/bills/hooks/useHouseholdBillSync";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
-import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
+import { confirmCommand, onLateWrite, UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import type { HouseholdBillCommand } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { useReconcileBillOccurrenceNotifications } from "@/src/features/bills/hooks/useReconcileBillOccurrenceNotifications";
@@ -157,12 +157,29 @@ const CreateBillV2 = () => {
   const householdCommand = useHouseholdBillCommand();
   const queryClient = useQueryClient();
   const money = useMoneyFormat();
+  const refreshBills = (spaceId: string) => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.bills(spaceId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
+  };
+  const sent = useRef<{ content: string; response: ReturnType<typeof householdCommand> } | null>(null);
+  const sendHousehold = async (spaceId: string, command: HouseholdBillCommand) => {
+    const content = JSON.stringify(command);
+    // Un envío que no respondió a tiempo pudo guardarse después: crear otra vez duplicaría el pago.
+    const earlier = sent.current && (sent.current.content === content || command.action === "create") ? sent.current : null;
+    const current = earlier ?? { content, response: householdCommand(spaceId, command) };
+    sent.current = current;
+    const forget = () => { if (sent.current === current) sent.current = null; };
+    current.response.catch(forget);
+    const result = await confirmCommand(current.response);
+    forget();
+    return current.content === content ? result : { ...result, recovered: true };
+  };
   const householdSave = useMutation({
     mutationFn: async ({ uid, spaceId, command, stillAllowed }: {
       uid: string; spaceId: string; command: Extract<HouseholdBillCommand, { bill: unknown }>;
       stillAllowed: () => boolean;
     }) => {
-      const { billId, recovered } = await householdCommand(spaceId, command);
+      const { billId, recovered } = await sendHousehold(spaceId, command);
       if (!billId || !stillAllowed()) return { recovered, synchronizationFailed: false };
       try {
         await syncSavedHouseholdBill(uid, spaceId, billId, !!recovered || !!command.bill.recurrence, stillAllowed);
@@ -171,10 +188,8 @@ const CreateBillV2 = () => {
         return { recovered, synchronizationFailed: true };
       }
     },
-    onSuccess: (_, { spaceId }) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.bills(spaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
-    },
+    onSuccess: (_, { spaceId }) => refreshBills(spaceId),
+    onError: (error, { spaceId }) => onLateWrite(error, () => refreshBills(spaceId)),
   });
   const currency = activeSpace?.baseCurrency ?? "COP";
   const timezone = activeSpace?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
