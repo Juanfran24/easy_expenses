@@ -371,7 +371,8 @@ const CreateBillV2 = () => {
       })
       : newRecurrence;
     // En un espacio compartido, la cuota editada pasa a ser la primera de la serie nueva.
-    const startsHere = newSeries && !isOccurrenceLocked && continued?.startsAt.getTime() === dueAt.getTime();
+    const startsHere = (newSeries || (!previousRecurrence && !!newRecurrence)) && !isOccurrenceLocked
+      && continued?.startsAt.getTime() === dueAt.getTime();
 
     const proceedSave = async (scope?: RecurrenceEditScope, fromThisDate = false) => {
       const recurrence = fromThisDate && newRecurrence && editingBill && editingOccurrence
@@ -503,10 +504,10 @@ const CreateBillV2 = () => {
         previousRecurrence.count !== newRecurrence.count);
 
     // En Personal solo se pregunta cuando la fecha de comienzo decide las siguientes.
-    const startMatters = household || (!!previousRecurrence && !!newRecurrence
-      && (newRecurrence.frequency === "yearly" || newRecurrence.interval > 1));
-    const chooseAnchor = startMatters && !!newRecurrence && !newSeries && !!editingOccurrence && !isOccurrenceLocked
-      && (editingOccurrence.dueAt.getTime() !== dueAt.getTime() || !previousRecurrence);
+    const startMatters = !!previousRecurrence && !!newRecurrence
+      && (household || newRecurrence.frequency === "yearly" || newRecurrence.interval > 1);
+    const chooseAnchor = startMatters && !newSeries && !!editingOccurrence && !isOccurrenceLocked
+      && editingOccurrence.dueAt.getTime() !== dueAt.getTime();
     const saveWithScope = (scope?: RecurrenceEditScope) => {
       if (!chooseAnchor) return proceedSave(scope);
       AppDialog.alert(

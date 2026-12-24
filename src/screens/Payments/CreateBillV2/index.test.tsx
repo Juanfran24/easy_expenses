@@ -1167,6 +1167,24 @@ describe("CreateBillV2 — edición", () => {
       });
     });
 
+    it("en un espacio compartido, volver a repetir un pago cuenta desde su fecha sin preguntar", async () => {
+      mockedGetSpace.mockResolvedValue({ ...testSpace, type: "household" });
+      const call = jest.mocked(manageHouseholdBill).mockReset().mockResolvedValue({ billId: "bill-1", occurrenceId: "occ-1" });
+      mockRouteParams = routeParamsFor(makeBill({ recurrence: null }), makeOccurrence({ dueAt: day("2099-05-20") }));
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
+      const tree = await renderScreen();
+      await settle();
+      act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+      await act(async () => { await buttonByTitle(tree, "Guardar cambios").props.onPress(); });
+      await settle();
+      expect(alert).not.toHaveBeenCalled();
+      expect(call.mock.calls[0][0]).toMatchObject({
+        reanchor: true, dueAt: "2099-05-20T17:00:00.000Z",
+        bill: { recurrence: { frequency: "monthly", dayOfMonth: 20, startsAt: "2099-05-20T17:00:00.000Z" } },
+      });
+      act(() => tree.unmount());
+    });
+
     it("en Personal, mover la fecha de un pago mensual no pregunta ni cambia la serie", async () => {
       const { saved } = await editFifth("personal", (tree) => tree.root.findAllByType(DateTimeField)[0].props.onChange(day("2099-05-25")));
       expect(saved).toMatchObject({ startsAt: twelve.startsAt, count: 12 });

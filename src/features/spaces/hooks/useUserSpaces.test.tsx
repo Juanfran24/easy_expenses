@@ -12,10 +12,11 @@ jest.mock("../../../data/firebase/repositories/spacesRepository", () => ({
 jest.mock("../../notifications/householdBillReminders", () => ({ clearHouseholdBillReminders: jest.fn() }));
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, gcTime: Infinity } } });
-let shown: string[] | undefined;
+const onRender = jest.fn();
+const shown = () => onRender.mock.lastCall?.[0];
 // Los avisos de alertas y recordatorios usan la lista fuera de la app abierta, antes de que exista el espacio.
 const Host = () => {
-  shown = useUserSpaces().data?.map(({ space }) => space.id);
+  onRender(useUserSpaces().data?.map(({ space }) => space.id));
   return null;
 };
 
@@ -26,13 +27,13 @@ it.each(["loading", "error"])("una cuenta nueva no guarda una lista vacía mient
   const ui = () => <QueryClientProvider client={client}><Host /></QueryClientProvider>;
   let tree!: renderer.ReactTestRenderer;
   await act(async () => { tree = renderer.create(ui()); });
-  expect(shown).toBeUndefined();
+  expect(shown()).toBeUndefined();
 
   jest.mocked(listUserSpaceRefs).mockResolvedValue([{ spaceId: "personal_u1", role: "owner" }]);
   jest.mocked(getSpace).mockResolvedValue({ id: "personal_u1" } as Awaited<ReturnType<typeof getSpace>>);
   mockAuth = { ...mockAuth, workspaceStatus: "ready" };
   await act(async () => { tree.update(ui()); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(shown).toEqual(["personal_u1"]);
+  expect(shown()).toEqual(["personal_u1"]);
   act(() => tree.unmount());
 });
