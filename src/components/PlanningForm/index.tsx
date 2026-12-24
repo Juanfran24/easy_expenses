@@ -12,6 +12,8 @@ interface PlanningFormProps {
   title: string;
   description?: string;
   onBack: () => void;
+  /** What the form is about, below its title. */
+  header?: React.ReactNode;
   amount?: React.ReactNode;
   amountError?: string;
   emblem?: { icon: React.ComponentProps<typeof MaterialIcons>["name"]; color: string };
@@ -23,7 +25,7 @@ interface PlanningFormProps {
   children: React.ReactNode;
 }
 
-export function PlanningForm({ title, description, onBack, amount, amountError, emblem, submit, refreshControl, scrollRef, scrollEvents, extraScrollPaddingBottom = 0, children }: PlanningFormProps) {
+export function PlanningForm({ title, description, onBack, header, amount, amountError, emblem, submit, refreshControl, scrollRef, scrollEvents, extraScrollPaddingBottom = 0, children }: PlanningFormProps) {
   const ownScrollRef = useRef<ScrollView>(null);
   const formScrollRef = scrollRef ?? ownScrollRef;
   const amountTop = useRef(0);
@@ -44,6 +46,7 @@ export function PlanningForm({ title, description, onBack, amount, amountError, 
     >
       <ScreenBackHeader title={title} onBack={onBack} />
       {description ? <Typography.BodyMedium styles={styles.description}>{description}</Typography.BodyMedium> : null}
+      {header}
       {amount ? (
         <View onLayout={(event) => { amountTop.current = event.nativeEvent.layout.y; }}>
           {emblem ? (

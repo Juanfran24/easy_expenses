@@ -567,7 +567,7 @@ describe("CreateBillV2 - creación", () => {
 
   it.each([
     ["Día del mes", ["", "0", "32", "45", "1,5", "1.5", "-3", "12 días"], "Escribe un día del 1 al 31.", "31"],
-    ["¿Cada cuántos meses?", ["", "0", "1,5", "2 meses", "366"], "Escribe un número entero del 1 al 365.", "2"],
+    ["Cada", ["", "0", "1,5", "2 meses", "366"], "Escribe un número entero del 1 al 365.", "2"],
     ["¿Cuántos pagos en total?", ["", "0", "2.5", "12 pagos", "99999999999999999"], "Escribe cuántos pagos serán. Por ejemplo, 12.", "12"],
   ])("«%s» solo acepta un entero válido y muestra el error bajo el campo", async (label, invalid, message, valid) => {
     mockedCreateBill.mockResolvedValue(created);
@@ -575,7 +575,7 @@ describe("CreateBillV2 - creación", () => {
     const tree = await renderScreen();
     await settle();
     fill(tree);
-    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("monthly"));
+    act(() => selectByLabel(tree, "¿Se repite?").props.onChange("other"));
     act(() => selectByLabel(tree, "¿Hasta cuándo?").props.onChange("count"));
     act(() => {
       inputByLabel(tree, "Día del mes").props.onChangeText("15");
@@ -594,6 +594,30 @@ describe("CreateBillV2 - creación", () => {
     act(() => inputByLabel(tree, label).props.onChangeText(valid));
     await save(tree);
     expect(mockedCreateBill).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("pide cada cuánto solo con «Otra frecuencia», y volver a una normal la deja en 1", async () => {
+    mockedCreateBill.mockResolvedValue(created);
+    const tree = await renderScreen();
+    await settle();
+    fill(tree);
+    const repeat = () => selectByLabel(tree, "¿Se repite?");
+    expect(repeat().props.options.map(({ label }: { label: string }) => label))
+      .toEqual(["No", "Cada semana", "Cada mes", "Cada año", "Otra frecuencia"]);
+
+    act(() => repeat().props.onChange("monthly"));
+    expect(inputByLabel(tree, "Cada")).toBeUndefined();
+    act(() => repeat().props.onChange("other"));
+    expect(repeat().props.value).toBe("other");
+    act(() => inputByLabel(tree, "Cada").props.onChangeText("3"));
+    act(() => selectByLabel(tree, "Período").props.onChange("weekly"));
+    await save(tree);
+    expect(mockedCreateBill.mock.calls[0][2].bill.recurrence).toMatchObject({ frequency: "weekly", interval: 3 });
+
+    act(() => repeat().props.onChange("yearly"));
+    await save(tree);
+    expect(mockedCreateBill.mock.calls[1][2].bill.recurrence).toMatchObject({ frequency: "yearly", interval: 1 });
     act(() => tree.unmount());
   });
 
@@ -855,6 +879,17 @@ describe("CreateBillV2 — edición", () => {
     await settle();
     if (frequency) act(() => selectByLabel(tree, "¿Se repite?").props.onChange(frequency));
     expect(tree.root.findAllByType(Text).filter(({ props }) => props.children === hint)).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it("un pago guardado cada dos meses se abre en «Otra frecuencia»", async () => {
+    const recurrence = { frequency: "monthly" as const, interval: 2, dayOfMonth: 20, startsAt: new Date("2099-01-20T17:00:00.000Z"), endsAt: null, count: null };
+    mockRouteParams = routeParamsFor(makeBill({ recurrence }), makeOccurrence());
+    const tree = await renderScreen();
+    await settle();
+    expect(selectByLabel(tree, "¿Se repite?").props.value).toBe("other");
+    expect(inputByLabel(tree, "Cada").props.value).toBe("2");
+    expect(selectByLabel(tree, "Período").props.value).toBe("monthly");
     act(() => tree.unmount());
   });
 
@@ -1200,7 +1235,7 @@ describe("CreateBillV2 — edición", () => {
       });
 
       it("cambiar el intervalo sigue desde este pago con los ocho que faltan", async () => {
-        const { saved, reanchor } = await editFifth(type, (tree) => inputByLabel(tree, "¿Cada cuántos meses?").props.onChangeText("2"), ["Cambiar también el siguiente"]);
+        const { saved, reanchor } = await editFifth(type, (tree) => selectByLabel(tree, "¿Se repite?").props.onChange("other"), ["Cambiar también el siguiente"]);
         expect(saved).toMatchObject({ interval: 2, startsAt: day("2099-05-20"), count: 8 });
         expect(reanchor).toBe(type === "household" ? true : undefined);
       });

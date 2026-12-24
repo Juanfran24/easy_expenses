@@ -197,6 +197,10 @@ const HomeV2 = () => {
     () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
     [categories]
   );
+  const categoryIconById = useMemo(
+    () => Object.fromEntries(categories.map((category) => [category.id, category.icon])),
+    [categories]
+  );
   const insights = useMemo(
     () =>
       buildInsights({
@@ -424,6 +428,11 @@ const HomeV2 = () => {
                     budget.scope === "category"
                       ? categoryNameById[budget.categoryId ?? ""] ?? "Categoría"
                       : "Todos los gastos"
+                  }
+                  icon={
+                    budget.scope === "category"
+                      ? categoryIconById[budget.categoryId ?? ""] ?? "category"
+                      : "account-balance-wallet"
                   }
                   progress={progress}
                   limitMinor={budget.limitMinor}

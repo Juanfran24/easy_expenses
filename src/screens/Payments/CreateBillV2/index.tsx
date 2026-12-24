@@ -58,6 +58,13 @@ const RECURRENCE_OPTIONS = [
   { label: "Cada semana", value: "weekly" },
   { label: "Cada mes", value: "monthly" },
   { label: "Cada año", value: "yearly" },
+  { label: "Otra frecuencia", value: "other" },
+];
+
+const UNIT_OPTIONS = [
+  { label: "Semanas", value: "weekly" },
+  { label: "Meses", value: "monthly" },
+  { label: "Años", value: "yearly" },
 ];
 
 const END_OPTIONS = [
@@ -97,13 +104,6 @@ type RecurrenceErrors = { interval?: string; dayOfMonth?: string; count?: string
 const parseWhole = (text: string, max = Number.MAX_SAFE_INTEGER): number | null => {
   const value = /^\d+$/.test(text.trim()) ? Number(text) : 0;
   return value >= 1 && value <= max ? value : null;
-};
-
-const intervalLabel = (frequency: Frequency): string => {
-  if (frequency === "weekly") return "¿Cada cuántas semanas?";
-  if (frequency === "monthly") return "¿Cada cuántos meses?";
-  if (frequency === "yearly") return "¿Cada cuántos años?";
-  return "Intervalo";
 };
 
 // El mensaje del servidor puede venir en inglés o hablar de ciclos y cuotas.
@@ -228,6 +228,15 @@ const CreateBillV2 = () => {
   const [categoryId, setCategoryId] = useState(editingBill?.categoryId ?? "");
   const [frequency, setFrequency] = useState<Frequency>(recurrence?.frequency ?? "");
   const [intervalText, setIntervalText] = useState(String(recurrence?.interval ?? 1));
+  const [otherFrequency, setOtherFrequency] = useState((recurrence?.interval ?? 1) !== 1);
+  const chooseFrequency = (value: string) => {
+    const other = value === "other";
+    if (other && otherFrequency) return;
+    setOtherFrequency(other);
+    setIntervalText(other ? "2" : "1");
+    setFrequency(other ? frequency || "monthly" : value as Frequency);
+    setRecurrenceErrors((current) => ({ ...current, interval: undefined }));
+  };
   // Sin un día guardado o elegido a mano, la repetición sigue el de «¿Cuándo vence?», tal como se ve en ese campo.
   const [chosenWeekday, setWeekday] = useState<string | null>(recurrence?.weekday?.toString() ?? null);
   const [chosenDayOfMonth, setDayOfMonth] = useState<string | null>(recurrence?.dayOfMonth?.toString() ?? null);
@@ -687,21 +696,35 @@ const CreateBillV2 = () => {
       <PlanFormGroup title="Repetición y recordatorios">
         <SelectField
           label="¿Se repite?"
-          value={frequency}
-          onChange={(value) => setFrequency(value as Frequency)}
+          value={otherFrequency ? "other" : frequency}
+          onChange={chooseFrequency}
           options={RECURRENCE_OPTIONS}
         />
 
         {frequency !== "" && (
           <>
-            <TextField
-              label={intervalLabel(frequency)}
-              placeholder="1"
-              value={intervalText}
-              type="number"
-              onChangeText={editRecurrenceNumber("interval", setIntervalText)}
-              errorText={recurrenceErrors.interval}
-            />
+            {otherFrequency && (
+              <View style={styles.otherFrequency}>
+                <View style={styles.interval}>
+                  <TextField
+                    label="Cada"
+                    placeholder="2"
+                    value={intervalText}
+                    type="number"
+                    onChangeText={editRecurrenceNumber("interval", setIntervalText)}
+                    errorText={recurrenceErrors.interval}
+                  />
+                </View>
+                <View style={styles.unit}>
+                  <SelectField
+                    label="Período"
+                    options={UNIT_OPTIONS}
+                    value={frequency}
+                    onChange={(value) => setFrequency(value as Frequency)}
+                  />
+                </View>
+              </View>
+            )}
 
             {frequency === "weekly" && (
               <SelectField
@@ -796,6 +819,10 @@ const CreateBillV2 = () => {
 export default CreateBillV2;
 
 const styles = StyleSheet.create({
+  // Con letra grande no caben juntos: el segundo baja a otra línea.
+  otherFrequency: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  interval: { flexGrow: 1, flexBasis: 96 },
+  unit: { flexGrow: 2, flexBasis: 180 },
   reminderPermissionHint: {
     gap: 4,
   },

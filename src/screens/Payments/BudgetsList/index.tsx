@@ -63,8 +63,8 @@ const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; 
   const categoryBudgets = currentPeriodBudgets.filter(
     (budget) => budget.scope === "category"
   );
-  const categoryNameById = useMemo(
-    () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
+  const categoryById = useMemo(
+    () => Object.fromEntries(categories.map((category) => [category.id, category])),
     [categories]
   );
 
@@ -112,10 +112,11 @@ const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; 
     );
   }
 
-  const renderBudget = (budget: (typeof currentPeriodBudgets)[number], title: string) => (
+  const renderBudget = (budget: (typeof currentPeriodBudgets)[number], title: string, icon: string) => (
     <BudgetCard
       key={budget.id}
       title={title}
+      icon={icon}
       progress={calculateBudgetProgress(budget, transactions, { timezone })}
       limitMinor={budget.limitMinor}
       currency={currency}
@@ -185,13 +186,11 @@ const BudgetsList = ({ canCreate = true, initialMonth }: { canCreate?: boolean; 
         />
       ) : (
         <FlexBox style={styles.list}>
-          {totalBudget ? renderBudget(totalBudget, "Todos los gastos") : null}
-          {categoryBudgets.map((budget) =>
-            renderBudget(
-              budget,
-              budget.categoryId ? categoryNameById[budget.categoryId] ?? "Categoría" : "Categoría"
-            )
-          )}
+          {totalBudget ? renderBudget(totalBudget, "Todos los gastos", "account-balance-wallet") : null}
+          {categoryBudgets.map((budget) => {
+            const category = categoryById[budget.categoryId ?? ""];
+            return renderBudget(budget, category?.name ?? "Categoría", category?.icon ?? "category");
+          })}
         </FlexBox>
       )}
     </ScrollView>

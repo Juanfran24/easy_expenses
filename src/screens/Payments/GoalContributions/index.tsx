@@ -14,7 +14,7 @@ import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { FilterChip } from "@/src/components/FilterChip";
 import { FlexBox } from "@/src/components/FlexBox";
-import GoalCard from "@/src/components/GoalCard";
+import { GoalHero } from "@/src/components/GoalCard";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { OptionalFields, PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { SelectField } from "@/src/components/SelectField";
@@ -137,9 +137,8 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
   return (
     <PlanningForm
       title={canContribute ? "Registrar aporte" : "Aportes"}
-      description={goal.name}
       onBack={() => navigation.goBack()}
-      emblem={{ icon: goal.icon as React.ComponentProps<typeof MaterialIcons>["name"], color: goal.color }}
+      header={<GoalHero goal={goal} progress={progress} />}
       amountError={amountError}
       amount={canContribute ? (
         <AmountField
@@ -181,9 +180,6 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
       ) : canWrite && goal.status !== "active" ? (
         <Typography.BodyMedium styles={styles.secondary}>{CLOSED_REASONS[goal.status]}</Typography.BodyMedium>
       ) : null}
-      <PlanFormGroup title="Progreso de la meta">
-        <GoalCard goal={goal} progress={progress} />
-      </PlanFormGroup>
       <PlanFormGroup title="Aportes registrados">
         {contributions.length === 0 ? (
           <EmptyState icon="savings" title="Esta meta aún no tiene aportes." description={canContribute ? "Registra el primero para comenzar." : undefined} />

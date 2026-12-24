@@ -13,7 +13,7 @@ import { ErrorState } from "@/src/components/ErrorState";
 import { TextField } from "@/src/components/TextField";
 import { FilterChip } from "@/src/components/FilterChip";
 import { SelectField } from "@/src/components/SelectField";
-import GoalCard from "@/src/components/GoalCard";
+import { GoalHero } from "@/src/components/GoalCard";
 import { useAccounts } from "@/src/features/accounts";
 import { useContributeToGoal, useGoalContributions, useGoals, useUndoGoalContribution } from "@/src/features/goals";
 import { GoalContributionAlreadySavedError } from "@/src/features/goals/goalInvariants";
@@ -38,7 +38,7 @@ const setSpace = (id: string, role?: "editor" | "viewer") => {
   (useActiveSpace as jest.Mock).mockReturnValue({ activeSpaceId: id, activeSpace: role ? { role, space: { id } } : null });
 };
 beforeEach(() => { setSpace("space-1", "editor"); (useRoute as jest.Mock).mockReturnValue({ params: { goalId: "g1" } }); (useGoals as jest.Mock).mockReturnValue(query([goal])); (useGoalContributions as jest.Mock).mockReturnValue(query([])); (useAccounts as jest.Mock).mockReturnValue(query([{ id: "source", name: "Origen", archivedAt: null }])); (useContributeToGoal as jest.Mock).mockReturnValue({ mutateAsync, isPending: false }); mutateAsync.mockClear(); (useUndoGoalContribution as jest.Mock).mockReturnValue({ mutateAsync: undo, isPending: false }); undo.mockReset().mockResolvedValue({}); });
-it("muestra resumen, vacío y formulario", () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findByType(GoalCard)).toBeTruthy(); expect(tree.root.findByType(EmptyState).props.title).toContain("aún no tiene aportes"); expect(tree.root.findAllByType(AmountField)).toHaveLength(1); act(() => tree.unmount()); });
+it("muestra resumen, vacío y formulario", () => { let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(<Screen />); }); expect(tree.root.findByType(GoalHero)).toBeTruthy(); expect(tree.root.findByType(EmptyState).props.title).toContain("aún no tiene aportes"); expect(tree.root.findAllByType(AmountField)).toHaveLength(1); act(() => tree.unmount()); });
 it("si la meta ya no existe se puede volver", () => {
   (useGoals as jest.Mock).mockReturnValue(query([]));
   let tree!: ReturnType<typeof renderer.create>;
@@ -166,7 +166,7 @@ it("permite al viewer consultar progreso y aportes registrados sin campos de esc
   ]));
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<Screen />); });
-  expect(tree.root.findByType(GoalCard).props.goal.id).toBe("g1");
+  expect(tree.root.findByType(GoalHero).props.goal.id).toBe("g1");
   expect(tree.root.findAllByType(Text).some(({ props }) => props.children === "Nota de prueba")).toBe(true);
   expect(tree.root.findAllByType(AmountField)).toHaveLength(0);
   expect(tree.root.findAllByType(AppButton)).toHaveLength(0);
@@ -266,25 +266,25 @@ describe("deshacer un aporte", () => {
 it("no reutiliza la meta ni el borrador de A aunque B tenga una meta con el mismo id", async () => {
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<Screen />); });
-  expect(tree.root.findByType(GoalCard).props.goal.name).toBe("Viaje");
+  expect(tree.root.findByType(GoalHero).props.goal.name).toBe("Viaje");
   act(() => tree.root.findByType(AmountField).props.onChangeAmount(25));
   const save = tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Aportar")!.props.onPress;
 
   act(() => { setSpace("space-2"); tree.update(<Screen />); });
-  expect(tree.root.findAllByType(GoalCard)).toHaveLength(0);
+  expect(tree.root.findAllByType(GoalHero)).toHaveLength(0);
   act(() => {
     setSpace("space-2", "editor");
     (useGoals as jest.Mock).mockReturnValue(query([{ ...goal, name: "Meta del espacio B" }]));
     tree.update(<Screen />);
   });
-  expect(tree.root.findAllByType(GoalCard)).toHaveLength(0);
+  expect(tree.root.findAllByType(GoalHero)).toHaveLength(0);
   expect(tree.root.findAllByType(AmountField)).toHaveLength(0);
   await act(async () => save());
   expect(mutateAsync).not.toHaveBeenCalled();
   act(() => tree.unmount());
 
   act(() => { tree = renderer.create(<Screen />); });
-  expect(tree.root.findByType(GoalCard).props.goal.name).toBe("Meta del espacio B");
+  expect(tree.root.findByType(GoalHero).props.goal.name).toBe("Meta del espacio B");
   expect(tree.root.findByType(AmountField).props.amountMinor).toBeNull();
   act(() => tree.unmount());
 });

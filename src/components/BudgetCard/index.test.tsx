@@ -1,10 +1,11 @@
 import React from "react";
-import { Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { formatMoney } from "@/src/domain/money";
 import { BudgetProgress } from "@/src/features/budgets";
 import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 import { IconButton } from "../IconButton";
+import ProgressBar from "../ProgressBar";
 import StatusBadge from "../StatusBadge";
 import BudgetCard from "./index";
 
@@ -32,7 +33,7 @@ describe("BudgetCard", () => {
       act(() => {
         tree = renderer.create(
           <BudgetCard
-            title="Alimentación"
+            title="Alimentación" icon="restaurant"
             progress={{ ...baseProgress, status, remainingMinor }}
             limitMinor={1_000_000}
             currency="COP"
@@ -40,10 +41,9 @@ describe("BudgetCard", () => {
         );
       });
 
-      const label = remainingMinor ? `${phrase} ${formatMoney(Math.abs(remainingMinor), "COP")}` : phrase;
       const badge = tree.root.findByType(StatusBadge);
-      expect(badge.props).toMatchObject({ label, tone, icon });
-      expect(allTexts(tree)).toContain(label);
+      expect(badge.props).toMatchObject({ label: phrase, tone, icon });
+      expect(allTexts(tree)).toContain(formatMoney(Math.abs(remainingMinor), "COP"));
       act(() => tree.unmount());
     }
   );
@@ -53,7 +53,7 @@ describe("BudgetCard", () => {
     act(() => {
       tree = renderer.create(
         <BudgetCard
-          title="Alimentación"
+          title="Alimentación" icon="restaurant"
           progress={baseProgress}
           limitMinor={1_000_000}
           currency="COP"
@@ -62,11 +62,8 @@ describe("BudgetCard", () => {
     });
 
     const texts = allTexts(tree);
-    expect(texts).toContain(`Llevas ${formatMoney(500_000, "COP")}`);
-    expect(texts).toContain("50 % del límite");
-    expect(texts).toContain(
-      `Límite: ${formatMoney(1_000_000, "COP")}`
-    );
+    expect(texts).toContain(`${formatMoney(500_000, "COP")} de ${formatMoney(1_000_000, "COP")}`);
+    expect(texts).toContain("50 %");
     expect(texts).toContain(
       `A este paso, el mes cerraría en ${formatMoney(1_250_000, "COP")}`
     );
@@ -77,7 +74,7 @@ describe("BudgetCard", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
-        <BudgetCard title="Total" progress={{ ...baseProgress, expectedPaceRatio }} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+        <BudgetCard title="Total" icon="restaurant" progress={{ ...baseProgress, expectedPaceRatio }} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
       );
     });
 
@@ -86,12 +83,12 @@ describe("BudgetCard", () => {
     act(() => tree.unmount());
   });
 
-  it("al pasarse lo dice sin signo negativo y limita la barra visual a 100%", () => {
+  it("al pasarse lo dice sin signo negativo y marca el límite dentro de la barra llena", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
         <BudgetCard
-          title="Total"
+          title="Total" icon="restaurant"
           progress={{
             ...baseProgress,
             spentMinor: 1_200_000,
@@ -105,16 +102,10 @@ describe("BudgetCard", () => {
       );
     });
 
-    expect(allTexts(tree)).toContain(
-      `Te pasaste por ${formatMoney(200_000, "COP")}`
-    );
-    const clampedFill = tree.root.findAllByType(View).find(
-      (node) =>
-        Array.isArray(node.props.style) &&
-        node.props.style.some((style: { width?: string }) => style?.width === "100%")
-    );
-    expect(clampedFill).toBeDefined();
-    expect(allTexts(tree)).toContain("120 % del límite");
+    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Te pasaste por", formatMoney(200_000, "COP"), "120 %"]));
+    const bar = tree.root.findByType(ProgressBar).findAllByType(View).map(({ props }) => StyleSheet.flatten(props.style));
+    expect(bar.some(({ width }) => width === "100%")).toBe(true);
+    expect(parseFloat(String(bar.find(({ left }) => left !== undefined)!.left))).toBeCloseTo(83.33, 1);
     act(() => tree.unmount());
   });
 
@@ -124,7 +115,7 @@ describe("BudgetCard", () => {
     act(() => {
       tree = renderer.create(
         <BudgetCard
-          title="Total"
+          title="Total" icon="restaurant"
           progress={baseProgress}
           limitMinor={1_000_000}
           currency="COP"
@@ -142,13 +133,14 @@ describe("BudgetCard", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
-        <BudgetCard title="Alimentación" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+        <BudgetCard title="Alimentación" icon="restaurant" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
       );
     });
 
     const { accessibilityLabel } = tree.root.findByType(TouchableOpacity).props;
     expect(accessibilityLabel).toMatch(/^Ver movimientos de Alimentación\. /);
     const shown = allTexts(tree).filter((text) => text !== "Alimentación" && !String(text).startsWith("[icon"));
+    // Lo que queda va en dos textos: qué es y cuánto.
     expect(shown).toHaveLength(5);
     for (const text of shown) expect(accessibilityLabel).toContain(text);
     act(() => tree.unmount());
@@ -159,12 +151,12 @@ describe("BudgetCard", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(
-        <BudgetCard title="Alimentación" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
+        <BudgetCard title="Alimentación" icon="restaurant" progress={baseProgress} limitMinor={1_000_000} currency="COP" onPress={jest.fn()} />
       );
     });
 
     expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe(
-      "Ver movimientos de Alimentación. Llevas monto oculto. Te quedan monto oculto. 50 % del límite. Límite: monto oculto. A este paso, el mes cerraría en monto oculto"
+      "Ver movimientos de Alimentación. Te quedan monto oculto. Llevas monto oculto de monto oculto. 50 % del límite. A este paso, el mes cerraría en monto oculto"
     );
     act(() => tree.unmount());
   });
@@ -176,7 +168,7 @@ describe("BudgetCard", () => {
     act(() => {
       tree = renderer.create(
         <BudgetCard
-          title="Alimentación"
+          title="Alimentación" icon="restaurant"
           progress={baseProgress}
           limitMinor={1_000_000}
           currency="COP"
@@ -187,6 +179,8 @@ describe("BudgetCard", () => {
     });
 
     const editButton = tree.root.findByType(IconButton);
+    // Dentro de la zona que abre los movimientos, el lector de pantalla no lo alcanzaría.
+    expect(tree.root.findByType(TouchableOpacity).findAllByType(IconButton)).toHaveLength(0);
     expect(editButton.props.accessibilityLabel).toBe(
       "Editar presupuesto de Alimentación"
     );
@@ -201,7 +195,7 @@ describe("BudgetCard", () => {
     act(() => {
       tree = renderer.create(
         <BudgetCard
-          title="Total"
+          title="Total" icon="restaurant"
           progress={baseProgress}
           limitMinor={1_000_000}
           currency="COP"
