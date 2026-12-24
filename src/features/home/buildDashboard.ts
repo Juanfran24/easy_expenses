@@ -8,6 +8,7 @@ import { SavingsGoal } from "../../models/SavingsGoal";
 import { dateKeyInTimeZone, periodKeyInTimeZone } from "../../utils";
 import { isAccountArchived } from "../accounts/accountHelpers";
 import {
+  accountsToShow,
   calculateAccountBalance,
   calculateSpaceBalance,
 } from "../accounts/balanceSelector";
@@ -148,7 +149,7 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
     recentTransactionsLimit = 3,
   } = params;
 
-  const accountBalances = accounts
+  const accountBalances = accountsToShow(accounts, transactions)
     .filter((account) => !isAccountArchived(account))
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((account) => ({

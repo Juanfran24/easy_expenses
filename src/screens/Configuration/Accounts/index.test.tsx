@@ -148,6 +148,7 @@ describe("Accounts", () => {
     act(() => tree.unmount());
   });
   it("agrupa las cuentas activas por tipo y muestra el total del espacio", async () => {
+    mockedListTransactions.mockResolvedValue([{ id: "tx-1", accountId: "unassigned", status: "voided" }]);
     const tree = await renderScreen();
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -155,8 +156,16 @@ describe("Accounts", () => {
     expect(texts).toContain("Nequi");
     expect(texts).toContain("Efectivo"); // encabezado de grupo
     expect(texts).toContain("Billetera digital"); // encabezado de grupo
-    // Total: solo cuentas activas con includeInTotal (unassigned=0 + Nequi=100000)
+    // «Sin asignar» aparece por su movimiento; anulado, no cambia el total.
     expect(texts.some((c) => typeof c === "string" && c.includes("100.000"))).toBe(true);
+    act(() => tree.unmount());
+  });
+
+  it("la cuenta automática no aparece ni se cuenta hasta que tenga un movimiento", async () => {
+    const tree = await renderScreen();
+    const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).not.toContain("Sin asignar");
+    expect(texts).toContain("1 cuenta activa · COP");
     act(() => tree.unmount());
   });
 

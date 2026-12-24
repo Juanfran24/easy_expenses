@@ -52,6 +52,7 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import HomeV2 from "./index";
 import { FlowOverview } from "./FlowOverview";
+import { BalanceScene } from "./BalanceScene";
 import { Welcome } from "./Welcome";
 
 const mockNavigation = createNavigationMock();
@@ -340,6 +341,14 @@ describe("HomeV2", () => {
       expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAccount", undefined);
       act(() => welcome.props.onExpense());
       expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "expense" });
+      act(() => tree.unmount());
+    });
+
+    it("la cuenta automática vacía no se suma a las cuentas de la persona", async () => {
+      mockedListAccounts.mockResolvedValue([automatic, account]);
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findByType(BalanceScene).props.accountCount).toBe(1);
       act(() => tree.unmount());
     });
 

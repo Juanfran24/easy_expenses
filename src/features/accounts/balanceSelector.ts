@@ -1,6 +1,6 @@
 import { Account } from "../../models/Account";
 import { FinanceTransaction } from "../../models/FinanceTransaction";
-import { isAccountArchived } from "./accountHelpers";
+import { isAccountArchived, isUnassignedAccount } from "./accountHelpers";
 
 // Plan §9.1: saldo = saldo inicial + ingresos publicados en la cuenta -
 // gastos publicados desde la cuenta + transferencias recibidas -
@@ -59,3 +59,16 @@ export const transactionsForAccount = (
         transaction.destinationAccountId === accountId
     )
     .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+
+// La cuenta automática «Sin asignar» la crea la app: mientras esté vacía, la
+// persona no la reconoce como suya y verla o contarla confunde.
+export const accountsToShow = (
+  accounts: Account[],
+  transactions: FinanceTransaction[]
+): Account[] =>
+  accounts.filter(
+    (account) =>
+      !isUnassignedAccount(account) ||
+      account.openingBalanceMinor !== 0 ||
+      transactionsForAccount(transactions, account.id).length > 0
+  );

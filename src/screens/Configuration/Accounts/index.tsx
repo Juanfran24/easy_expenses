@@ -14,6 +14,7 @@ import { SpaceSwitcher } from "@/src/features/spaces/ui/SpaceSwitcher";
 import { useActiveSpace } from "@/src/features/spaces";
 import {
   ACCOUNT_TYPE_LABELS,
+  accountsToShow,
   calculateAccountBalance,
   calculateSpaceBalance,
   groupAccountsByType,
@@ -50,7 +51,7 @@ const Accounts = () => {
   const [showArchived, setShowArchived] = useState(false);
 
   const currency = activeSpace?.space.baseCurrency ?? "COP";
-  const activeAccounts = accounts.filter((account) => !isAccountArchived(account));
+  const activeAccounts = accountsToShow(accounts, transactions).filter((account) => !isAccountArchived(account));
   const archivedAccounts = accounts.filter(isAccountArchived);
   const visibleAccounts = showArchived ? archivedAccounts : activeAccounts;
   const groups = groupAccountsByType(visibleAccounts);

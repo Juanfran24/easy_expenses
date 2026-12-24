@@ -3,6 +3,7 @@ export { useCreateAccount } from "./hooks/useCreateAccount";
 export { useUpdateAccount } from "./hooks/useUpdateAccount";
 export { isUnassignedAccount, isAccountArchived, selectableAccounts } from "./accountHelpers";
 export {
+  accountsToShow,
   calculateAccountBalance,
   calculateSpaceBalance,
   transactionsForAccount,
