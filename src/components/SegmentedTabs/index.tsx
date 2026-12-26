@@ -1,7 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { color } from "@/src/shared/theme/colors";
-import { immersiveChrome } from "@/src/shared/theme/semantic";
 import Typography from "../Typography";
 
 export function SegmentedTabs<Value extends string>({ label, options, value, onChange, disabled }: {
@@ -38,7 +37,7 @@ export function SegmentedTabs<Value extends string>({ label, options, value, onC
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4, borderRadius: 24, backgroundColor: immersiveChrome.surface },
+  track: { flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4, borderRadius: 29, borderWidth: 1, borderColor: color.borderSubtle, backgroundColor: color.surface },
   tab: { flexGrow: 1, flexShrink: 1, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   selected: { backgroundColor: color.brand },
   pressed: { opacity: 0.65 },

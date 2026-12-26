@@ -1,12 +1,14 @@
 :root {
   color-scheme: dark;
-  --canvas: #071d16;
-  --surface: #0e3b2e;
-  --elevated: #174d38;
-  --border: #2e7d5b;
+  --canvas: #161616;
+  --surface: #222222;
+  --elevated: #2c2c2c;
+  --line: #3a3a3a;
+  --control: #7a7a7a;
   --mint: #5ebe97;
-  --text: #d6f7e8;
-  --quiet: #afd8c7;
+  --on-mint: #071d16;
+  --text: #f7f7f7;
+  --quiet: #b1b1b1;
   --danger: #fb7185;
 }
 
@@ -15,7 +17,7 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: linear-gradient(168deg, var(--elevated), var(--canvas) 340px);
+  background: var(--canvas);
   color: var(--text);
   font: 16px/1.5 system-ui, sans-serif;
 }
@@ -28,8 +30,8 @@ h3 { font-size: 17px; }
 p { color: var(--quiet); margin: 0 0 12px; }
 p:empty { display: none; }
 .eyebrow { text-transform: uppercase; font-size: 13px; letter-spacing: .09em; }
-section { padding: clamp(16px, 4vw, 24px); margin: 16px 0; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); }
-.effect { border-bottom: 1px solid var(--border); padding: 12px 0; }
+section { padding: clamp(16px, 4vw, 24px); margin: 16px 0; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); }
+.effect { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .effect p { margin: 0; }
 .destructive-text, .message { color: var(--danger); }
 label { display: block; }
@@ -40,12 +42,13 @@ input:not([type="checkbox"]), select {
   color: var(--text);
   background: var(--canvas);
   min-height: 48px;
-  border: 1px solid var(--mint);
+  border: 1px solid var(--control);
   border-radius: 10px;
   padding: 10px 12px;
   width: 100%;
   margin-top: 4px;
 }
+::placeholder { color: var(--quiet); opacity: 1; }
 input[type="checkbox"] { accent-color: var(--mint); width: 20px; height: 20px; margin: 0; flex: none; }
 .choice { min-height: 48px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
 button {
@@ -54,13 +57,13 @@ button {
   border-radius: 12px;
   border: 1px solid transparent;
   font-weight: 650;
-  color: var(--canvas);
+  color: var(--on-mint);
   background: var(--mint);
   cursor: pointer;
 }
 button:disabled { opacity: .65; cursor: default; }
 button:not(:disabled):hover { filter: brightness(1.12); }
-button.secondary { background: var(--canvas); color: var(--text); border-color: var(--mint); }
+button.secondary { background: var(--elevated); color: var(--text); border-color: var(--line); }
 button.danger { background: var(--danger); }
 section > button + button { margin-top: 8px; }
 footer { display: flex; flex-wrap: wrap; gap: 8px 20px; }

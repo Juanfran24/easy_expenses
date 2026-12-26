@@ -6,10 +6,10 @@ import { Figtree_600SemiBold } from "@expo-google-fonts/figtree/600SemiBold";
 import { Figtree_700Bold } from "@expo-google-fonts/figtree/700Bold";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar, View } from "react-native";
-import { DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { DarkTheme, NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { AppProvider } from "../context";
 import RootLayout from "../layout";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth } from "../context/AuthContext/useAuth";
 import { QueryProvider } from "../data/react-query/QueryProvider";
@@ -81,6 +81,13 @@ export default function App() {
 export function AppGate() {
   const { isLoading: isLoadingSignIn } = useAuth();
   const [showIntro, setShowIntro] = useState(true);
+  const { bottom } = useSafeAreaInsets();
+  const navigation = useNavigationContainerRef();
+  const [onTabs, setOnTabs] = useState(false);
+  const updateOnTabs = () => {
+    const state = navigation.getRootState();
+    setOnTabs(state?.routes[state.index ?? 0]?.name === "Home");
+  };
   const nativeHidden = useRef(false);
   const finishIntro = useCallback(() => setShowIntro(false), []);
   const revealIntro = useCallback(() => {
@@ -96,10 +103,12 @@ export function AppGate() {
         <SuccessNoticeProvider>
           {/* Inside the session, so trying again keeps it open and does not replay the intro. */}
           <ErrorBoundary where="la navegación">
-            <NavigationContainer theme={navigationTheme}>
+            <NavigationContainer ref={navigation} theme={navigationTheme} onReady={updateOnTabs} onStateChange={updateOnTabs}>
               <RootLayout introVisible={showIntro} />
             </NavigationContainer>
           </ErrorBoundary>
+          {/* Continues the tab bar under the system gestures, outside the safe area that this view already leaves. */}
+          {onTabs ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: -bottom, height: bottom, backgroundColor: darkTheme.colors.surfaceCard }} /> : null}
           <SuccessNoticeHost />
           <AppDialogHost />
         </SuccessNoticeProvider>

@@ -2,7 +2,6 @@ import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { AccessibilityInfo, ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, UIManager, View } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import LottieView from "lottie-react-native";
 import { useAuth } from "../context/AuthContext/useAuth";
 import { auth as firebaseAuth } from "../database";
@@ -251,9 +250,6 @@ it("reintenta la consulta propia, sin abrir el shell con un espacio ajeno", () =
 it("mantiene el centro normal y ajusta el logo al viewport corto sin desplazar el footer", () => {
   auth.mockReturnValue({ user, workspaceStatus: "error", handleLogout, retryWorkspace: jest.fn() });
   act(() => { tree = renderer.create(renderLayout()); });
-  const gradient = tree.root.findByType(LinearGradient);
-  expect(gradient.props.colors).toBe(launchBrand.gradient);
-  expect(gradient.props.locations).toBe(launchBrand.locations);
 
   const band = () => views().map((node) => StyleSheet.flatten(node.props.style))
     .find((style) => style?.minHeight != null && style.justifyContent === "flex-end");

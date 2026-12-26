@@ -4,6 +4,7 @@ import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
 import { color } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 interface ConfirmDialogProps {
   visible: boolean;
@@ -80,12 +81,14 @@ export default ConfirmDialog;
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: `${color.canvas}99`,
+    backgroundColor: darkTheme.colors.overlay,
     justifyContent: "center",
     paddingHorizontal: 24,
   },
   card: {
     backgroundColor: color.surface,
+    borderWidth: 1,
+    borderColor: color.borderSubtle,
     borderRadius: 12,
     padding: 20,
   },

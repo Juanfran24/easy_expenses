@@ -36,7 +36,7 @@ export function Welcome({ onAccount, onExpense }: {
           onPress={() => onAccount(preset)}
           style={({ pressed }) => [styles.option, pressed && styles.pressed]}
         >
-          <MaterialIcons name={icon} size={24} color={colors.brandPrimary} importantForAccessibility="no" />
+          <MaterialIcons name={icon} size={24} color={colors.textPrimary} importantForAccessibility="no" />
           <Typography.LabelLarge styles={styles.label}>{label}</Typography.LabelLarge>
           <MaterialIcons name="chevron-right" size={24} color={colors.textPrimary} importantForAccessibility="no" />
         </Pressable>
@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     paddingHorizontal: spacing[16],
     borderWidth: 1,
-    borderColor: colors.borderDefault,
+    borderColor: colors.borderSubtle,
     borderRadius: 16,
     backgroundColor: colors.surfaceCard,
   },

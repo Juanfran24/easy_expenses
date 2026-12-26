@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { User } from "firebase/auth";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,7 +17,7 @@ import { timezoneLabel } from "@/src/features/spaces/timezoneLabel";
 import type { UserSpace } from "@/src/features/spaces/hooks/useUserSpaces";
 import type { SpaceRole } from "@/src/models/Space";
 import type { RootStackParamList } from "@/src/navigation";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { Navigation } from "@/src/utils";
 import { HouseholdMembers, roleLabel } from "./HouseholdMembers";
 import { HouseholdMembershipActions } from "./HouseholdMembershipActions";
@@ -33,7 +32,7 @@ function SpacesScene({ title, children }: { title: string; children: React.React
       scroll
       horizontalPadding={16}
       contentContainerStyle={styles.screen}
-      background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}
+     
     >
       <ScreenBackHeader title={title} onBack={() => navigation.goBack()} />
       {children}
@@ -182,9 +181,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", minHeight: 64, padding: 14, gap: 12, borderStartWidth: 3, borderStartColor: "transparent" },
   activeRow: { backgroundColor: colors.surfaceElevated, borderStartColor: colors.brandPrimary },
   activeLabel: { color: colors.textPrimary },
-  roleLabel: { color: colors.brandPrimary },
+  roleLabel: { color: colors.textMuted },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderDefault },
-  householdCard: { gap: 4, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.borderDefault, backgroundColor: colors.surfaceCard },
+  householdCard: { gap: 4, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surfaceCard },
   copy: { flex: 1, minWidth: 0, gap: 2 },
   emblem: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   chevron: { marginTop: 8 },

@@ -2,18 +2,19 @@ import { color, getContrastRatio } from "./colors";
 import { darkTheme } from "./semantic";
 
 describe("color", () => {
-  it("usa Midnight Emerald para la interfaz y conserva los tonos de estado", () => {
+  it("usa grises para la interfaz y deja el esmeralda para la marca", () => {
     expect(color).toEqual({
-      canvas: "#071D16",
-      surface: "#0E3B2E",
-      surfaceElevated: "#174D38",
+      canvas: "#161616",
+      surface: "#222222",
+      surfaceElevated: "#2C2C2C",
       brand: "#5EBE97",
-      brandStrong: "#0E3B2E",
-      textPrimary: "#D6F7E8",
-      textSecondary: "#D6F7E8",
-      textMuted: "#D6F7E8CC",
-      border: "#2E7D5B",
-      positive: "#34D399",
+      textPrimary: "#F7F7F7",
+      textSecondary: "#B1B1B1",
+      textMuted: "#B1B1B1",
+      borderSubtle: "#3A3A3A",
+      border: "#4A4A4A",
+      borderControl: "#7A7A7A",
+      positive: "#B1B1B1",
       negative: "#FB7185",
       warning: "#F59E0B",
       onBrand: "#071D16",
@@ -21,14 +22,15 @@ describe("color", () => {
   });
 });
 
-it("comparte Midnight Emerald con el tema oscuro y conserva sus colores financieros", () => {
+it("comparte los grises con el tema oscuro; los ingresos van en blanco y los gastos en rojo", () => {
   expect(darkTheme.colors).toMatchObject({
     surfaceBase: color.canvas,
     surfaceCard: color.surface,
     surfaceElevated: color.surfaceElevated,
     brandPrimary: color.brand,
     textInverse: color.onBrand,
-    income: "#34D399",
+    income: "#F7F7F7",
+    incomeFill: "#B1B1B1",
     expense: "#FB7185",
     warning: "#F59E0B",
     transfer: "#3B82F6",
@@ -109,8 +111,13 @@ describe("contraste de texto sobre superficie de marca", () => {
 });
 
 describe("contraste de componentes no textuales (AA UI, 3:1)", () => {
-  it("border sobre canvas alcanza el mínimo de un borde de control visible", () => {
-    const ratio = getContrastRatio(color.border, color.canvas);
-    expect(ratio).toBeGreaterThanOrEqual(3);
+  it.each(["canvas", "surface", "surfaceElevated"] as const)("el borde de un campo se ve sobre %s", (background) => {
+    expect(getContrastRatio(color.borderControl, color[background])).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(["incomeFill", "expenseFill"] as const)("las barras %s se ven sobre la tarjeta y su riel", (fill) => {
+    for (const background of [color.canvas, color.surface]) {
+      expect(getContrastRatio(darkTheme.colors[fill], background)).toBeGreaterThanOrEqual(3);
+    }
   });
 });

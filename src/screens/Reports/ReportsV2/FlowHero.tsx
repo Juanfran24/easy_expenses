@@ -40,7 +40,7 @@ export function FlowHero({ periodKey, currentYear, currency, flow, children }: {
       </View>
       <View style={styles.legend}>
         {([
-          ["Ingresos", current.incomeMinor, colors.income],
+          ["Ingresos", current.incomeMinor, colors.incomeFill],
           ["Gastos", current.expenseMinor, colors.expenseFill],
         ] as const).map(([label, amount, tint]) => (
           <View key={label} style={[styles.series, { flexBasis: 120 * Math.max(1, fontScale) }]}>
@@ -65,7 +65,7 @@ export function FlowHero({ periodKey, currentYear, currency, flow, children }: {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.lg, padding: 16, gap: 16, backgroundColor: colors.surfaceCard },
+  card: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderSubtle, padding: 16, gap: 16, backgroundColor: colors.surfaceCard },
   text: { color: colors.textPrimary },
   muted: { color: colors.textMuted },
   numeric: { color: colors.textPrimary, fontVariant: ["tabular-nums"], flexShrink: 1 },

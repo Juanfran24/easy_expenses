@@ -48,7 +48,7 @@ export function PrivacyNotice({ checked, onToggle, disabled, onLinkError }: {
         <Pressable accessibilityRole="checkbox" accessibilityLabel={authorization}
           accessibilityState={{ checked: !!checked, disabled: !!disabled || !url }}
           disabled={disabled || !url} onPress={onToggle} style={styles.checkbox}>
-          <Feather name={checked ? "check-square" : "square"} size={22} color={colors.brandText} />
+          <Feather name={checked ? "check-square" : "square"} size={22} color={checked ? colors.brandPrimary : colors.textMuted} />
           <Typography.BodyMedium styles={styles.checkboxText}>{authorization}</Typography.BodyMedium>
         </Pressable>
       ) : null}
@@ -111,9 +111,9 @@ const styles = StyleSheet.create({
   checkbox: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48 },
   checkboxText: { flex: 1 },
   terms: { minHeight: 48, justifyContent: "center" },
-  termsLink: { color: colors.brandText, textDecorationLine: "underline" },
+  termsLink: { color: colors.textPrimary, textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
-  backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "#000B" },
-  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 16, backgroundColor: colors.surfaceBase },
+  backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: colors.overlay },
+  dialog: { flexGrow: 0, width: "100%", maxWidth: 420, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surfaceCard },
   dialogContent: { padding: 20, gap: 12 },
 });

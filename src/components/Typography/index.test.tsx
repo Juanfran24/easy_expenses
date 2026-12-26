@@ -84,7 +84,7 @@ describe("Typography — API semántica (anexo §5.2, U-04.1)", () => {
       tree = renderer.create(<Typography.BodyLarge>Texto</Typography.BodyLarge>);
     });
     const text = tree.root.findByType(Text);
-    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: "#D6F7E8" });
+    expect(StyleSheet.flatten(text.props.style)).toMatchObject({ color: "#F7F7F7" });
   });
 
   it("sobrescribe el color por defecto con el prop styles", () => {

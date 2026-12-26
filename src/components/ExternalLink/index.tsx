@@ -12,13 +12,13 @@ export function ExternalLink({ label, onPress, disabled = false }: { label: stri
     <Pressable accessibilityRole="link" accessibilityLabel={label} accessibilityHint="Se abre en el navegador" accessibilityState={{ disabled }}
       disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.link, (pressed || disabled) && styles.dimmed]}>
       <Typography.LabelMedium styles={styles.text}>{label}</Typography.LabelMedium>
-      <MaterialIcons name="open-in-new" size={16} color={colors.brandText} importantForAccessibility="no" />
+      <MaterialIcons name="open-in-new" size={16} color={colors.textPrimary} importantForAccessibility="no" />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   link: { minHeight: 48, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6 },
-  text: { color: colors.brandText, textDecorationLine: "underline", flexShrink: 1 },
+  text: { color: colors.textPrimary, textDecorationLine: "underline", flexShrink: 1 },
   dimmed: { opacity: 0.6 },
 });

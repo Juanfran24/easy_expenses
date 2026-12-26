@@ -3,7 +3,6 @@ import { BackHandler, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
-import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { SpaceHeader } from "@/src/features/spaces/ui/SpaceHeader";
 import PlanWorkspace from "./PaymentsGate";
 import BillsListV2 from "./BillsListV2";
@@ -135,7 +134,6 @@ it.each([
     open(label);
     expect(shown()).toEqual([lists[index]]);
     expect(tree.root.findByType(lists[index]).props.canCreate).toBe(canCreate);
-    expect(tree.root.findByType(SpaceScreen).props.background).toBeTruthy();
     expect(tree.root.findByType(SpaceHeader)).toBe(spaceHeader);
   });
 });

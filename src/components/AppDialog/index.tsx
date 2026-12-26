@@ -3,6 +3,7 @@ import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDime
 import { create } from "zustand";
 
 import { color } from "../../shared/theme/colors";
+import { darkTheme } from "../../shared/theme/semantic";
 import { AppButton } from "../AppButton";
 import Typography from "../Typography";
 
@@ -77,8 +78,8 @@ export const AppDialogHost = () => {
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 48, backgroundColor: `${color.canvas}99` },
-  card: { maxHeight: "100%", padding: 20, borderRadius: 12, backgroundColor: color.surface },
+  overlay: { flex: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 48, backgroundColor: darkTheme.colors.overlay },
+  card: { maxHeight: "100%", padding: 20, borderRadius: 12, borderWidth: 1, borderColor: color.borderSubtle, backgroundColor: color.surface },
   copy: { flexGrow: 0, flexShrink: 1 },
   copyContent: { gap: 8 },
   message: { color: color.textSecondary },

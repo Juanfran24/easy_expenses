@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   error: { color: color.negative },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 68, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
-  emblem: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.surface },
+  emblem: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.surfaceElevated },
   name: { flex: 1, marginHorizontal: 8 },
   action: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.65 },

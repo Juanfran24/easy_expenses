@@ -175,14 +175,14 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
 const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 20, paddingVertical: 16 },
   footer: { width: "100%", maxWidth: 572, alignSelf: "center", gap: 8 },
-  preview: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 16, backgroundColor: color.brandStrong },
-  emblem: { width: 56, height: 56, borderRadius: 16, backgroundColor: color.canvas, alignItems: "center", justifyContent: "center" },
+  preview: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: color.borderSubtle, backgroundColor: color.surface },
+  emblem: { width: 56, height: 56, borderRadius: 16, backgroundColor: color.surfaceElevated, alignItems: "center", justifyContent: "center" },
   previewCopy: { flex: 1, gap: 4 },
   muted: { color: color.textSecondary },
   error: { color: color.negative },
   options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   option: { width: 48, height: 48, borderWidth: 1, borderColor: color.border, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  selected: { borderColor: color.brand, backgroundColor: color.brandStrong },
+  selected: { borderColor: color.brand, backgroundColor: color.surfaceElevated },
   swatch: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.65 },
 });

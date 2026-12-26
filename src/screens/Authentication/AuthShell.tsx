@@ -2,17 +2,16 @@ import { APP_NAME } from "@/src/config/brand";
 import React from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Typography from "@/src/components/Typography";
 import { useOpenAccountDeletion } from "@/src/features/account-deletion/entry";
 import GoogleIcon from "../../../assets/images/google_icon.svg";
-import { darkTheme, immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 export const authColors = darkTheme.colors;
 
 export function AuthShell({ title, description, onBack, children }: { title: string; description: string; onBack: () => void; children: React.ReactNode }) {
-  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
+  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
     <View style={styles.top}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="arrow-left" size={22} color={authColors.textPrimary} /></Pressable>
       <View style={styles.brand}><Image source={require("../../../assets/images/splash-mark.png")} style={styles.mark} /><Typography.LabelMedium styles={styles.brandText}>{APP_NAME}</Typography.LabelMedium></View>
@@ -23,7 +22,7 @@ export function AuthShell({ title, description, onBack, children }: { title: str
 }
 
 export function AuthMessage({ children, error = false }: { children: React.ReactNode; error?: boolean }) {
-  return <View accessibilityLiveRegion="polite" style={[styles.message, { borderLeftColor: error ? authColors.danger : authColors.brandPrimary }]}><Typography.BodyMedium styles={{ color: error ? authColors.expense : authColors.textSecondary }}>{children}</Typography.BodyMedium></View>;
+  return <View accessibilityLiveRegion="polite" style={[styles.message, { borderLeftColor: error ? authColors.danger : authColors.borderControl }]}><Typography.BodyMedium styles={{ color: error ? authColors.expense : authColors.textSecondary }}>{children}</Typography.BodyMedium></View>;
 }
 
 export function GoogleButton({ onPress, loading, disabled }: { onPress: () => void; loading: boolean; disabled: boolean }) {
@@ -49,23 +48,23 @@ export function DeletionStatusLink() {
   return <AuthLink prompt="¿Eliminaste tu cuenta?" label="Consulta el estado" hint="Con tu comprobante, sin iniciar sesión." onPress={() => openAccountDeletion("status")} />;
 }
 
-export const authStyles = StyleSheet.create({ fields: { gap: 20 }, actions: { gap: 12 }, confirmation: { gap: 16 }, confirmationIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: authColors.brandSubtle, alignItems: "center", justifyContent: "center" }, email: { color: authColors.brandText, fontFamily: "Figtree_SemiBold" }, secondary: { color: authColors.textSecondary } });
+export const authStyles = StyleSheet.create({ fields: { gap: 20 }, actions: { gap: 12 }, confirmation: { gap: 16 }, confirmationIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: authColors.surfaceElevated, alignItems: "center", justifyContent: "center" }, email: { color: authColors.textPrimary, fontFamily: "Figtree_SemiBold" }, secondary: { color: authColors.textSecondary } });
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 8, flexGrow: 1 },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
-  back: { width: 48, height: 48, borderRadius: 24, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
+  back: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: authColors.borderSubtle, backgroundColor: authColors.surfaceElevated, alignItems: "center", justifyContent: "center" },
   brand: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   mark: { width: 32, height: 32 },
   brandText: { color: authColors.textSecondary },
   intro: { gap: 12, paddingTop: 32, paddingBottom: 28, maxWidth: 520, width: "100%", alignSelf: "center" },
   description: { color: authColors.textSecondary },
-  surface: { backgroundColor: authColors.surfaceBase, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginHorizontal: -20, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
+  surface: { paddingBottom: 36, flexGrow: 1 },
   form: { gap: 24, width: "100%", maxWidth: 520, alignSelf: "center" },
   message: { borderLeftWidth: 2, paddingLeft: 12, paddingVertical: 4 },
   googleGroup: { gap: 16 },
   separator: { flexDirection: "row", alignItems: "center", gap: 12 },
   rule: { height: StyleSheet.hairlineWidth, flex: 1, backgroundColor: authColors.borderDefault },
-  google: { minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: authColors.borderDefault, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 16 },
+  google: { minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: authColors.borderSubtle, backgroundColor: authColors.surfaceElevated, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 16 },
   link: { minHeight: 48, justifyContent: "center", alignSelf: "center" },
   linkText: { color: authColors.textMuted, textAlign: "center" },
   linkAction: { color: authColors.textPrimary, textDecorationLine: "underline" },

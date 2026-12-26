@@ -3,13 +3,18 @@
  * Designed for a modern, sleek Fintech aesthetic suitable for developer portfolio showcase.
  */
 
-export const midnightEmerald = {
-  canvas: "#071D16",
-  surface: "#0E3B2E",
-  elevated: "#174D38",
-  border: "#2E7D5B",
+/** Greys for everything; the emerald only marks the main action and what is selected. */
+export const graphite = {
+  canvas: "#161616",
+  surface: "#222222",
+  elevated: "#2C2C2C",
+  line: "#3A3A3A",
+  border: "#4A4A4A",
+  control: "#7A7A7A",
+  text: "#F7F7F7",
+  muted: "#B1B1B1",
   accent: "#5EBE97",
-  text: "#D6F7E8",
+  onAccent: "#071D16",
 } as const;
 
 export const palette = {

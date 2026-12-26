@@ -56,7 +56,7 @@ export default function Register() {
   return <AuthShell title={verificationSent ? "Un paso más y estás dentro." : "Empieza a tenerlo claro."} description={verificationSent ? "Confirma tu correo para poder entrar." : "Crea tu cuenta y dale un lugar a tus ingresos, gastos y metas."} onBack={() => verificationSent ? goToLogin() : navigation.goBack()}>
     {discard.dialog}
     {verificationSent ? <View style={authStyles.confirmation}>
-      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
+      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.textPrimary} /></View>
       <Typography.TitleSmall>Revisa tu correo</Typography.TitleSmall>
       <Typography.BodyMedium styles={authStyles.secondary}>Enviamos un enlace a:</Typography.BodyMedium>
       <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>

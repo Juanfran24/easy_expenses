@@ -3,7 +3,6 @@ import React, { useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { updateProfile } from "firebase/auth";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
@@ -22,7 +21,7 @@ import { privacyPolicyUrl, termsUrl } from "@/src/features/privacy-consent/notic
 import { contactSupport } from "@/src/features/support/contactSupport";
 import { useLogoutConfirmation } from "@/src/context/AuthContext/useLogoutConfirmation";
 import { auth } from "@/src/database";
-import { darkTheme, immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { Navigation } from "@/src/utils";
 
 const { colors } = darkTheme;
@@ -67,14 +66,14 @@ export default function Configuration() {
   };
   const notificationLabel = permission.isLoading ? "Comprobando permiso…" : permission.isError ? "No se pudo consultar el permiso" : permission.data?.status === "granted" ? "Activadas" : permission.data?.status === "denied" ? "Desactivadas" : "Sin activar";
 
-  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
+  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
     {discard.dialog}
     {logout.dialog}
     <ScreenBackHeader title="Configuración" onBack={() => navigation.goBack()} />
     <View style={styles.profile}>
       <View style={styles.avatar}><Typography.TitleLarge styles={styles.accent}>{(savedName.trim() || user?.email || "U").charAt(0).toUpperCase()}</Typography.TitleLarge></View>
       <View style={styles.profileCopy}><Typography.TitleSmall>{savedName || "Tu perfil"}</Typography.TitleSmall>{user?.email ? <Typography.Caption styles={styles.heroSecondary}>{user.email}</Typography.Caption> : null}</View>
-      <Pressable onPress={() => { if (editingName) discard.request(closeEditor); else setEditingName(true); }} disabled={saving} accessibilityRole="button" accessibilityLabel="Editar nombre del perfil" accessibilityState={{ expanded: editingName, disabled: saving }} style={styles.edit}><Feather name="edit-2" size={18} color={colors.brandText} /></Pressable>
+      <Pressable onPress={() => { if (editingName) discard.request(closeEditor); else setEditingName(true); }} disabled={saving} accessibilityRole="button" accessibilityLabel="Editar nombre del perfil" accessibilityState={{ expanded: editingName, disabled: saving }} style={styles.edit}><Feather name="edit-2" size={18} color={colors.textPrimary} /></Pressable>
     </View>
 
     <View style={styles.surface}>
@@ -136,12 +135,12 @@ export default function Configuration() {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, flexGrow: 1 },
   profile: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 28, paddingHorizontal: 4 },
-  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
-  accent: { color: colors.brandText },
+  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: darkTheme.colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
+  accent: { color: colors.textPrimary },
   profileCopy: { flex: 1, gap: 6 },
   heroSecondary: { color: colors.textSecondary },
   edit: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  surface: { flexGrow: 1, backgroundColor: colors.surfaceBase, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginHorizontal: -16, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40, gap: 28 },
+  surface: { flexGrow: 1, paddingBottom: 40, gap: 28 },
   section: { gap: 12 },
   sectionLabel: { color: colors.textMuted, fontSize: 14, fontFamily: "Figtree_SemiBold" },
   secondary: { color: colors.textSecondary },

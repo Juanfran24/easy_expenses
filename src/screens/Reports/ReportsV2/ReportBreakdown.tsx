@@ -8,7 +8,7 @@ import { previousPeriodKey } from "@/src/features/home/buildDashboard";
 import { budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
 import type { ReportBudgetComparisonEntry, ReportCategoryBreakdownEntry, ReportSummary } from "@/src/features/reports/buildReportSummary";
 import { radius } from "@/src/shared/theme/radius";
-import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { monthName, shortMonthName } from "@/src/utils/dateFormat";
 
 type Filters = { categoryId?: string; costNature?: "fixed" | "variable" };
@@ -45,8 +45,8 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
     return delta === 0 ? `Igual que en ${previousMonth}` : `${money(Math.abs(delta), currency)} ${delta > 0 ? "más" : "menos"} que en ${previousMonth}`;
   };
   const costs = ([
-    { key: "fixed", label: "Gastos que se repiten", only: "Todo se repite", amount: costNature.fixedMinor, color: colors.brandPrimary },
-    { key: "variable", label: "Día a día", only: "Nada se repite", amount: costNature.variableMinor, color: colors.textMuted },
+    { key: "fixed", label: "Gastos que se repiten", only: "Todo se repite", amount: costNature.fixedMinor, color: colors.textPrimary },
+    { key: "variable", label: "Día a día", only: "Nada se repite", amount: costNature.variableMinor, color: colors.borderControl },
   ] as const).filter((item) => item.amount > 0);
 
   return (
@@ -141,7 +141,7 @@ function BudgetEntry({ entry: { budget, categoryName, progress } }: { entry: Rep
       {isOver ? (
         <>
           <View style={styles.overBar} importantForAccessibility="no-hide-descendants">
-            <View testID={`budget-limit-${budget.id}`} style={{ width: `${limitShare}%`, backgroundColor: colors.brandPrimary }} />
+            <View testID={`budget-limit-${budget.id}`} style={{ width: `${limitShare}%`, backgroundColor: colors.textMuted }} />
             <View style={{ flex: 1, backgroundColor: colors.expenseFill }} />
           </View>
           {/* The label ends under the cut; a very low limit still needs room for its text. */}
@@ -152,7 +152,7 @@ function BudgetEntry({ entry: { budget, categoryName, progress } }: { entry: Rep
         </>
       ) : (
         <>
-          <View style={styles.rail} importantForAccessibility="no-hide-descendants">
+          <View style={[styles.rail, styles.railOnCard]} importantForAccessibility="no-hide-descendants">
             <View style={[styles.fill, { width: `${Math.min(1, Math.max(0, progress.progressRatio)) * 100}%` }, atRisk && { backgroundColor: colors.warning }]} />
           </View>
           <View style={styles.line}>
@@ -189,7 +189,7 @@ export function BudgetCheck({ periodKey, entries, onPlan, onDrillDown }: {
       )}
       <Pressable accessibilityRole="button" onPress={onPlan} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
         <Typography.LabelMedium styles={styles.accent}>Ver presupuestos en Plan</Typography.LabelMedium>
-        <MaterialIcons name="chevron-right" size={18} color={colors.brandPrimary} importantForAccessibility="no" />
+        <MaterialIcons name="chevron-right" size={18} color={colors.textPrimary} importantForAccessibility="no" />
       </Pressable>
     </View>
   );
@@ -197,10 +197,10 @@ export function BudgetCheck({ periodKey, entries, onPlan, onDrillDown }: {
 
 const styles = StyleSheet.create({
   section: { gap: 8 },
-  card: { backgroundColor: colors.surfaceCard, paddingHorizontal: 16, borderRadius: radius.lg },
+  card: { backgroundColor: colors.surfaceCard, paddingHorizontal: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderSubtle },
   row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.borderDefault },
   last: { borderBottomWidth: 0 },
-  icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   copy: { flex: 1, minWidth: 0, gap: 6 },
   line: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 12, rowGap: 2 },
   name: { flexShrink: 1 },
@@ -208,10 +208,11 @@ const styles = StyleSheet.create({
   text: { color: colors.textPrimary },
   muted: { color: colors.textMuted },
   note: { color: colors.textMuted, marginTop: 4 },
-  accent: { color: colors.brandPrimary, flexShrink: 1 },
+  accent: { color: colors.textPrimary, textDecorationLine: "underline", flexShrink: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
-  rail: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: immersiveChrome.surface },
-  fill: { height: "100%", borderRadius: 3, backgroundColor: colors.brandPrimary },
+  rail: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: colors.surfaceElevated },
+  railOnCard: { backgroundColor: colors.surfaceBase },
+  fill: { height: "100%", borderRadius: 3, backgroundColor: colors.textMuted },
   overBar: { height: 8, flexDirection: "row", gap: 2, borderRadius: 4, overflow: "hidden" },
   nature: { minHeight: 56, alignContent: "center" },
   ribbon: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", gap: 2 },

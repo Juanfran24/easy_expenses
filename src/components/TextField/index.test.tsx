@@ -56,7 +56,7 @@ describe("TextField", () => {
       tree = renderer.create(<TextField label="Nombre" value="" onChangeText={jest.fn()} />);
     });
     const box = tree.root.findAllByType(View)[1];
-    expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderColor: color.brand });
+    expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderColor: color.borderControl });
     act(() => findInput(tree).props.onFocus());
     expect(StyleSheet.flatten(box.props.style)).toMatchObject({ borderColor: color.textPrimary });
     act(() => tree.unmount());

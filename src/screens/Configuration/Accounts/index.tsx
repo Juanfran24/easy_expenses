@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
 import { AccountCard } from "@/src/components/AccountCard";
@@ -23,7 +22,7 @@ import {
 } from "@/src/features/accounts";
 import { useTransactions } from "@/src/features/transactions";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation, summarizeLoad } from "@/src/utils";
 
@@ -66,13 +65,13 @@ const Accounts = () => {
       scroll
       horizontalPadding={spacing[16]}
       contentContainerStyle={styles.screen}
-      background={<LinearGradient colors={immersiveGradient} locations={[0, 0.38, 0.85]} style={StyleSheet.absoluteFill} />}
+     
     >
       <ScreenBackHeader title="Cuentas" onBack={() => navigation.goBack()} />
       <SpaceSwitcher variant="home" onSwitch={() => setShowArchived(false)} />
 
       <View style={styles.balance}>
-        <Typography.LabelMedium styles={styles.accent}>Saldo en cuentas</Typography.LabelMedium>
+        <Typography.LabelMedium styles={styles.secondary}>Saldo en cuentas</Typography.LabelMedium>
         {isInitialLoading || blockingMessage ? (
           <Typography.BodyMedium styles={styles.secondary}>
             {isInitialLoading ? "Cargando cuentas…" : "Saldo no disponible"}
@@ -99,7 +98,7 @@ const Accounts = () => {
               onPress={() => navigation.navigate("CreateAccount", {})}
               style={({ pressed }) => [styles.add, pressed && styles.pressed]}
             >
-              <Feather name="plus" size={18} color={colors.brandText} importantForAccessibility="no" />
+              <Feather name="plus" size={18} color={colors.textPrimary} importantForAccessibility="no" />
               <Typography.LabelMedium styles={styles.accent}>Agregar</Typography.LabelMedium>
             </Pressable>
           ) : null}
@@ -182,14 +181,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
     paddingVertical: spacing[32],
   },
-  accent: { color: colors.brandText },
+  accent: { color: colors.textPrimary },
   total: { color: colors.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
   secondary: { color: colors.textSecondary },
   directory: {
     gap: spacing[16],
-    borderRadius: 24,
-    backgroundColor: colors.surfaceBase,
-    padding: spacing[16],
+    paddingVertical: spacing[16],
   },
   heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing[8] },
   headingTitle: { flexGrow: 1, flexShrink: 1 },
@@ -200,7 +197,9 @@ const styles = StyleSheet.create({
     gap: spacing[4],
     paddingHorizontal: spacing[12],
     borderRadius: 24,
-    backgroundColor: colors.brandSubtle,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceElevated,
   },
   pressed: { opacity: 0.7 },
   groups: { gap: spacing[20] },

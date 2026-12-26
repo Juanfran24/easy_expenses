@@ -200,7 +200,7 @@ const ContributionsDetail = ({ activeSpace }: { activeSpace: UserSpace }) => {
                   accessibilityLabel={`Deshacer el aporte de ${describeMaskedMoney(money(item.amountMinor, item.currency))} del ${formatDay(item.occurredAt, activeSpace.space.timezone)}`}
                   style={({ pressed }) => [styles.undo, pressed && styles.pressed]}
                 >
-                  <MaterialIcons name="undo" size={18} color={color.brand} importantForAccessibility="no" />
+                  <MaterialIcons name="undo" size={18} color={color.textPrimary} importantForAccessibility="no" />
                   <Typography.LabelMedium styles={styles.undoLabel}>Deshacer</Typography.LabelMedium>
                 </Pressable>
               ) : null}
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   rowDetail: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 8 },
   source: { flexShrink: 1 },
   undo: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 4 },
-  undoLabel: { color: color.brand },
+  undoLabel: { color: color.textPrimary },
   pressed: { opacity: 0.6 },
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
 });

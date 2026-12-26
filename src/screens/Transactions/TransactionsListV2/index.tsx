@@ -20,7 +20,6 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Feather, MaterialIcons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { FirebaseError } from "firebase/app";
 import { ZodError } from "zod";
 import { FilterChip } from "@/src/components/FilterChip";
@@ -34,7 +33,7 @@ import Typography from "@/src/components/Typography";
 import { formatMonth, formatTime } from "@/src/utils/dateFormat";
 import SpeedFabView from "@/src/components/FABButtom";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
-import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { describeMaskedMoney } from "@/src/domain/money";
@@ -207,7 +206,7 @@ const TransactionRow = React.memo(
         <View
           style={[
             styles.rowIcon,
-            { backgroundColor: isIncome && !isVoid ? theme.colors.brandSubtle : theme.colors.surfaceCard },
+            { backgroundColor: theme.colors.surfaceElevated },
           ]}
         >
           <Feather
@@ -219,7 +218,7 @@ const TransactionRow = React.memo(
                    : "arrow-up-right"
             }
             size={22}
-            color={isIncome && !isVoid ? theme.colors.brandText : theme.colors.textSecondary}
+            color={isVoid ? theme.colors.textMuted : theme.colors.textPrimary}
             importantForAccessibility="no"
           />
         </View>
@@ -312,7 +311,7 @@ const FilterSheetChip = <T extends string>({
     <>
       {compact ? <Pressable onPress={() => setVisible(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${selectedOption?.label ?? label}`} accessibilityState={{ expanded: visible }} testID={testID} style={({ pressed }) => [styles.periodTrigger, pressed && { opacity: 0.65 }]}>
         <Feather name="calendar" size={16} color={theme.colors.textSecondary} importantForAccessibility="no" />
-        <Typography.LabelMedium styles={{ color: theme.colors.textSecondary, flexShrink: 1 }}>{selectedOption?.label ?? label}</Typography.LabelMedium>
+        <Typography.LabelMedium styles={{ color: theme.colors.textPrimary, flexShrink: 1 }}>{selectedOption?.label ?? label}</Typography.LabelMedium>
         <Feather name="chevron-down" size={15} color={theme.colors.textMuted} importantForAccessibility="no" />
       </Pressable> : <FilterChip
         appearance="subtle"
@@ -713,8 +712,8 @@ const TransactionsListV2 = () => {
         style={[
           styles.search,
           {
-            backgroundColor: immersiveChrome.surface,
-            borderColor: immersiveChrome.border,
+            backgroundColor: darkTheme.colors.surfaceElevated,
+            borderColor: darkTheme.colors.borderSubtle,
           },
         ]}
       >
@@ -783,7 +782,7 @@ const TransactionsListV2 = () => {
               styles={{
                 color:
                   type === option.value
-                    ? theme.colors.brandText
+                    ? theme.colors.brandPrimary
                     : theme.colors.textSecondary,
                 fontSize: 14,
               }}
@@ -817,9 +816,9 @@ const TransactionsListV2 = () => {
             },
           ]}
         >
-          <Feather name="sliders" size={16} color={theme.colors.brandText} importantForAccessibility="no" />
+          <Feather name="sliders" size={16} color={theme.colors.textPrimary} importantForAccessibility="no" />
           <Typography.LabelMedium
-            styles={{ color: theme.colors.textSecondary }}
+            styles={{ color: theme.colors.textPrimary }}
           >
             Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
           </Typography.LabelMedium>
@@ -923,7 +922,7 @@ const TransactionsListV2 = () => {
             style={styles.clearButton}
           >
             <Typography.LabelMedium
-              styles={{ color: theme.colors.brandPrimary }}
+              styles={{ color: theme.colors.textPrimary, textDecorationLine: "underline" }}
             >
               Quitar filtros ({activeFilterCount})
             </Typography.LabelMedium>
@@ -945,7 +944,7 @@ const TransactionsListV2 = () => {
           backgroundColor: theme.colors.surfaceBase,
           paddingBottom: floatRegister ? 0 : tabBarHeight,
         }}
-        background={<LinearGradient colors={immersiveGradient} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} />}
+       
         footer={dockRegister ? <SpeedFabView extended docked /> : undefined}
         footerStyle={{ backgroundColor: theme.colors.surfaceBase }}
       >
@@ -979,7 +978,7 @@ const TransactionsListV2 = () => {
         {searchField}
         {isDrillDown ? null : <PendingAlertsEntry traySpaceId={bankAlertTray} onTrayHandled={clearBankAlertTray} />}
         </View>
-        <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
+        <View style={styles.ledger}>
         {hasBlockingError ? (
           <ErrorState
             message={offline ? "No pudimos cargar los movimientos. Revisa tu conexión e inténtalo de nuevo." : message}
@@ -1050,7 +1049,7 @@ const TransactionsListV2 = () => {
                 <ErrorState message="No pudimos cargar más movimientos." onRetry={loadNextPage} />
               ) : transactionsQuery.hasNextPage ? (
                 <Pressable onPress={loadNextPage} accessibilityRole="button" accessibilityLabel="Cargar más movimientos" style={styles.loadMore}>
-                  <Typography.LabelMedium styles={{ color: theme.colors.brandText }}>Cargar más movimientos</Typography.LabelMedium>
+                  <Typography.LabelMedium styles={{ color: theme.colors.textPrimary }}>Cargar más movimientos</Typography.LabelMedium>
                 </Pressable>
               ) : null
             }
@@ -1084,9 +1083,9 @@ const styles = StyleSheet.create({
   hero: { paddingBottom: 20, gap: 8 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing[8] },
   // The bottom margin lines it up with the title, which carries more space below than above.
-  backButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface, marginRight: 8, marginBottom: 8 },
+  backButton: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: darkTheme.colors.borderSubtle, alignItems: "center", justifyContent: "center", backgroundColor: darkTheme.colors.surfaceElevated, marginRight: 8, marginBottom: 8 },
   backPressed: { opacity: 0.65 },
-  ledger: { flex: 1, marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden", paddingHorizontal: 20, paddingTop: 8 },
+  ledger: { flex: 1 },
   periodTrigger: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, flexShrink: 1, paddingRight: 8 },
   loadMore: { minHeight: 56, alignItems: "center", justifyContent: "center", marginTop: 16 },
   floatingClearance: {

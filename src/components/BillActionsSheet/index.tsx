@@ -199,8 +199,8 @@ function ActionRow({ icon, title, hint, separated, loading = false, disabled, on
     >
       <View style={styles.icon}>
         {loading
-          ? <ActivityIndicator size="small" color={colors.brandText} />
-          : <MaterialIcons name={icon} size={22} color={colors.brandText} importantForAccessibility="no" />}
+          ? <ActivityIndicator size="small" color={colors.textPrimary} />
+          : <MaterialIcons name={icon} size={22} color={colors.textPrimary} importantForAccessibility="no" />}
       </View>
       <View style={styles.copy}>
         <Typography.LabelLarge>{title}</Typography.LabelLarge>

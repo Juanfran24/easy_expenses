@@ -33,10 +33,10 @@ const AppSwitch: React.FC<AppSwitchProps> = ({
         value={value}
         accessibilityLabel={accessibilityLabel}
         trackColor={{
-          false: darkTheme.colors.borderDefault,
+          false: darkTheme.colors.borderControl,
           true: darkTheme.colors.brandPrimary,
         }}
-        ios_backgroundColor={darkTheme.colors.borderDefault}
+        ios_backgroundColor={darkTheme.colors.borderControl}
         thumbColor={value ? darkTheme.colors.textInverse : darkTheme.colors.textPrimary}
       />
       {label && labelPosition === "right" && (

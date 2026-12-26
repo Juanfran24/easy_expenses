@@ -6,7 +6,7 @@ import Typography from "../Typography";
 import { Navigation } from "@/src/utils";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useLogoutConfirmation } from "@/src/context/AuthContext/useLogoutConfirmation";
-import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 const { colors } = darkTheme;
 
@@ -34,7 +34,7 @@ export default function AppBarMenu() {
     </Pressable>
     <BottomSheet visible={visible} onClose={() => setVisible(false)} onDismiss={handleMenuDismiss} title="Tu cuenta">
       <View style={styles.identity}>
-        <View style={styles.avatar}><Typography.TitleSmall styles={{ color: colors.brandText }}>{(user?.displayName?.trim() || user?.email || "U").charAt(0).toUpperCase()}</Typography.TitleSmall></View>
+        <View style={styles.avatar}><Typography.TitleSmall styles={{ color: colors.textPrimary }}>{(user?.displayName?.trim() || user?.email || "U").charAt(0).toUpperCase()}</Typography.TitleSmall></View>
         <View style={styles.copy}><Typography.LabelLarge>{user?.displayName || "Tu perfil"}</Typography.LabelLarge>{user?.email ? <Typography.Caption styles={styles.secondary}>{user.email}</Typography.Caption> : null}</View>
       </View>
       <View style={styles.options}>
@@ -54,9 +54,9 @@ export default function AppBarMenu() {
 }
 
 const styles = StyleSheet.create({
-  trigger: { minWidth: 48, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface },
+  trigger: { minWidth: 48, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: darkTheme.colors.borderSubtle, backgroundColor: darkTheme.colors.surfaceElevated },
   identity: { flexDirection: "row", alignItems: "center", gap: 12, padding: 20 },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brandSubtle, alignItems: "center", justifyContent: "center" },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
   copy: { flex: 1, gap: 4 },
   secondary: { color: colors.textSecondary },
   options: { paddingHorizontal: 20 },

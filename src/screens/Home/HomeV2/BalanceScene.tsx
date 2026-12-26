@@ -4,16 +4,15 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
 import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
-import { darkTheme, immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 const { colors } = darkTheme;
 export const homeArt = {
-  background: immersiveGradient,
   accent: colors.brandPrimary,
   foreground: colors.textPrimary,
   secondary: colors.textSecondary,
-  glass: immersiveChrome.surface,
-  glassBorder: immersiveChrome.border,
+  glass: darkTheme.colors.surfaceElevated,
+  glassBorder: darkTheme.colors.borderSubtle,
   ink: colors.textInverse,
 };
 

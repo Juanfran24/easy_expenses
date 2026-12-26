@@ -85,7 +85,7 @@ export function OptionalFields({ title, hint, children, initiallyOpen = false }:
           <Typography.LabelLarge styles={styles.title}>{title}</Typography.LabelLarge>
           {hint ? <Typography.Caption styles={styles.description}>{hint}</Typography.Caption> : null}
         </View>
-        <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color={colors.brandText} importantForAccessibility="no" />
+        <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color={colors.textPrimary} importantForAccessibility="no" />
       </Pressable>
       {expanded ? <View style={styles.fields}>{children}</View> : null}
     </View>
@@ -95,10 +95,10 @@ export function OptionalFields({ title, hint, children, initiallyOpen = false }:
 const styles = StyleSheet.create({
   title: { color: colors.textPrimary },
   description: { color: colors.textSecondary },
-  emblem: { alignSelf: "center", width: 36, height: 36, borderRadius: 18, backgroundColor: colors.brandSubtle, alignItems: "center", justifyContent: "center" },
+  emblem: { alignSelf: "center", width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
   body: { gap: 24 },
   group: { gap: 14, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderDefault },
-  optional: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderDefault, borderRadius: 16, backgroundColor: colors.surfaceCard },
+  optional: { borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.surfaceCard },
   trigger: { minHeight: 56, flexDirection: "row", alignItems: "center", padding: 14, gap: 12 },
   triggerCopy: { flex: 1, gap: 4 },
   fields: { gap: 16, paddingHorizontal: 14, paddingBottom: 16 },

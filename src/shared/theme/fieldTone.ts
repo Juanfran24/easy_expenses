@@ -21,7 +21,7 @@ export interface FieldToneColors {
 // `textMuted` (incluso si error/focused también son true: un campo
 // deshabilitado no debe leerse como "en error"). error tiene prioridad
 // sobre focused. El borde activo se aclara y el borde en reposo usa un
-// verde que sigue siendo visible sobre el fondo, tarjetas y hojas.
+// gris que sigue siendo visible sobre el fondo, tarjetas y hojas.
 export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): FieldToneColors {
   if (disabled) {
     return {
@@ -51,7 +51,7 @@ export function resolveFieldTone({ error, focused, disabled }: FieldToneInput): 
     };
   }
   return {
-    border: color.brand,
+    border: color.borderControl,
     label: color.textSecondary,
     text: color.textPrimary,
     helper: color.textMuted,

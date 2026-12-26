@@ -2,19 +2,20 @@ import { darkTheme } from "./semantic";
 
 const { colors: dark } = darkTheme;
 
-// Los 13 tokens semánticos del anexo §5.1. Ningún componente debe importar
+// Los tokens semánticos del anexo §5.1. Ningún componente debe importar
 // `@/src/constants/colors` (la escala cruda) directamente — solo estos tokens.
 export const color = {
   canvas: dark.surfaceBase,
   surface: dark.surfaceCard,
   surfaceElevated: dark.surfaceElevated,
   brand: dark.brandPrimary,
-  brandStrong: dark.brandSubtle,
   textPrimary: dark.textPrimary,
   textSecondary: dark.textSecondary,
   textMuted: dark.textMuted,
+  borderSubtle: dark.borderSubtle,
   border: dark.borderDefault,
-  positive: dark.income,
+  borderControl: dark.borderControl,
+  positive: dark.success,
   negative: dark.expense,
   warning: dark.warning,
   onBrand: dark.textInverse,

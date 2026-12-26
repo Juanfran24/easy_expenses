@@ -2,7 +2,6 @@ import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { AccessibilityInfo, ActivityIndicator, Animated, Image, StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { launchBrand } from "./brand";
 import { LaunchSplash } from "./index";
 
@@ -28,15 +27,14 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-it("conserva logo oficial, gradiente y centro del overlay", async () => {
+it("conserva logo oficial, fondo y centro del overlay", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   await act(async () => { tree = renderer.create(renderSplash(false)); });
   expect(intro().props.accessibilityLabel).toBe("Platario, preparando tu sesión");
   expect(tree!.root.findAll((node) => node.props.children === "Platario").length).toBeGreaterThan(0);
-  expect(tree.root.findByType(LinearGradient).props).toMatchObject({
-    colors: ["#174D38", "#0E3B2E", "#071D16"],
-    locations: [0, 0.5, 1],
-  });
+  // Must match the native splash background, or the change between them is visible.
+  expect(launchBrand.background).toBe("#161616");
+  expect(StyleSheet.flatten(intro().props.style)).toMatchObject({ backgroundColor: launchBrand.background });
   expect(tree.root.findByType(Image).props).toMatchObject({
     source: launchBrand.mark,
     style: { width: 144, height: 144 },

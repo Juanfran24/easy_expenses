@@ -5,7 +5,7 @@ import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { ReportTrendPoint } from "@/src/features/reports/buildReportSummary";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
-import { immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { monthLabel } from "./monthLabel";
 
 const PLOT_HEIGHT = 96;
@@ -54,7 +54,7 @@ export function ReportTrendChart({ data, currency, selectedKey, onMonthPress }: 
               style={({ pressed }) => [styles.month, selected && styles.selected, pressed && styles.pressed]}
             >
               <View style={[styles.bars, !selected && styles.dimmed]} importantForAccessibility="no-hide-descendants">
-                {([["income", point.incomeMinor, colors.income], ["expense", point.expenseMinor, colors.expenseFill]] as const).map(([key, amount, tint]) => (
+                {([["income", point.incomeMinor, colors.incomeFill], ["expense", point.expenseMinor, colors.expenseFill]] as const).map(([key, amount, tint]) => (
                   <View
                     key={key}
                     testID={`bar-${point.periodKey}-${key}`}
@@ -62,7 +62,7 @@ export function ReportTrendChart({ data, currency, selectedKey, onMonthPress }: 
                   />
                 ))}
               </View>
-              <Typography.Micro styles={[styles.label, { color: selected ? colors.textPrimary : colors.textMuted }]}>{point.label}</Typography.Micro>
+              <Typography.Micro styles={[styles.label, { color: selected ? colors.brandPrimary : colors.textMuted }]}>{point.label}</Typography.Micro>
             </Pressable>
           );
         })}
@@ -78,9 +78,10 @@ const styles = StyleSheet.create({
   plot: { flex: 1, flexDirection: "row" },
   baseline: { position: "absolute", left: 0, right: 0, top: 8 + PLOT_HEIGHT, height: 1 },
   month: { minWidth: 48, flex: 1, borderRadius: 12, paddingTop: 8, alignItems: "center" },
-  selected: { backgroundColor: immersiveChrome.surface },
+  selected: { backgroundColor: darkTheme.colors.surfaceElevated },
   bars: { height: PLOT_HEIGHT, flexDirection: "row", alignItems: "flex-end", gap: 2 },
-  dimmed: { opacity: 0.6 },
+  // The red still reaches 3:1 on the card.
+  dimmed: { opacity: 0.85 },
   bar: { width: 13, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   label: { paddingTop: 8, paddingBottom: 6, textAlign: "center" },
   pressed: { opacity: 0.65 },

@@ -1,9 +1,8 @@
 import React from "react";
 import { Image, ScrollView, StyleSheet, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { launchBrand } from "@/src/components/LaunchSplash/brand";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { AppButton } from "../AppButton";
 import Typography from "../Typography";
 
@@ -11,7 +10,6 @@ function ErrorScreen({ onRetry }: { onRetry: () => void }) {
   const { top } = useSafeAreaInsets();
   return (
     <View style={styles.screen}>
-      <LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />
       <ScrollView contentContainerStyle={[styles.content, { paddingTop: top + 24 }]}>
         <Image source={launchBrand.mark} style={styles.mark} resizeMode="contain" accessible={false} importantForAccessibility="no" />
         <View style={styles.copy} accessibilityLiveRegion="polite">

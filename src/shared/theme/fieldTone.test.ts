@@ -5,7 +5,7 @@ import { darkTheme } from "./semantic";
 describe("resolveFieldTone", () => {
   it("default: el borde del campo sigue visible sobre superficies elevadas", () => {
     expect(resolveFieldTone({})).toEqual({
-      border: color.brand,
+      border: color.borderControl,
       label: color.textSecondary,
       text: color.textPrimary,
       helper: color.textMuted,

@@ -1,13 +1,14 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import * as SplashScreen from "expo-splash-screen";
-import { AccessibilityInfo, Animated, Text } from "react-native";
+import { AccessibilityInfo, Animated, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { AuthProvider } from "../context/AuthContext/AuthProvider";
 import { AppButton } from "../components/AppButton";
 import { LaunchSplash } from "../components/LaunchSplash";
 import RootLayout from "../layout";
+import { darkTheme } from "../shared/theme/semantic";
 import App, { AppGate } from "./index";
 
 jest.mock("expo-splash-screen", () => ({
@@ -18,8 +19,14 @@ jest.mock("../database", () => ({ auth: {} }));
 jest.mock("@react-native-async-storage/async-storage", () => ({
   getItem: jest.fn().mockResolvedValue(null),
 }));
+const mockRootState = jest.fn();
+const mockContainer: { onStateChange?: () => void } = {};
 jest.mock("@react-navigation/native", () => ({
-  NavigationContainer: ({ children }: { children: React.ReactNode }) => children,
+  NavigationContainer: ({ children, onStateChange }: { children: React.ReactNode; onStateChange: () => void }) => {
+    mockContainer.onStateChange = onStateChange;
+    return children;
+  },
+  useNavigationContainerRef: () => ({ getRootState: mockRootState }),
 }));
 // Its root view calls a native module that does not exist under Jest.
 jest.mock("react-native-gesture-handler", () => ({
@@ -86,6 +93,30 @@ const mockedOnAuthStateChanged = onAuthStateChanged as jest.Mock;
 describe("AppGate", () => {
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it("pinta la zona de gestos como la barra solo mientras se ven las pestañas", async () => {
+    mockedOnAuthStateChanged.mockImplementation((_auth, cb) => { (cb as (user: User | null) => void)(null); return jest.fn(); });
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(
+        <SafeAreaInsetsContext.Provider value={{ top: 32, right: 0, bottom: 20, left: 0 }}>
+          <AuthProvider><AppGate /></AuthProvider>
+        </SafeAreaInsetsContext.Provider>,
+      );
+    });
+    const strip = () => tree.root.findAllByType(View).filter(({ props }) => StyleSheet.flatten(props.style)?.bottom === -20);
+    const go = (name: string) => {
+      mockRootState.mockReturnValue({ index: 1, routes: [{ name: "Otra" }, { name }] });
+      act(() => mockContainer.onStateChange?.());
+    };
+    expect(strip()).toHaveLength(0);
+    go("Home");
+    expect(StyleSheet.flatten(strip()[0].props.style)).toMatchObject({ height: 20, backgroundColor: darkTheme.colors.surfaceCard });
+    go("Configuration");
+    expect(strip()).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it("entrega al intro tras su layout y monta la navegación al resolver la sesión, sin esperar el final del intro", async () => {

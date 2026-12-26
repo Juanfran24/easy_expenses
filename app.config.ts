@@ -179,7 +179,7 @@ export default {
         {
           image: "./assets/images/splash-mark.png",
           imageWidth: 144,
-          backgroundColor: "#0E3B2E",
+          backgroundColor: "#161616",
         },
       ],
     ],

@@ -6,7 +6,6 @@ import { IconButton } from "../IconButton";
 import ProgressBar from "../ProgressBar";
 import StatusBadge, { StatusBadgeTone } from "../StatusBadge";
 import { color } from "@/src/shared/theme/colors";
-import { immersiveChrome } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
@@ -127,7 +126,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface,
     borderRadius: radius.surface,
     borderWidth: 1,
-    borderColor: immersiveChrome.border,
+    borderColor: color.borderSubtle,
   },
   content: { padding: spacing[16] },
   header: { flexDirection: "row", alignItems: "center", gap: spacing[12] },
@@ -136,7 +135,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: color.canvas,
+    backgroundColor: color.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -154,7 +153,7 @@ const styles = StyleSheet.create({
     marginTop: spacing[12],
     paddingTop: spacing[12],
     borderTopWidth: 1,
-    borderTopColor: immersiveChrome.border,
+    borderTopColor: color.borderSubtle,
   },
   paceText: { flex: 1, color: color.textMuted },
 });

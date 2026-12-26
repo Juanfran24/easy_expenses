@@ -86,7 +86,7 @@ const SpeedFabView = ({ extended = false, docked = false }: { extended?: boolean
             { label: "Transferencia", description: "Mover dinero entre tus cuentas", icon: "swap-horiz", type: "transfer" },
           ] as const).map((option) => (
             <Pressable key={option.label} accessibilityRole="button" accessibilityLabel={`Registrar ${option.label.toLowerCase()}`} onPress={() => handleNewTransaction(option.type)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 16, padding: 20, minHeight: 72, opacity: pressed ? 0.7 : 1 })}>
-              <MaterialIcons name={option.icon} size={24} color={darkTheme.colors.brandPrimary} importantForAccessibility="no" />
+              <MaterialIcons name={option.icon} size={24} color={darkTheme.colors.textPrimary} importantForAccessibility="no" />
               <View style={{ flex: 1, gap: 4 }}>
                 <Typography.LabelLarge styles={{ color: darkTheme.colors.textPrimary }}>{option.label}</Typography.LabelLarge>
                 <Typography.Caption styles={{ color: darkTheme.colors.textSecondary }}>{option.description}</Typography.Caption>
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
     backgroundColor: darkTheme.colors.brandPrimary,
   },
   shadow: {
-    shadowColor: darkTheme.colors.surfaceBase,
+    shadowColor: "#000",
     shadowOffset: {
       width: 0,
       height: 2,

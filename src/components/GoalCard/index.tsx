@@ -6,7 +6,6 @@ import type { GoalProgress } from "@/src/features/goals";
 import { suggestedMonthlyMinor } from "@/src/features/goals/suggestedMonthly";
 import { SavingsGoal } from "@/src/models/SavingsGoal";
 import { color } from "@/src/shared/theme/colors";
-import { immersiveChrome } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { formatDay } from "@/src/utils/dateFormat";
@@ -131,7 +130,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface,
     borderRadius: radius.surface,
     borderWidth: 1,
-    borderColor: immersiveChrome.border,
+    borderColor: color.borderSubtle,
     padding: spacing[16],
   },
   header: { flexDirection: "row", alignItems: "center", gap: spacing[12] },
@@ -139,7 +138,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: color.canvas,
+    backgroundColor: color.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -162,11 +161,12 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: color.canvas,
+    backgroundColor: color.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: spacing[4],
   },
-  heroBar: { alignSelf: "center", width: 220, marginVertical: spacing[8] },
+  // Straight on the background, where the usual track would not show.
+  heroBar: { backgroundColor: color.surfaceElevated, alignSelf: "center", width: 220, marginVertical: spacing[8] },
   centered: { textAlign: "center" },
 });

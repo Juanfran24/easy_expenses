@@ -31,6 +31,8 @@ export const OfflineBanner = ({
         alignItems: "center",
         gap: 8,
         backgroundColor: color.surfaceElevated,
+        borderWidth: 1,
+        borderColor: color.borderSubtle,
         borderRadius: 12,
         padding: 12,
         marginHorizontal: 16,

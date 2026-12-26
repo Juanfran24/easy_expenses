@@ -3,7 +3,6 @@ import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
-import { LinearGradient } from "expo-linear-gradient";
 import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { AppButton } from "@/src/components/AppButton";
 import { AttentionCard } from "@/src/components/AttentionCard";
@@ -43,7 +42,7 @@ import { useTransactions } from "@/src/features/transactions";
 import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
-import { BalanceScene, homeArt } from "./BalanceScene";
+import { BalanceScene } from "./BalanceScene";
 import { Welcome } from "./Welcome";
 import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
@@ -81,9 +80,6 @@ const RecentTransactionRow = ({
       ? accountName || "Transferencia entre cuentas"
       : [accountName, categoryName === title ? undefined : categoryName].filter(Boolean).join(" · ");
   const amountPrefix = isIncome ? "+" : isExpense ? "-" : "";
-  const amountColor = isIncome && theme.mode === "dark"
-    ? theme.colors.brandText
-    : theme.colors.textPrimary;
   const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
 
   return (
@@ -101,15 +97,15 @@ const RecentTransactionRow = ({
       accessible
       accessibilityLabel={describeMaskedMoney([title, subtitle, dateLabel, amountLabel].filter(Boolean).join(", "))}
     >
-      <View style={[styles.transactionIcon, { backgroundColor: theme.colors.surfaceSubtle }]} importantForAccessibility="no-hide-descendants">
-        <MaterialIcons name={isIncome ? "south-west" : isExpense ? "north-east" : "swap-horiz"} size={20} color={isIncome ? theme.colors.brandText : theme.colors.textSecondary} />
+      <View style={[styles.transactionIcon, { backgroundColor: theme.colors.surfaceElevated }]} importantForAccessibility="no-hide-descendants">
+        <MaterialIcons name={isIncome ? "south-west" : isExpense ? "north-east" : "swap-horiz"} size={20} color={theme.colors.textPrimary} />
       </View>
       <View style={styles.transactionDetails}>
         <View style={styles.transactionTitle}>
           <Typography.BodyMedium styles={{ color: theme.colors.textPrimary, flexGrow: 1, flexBasis: 100 }}>
             {title}
           </Typography.BodyMedium>
-          <Typography.BodyMedium styles={{ color: amountColor, flexShrink: 1, fontFamily: "Figtree_SemiBold", fontVariant: ["tabular-nums"] }}>
+          <Typography.BodyMedium styles={{ color: isExpense ? theme.colors.expense : theme.colors.textPrimary, flexShrink: 1, fontFamily: "Figtree_SemiBold", fontVariant: ["tabular-nums"] }}>
             {amountLabel}
           </Typography.BodyMedium>
         </View>
@@ -365,7 +361,7 @@ const HomeV2 = () => {
           />
         </Animated.View>
 
-        <View style={[styles.lowerSurface, { backgroundColor: theme.colors.surfaceBase }]}>
+        <View style={styles.lowerSurface}>
         <FlowOverview
           income={dashboard.flow.current.incomeMinor}
           expense={dashboard.flow.current.expenseMinor}
@@ -404,7 +400,7 @@ const HomeV2 = () => {
             ) : null}
             {dashboard.obligations.upcoming.length > 0 ? (
               <View style={styles.group}>
-                <Typography.BodyMedium styles={{ color: theme.colors.warning }}>
+                <Typography.BodyMedium styles={{ color: theme.colors.textSecondary }}>
                   {`Próximos (${dashboard.obligations.upcoming.length}) · ${money(dashboard.obligations.upcomingTotalMinor, currency)}`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
@@ -533,7 +529,7 @@ const HomeV2 = () => {
         showsVerticalScrollIndicator={false}
         style={{ backgroundColor: theme.colors.surfaceBase }}
         contentContainerStyle={styles.content}
-        background={<LinearGradient colors={homeArt.background} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />}
+       
         refreshControl={
           isInitialLoading ? undefined : (
             <RefreshControl
@@ -563,7 +559,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 0,
   },
-  lowerSurface: { marginHorizontal: -16, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 100, gap: 28, flexGrow: 1 },
+  lowerSurface: { paddingTop: 20, paddingBottom: 100, gap: 28, flexGrow: 1 },
   card: {
     gap: spacing[16],
     paddingTop: spacing[16],

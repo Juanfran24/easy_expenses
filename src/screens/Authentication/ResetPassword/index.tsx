@@ -37,7 +37,7 @@ export default function ResetPassword() {
   return <AuthShell title={sent ? "Revisa tu bandeja." : "Recupera el acceso."} description={sent ? "El siguiente paso está en tu correo electrónico." : "Te ayudamos a crear una nueva contraseña para volver a tu cuenta."} onBack={() => navigation.goBack()}>
     {discard.dialog}
     {sent ? <View style={authStyles.confirmation}>
-      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
+      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.textPrimary} /></View>
       <Typography.BodyMedium styles={authStyles.secondary}>Si este correo tiene cuenta, te llegará un enlace para cambiar tu contraseña:</Typography.BodyMedium>
       <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
       <Typography.BodyMedium styles={authStyles.secondary}>Revisa también el correo no deseado (spam). Cuando hayas cambiado la contraseña, vuelve para iniciar sesión.</Typography.BodyMedium>

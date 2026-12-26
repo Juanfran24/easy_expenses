@@ -81,6 +81,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: radius.surface,
     borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: color.borderSubtle,
     borderLeftWidth: 4,
     backgroundColor: color.surface,
     padding: spacing[16],

@@ -1,7 +1,6 @@
 import { APP_NAME } from "@/src/config/brand";
 import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Image, StatusBar, StyleSheet, Text, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { launchBrand } from "./brand";
 
@@ -51,7 +50,6 @@ export function LaunchSplash({ ready, onLayout, onFinished }: LaunchSplashProps)
 
   return <Animated.View onLayout={() => { setLaidOut(true); onLayout(); }} style={[styles.overlay, { opacity }]} accessibilityViewIsModal accessible accessibilityLabel={ready ? `${APP_NAME}, listo` : `${APP_NAME}, preparando tu sesión`}>
     <StatusBar barStyle="light-content" backgroundColor={launchBrand.background} />
-    <LinearGradient colors={launchBrand.gradient} locations={launchBrand.locations} style={StyleSheet.absoluteFill} />
     <View style={styles.mark}><Image source={launchBrand.mark} style={styles.image} resizeMode="contain" accessible={false} /></View>
     <Animated.View style={[styles.wordmark, { transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
       <Text style={styles.name}>{APP_NAME}</Text>
@@ -59,7 +57,7 @@ export function LaunchSplash({ ready, onLayout, onFinished }: LaunchSplashProps)
     </Animated.View>
     <View style={[styles.footer, { bottom: Math.max(insets.bottom, 20) + 20 }]}>
       <View style={styles.loading}>
-        {!ready && reduceMotion === false ? <ActivityIndicator size="small" color={launchBrand.mint} /> : null}
+        {!ready && reduceMotion === false ? <ActivityIndicator size="small" color={launchBrand.text} /> : null}
         <Text style={styles.loadingText}>{ready ? "Todo listo" : "Preparando tu sesión"}</Text>
       </View>
     </View>

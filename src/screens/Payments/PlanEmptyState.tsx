@@ -18,7 +18,7 @@ export function PlanEmptyState({ icon, title, description, actionLabel, onAction
 }) {
   return (
     <View style={styles.container}>
-      <MaterialIcons name={icon} size={46} color={colors.brandPrimary} importantForAccessibility="no" />
+      <MaterialIcons name={icon} size={46} color={colors.textMuted} importantForAccessibility="no" />
       <Typography.TitleMedium accessibilityRole="header" styles={styles.text}>{title}</Typography.TitleMedium>
       <Typography.BodyLarge styles={[styles.text, styles.description]}>{description}</Typography.BodyLarge>
       <View style={styles.action}><AppButton title={actionLabel} onPress={onAction} /></View>
