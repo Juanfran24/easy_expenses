@@ -1,15 +1,4 @@
-import { midnightEmerald, palette } from "./tokens";
-
-export const immersiveGradient = [
-  midnightEmerald.elevated,
-  midnightEmerald.surface,
-  midnightEmerald.canvas,
-] as const;
-
-export const immersiveChrome = {
-  surface: `${midnightEmerald.text}1A`,
-  border: `${midnightEmerald.text}29`,
-} as const;
+import { graphite, palette } from "./tokens";
 
 export type ThemeMode = "dark" | "light";
 
@@ -19,31 +8,30 @@ export interface SemanticTheme {
     // Background surfaces (Depth hierarchy)
     surfaceBase: string;       // App main background
     surfaceCard: string;       // Cards / modals background
-    surfaceElevated: string;   // Dropdowns / toolbars / FABs
-    surfaceSubtle: string;     // Inputs / chips / inactive tabs
+    surfaceElevated: string;   // Secondary buttons, chips and icon circles
 
     // Borders & Dividers
-    borderSubtle: string;
+    borderSubtle: string;      // Thin edge of cards and grey buttons
     borderDefault: string;
-    borderFocus: string;
+    /** Edge of a field or switch: 3:1 on every surface, it is what tells the control apart. */
+    borderControl: string;
 
     // Text & Icons
     textPrimary: string;
     textSecondary: string;
     textMuted: string;
+    /** Text and icons on the emerald. */
     textInverse: string;
 
     // Brand & Interactive
     brandPrimary: string;
-    brandHover: string;
-    brandSubtle: string;
-    brandText: string;
 
     // Financial Status
     income: string;
-    incomeSubtle: string;
+    /** Income in bars. */
+    incomeFill: string;
     expense: string;
-    /** Same red, one step deeper: tells apart from the green in bars for colour-blind people. Not for text. */
+    /** Same red, one step deeper, for bars. Not for text. */
     expenseFill: string;
     expenseSubtle: string;
     warning: string;
@@ -53,6 +41,7 @@ export interface SemanticTheme {
 
     // Overlays & Feedback
     overlay: string;
+    /** «All good» is the normal state: grey, always next to its icon and text. */
     success: string;
     danger: string;
     /** Error text: `danger` stays below 4.5:1 on elevated surfaces. */
@@ -63,27 +52,23 @@ export interface SemanticTheme {
 export const darkTheme: SemanticTheme = {
   mode: "dark",
   colors: {
-    surfaceBase: midnightEmerald.canvas,
-    surfaceCard: midnightEmerald.surface,
-    surfaceElevated: midnightEmerald.elevated,
-    surfaceSubtle: midnightEmerald.surface,
+    surfaceBase: graphite.canvas,
+    surfaceCard: graphite.surface,
+    surfaceElevated: graphite.elevated,
 
-    borderSubtle: midnightEmerald.elevated,
-    borderDefault: midnightEmerald.border,
-    borderFocus: midnightEmerald.accent,
+    borderSubtle: graphite.line,
+    borderDefault: graphite.border,
+    borderControl: graphite.control,
 
-    textPrimary: midnightEmerald.text,
-    textSecondary: midnightEmerald.text,
-    textMuted: `${midnightEmerald.text}CC`,
-    textInverse: midnightEmerald.canvas,
+    textPrimary: graphite.text,
+    textSecondary: graphite.muted,
+    textMuted: graphite.muted,
+    textInverse: graphite.onAccent,
 
-    brandPrimary: midnightEmerald.accent,
-    brandHover: midnightEmerald.text,
-    brandSubtle: midnightEmerald.surface,
-    brandText: midnightEmerald.text,
+    brandPrimary: graphite.accent,
 
-    income: palette.emerald400,
-    incomeSubtle: palette.emerald950,
+    income: graphite.text,
+    incomeFill: graphite.muted,
     expense: palette.rose400,
     expenseFill: "#E8405F",
     expenseSubtle: palette.rose950,
@@ -92,8 +77,8 @@ export const darkTheme: SemanticTheme = {
     transfer: palette.blue500,
     transferSubtle: palette.blue950,
 
-    overlay: `${midnightEmerald.canvas}CC`,
-    success: palette.emerald400,
+    overlay: "#00000099",
+    success: graphite.muted,
     danger: palette.rose400,
     dangerText: palette.rose300,
   },
@@ -105,11 +90,10 @@ export const lightTheme: SemanticTheme = {
     surfaceBase: palette.slate50,
     surfaceCard: palette.white,
     surfaceElevated: palette.white,
-    surfaceSubtle: palette.slate100,
 
     borderSubtle: palette.slate200,
     borderDefault: palette.slate300,
-    borderFocus: palette.cyan600,
+    borderControl: palette.slate500,
 
     textPrimary: palette.slate900,
     textSecondary: palette.slate700,
@@ -117,12 +101,9 @@ export const lightTheme: SemanticTheme = {
     textInverse: palette.white,
 
     brandPrimary: palette.cyan600,
-    brandHover: palette.cyan500,
-    brandSubtle: palette.cyan50,
-    brandText: palette.cyan600,
 
     income: palette.emerald600,
-    incomeSubtle: palette.emerald500,
+    incomeFill: palette.emerald600,
     expense: palette.rose600,
     expenseFill: palette.rose600,
     expenseSubtle: palette.rose500,

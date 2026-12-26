@@ -32,7 +32,6 @@ interface ScreenScaffoldProps {
   // reciben su `RefreshControl` directo en la lista, como TransactionsListV2.
   refreshControl?: React.ReactElement<RefreshControlProps>;
   topInset?: boolean;
-  background?: React.ReactNode;
   showsVerticalScrollIndicator?: boolean;
   showsHorizontalScrollIndicator?: boolean;
 }
@@ -56,7 +55,6 @@ export const ScreenScaffold = ({
   horizontalPadding: paddingOverride,
   refreshControl,
   topInset = true,
-  background,
   showsVerticalScrollIndicator = false,
   showsHorizontalScrollIndicator = false,
 }: ScreenScaffoldProps) => {
@@ -73,13 +71,12 @@ export const ScreenScaffold = ({
       style={[styles.fill, { paddingTop: topInset ? insets.top : 0 }, style]}
       enabled={keyboardAware}
     >
-      {background ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{background}</View> : null}
       {header ? <View style={{ paddingHorizontal: horizontalPadding }}>{header}</View> : null}
       {scroll ? (
         <KeyboardFormScroll
           {...scrollEvents}
           ref={scrollRef}
-          style={[styles.fill, background ? styles.transparent : undefined]}
+          style={styles.fill}
           contentContainerStyle={[{ paddingHorizontal: horizontalPadding }, contentContainerStyle]}
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
@@ -89,7 +86,7 @@ export const ScreenScaffold = ({
           {children}
         </KeyboardFormScroll>
       ) : (
-        <View style={[styles.fill, background ? styles.transparent : undefined, { paddingHorizontal: horizontalPadding }, contentContainerStyle]}>
+        <View style={[styles.fill, { paddingHorizontal: horizontalPadding }, contentContainerStyle]}>
           {children}
         </View>
       )}
@@ -107,7 +104,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.canvas,
   },
-  transparent: { backgroundColor: "transparent" },
   footer: {
     backgroundColor: color.canvas,
     paddingTop: spacing[8],

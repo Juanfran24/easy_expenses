@@ -103,7 +103,7 @@ export const BillCard = ({
       ) : null}
       {occurrence.status === "paid" && onUndo ? (
         <AppButton
-          variant="destructive"
+          variant="secondary"
           title={isMutating ? "Deshaciendo..." : "Deshacer pago"}
           accessibilityLabel={!isMutating ? `Deshacer pago de ${occurrence.billName}. ${originalDue}` : undefined}
           loading={isMutating}
@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderCurve: "continuous",
     borderWidth: 1,
-    borderColor: color.surfaceElevated,
+    borderColor: color.borderSubtle,
     backgroundColor: color.surface,
   },
   details: { gap: spacing[4] },

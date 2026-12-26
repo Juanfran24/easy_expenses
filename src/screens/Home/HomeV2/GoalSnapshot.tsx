@@ -14,7 +14,7 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
   onPress: () => void;
   onEdit?: () => void;
 }) {
-  const { colors, mode } = useTheme();
+  const { colors } = useTheme();
   const money = useMoneyFormat();
   const percentage = Math.min(Math.max(progress.progressRatio, 0), 1) * 100;
   const percentageLabel = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 }).format(percentage);
@@ -23,10 +23,10 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
   const date = goal.targetDate ? formatDay(goal.targetDate) : undefined;
 
   return (
-    <View style={[styles.panel, { borderColor: colors.borderDefault }]}>
+    <View style={[styles.panel, { borderColor: colors.borderSubtle }]}>
       <View style={styles.heading}>
-        <View style={[styles.icon, { backgroundColor: colors.brandSubtle }]} importantForAccessibility="no-hide-descendants">
-          <MaterialIcons name={goal.icon as React.ComponentProps<typeof MaterialIcons>["name"]} size={18} color={colors.brandText} />
+        <View style={[styles.icon, { backgroundColor: colors.surfaceElevated }]} importantForAccessibility="no-hide-descendants">
+          <MaterialIcons name={goal.icon as React.ComponentProps<typeof MaterialIcons>["name"]} size={18} color={colors.textPrimary} />
         </View>
         <Typography.TitleSmall styles={[styles.name, { color: colors.textPrimary }]}>{goal.name}</Typography.TitleSmall>
         {onEdit ? (
@@ -37,16 +37,16 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
       </View>
       <View style={styles.heading}>
         <Typography.BodyMedium styles={{ color: colors.textSecondary }}>{contributed} de {target}</Typography.BodyMedium>
-        <Typography.LabelLarge styles={{ color: mode === "dark" ? colors.brandText : colors.textPrimary, fontVariant: ["tabular-nums"] }}>{percentageLabel} %</Typography.LabelLarge>
+        <Typography.LabelLarge styles={{ color: colors.textPrimary, fontVariant: ["tabular-nums"] }}>{percentageLabel} %</Typography.LabelLarge>
       </View>
-      <View style={[styles.track, { backgroundColor: colors.borderDefault }]} accessible accessibilityRole="progressbar" accessibilityLabel={`Progreso de ${goal.name}`} accessibilityValue={{ text: `${percentageLabel} %` }}>
-        <View style={[styles.fill, { width: `${percentage}%`, backgroundColor: colors.brandPrimary }]} />
+      <View style={[styles.track, { backgroundColor: colors.surfaceElevated }]} accessible accessibilityRole="progressbar" accessibilityLabel={`Progreso de ${goal.name}`} accessibilityValue={{ text: `${percentageLabel} %` }}>
+        <View style={[styles.fill, { width: `${percentage}%`, backgroundColor: goal.color }]} />
       </View>
       <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
         {date ? <Typography.Caption styles={{ color: colors.textMuted }}>Para el {date}</Typography.Caption> : null}
         <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Ver aportes de ${goal.name}`} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
           <Typography.LabelMedium styles={{ color: colors.textPrimary, flexShrink: 1 }}>Ver aportes</Typography.LabelMedium>
-          <Feather name="arrow-right" size={16} color={colors.brandText} importantForAccessibility="no" />
+          <Feather name="arrow-right" size={16} color={colors.textPrimary} importantForAccessibility="no" />
         </Pressable>
       </View>
     </View>

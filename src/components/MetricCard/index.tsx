@@ -92,7 +92,9 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing[4],
     padding: spacing[12],
-    backgroundColor: color.surfaceElevated,
+    backgroundColor: color.surface,
+    borderWidth: 1,
+    borderColor: color.borderSubtle,
     borderRadius: radius.surface,
     borderCurve: "continuous",
   },

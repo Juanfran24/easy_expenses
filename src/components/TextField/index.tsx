@@ -121,7 +121,7 @@ export const TextField = ({
         style={[
           styles.box,
           { borderColor: tone.border },
-          prominent && [styles.prominentBox, !isFocused && !hasError && styles.prominentIdle],
+          prominent && styles.prominentBox,
           disabled && styles.disabledBox,
         ]}
       >
@@ -212,7 +212,6 @@ const styles = StyleSheet.create({
   },
   prominentLabel: { color: color.textPrimary, textAlign: "center" },
   prominentBox: { minHeight: 56, backgroundColor: color.canvas, paddingHorizontal: spacing[12] },
-  prominentIdle: { borderColor: color.border },
   prominentInput: { ...typography.titleLarge, fontVariant: ["tabular-nums"], paddingVertical: spacing[8] },
   prominentSuffix: { ...typography.caption, color: color.textSecondary },
   pressedOpacity: {

@@ -138,7 +138,7 @@ export default function ReportsV2() {
           </FlowHero>
         ) : (
           <View style={styles.studio}>
-            <MaterialIcons name="insert-chart-outlined" size={28} color={colors.brandText} importantForAccessibility="no" />
+            <MaterialIcons name="insert-chart-outlined" size={28} color={colors.textPrimary} importantForAccessibility="no" />
             <Typography.TitleSmall>Sin ingresos ni gastos en estos seis meses</Typography.TitleSmall>
             <Typography.BodyMedium styles={styles.secondary}>Prueba con otro mes. Pasar dinero entre tus cuentas no cuenta como gasto ni ingreso.</Typography.BodyMedium>
             {canRegister ? (
@@ -186,9 +186,9 @@ export default function ReportsV2() {
 const styles = StyleSheet.create({
   content: { paddingTop: 8, paddingBottom: 100, gap: 20 },
   heading: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  studio: { backgroundColor: colors.surfaceCard, borderRadius: 16, padding: 16, gap: 12 },
+  studio: { backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle, padding: 16, gap: 12 },
   secondary: { color: colors.textSecondary },
-  accent: { color: colors.brandText },
+  accent: { color: colors.textPrimary },
   sections: { gap: 28 },
   action: { alignSelf: "flex-start", minHeight: 48, justifyContent: "center" },
   pressed: { opacity: 0.65 },

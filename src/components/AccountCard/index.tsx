@@ -60,7 +60,7 @@ export const AccountCard = ({
   testID,
 }: AccountCardProps) => {
   const money = useMoneyFormat();
-  const iconBackground = accountColor ?? darkTheme.colors.brandSubtle;
+  const iconBackground = accountColor ?? darkTheme.colors.surfaceElevated;
   const iconTint = resolveIconTint(iconBackground);
   const balance = money(balanceMinor, currency);
   const status = archived ? "Archivada" : includeInTotal ? undefined : "No incluida en el total";
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     backgroundColor: darkTheme.colors.surfaceCard,
     borderColor: darkTheme.colors.borderSubtle,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderRadius: radius.lg,
     padding: spacing[12],
   },

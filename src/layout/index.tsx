@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { AccessibilityInfo, AppState, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppButton } from "../components/AppButton";
 import { launchBrand } from "../components/LaunchSplash/brand";
@@ -65,12 +64,6 @@ function WorkspaceProgress({ message, onRetry, introVisible, allowDeletion }: {
       accessibilityElementsHidden={introVisible}
     >
       <StatusBar barStyle="light-content" backgroundColor={launchBrand.background} />
-      <LinearGradient
-        colors={launchBrand.gradient}
-        locations={launchBrand.locations}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
       <ScrollView
         style={styles.body}
         onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
@@ -134,7 +127,7 @@ const styles = StyleSheet.create({
   footer: { alignItems: "center", paddingHorizontal: 24, ...footerPadding },
   retryAction: { width: "100%", maxWidth: 360, marginBottom: 8 },
   logout: { minHeight: minActionSize, minWidth: minActionSize, justifyContent: "center", paddingHorizontal: 16, paddingVertical: 8 },
-  logoutText: { color: launchBrand.mint, textAlign: "center" },
+  logoutText: { color: launchBrand.text, textAlign: "center" },
   pressed: { opacity: 0.72 },
   privacyRecovery: { padding: 24, gap: 16 },
 });

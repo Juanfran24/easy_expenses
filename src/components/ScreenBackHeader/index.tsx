@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import Typography from "../Typography";
 
@@ -32,7 +32,8 @@ const styles = StyleSheet.create({
   compact: { paddingTop: 0 },
   back: {
     width: spacing[48], height: spacing[48], borderRadius: spacing[24],
-    alignItems: "center", justifyContent: "center", backgroundColor: immersiveChrome.surface,
+    alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: darkTheme.colors.borderSubtle, backgroundColor: darkTheme.colors.surfaceElevated,
   },
   title: { flexShrink: 1 },
   pressed: { opacity: 0.65 },

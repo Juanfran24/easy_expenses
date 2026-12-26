@@ -44,7 +44,7 @@ function MemberAction({ icon, title, subtitle, onPress }: {
 }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-      <MaterialIcons name={icon} size={24} color={colors.brandPrimary} importantForAccessibility="no" />
+      <MaterialIcons name={icon} size={24} color={colors.textPrimary} importantForAccessibility="no" />
       <View style={styles.copy}>
         <Typography.LabelLarge>{title}</Typography.LabelLarge>
         {subtitle ? <Typography.Caption styles={styles.muted}>{subtitle}</Typography.Caption> : null}
@@ -289,7 +289,7 @@ export function HouseholdMembers({ user, entry }: { user: User; entry: UserSpace
 const styles = StyleSheet.create({
   section: { gap: 12 },
   sheet: { padding: 16, gap: 12 },
-  group: { backgroundColor: colors.surfaceCard, borderRadius: 16, overflow: "hidden" },
+  group: { backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", minHeight: 60, gap: 12, padding: 12 },
   member: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderDefault },
   action: { flexDirection: "row", alignItems: "center", minHeight: 64, gap: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderDefault },
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0, gap: 4 },
   avatar: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   inviteRow: { gap: 4, paddingVertical: 8 },
-  selected: { backgroundColor: colors.surfaceCard, borderColor: colors.brandPrimary },
+  selected: { backgroundColor: colors.surfaceElevated, borderColor: colors.brandPrimary },
   muted: { color: colors.textMuted },
   centered: { textAlign: "center" },
   code: { padding: 12, backgroundColor: colors.surfaceBase, textAlign: "center", borderRadius: 12 },

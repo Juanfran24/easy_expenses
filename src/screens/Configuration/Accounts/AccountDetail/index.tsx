@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useState } from "react";
 import { formatDay } from "@/src/utils/dateFormat";
 import { FlatList, ListRenderItemInfo, Pressable, StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppDialog } from "@/src/components/AppDialog";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
@@ -38,7 +37,6 @@ import {
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { useActiveSpace } from "@/src/features/spaces";
 import { color } from "@/src/shared/theme/colors";
-import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation, summarizeLoad } from "@/src/utils";
 
@@ -55,7 +53,7 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
   const sign = isIncoming ? "+" : "-";
   // Un movimiento anulado no cuenta en el saldo.
   const isVoid = transaction.status === "void";
-  const amountColor = isVoid ? color.textMuted : isIncoming ? color.positive : color.negative;
+  const amountColor = isVoid ? color.textMuted : isIncoming ? color.textPrimary : color.negative;
   const label =
     transaction.type === "transfer"
       ? isTransferOut
@@ -202,7 +200,7 @@ const AccountDetail = () => {
   return (
     <ScreenScaffold
       contentContainerStyle={styles.screen}
-      background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}
+     
     >
       <FlatList
         data={history}
@@ -299,12 +297,12 @@ const styles = StyleSheet.create({
   screen: { paddingHorizontal: 0 },
   list: { flexGrow: 1 },
   header: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 8, paddingHorizontal: 16, paddingVertical: 8 },
-  headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
+  headerButton: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: color.borderSubtle, backgroundColor: color.surfaceElevated, alignItems: "center", justifyContent: "center" },
   headerTitle: { flex: 1, color: color.textPrimary },
   hero: { alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 24, paddingBottom: 32 },
-  surfaceTop: { backgroundColor: color.canvas, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24, paddingTop: 24, gap: 12 },
-  row: { backgroundColor: color.canvas, paddingHorizontal: 24, paddingTop: 12 },
-  surfaceFill: { flexGrow: 1, backgroundColor: color.canvas },
+  surfaceTop: { paddingHorizontal: 16, gap: 12 },
+  row: { paddingHorizontal: 16, paddingTop: 12 },
+  surfaceFill: { flexGrow: 1 },
   surfaceEnd: { height: 40 },
   pressed: { opacity: 0.6 },
 });

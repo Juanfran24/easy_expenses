@@ -1,11 +1,9 @@
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 export const launchBrand = {
-  background: darkTheme.colors.surfaceCard,
-  gradient: immersiveGradient,
-  locations: [0, 0.5, 1],
+  // The same as the native splash in app.config.ts.
+  background: darkTheme.colors.surfaceBase,
   mark: require("../../../assets/images/splash-mark.png"),
   markSize: 144,
   text: darkTheme.colors.textPrimary,
-  mint: darkTheme.colors.brandPrimary,
 } as const;

@@ -86,7 +86,7 @@ export const styles = StyleSheet.create({
   p3UnderlineRegular: {
     fontFamily: "Figtree_Regular",
     fontSize: 14,
-    color: color.brand,
+    color: color.textPrimary,
     textDecorationLine: "underline",
   },
   p3Light: {

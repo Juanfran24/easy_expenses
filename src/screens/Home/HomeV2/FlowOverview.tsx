@@ -30,7 +30,7 @@ export function FlowOverview({
   const hasComparison = previousIncome !== 0 || previousExpense !== 0;
   const scale = Math.max(1, income, expense, previousIncome, previousExpense);
   const entries = [
-    { label: "Ingresos", amount: income, previous: previousIncome, tint: colors.income },
+    { label: "Ingresos", amount: income, previous: previousIncome, tint: colors.incomeFill },
     { label: "Gastos", amount: expense, previous: previousExpense, tint: colors.expenseFill },
   ];
   const panelStyle = [styles.panel, { backgroundColor: colors.surfaceCard, borderColor: colors.borderSubtle }];
@@ -50,7 +50,7 @@ export function FlowOverview({
           {onRegister ? (
             <Pressable onPress={onRegister} accessibilityRole="button" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
               <Typography.LabelMedium styles={{ color: colors.textPrimary, flexShrink: 1 }}>Registrar movimiento</Typography.LabelMedium>
-              <Feather name="arrow-right" size={16} color={colors.brandText} importantForAccessibility="no" />
+              <Feather name="arrow-right" size={16} color={colors.textPrimary} importantForAccessibility="no" />
             </Pressable>
           ) : null}
         </View>
@@ -67,7 +67,7 @@ export function FlowOverview({
                   <Typography.BodyMedium styles={{ color: colors.textSecondary }}>{label}</Typography.BodyMedium>
                   <Typography.LabelLarge styles={[styles.amount, { color: colors.textPrimary }]}>{money(amount, currency)}</Typography.LabelLarge>
                 </View>
-                <View style={[styles.track, { backgroundColor: colors.surfaceSubtle }]}>
+                <View style={[styles.track, { backgroundColor: colors.surfaceBase }]}>
                   <View style={[styles.fill, { backgroundColor: tint, width: `${amount / scale * 100}%` }]} />
                   {hasComparison ? (
                     <View style={[styles.marker, { left: `${previous / scale * 100}%`, marginLeft: previous === 0 ? 0 : -2, backgroundColor: colors.textPrimary }]} />
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
   section: { gap: 12 },
   heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   period: { maxWidth: "100%", marginRight: -8 },
-  panel: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 16 },
+  panel: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 16 },
   balance: { gap: 4 },
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
   chart: { gap: 12 },

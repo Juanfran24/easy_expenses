@@ -22,7 +22,7 @@ it.each([darkTheme, lightTheme])("dibuja ingresos y gastos en la misma escala y 
     );
   });
   const bar = (id: string) => StyleSheet.flatten(tree.root.findAllByProps({ testID: `bar-${id}` })[0].props.style);
-  expect(bar("2026-06-income")).toMatchObject({ backgroundColor: colors.income, height: 96 });
+  expect(bar("2026-06-income")).toMatchObject({ backgroundColor: colors.incomeFill, height: 96 });
   expect(bar("2026-06-expense")).toMatchObject({ backgroundColor: colors.expenseFill, height: 48 });
   expect(bar("2026-07-income").height).toBe(24);
   expect(bar("2026-07-expense").height).toBe(0);

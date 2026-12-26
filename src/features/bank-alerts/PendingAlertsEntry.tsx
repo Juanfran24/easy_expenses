@@ -81,7 +81,7 @@ function Entry({ uid, spaceId, openTray, onTrayHandled }: {
       {drafts.length > 0 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => setOpen("pending")}
           style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}>
-          <MaterialIcons name="notifications-active" size={20} color={color.brand} />
+          <MaterialIcons name="notifications-active" size={20} color={color.textPrimary} />
           <Typography.LabelLarge styles={styles.rowLabel}>{label}</Typography.LabelLarge>
           <MaterialIcons name="chevron-right" size={20} color={color.textSecondary} />
         </Pressable>
@@ -112,8 +112,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
     borderRadius: radius.surface,
     backgroundColor: color.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.border,
+    borderWidth: 1,
+    borderColor: color.borderSubtle,
   },
   rowLabel: { flex: 1, color: color.textPrimary },
   pressed: { opacity: 0.72 },

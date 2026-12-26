@@ -117,7 +117,7 @@ export const SelectField = ({
             hitSlop={{ top: 16, bottom: 8, left: 12, right: 12 }}
             style={({ pressed }) => [styles.suggestion, pressed && styles.pressedOpacity]}
           >
-            <MaterialIcons name="history" size={16} color={color.brand} importantForAccessibility="no" />
+            <MaterialIcons name="history" size={16} color={color.textSecondary} importantForAccessibility="no" />
             <Typography.Caption numberOfLines={1} styles={styles.suggestionText}>Reciente: {suggestion.label}</Typography.Caption>
           </Pressable>
         ) : null}
@@ -233,7 +233,7 @@ export const SelectField = ({
               }}
               style={({ pressed }) => [styles.option, styles.footerAction, pressed && styles.pressedOpacity]}
             >
-              <MaterialIcons name="add" size={20} color={color.brand} importantForAccessibility="no" />
+              <MaterialIcons name="add" size={20} color={color.textPrimary} importantForAccessibility="no" />
               <Typography.LabelLarge styles={styles.actionLabel}>{footerAction.label}</Typography.LabelLarge>
             </Pressable>
           ) : undefined}
@@ -249,7 +249,7 @@ export default SelectField;
 const styles = StyleSheet.create({
   labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[12], marginBottom: spacing[8] },
   suggestion: { flexDirection: "row", alignItems: "center", gap: spacing[4], flexShrink: 1 },
-  suggestionText: { color: color.brand, flexShrink: 1 },
+  suggestionText: { color: color.textPrimary, flexShrink: 1 },
   box: {
     flexDirection: "row",
     alignItems: "center",
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
   },
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
-  chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, backgroundColor: color.surface },
+  chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, borderColor: color.borderSubtle, backgroundColor: color.surfaceElevated },
   compactText: { flexShrink: 1, fontSize: 14 },
   icon: { marginRight: spacing[12] },
   disabledBox: {
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: color.brand,
+    borderColor: color.borderControl,
   },
   searchInput: {
     flex: 1,

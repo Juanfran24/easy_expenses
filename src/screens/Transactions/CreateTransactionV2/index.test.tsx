@@ -159,12 +159,11 @@ const amount = (tree: ReturnType<typeof renderer.create>) => tree.root.findByTyp
 const submit = (tree: ReturnType<typeof renderer.create>) =>
   tree.root.findAllByType(AppButton).find((button) => ["Registrar gasto", "Registrar ingreso", "Registrar transferencia", "Guardar cambios"].includes(button.props.title))!;
 
-it("mantiene Registrar gasto en un pie fijo que deja ver el fondo y reserva espacio inferior", async () => {
+it("mantiene Registrar gasto en un pie fijo que reserva espacio inferior", async () => {
   const tree = await renderScreen();
   const scaffold = tree.root.findByType(ScreenScaffold);
   expect(scaffold.props.footer.props.title).toBe("Registrar gasto");
   expect(StyleSheet.flatten(scaffold.props.footerStyle)).toMatchObject({
-    backgroundColor: "transparent",
     paddingBottom: 24,
   });
   act(() => tree.unmount());

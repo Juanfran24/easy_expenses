@@ -475,7 +475,7 @@ const CreateTransactionV2 = () => {
               </View>
               {nextPayment ? (
                 <View style={styles.nextPayment} accessibilityLiveRegion="polite">
-                  <MaterialIcons name="event-available" size={22} color={color.brand} importantForAccessibility="no" />
+                  <MaterialIcons name="event-available" size={22} color={color.textPrimary} importantForAccessibility="no" />
                   <View style={styles.nextPaymentCopy}>
                     <Typography.LabelLarge>{`Próximo pago: ${formatDayInSentence(nextPayment.startsAt, timezone)}`}</Typography.LabelLarge>
                     <Typography.Caption styles={{ color: color.textSecondary }}>Lo verás en Pagos programados. Cuando lo pagues, márcalo ahí y el gasto se registra solo.</Typography.Caption>
@@ -520,7 +520,7 @@ const CreateTransactionV2 = () => {
 export default CreateTransactionV2;
 
 const styles = StyleSheet.create({
-  accountHint: { borderLeftWidth: 2, borderLeftColor: color.brand, paddingLeft: 12, gap: 4 },
+  accountHint: { borderLeftWidth: 2, borderLeftColor: color.borderControl, paddingLeft: 12, gap: 4 },
   content: { gap: spacing[16] },
   fields: { gap: spacing[16] },
   readOnlyLabel: {
@@ -529,6 +529,6 @@ const styles = StyleSheet.create({
   },
   repeat: { gap: spacing[8] },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing[8] },
-  nextPayment: { flexDirection: "row", gap: spacing[12], padding: spacing[16], borderRadius: 12, backgroundColor: color.brandStrong },
+  nextPayment: { flexDirection: "row", gap: spacing[12], padding: spacing[16], borderRadius: 12, borderWidth: 1, borderColor: color.borderSubtle, backgroundColor: color.surface },
   nextPaymentCopy: { flex: 1, gap: spacing[4] },
 });

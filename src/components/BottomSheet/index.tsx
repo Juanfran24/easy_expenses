@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Typography from "../Typography";
 import { IconButton } from "../IconButton";
 import { color } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { KeyboardViewport } from "@/src/components/KeyboardForm";
@@ -141,11 +142,13 @@ export default BottomSheet;
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: `${color.canvas}80`,
+    backgroundColor: darkTheme.colors.overlay,
   },
   panel: {
     marginTop: "auto",
-    backgroundColor: color.surfaceElevated,
+    backgroundColor: color.surface,
+    borderTopWidth: 1,
+    borderColor: color.borderSubtle,
     borderTopLeftRadius: radius.panel,
     borderTopRightRadius: radius.panel,
     maxHeight: "80%",
@@ -155,7 +158,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: radius.full,
-    backgroundColor: color.border,
+    backgroundColor: color.borderControl,
     marginTop: spacing[8],
   },
   header: {

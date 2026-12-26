@@ -2,7 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "@/src/components/Typography";
-import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 const { colors } = darkTheme;
 
@@ -32,7 +32,7 @@ export function PeriodStepper({ label, spokenLabel = label, unit, onPrevious, on
 const styles = StyleSheet.create({
   stepper: { flexDirection: "row", alignItems: "center" },
   arrow: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  circle: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: immersiveChrome.border, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
+  circle: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: darkTheme.colors.borderSubtle, backgroundColor: darkTheme.colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
   dimmed: { opacity: 0.35 },
   month: { color: colors.textPrimary, minWidth: 72, textAlign: "center" },
 });

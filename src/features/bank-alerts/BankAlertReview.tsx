@@ -260,7 +260,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
       }>
         <ScreenBackHeader title="Revisar movimiento" onBack={requestClose} />
         <View style={styles.note}>
-          <MaterialIcons name="notifications-none" size={20} color={color.brand} importantForAccessibility="no" />
+          <MaterialIcons name="notifications-none" size={20} color={color.textPrimary} importantForAccessibility="no" />
           <Typography.Caption styles={styles.noteText}>
             {type ? "Detectado en una alerta de tu banco. Confirma los datos." : "Detectado en una alerta de tu banco. Elige qué tipo de movimiento fue."}
           </Typography.Caption>

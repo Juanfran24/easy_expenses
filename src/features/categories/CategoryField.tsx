@@ -16,7 +16,6 @@ import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
-import { palette } from "@/src/shared/theme/tokens";
 import { classifyLoadError } from "@/src/utils";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
@@ -134,8 +133,8 @@ function CategorySheet({ own, loadError, onRetryLoad, suggested, spaceId, value,
     >
       <View style={[styles.circle, options.isOwn && styles.ownCircle, options.selected && styles.selectedCircle]}>
         {!options.isOwn && adding === item.name
-          ? <ActivityIndicator size="small" color={color.brand} />
-          : <MaterialIcons name={item.icon as IconName} size={24} color={options.selected ? color.onBrand : options.isOwn ? color.brand : color.textPrimary} importantForAccessibility="no" />}
+          ? <ActivityIndicator size="small" color={color.textPrimary} />
+          : <MaterialIcons name={item.icon as IconName} size={24} color={options.selected ? color.onBrand : color.textPrimary} importantForAccessibility="no" />}
       </View>
       {/* A long word shrinks to fit instead of breaking in two. */}
       <Typography.Caption {...(item.name.trim().includes(" ") ? {} : { numberOfLines: 1, adjustsFontSizeToFit: true })} styles={styles.tileLabel}>{item.name}</Typography.Caption>
@@ -157,7 +156,7 @@ function CategorySheet({ own, loadError, onRetryLoad, suggested, spaceId, value,
       </View>
       {onCreateNew ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Crear categoría" disabled={!!adding} onPress={onCreateNew} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
-          <MaterialIcons name="add" size={22} color={color.brand} importantForAccessibility="no" />
+          <MaterialIcons name="add" size={22} color={color.textPrimary} importantForAccessibility="no" />
           <Typography.LabelLarge styles={styles.createLabel}>Crear categoría</Typography.LabelLarge>
         </Pressable>
       ) : null}
@@ -188,10 +187,10 @@ function CategorySheet({ own, loadError, onRetryLoad, suggested, spaceId, value,
 }
 
 const styles = StyleSheet.create({
-  search: { flexDirection: "row", alignItems: "center", gap: spacing[8], marginHorizontal: spacing[20], marginTop: spacing[8], paddingHorizontal: spacing[16], minHeight: 48, borderRadius: radius.control, borderWidth: 1, borderColor: color.border },
+  search: { flexDirection: "row", alignItems: "center", gap: spacing[8], marginHorizontal: spacing[20], marginTop: spacing[8], paddingHorizontal: spacing[16], minHeight: 48, borderRadius: radius.control, borderWidth: 1, borderColor: color.borderControl },
   searchInput: { flex: 1, color: color.textPrimary, fontFamily: "Figtree_Regular", fontSize: 16 },
   create: { flexDirection: "row", alignItems: "center", gap: spacing[8], minHeight: 48, paddingHorizontal: spacing[20], paddingVertical: spacing[8] },
-  createLabel: { color: palette.mint400, flexShrink: 1 },
+  createLabel: { color: color.textPrimary, flexShrink: 1 },
   error: { color: darkTheme.colors.dangerText, paddingHorizontal: spacing[20], paddingBottom: spacing[8] },
   scroll: { flexShrink: 1 },
   content: { paddingHorizontal: spacing[12], paddingBottom: spacing[16] },
@@ -200,7 +199,7 @@ const styles = StyleSheet.create({
   tile: { alignItems: "center", gap: spacing[4], paddingHorizontal: 3 },
   tileLabel: { color: color.textPrimary, textAlign: "center" },
   circle: { width: 52, height: 52, borderRadius: 26, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
-  ownCircle: { backgroundColor: color.brandStrong },
+  ownCircle: { backgroundColor: color.surfaceElevated },
   selectedCircle: { backgroundColor: color.brand, borderColor: color.brand },
   empty: { color: color.textMuted, padding: spacing[8] },
   pressed: { opacity: 0.7 },

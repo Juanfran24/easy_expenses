@@ -71,7 +71,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
         {variant !== "default" ? (
           <>
             <View style={styles.homeIcon} importantForAccessibility="no-hide-descendants">
-              <MaterialIcons name={activeSpace?.space.type === "household" ? "layers" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color={darkTheme.colors.brandPrimary} />
+              <MaterialIcons name={activeSpace?.space.type === "household" ? "layers" : activeSpace?.space.type === "group" ? "people" : "person"} size={21} color={darkTheme.colors.textPrimary} />
             </View>
             <View style={[styles.homeText, variant === "immersive" && styles.immersiveText]}>
               {variant !== "immersive" ? <Typography.Caption styles={styles.homeLabel}>ESPACIO ACTUAL</Typography.Caption> : null}
@@ -92,12 +92,12 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
           </View>
         ) : null}
         {displayReady && variant === "immersive" ? (
-          <Feather name="chevron-down" size={16} color={darkTheme.colors.brandPrimary} importantForAccessibility="no" />
+          <Feather name="chevron-down" size={16} color={darkTheme.colors.textPrimary} importantForAccessibility="no" />
         ) : displayReady ? (
           <MaterialIcons
             name="expand-more"
             size={variant === "home" ? 22 : 16}
-            color={variant !== "default" ? darkTheme.colors.brandPrimary : color.textMuted}
+            color={variant !== "default" ? darkTheme.colors.textPrimary : color.textMuted}
             importantForAccessibility="no"
           />
         ) : null}
@@ -125,12 +125,12 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
                   <MaterialIcons
                     name={item.space.type === "household" ? "layers" : item.space.type === "group" ? "people" : "person"}
                     size={21}
-                    color={darkTheme.colors.brandText}
+                    color={darkTheme.colors.textPrimary}
                   />
                 </View>
                 <View style={styles.optionText}>
                   <Typography.BodyLarge
-                    styles={{ color: isSelected ? darkTheme.colors.brandText : darkTheme.colors.textPrimary }}
+                    styles={{ color: isSelected ? darkTheme.colors.textPrimary : darkTheme.colors.textPrimary }}
                   >
                     {item.space.name}
                   </Typography.BodyLarge>
@@ -141,7 +141,7 @@ export const SpaceSwitcher = ({ onSwitch, testID, variant = "default" }: SpaceSw
                   </Typography.Caption>
                 </View>
                 {isSelected ? (
-                  <MaterialIcons name="check" size={20} color={darkTheme.colors.brandText} importantForAccessibility="no" />
+                  <MaterialIcons name="check" size={20} color={darkTheme.colors.textPrimary} importantForAccessibility="no" />
                 ) : null}
               </Pressable>
             );
@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
     backgroundColor: darkTheme.colors.surfaceElevated,
   },
   homeText: { flex: 1, minWidth: 0, gap: 2 },
-  homeLabel: { color: color.brand },
+  homeLabel: { color: color.textMuted },
   homeName: { color: color.textPrimary },
   homeReadOnly: { color: color.textSecondary },
   readOnlyPill: {
@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
     gap: spacing[12],
     borderRadius: radius.lg,
   },
-  selectedOption: { backgroundColor: darkTheme.colors.brandSubtle },
+  selectedOption: { backgroundColor: darkTheme.colors.surfaceElevated },
   optionText: {
     flex: 1,
     gap: 2,

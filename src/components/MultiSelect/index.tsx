@@ -161,7 +161,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
       <TouchableOpacity
         style={{
           ...styles.selectBox,
-          borderColor: error ? color.negative : color.brand,
+          borderColor: error ? color.negative : color.borderControl,
         }}
         onPress={toggleDropdown}
         onBlur={onBlur}
@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     backgroundColor: color.surface,
     borderRadius: 8,
-    shadowColor: color.canvas,
+    shadowColor: "#000",
     shadowOffset: {
       width: 0,
       height: 2,

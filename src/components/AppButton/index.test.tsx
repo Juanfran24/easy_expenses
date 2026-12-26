@@ -134,17 +134,17 @@ describe("AppButton", () => {
     }
   );
 
-  it("variante secondary invierte a relleno al presionar (S-06.5, riesgo 4, migrado)", () => {
+  it("variante secondary es gris y se aclara al presionar", () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = renderer.create(<AppButton title="Agregar obligación" variant="secondary" />);
     });
 
-    expect(resolveStyle(tree, false)).toMatchObject({ backgroundColor: "transparent" });
+    expect(resolveStyle(tree, false)).toMatchObject({ backgroundColor: color.surfaceElevated, borderColor: color.borderSubtle });
     expect(resolveChildrenColor(tree, false)).toBe(color.textPrimary);
 
-    expect(resolveStyle(tree, true)).toMatchObject({ backgroundColor: color.brand });
-    expect(resolveChildrenColor(tree, true)).toBe(color.onBrand);
+    expect(resolveStyle(tree, true)).toMatchObject({ backgroundColor: color.border });
+    expect(resolveChildrenColor(tree, true)).toBe(color.textPrimary);
     act(() => tree.unmount());
   });
 
@@ -159,7 +159,7 @@ describe("AppButton", () => {
     expect(texts.some((t) => t.props.children === "Ver más")).toBe(true);
     expect(resolveStyle(tree, false)).toMatchObject({
       borderWidth: 1,
-      borderColor: color.brand,
+      borderColor: color.borderSubtle,
       minHeight: 48,
     });
     act(() => tree.unmount());

@@ -49,7 +49,7 @@ const TYPE_LABELS: Record<TransactionType, string> = {
 
 // Las mismas flechas que la lista de movimientos.
 const TYPE_ICONS = {
-  income: { icon: "arrow-down-left", color: color.positive },
+  income: { icon: "arrow-down-left", color: color.textPrimary },
   expense: { icon: "arrow-up-right", color: color.negative },
   transfer: { icon: "repeat", color: color.textPrimary },
 } as const;

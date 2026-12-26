@@ -120,7 +120,7 @@ const GoalEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
         <View style={styles.grid}>
           {(Object.keys(ICONS) as (keyof typeof ICONS)[]).map((item) => (
             <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Ícono: ${ICONS[item]}`} accessibilityState={{ selected: icon === item }} onPress={() => setIcon(item)} style={({ pressed }) => [styles.option, icon === item && styles.selected, pressed && styles.pressed]}>
-              <MaterialIcons name={item} size={22} color={icon === item ? colors.brandText : colors.textSecondary} importantForAccessibility="no" />
+              <MaterialIcons name={item} size={22} color={icon === item ? colors.textPrimary : colors.textSecondary} importantForAccessibility="no" />
             </Pressable>
           ))}
         </View>
@@ -150,7 +150,7 @@ export default CreateGoal;
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   option: { minWidth: 48, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.borderSubtle, alignItems: "center", justifyContent: "center" },
-  selected: { borderColor: colors.brandPrimary, backgroundColor: colors.brandSubtle },
+  selected: { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceElevated },
   pressed: { opacity: 0.7 },
   swatch: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
 });

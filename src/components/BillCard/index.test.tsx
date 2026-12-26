@@ -199,7 +199,7 @@ describe("BillCard", () => {
 
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Deshacer pago")!;
     expect(button).toBeDefined();
-    expect(button.props.variant).toBe("destructive");
+    expect(button.props.variant).toBe("secondary");
     act(() => button.props.onPress());
     expect(onUndo).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());

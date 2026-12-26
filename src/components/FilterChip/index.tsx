@@ -23,7 +23,7 @@ interface FilterChipProps {
 export const FilterChip = ({ label, selected, count, onPress, onClear, testID, appearance = "default" }: FilterChipProps) => {
   const displayLabel = typeof count === "number" ? `${label} (${count})` : label;
   const subtle = appearance === "subtle";
-  const textColor = subtle ? selected ? darkTheme.colors.brandText : darkTheme.colors.textSecondary : selected ? color.onBrand : color.textPrimary;
+  const textColor = subtle ? selected ? darkTheme.colors.brandPrimary : darkTheme.colors.textSecondary : selected ? color.onBrand : color.textPrimary;
 
   return (
     <Pressable
@@ -33,7 +33,7 @@ export const FilterChip = ({ label, selected, count, onPress, onClear, testID, a
       accessibilityLabel={displayLabel}
       accessibilityState={{ selected }}
       hitSlop={subtle ? undefined : { top: 6, bottom: 6 }}
-      style={({ pressed }) => [styles.chip, selected && styles.chipSelected, subtle && { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: selected ? darkTheme.colors.brandText : darkTheme.colors.borderSubtle, backgroundColor: selected ? darkTheme.colors.brandSubtle : darkTheme.colors.surfaceCard }, pressed && styles.pressedOpacity]}
+      style={({ pressed }) => [styles.chip, selected && styles.chipSelected, subtle && { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, borderColor: selected ? darkTheme.colors.brandPrimary : darkTheme.colors.borderSubtle, backgroundColor: selected ? darkTheme.colors.surfaceElevated : darkTheme.colors.surfaceCard }, pressed && styles.pressedOpacity]}
     >
       <Typography.LabelMedium styles={{ color: textColor, ...(subtle ? { flexShrink: 1 } : {}) }}>
         {displayLabel}
@@ -65,7 +65,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[16],
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: color.border,
+    borderColor: color.borderSubtle,
+    backgroundColor: color.surfaceElevated,
   },
   chipSelected: {
     backgroundColor: color.brand,

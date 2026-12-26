@@ -4,14 +4,13 @@ import { Feather } from "@expo/vector-icons";
 import type { User } from "firebase/auth";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Linking, Pressable, Share, StyleSheet, View, type ScrollView } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { AppButton } from "@/src/components/AppButton";
 import { ExternalLink } from "@/src/components/ExternalLink";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { cleanUpDeletedAccount, getLatestReceipt, getPendingReceipt, savePendingReceipt } from "./device";
 import { reauthenticateForDeletion, type DeletionCredential } from "./reauthenticate";
 import { deletionToken, getDeletionStatus, loadDeletionPreview, requestAccountDeletion, type DeletionPreview, type DeletionStatus } from "./repository";
@@ -222,7 +221,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
     setConfirmed(false);
   };
   return <ScreenScaffold scroll scrollRef={scrollRef} contentContainerStyle={styles.content}
-    background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}>
+   >
     <ScreenBackHeader title={showingStatus ? "Estado de eliminación" : verifying ? "Confirma tu identidad" : "Eliminar cuenta"}
       onBack={onClose} />
     {showingStatus ? <>
@@ -268,7 +267,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
         </View>
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: confirmed }}
           style={styles.choice} onPress={() => setConfirmed((value) => !value)}>
-          <Feather name={confirmed ? "check-square" : "square"} size={22} color={colors.brandPrimary} importantForAccessibility="no" />
+          <Feather name={confirmed ? "check-square" : "square"} size={22} color={confirmed ? colors.brandPrimary : colors.textMuted} importantForAccessibility="no" />
           <Typography.BodyMedium styles={styles.choiceText}>{data.households.length
             ? "Entiendo qué se eliminará y qué pasará con mis otros espacios."
             : "Entiendo qué datos se eliminarán."}</Typography.BodyMedium>
@@ -304,11 +303,11 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
 const styles = StyleSheet.create({
   content: { gap: 20, paddingBottom: 32, width: "100%", maxWidth: 640, alignSelf: "center" },
   section: { gap: 10 },
-  card: { gap: 8, backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderDefault, padding: 16 },
+  card: { gap: 8, backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle, padding: 16 },
   notice: { borderStartWidth: 3 },
   warning: { borderStartColor: colors.warning },
   code: { backgroundColor: colors.surfaceCard, borderRadius: 12, padding: 12 },
-  impactList: { backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderDefault },
+  impactList: { backgroundColor: colors.surfaceCard, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSubtle },
   impactRow: { gap: 6, padding: 16 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderDefault },
   muted: { color: colors.textMuted },

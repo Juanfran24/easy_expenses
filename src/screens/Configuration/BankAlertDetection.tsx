@@ -1,7 +1,6 @@
 import { APP_NAME } from "@/src/config/brand";
 import React, { useEffect, useState } from "react";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { BottomSheet } from "@/src/components/BottomSheet";
@@ -17,7 +16,7 @@ import { useDetectionChannel, type ChannelStatus } from "@/src/features/bank-ale
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
 import { useActiveSpace } from "@/src/features/spaces";
 import type { RootStackParamList } from "@/src/navigation";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import { Navigation } from "@/src/utils";
 import { isChannelAvailable, type BankAlertChannel } from "../../../modules/bank-alerts";
@@ -227,7 +226,6 @@ export default function BankAlertDetection() {
       scroll
       horizontalPadding={spacing[16]}
       contentContainerStyle={styles.screen}
-      background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}
     >
       <ScreenBackHeader title="Detección de movimientos" onBack={() => navigation.goBack()} />
       {channels.length === 0 ? (

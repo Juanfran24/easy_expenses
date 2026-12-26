@@ -28,8 +28,8 @@ interface AppButtonProps {
 
 // Colores por variante y estado `pressed` (anexo §6.3: default/pressed son
 // estados obligatorios). primary/secondary/destructive comparten un mismo
-// lenguaje: relleno en reposo, contorno al presionar (o viceversa para
-// secondary) — así el texto nunca queda del mismo color que su propio fondo
+// lenguaje: relleno en reposo, contorno al presionar (secondary aclara su
+// gris) — así el texto nunca queda del mismo color que su propio fondo
 // en ningún estado. Arregla de raíz, para las tres variantes con relleno (no
 // solo la que S-06.5 parcheó), el bug real que tenía la versión anterior:
 // animaba el fondo de "contained" hacia transparent mientras el texto se
@@ -46,8 +46,8 @@ function resolveColors(variant: Exclude<AppButtonVariant, "text">, pressed: bool
         : { background: color.negative, border: color.negative, text: color.onBrand };
     case "secondary":
       return pressed
-        ? { background: color.brand, border: color.brand, text: color.onBrand }
-        : { background: "transparent", border: color.brand, text: color.textPrimary };
+        ? { background: color.border, border: color.border, text: color.textPrimary }
+        : { background: color.surfaceElevated, border: color.borderSubtle, text: color.textPrimary };
   }
 }
 
@@ -147,12 +147,13 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: color.brand,
+    borderColor: color.borderSubtle,
+    backgroundColor: color.surfaceElevated,
     borderRadius: radius.control,
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
-  borderless: { borderWidth: 0, alignSelf: "center" },
+  borderless: { borderWidth: 0, backgroundColor: "transparent", alignSelf: "center" },
   textIconRow: {
     flexDirection: "row",
     alignItems: "center",

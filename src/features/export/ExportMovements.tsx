@@ -12,7 +12,7 @@ import { listTransactions } from "@/src/data/firebase/repositories/transactionsR
 import type { Account } from "@/src/models/Account";
 import type { Space } from "@/src/models/Space";
 import type { SpaceCategory } from "@/src/models/SpaceCategory";
-import { darkTheme, immersiveChrome } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { classifyLoadError, dateKeyInTimeZone } from "@/src/utils";
 import { formatMonth } from "@/src/utils/dateFormat";
 import { buildMovementsExport, monthRange, yearRange } from "./buildMovementsExport";
@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   // The bottom margin lines it up with the title, which carries more space below than above.
   trigger: { minHeight: 48, justifyContent: "center", marginBottom: 8 },
   pressed: { opacity: 0.6 },
-  pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 16, borderRadius: 20, borderWidth: 1, borderColor: immersiveChrome.border, backgroundColor: immersiveChrome.surface },
+  pill: { height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 16, borderRadius: 20, borderWidth: 1, borderColor: darkTheme.colors.borderSubtle, backgroundColor: darkTheme.colors.surfaceElevated },
   round: { width: 40, justifyContent: "center", paddingLeft: 0, paddingRight: 0 },
   content: { paddingHorizontal: 16, paddingBottom: 8, gap: 16 },
   stepper: { alignItems: "center" },

@@ -87,7 +87,7 @@ export function SuccessNoticeHost() {
     >
       <View pointerEvents="box-none" style={styles.notice}>
         <View pointerEvents="none" style={styles.content}>
-          <Feather name="check-circle" size={22} color={colors.brandPrimary} importantForAccessibility="no" />
+          <Feather name="check-circle" size={22} color={colors.textPrimary} importantForAccessibility="no" />
           <Typography.LabelLarge styles={styles.message}>{notice.message}</Typography.LabelLarge>
         </View>
         <IconButton name="close" size={20} onPress={dismiss} accessibilityLabel="Cerrar aviso" />
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   region: { position: "absolute", left: 16, right: 16, alignItems: "center", zIndex: 10 },
   notice: {
     width: "100%", maxWidth: 440, flexDirection: "row", alignItems: "center",
-    borderWidth: 1, borderColor: colors.brandPrimary, borderRadius: 12, backgroundColor: colors.surfaceElevated,
+    borderWidth: 1, borderColor: colors.borderDefault, borderRadius: 12, backgroundColor: colors.surfaceElevated,
     paddingLeft: 16, paddingRight: 4,
   },
   content: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },

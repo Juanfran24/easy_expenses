@@ -7,13 +7,12 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
-import { LinearGradient } from "expo-linear-gradient";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
 import Typography from "@/src/components/Typography";
 import { useActiveSpace } from "@/src/features/spaces";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
-import { darkTheme, immersiveGradient } from "@/src/shared/theme/semantic";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
 import BillsListV2 from "./BillsListV2";
 import BudgetsList from "./BudgetsList";
@@ -59,13 +58,6 @@ export default function PlanWorkspace() {
   return (
     <SpaceScreen
       style={styles.background}
-      background={
-        <LinearGradient
-          colors={immersiveGradient}
-          locations={[0, 0.43, 0.82]}
-          style={StyleSheet.absoluteFill}
-        />
-      }
     >
       <Typography.TitleLarge accessibilityRole="header" styles={styles.title}>Plan</Typography.TitleLarge>
       <SegmentedTabs label="Secciones de Plan" options={sectionTabs} value={section} onChange={selectSection} />
