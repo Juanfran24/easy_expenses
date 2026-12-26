@@ -54,7 +54,8 @@ export const validateGoalInvariants = (
 const VALID_GOAL_STATUS_TRANSITIONS: Record<GoalStatus, GoalStatus[]> = {
   active: ["paused", "archived", "completed"],
   paused: ["active", "archived"],
-  completed: ["archived"],
+  // Deshacer un aporte puede dejar la meta por debajo del objetivo (ADR-0014).
+  completed: ["active", "archived"],
   archived: [],
 };
 
@@ -67,6 +68,22 @@ export const assertValidGoalStatusTransition = (
     throw new Error(`No se puede cambiar el estado de la meta de "${current}" a "${next}".`);
   }
 };
+
+// El importe, el tipo y las cuentas de la transferencia deben coincidir siempre con los del aporte.
+export class GoalContributionLockedError extends Error {
+  constructor() {
+    super("Este movimiento es un aporte a una meta. Para cambiarlo, deshaz el aporte y regístralo de nuevo.");
+    this.name = "GoalContributionLockedError";
+  }
+}
+
+// El primer envío llegó y el reintento traía otros datos: los aportes no se editan.
+export class GoalContributionAlreadySavedError extends Error {
+  constructor() {
+    super("El aporte anterior sí quedó registrado, con los datos que tenía antes. Revísalo en «Aportes registrados» antes de registrar otro.");
+    this.name = "GoalContributionAlreadySavedError";
+  }
+}
 
 export interface GoalContributionCandidate {
   amountMinor: number;

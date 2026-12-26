@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
+import { screenErrorLayout } from "@/src/components/ErrorBoundary";
 import Configuration from "../screens/Configuration";
 import { Spaces, HouseholdDetail } from "../screens/Configuration/Spaces";
 import BankAlertDetection from "../screens/Configuration/BankAlertDetection";
@@ -59,6 +60,7 @@ export type RootStackParamList = {
       includeInTotal: boolean;
       sortOrder: number;
     };
+    preset?: { name: string; type: AccountType };
   } | undefined;
   // U-04.5: primer módulo completo sobre ScreenScaffold/AppTopBar — estas
   // cuatro rutas (Accounts/CreateAccount arriba + las dos de abajo) llevan
@@ -110,7 +112,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const RootStack = () => {
   return (
-    <Stack.Navigator initialRouteName="Home">
+    <Stack.Navigator initialRouteName="Home" screenLayout={screenErrorLayout}>
       <Stack.Screen
         name="Home"
         component={BottomTabStack}

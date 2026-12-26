@@ -1,13 +1,14 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import * as SplashScreen from "expo-splash-screen";
-import { AccessibilityInfo, Animated } from "react-native";
+import { AccessibilityInfo, Animated, Text } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { onAuthStateChanged, User } from "firebase/auth";
+import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { AuthProvider } from "../context/AuthContext/AuthProvider";
+import { AppButton } from "../components/AppButton";
 import { LaunchSplash } from "../components/LaunchSplash";
 import RootLayout from "../layout";
-import { AppGate } from "./index";
+import App, { AppGate } from "./index";
 
 jest.mock("expo-splash-screen", () => ({
   preventAutoHideAsync: jest.fn().mockResolvedValue(true),
@@ -20,7 +21,34 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 jest.mock("@react-navigation/native", () => ({
   NavigationContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock("../layout", () => () => null);
+// Its root view calls a native module that does not exist under Jest.
+jest.mock("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children,
+}));
+// The real provider draws nothing until the native side measures the screen.
+jest.mock("react-native-safe-area-context", () => {
+  const actual = jest.requireActual("react-native-safe-area-context");
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 32, right: 0, bottom: 20, left: 0 } };
+  return {
+    ...actual,
+    SafeAreaProvider: ({ children }: { children: React.ReactNode }) => (
+      <actual.SafeAreaProvider initialMetrics={metrics}>{children}</actual.SafeAreaProvider>
+    ),
+  };
+});
+let mockFailing: "layout" | "providers" | null = null;
+jest.mock("../layout", () => () => {
+  if (mockFailing === "layout") throw new Error("fallo");
+  return null;
+});
+jest.mock("../context", () => ({
+  AppProvider: ({ children }: { children: React.ReactNode }) => {
+    if (mockFailing === "providers") throw new Error("fallo");
+    const { AuthProvider: Provider } = jest.requireActual("../context/AuthContext/AuthProvider");
+    return <Provider>{children}</Provider>;
+  },
+}));
+jest.mock("expo-font", () => ({ ...jest.requireActual("expo-font"), useFonts: () => [true, null] }));
 jest.mock("../data/firebase/repositories/spacesRepository", () => ({ ensurePersonalSpace: jest.fn() }));
 jest.mock("../data/firebase/repositories/accountsRepository", () => ({ ensureUnassignedAccount: jest.fn() }));
 jest.mock("../data/firebase/repositories/cutoverFlagsRepository", () => ({ getCutoverFlagFromServer: jest.fn() }));
@@ -108,4 +136,27 @@ describe("AppGate", () => {
     act(() => tree.unmount());
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(["layout", "providers"] as const)("un fallo en la raíz (%s) se recupera sin cerrar la sesión ni dejar tapada la pantalla", async (origin) => {
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  jest.mocked(SplashScreen.hideAsync).mockClear();
+  mockedOnAuthStateChanged.mockImplementation((_auth, listener) => {
+    listener(null);
+    return jest.fn();
+  });
+  mockFailing = origin;
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => { tree = renderer.create(<App />); });
+  const texts = () => tree.root.findAllByType(Text).map((node) => node.props.children);
+  expect(texts()).toContain("Algo salió mal");
+  // Above the providers there is no intro to take over from the native splash.
+  if (origin === "providers") expect(SplashScreen.hideAsync).toHaveBeenCalled();
+  mockFailing = null;
+  await act(async () => tree.root.findByType(AppButton).props.onPress());
+  expect(texts()).not.toContain("Algo salió mal");
+  expect(tree.root.findAllByType(RootLayout)).toHaveLength(1);
+  expect(signOut).not.toHaveBeenCalled();
+  act(() => tree.unmount());
 });

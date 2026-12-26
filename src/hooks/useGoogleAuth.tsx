@@ -19,6 +19,8 @@ import { auth } from "../database";
 // tipo Web ya usado por Firebase para emitir el idToken — no el
 // `androidClientId`, que solo sirve para identificar la app ante Play
 // Services, no para el idToken que consume `signInWithCredential`.
+const googleSignInFailed = "No pudimos entrar con Google. Revisa tu conexión e inténtalo de nuevo.";
+
 export function useGoogleAuth() {
   const [userCredential, setUserCredential] = useState<UserCredential | null>(
     null
@@ -58,7 +60,8 @@ export function useGoogleAuth() {
 
       const { idToken } = response.data;
       if (!idToken) {
-        setError("Google no devolvió un token de sesión válido");
+        console.error("Google no devolvió un token de sesión válido");
+        setError(googleSignInFailed);
         return;
       }
 
@@ -73,16 +76,24 @@ export function useGoogleAuth() {
       ) {
         return;
       }
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Error al iniciar sesión con Google"
-      );
+      console.error("No se pudo entrar con Google:", err);
+      setError(googleSignInFailed);
+    }
+  };
+
+  // Al cerrar sesión: sin esto, el siguiente «Continuar con Google» entraría con
+  // la misma cuenta sin preguntar. Si falla, la sesión de la app ya está cerrada.
+  const forgetGoogleAccount = async () => {
+    try {
+      await GoogleSignin.signOut();
+    } catch {
+      // Nada que deshacer.
     }
   };
 
   return {
     handleGoogleAuth,
+    forgetGoogleAccount,
     userCredential,
     error,
     // `AuthProvider` lo usa como señal de "listo para intentar el login" (ver

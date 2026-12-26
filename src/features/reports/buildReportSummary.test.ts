@@ -81,7 +81,7 @@ describe("buildReportSummary", () => {
     expect(result.trend).toHaveLength(4);
     expect(result.trend.every((point) => point.incomeMinor === 0 && point.expenseMinor === 0 && point.netMinor === 0)).toBe(true);
     expect(result.categoryBreakdown).toEqual([]);
-    expect(result.costNature).toEqual({ fixedMinor: 0, variableMinor: 0, uncategorizedMinor: 0 });
+    expect(result.costNature).toEqual({ fixedMinor: 0, variableMinor: 0 });
     expect(result.budgetComparison).toEqual([]);
   });
 
@@ -108,7 +108,7 @@ describe("buildReportSummary", () => {
     expect(result.flow.previous.savingsRate).toBeNull();
   });
 
-  it("clasifica gastos sin naturaleza y conserva exactamente el total", () => {
+  it("cuenta como día a día lo que no se repite y conserva exactamente el total", () => {
     const result = buildReportSummary(
       makeParams({
         transactions: [
@@ -118,13 +118,8 @@ describe("buildReportSummary", () => {
         ],
       })
     );
-    const natureTotal =
-      result.costNature.fixedMinor +
-      result.costNature.variableMinor +
-      result.costNature.uncategorizedMinor;
-
-    expect(result.costNature.uncategorizedMinor).toBe(30);
-    expect(natureTotal).toBe(result.flow.current.expenseMinor);
+    expect(result.costNature).toEqual({ fixedMinor: 10, variableMinor: 50 });
+    expect(result.flow.current.expenseMinor).toBe(60);
   });
 
   it("ordena el presupuesto total antes de los presupuestos por categoría", () => {

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../../context/AuthContext/useAuth";
 import { useStore } from "../../../store";
+import { confirmCommand, onLateWrite } from "../../../data/firebase/documentAccess";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import { useHouseholdBillCommand } from "./useHouseholdBillCommand";
 import {
@@ -19,6 +20,12 @@ export const usePayBillOccurrence = (household = false) => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
   const householdCommand = useHouseholdBillCommand();
+  const refresh = (spaceId: string | null) => {
+    if (spaceId) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
+      queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] });
+    }
+  };
 
   return useMutation({
     mutationFn: (input: PayBillOccurrenceInput & {
@@ -26,16 +33,13 @@ export const usePayBillOccurrence = (household = false) => {
     }) => {
       if (!user?.uid) throw new Error("Usuario no autenticado");
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
-      if (household) return householdCommand(activeSpaceId, {
+      if (household) return confirmCommand(householdCommand(activeSpaceId, {
         ...input, action: "pay", paidAt: input.paidAt?.toISOString(),
-      });
+      }));
       return payBillOccurrence(activeSpaceId, user.uid, input);
     },
-    onSuccess: () => {
-      if (activeSpaceId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(activeSpaceId) });
-        queryClient.invalidateQueries({ queryKey: ["space", activeSpaceId, "transactions"] });
-      }
-    },
+    onMutate: () => ({ spaceId: activeSpaceId }),
+    onSuccess: (_result, _input, scope) => refresh(scope.spaceId),
+    onError: (error, _input, scope) => onLateWrite(error, () => refresh(scope?.spaceId ?? null)),
   });
 };

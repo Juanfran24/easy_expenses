@@ -223,7 +223,7 @@ describe("Transactions", () => {
 
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain(
-      "Sin conexión. Estás viendo la información disponible en este dispositivo."
+      "Sin conexión. Ves lo último que se cargó."
     );
     expect(texts).not.toContain(
       "No pudimos cargar la información. Inténtalo de nuevo."

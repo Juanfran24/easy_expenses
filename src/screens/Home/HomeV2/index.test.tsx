@@ -8,7 +8,8 @@ import { useHiddenAmounts } from "@/src/features/hidden-amounts/store";
 // React Query + buildDashboard.
 import React from "react";
 import renderer, { act } from "react-test-renderer";
-import { Alert, RefreshControl, Text } from "react-native";
+import { AppState, AppStateStatus, RefreshControl, Text } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FirebaseError } from "firebase/app";
 import { AppButton } from "@/src/components/AppButton";
@@ -23,7 +24,8 @@ import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
 import Skeleton from "@/src/components/Skeleton";
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
-import { payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { ArchivedBillReferenceError, payBillOccurrence } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { listBillOccurrences } from "@/src/data/firebase/repositories/billOccurrencesRepository";
 import { listBills } from "@/src/data/firebase/repositories/billsRepository";
 import { listBudgets } from "@/src/data/firebase/repositories/budgetsRepository";
@@ -33,6 +35,8 @@ import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCateg
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { listTransactions } from "@/src/data/firebase/repositories/transactionsRepository";
 import { formatMoney } from "@/src/domain/money";
+import * as dashboardModule from "@/src/features/home/buildDashboard";
+import * as insightsModule from "@/src/features/home/buildInsights";
 import { Account } from "@/src/models/Account";
 import { Bill, serializeBill } from "@/src/models/Bill";
 import { BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
@@ -48,8 +52,12 @@ import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
 import { ThemeProvider } from "@/src/shared/theme/ThemeProvider";
 import HomeV2 from "./index";
 import { FlowOverview } from "./FlowOverview";
+import { BalanceScene } from "./BalanceScene";
+import { Welcome } from "./Welcome";
 
 const mockNavigation = createNavigationMock();
+const mockNotify = jest.fn();
+jest.mock("@/src/components/SuccessNotice", () => ({ useSuccessNotice: () => mockNotify }));
 jest.mock("react-native-reanimated", () => ({
   __esModule: true,
   default: { View: jest.requireActual("react-native").View },
@@ -86,6 +94,7 @@ jest.mock("@/src/data/firebase/repositories/billOccurrencesRepository", () => ({
 }));
 jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
   payBillOccurrence: jest.fn(),
+  ArchivedBillReferenceError: class extends Error {},
 }));
 jest.mock("@/src/data/firebase/repositories/spaceCategoriesRepository", () => ({
   listSpaceCategories: jest.fn(),
@@ -255,7 +264,7 @@ beforeEach(() => {
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: SPACE_ID, role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(space);
   mockNavigation.navigate.mockReset();
-  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -263,16 +272,18 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+const screen = () => (
+  <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+    <ThemeProvider>
+      {withQueryClient(<HomeV2 />, queryClient)}
+    </ThemeProvider>
+  </SafeAreaProvider>
+);
+
 const renderScreen = async () => {
   let tree!: ReturnType<typeof renderer.create>;
   await act(async () => {
-    tree = renderer.create(
-      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        <ThemeProvider>
-          {withQueryClient(<HomeV2 />, queryClient)}
-        </ThemeProvider>
-      </SafeAreaProvider>
-    );
+    tree = renderer.create(screen());
   });
   return tree;
 };
@@ -316,7 +327,54 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
-  it("sin cuentas muestra el empty state y navega a crear cuenta", async () => {
+  describe("bienvenida", () => {
+    const automatic: Account = { ...account, id: "unassigned", name: "Sin asignar", openingBalanceMinor: 0 };
+
+    it("con solo la cuenta automática pregunta dónde está la plata y abre la cuenta elegida", async () => {
+      mockedListAccounts.mockResolvedValue([automatic]);
+      const tree = await renderScreen();
+      await settle();
+
+      const welcome = tree.root.findByType(Welcome);
+      expect(findByText(tree, "Saldo en cuentas")).toHaveLength(0);
+      act(() => welcome.props.onAccount({ name: "Nequi", type: "wallet" }));
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAccount", { preset: { name: "Nequi", type: "wallet" } });
+      act(() => welcome.props.onAccount());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateAccount", undefined);
+      act(() => welcome.props.onExpense());
+      expect(mockNavigation.navigate).toHaveBeenLastCalledWith("CreateTransactionV2", { type: "expense" });
+      act(() => tree.unmount());
+    });
+
+    it("la cuenta automática vacía no se suma a las cuentas de la persona", async () => {
+      mockedListAccounts.mockResolvedValue([automatic, account]);
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findByType(BalanceScene).props.accountCount).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it.each([
+      ["hay una cuenta propia", () => mockedListAccounts.mockResolvedValue([automatic, account])],
+      ["la cuenta automática tiene movimientos", () => mockedListTransactions.mockResolvedValue([makeTransaction({ accountId: "unassigned" })])],
+      ["es un espacio compartido", () => mockedGetSpace.mockResolvedValue({ ...space, type: "household" })],
+      ["solo puede mirar", () => mockedListUserSpaceRefs.mockResolvedValue([{ spaceId: SPACE_ID, role: "viewer" }])],
+      ["las cuentas siguen cargando", () => mockedListAccounts.mockReturnValue(new Promise(() => {}))],
+      ["los movimientos siguen cargando", () => mockedListTransactions.mockReturnValue(new Promise(() => {}))],
+      ["las cuentas fallaron", () => mockedListAccounts.mockRejectedValue(new Error("boom"))],
+      ["los movimientos fallaron", () => mockedListTransactions.mockRejectedValue(new Error("boom"))],
+    ])("no aparece si %s", async (_case, arrange) => {
+      mockedListAccounts.mockResolvedValue([automatic]);
+      arrange();
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findAllByType(Welcome)).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+  });
+
+  it("un espacio compartido sin cuentas muestra el empty state y navega a crear cuenta", async () => {
+    mockedGetSpace.mockResolvedValue({ ...space, type: "household" });
     const tree = await renderScreen();
     await settle();
 
@@ -406,7 +464,7 @@ describe("HomeV2", () => {
     expect(findByText(tree, formatMoney(20_000, "COP")).length).toBeGreaterThan(0); // gastos
     expect(findByText(tree, formatMoney(80_000, "COP")).length).toBeGreaterThan(0); // neto (100.000 - 20.000)
     // delta neto: 80.000 (mes actual) - 10.000 (mes anterior) = +70.000
-    expect(findByTextIncluding(tree, `+${formatMoney(70_000, "COP")}`).length).toBeGreaterThan(0);
+    expect(findByText(tree, `Balance: ${formatMoney(70_000, "COP")} más que el mes anterior`)).toHaveLength(1);
     act(() => tree.unmount());
   });
 
@@ -430,6 +488,8 @@ describe("HomeV2", () => {
       "u1",
       expect.objectContaining({ occurrenceId: "occ-overdue" })
     );
+    await settle();
+    expect(mockNotify).toHaveBeenLastCalledWith("Pago registrado");
 
     act(() => cards[0].props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateBillV2", {
@@ -486,61 +546,90 @@ describe("HomeV2", () => {
     act(() => tree.unmount());
   });
 
-  it("insight de presupuesto navega a los movimientos con filtros exactos", async () => {
+  it("los pagos próximos y los presupuestos en riesgo se dicen una sola vez", async () => {
     mockedListAccounts.mockResolvedValue([account]);
     mockedListBudgets.mockResolvedValue([makeBudget({ limitMinor: 310_000 })]);
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 180_000, categoryId: "cat-1" })]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ dueAt: new Date("2026-08-18T15:00:00.000Z") })]);
+    const tree = await renderScreen();
+    await settle();
+
+    expect(tree.root.findAllByType(BillCard)).toHaveLength(1);
+    expect(tree.root.findAllByType(BudgetCard)).toHaveLength(1);
+    expect(tree.root.findAllByType(AttentionCard)).toHaveLength(0);
+    expect(findByText(tree, "Para tener en cuenta")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("la tendencia del gasto del día a día abre sus movimientos", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
     mockedListTransactions.mockResolvedValue([
-      makeTransaction({ amountMinor: 180_000, categoryId: "cat-1" }),
+      makeTransaction({ amountMinor: 80_000 }),
+      makeTransaction({ id: "tx-2", amountMinor: 100_000, occurredAt: new Date("2026-07-10T15:00:00.000Z") }),
     ]);
     const tree = await renderScreen();
     await settle();
 
-    const message =
-      "Mercado está 20% por encima del ritmo esperado para el día 15.";
-    expect(findByText(tree, message)).toHaveLength(1);
-
-    const insightCard = tree.root
-      .findAllByType(AttentionCard)
-      .find((node) => node.props.title === message)!;
-    expect(insightCard.props.tone).toBe("warning");
-    act(() => insightCard.props.onPress());
+    const card = tree.root.findByType(AttentionCard);
+    expect(card.props).toMatchObject({ tone: "neutral", title: "Tu gasto del día a día bajó 20 % frente al mes anterior.", ctaLabel: "Ver movimientos" });
+    act(() => card.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("TransactionsListV2", {
-      categoryId: "cat-1",
-      period: "thisMonth",
-      type: "expense",
-      status: "posted",
-      costNature: undefined,
+      period: "thisMonth", type: "expense", status: "posted", costNature: "variable",
     });
     act(() => tree.unmount());
   });
 
-  it("insight de obligación próxima navega al plan", async () => {
+  it.each([
+    [new Error("Ocurrencia no encontrada: occ-1"), "Revisa tu conexión e inténtalo de nuevo."],
+    [new ArchivedBillReferenceError("La cuenta Nequi está archivada. Edita el pago y elige otra."), "La cuenta Nequi está archivada. Edita el pago y elige otra."],
+    [new UnconfirmedWriteError(Promise.resolve()), expect.stringContaining("no se duplicará"), "Cambio sin confirmar"],
+  ])("si no se marcó como pagado dice qué hacer, sin mensajes internos", async (error, message, title = "No se marcó como pagado") => {
     mockedListAccounts.mockResolvedValue([account]);
     mockedListBills.mockResolvedValue([bill]);
-    const upcoming = makeOccurrence({
-      id: "occ-upcoming",
-      dueAt: new Date("2026-08-18T15:00:00.000Z"),
-      amountMinor: 100_000,
-    });
-    mockedListBillOccurrences.mockResolvedValue([upcoming]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence()]);
+    mockedPayBillOccurrence.mockRejectedValue(error);
+    const tree = await renderScreen();
+    await settle();
+    await act(async () => { tree.root.findByType(BillCard).props.onMarkPaid(); });
+    await settle();
+    expect(AppDialog.alert).toHaveBeenCalledWith(title, message);
+    act(() => tree.unmount());
+  });
+
+  it("pagar dos seguidos no pierde el error del primero", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([makeOccurrence({ id: "occ-1" }), makeOccurrence({ id: "occ-2" })]);
+    mockedPayBillOccurrence.mockRejectedValueOnce(new Error("sin red"));
+    const tree = await renderScreen();
+    await settle();
+    const [first, second] = tree.root.findAllByType(BillCard);
+    await act(async () => { first.props.onMarkPaid(); second.props.onMarkPaid(); });
+    await settle();
+    expect(AppDialog.alert).toHaveBeenCalledWith("No se marcó como pagado", "Revisa tu conexión e inténtalo de nuevo.");
+    act(() => tree.unmount());
+  });
+
+  it("los títulos de «Pagos programados» llevan el total, y «Ver todos» abre Pagos", async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([
+      makeOccurrence({ id: "vencida", amountMinor: 80_000 }),
+      makeOccurrence({ id: "proxima-1", dueAt: new Date("2026-08-18T15:00:00.000Z"), amountMinor: 900_000 }),
+      makeOccurrence({ id: "proxima-2", dueAt: new Date("2026-08-19T15:00:00.000Z"), amountMinor: 85_000 }),
+    ]);
     const tree = await renderScreen();
     await settle();
 
-    const weekday = new Intl.DateTimeFormat("es-CO", {
-      weekday: "long",
-      timeZone: TIMEZONE,
-    }).format(upcoming.dueAt);
-    const message = `Tienes 1 pago programado por ${formatMoney(
-      100_000,
-      "COP"
-    )} antes del ${weekday}.`;
-    expect(findByText(tree, message)).toHaveLength(1);
-
-    const insightCard = tree.root
-      .findAllByType(AttentionCard)
-      .find((node) => node.props.title === message)!;
-    act(() => insightCard.props.onPress());
+    expect(findByText(tree, `Vencidos (1) · ${formatMoney(80_000, "COP")}`)).toHaveLength(1);
+    expect(findByText(tree, `Próximos (2) · ${formatMoney(985_000, "COP")}`)).toHaveLength(1);
+    act(() => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Ver todos")!.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Plan", params: { section: "bills" } });
+
+    act(() => useHiddenAmounts.setState({ hidden: true }));
+    expect(allCopy(tree)).not.toMatch(/\$\s\d/);
+    expect(tree.root.findAll(({ props }) => props.accessibilityLabel === "Próximos (2) · monto oculto").length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -567,7 +656,7 @@ describe("HomeV2", () => {
 
     const verMas = tree.root
       .findAllByType(AppButton)
-      .find((candidate) => candidate.props.title === "Ver todos")!;
+      .find((candidate) => candidate.props.title === "Ver historial")!;
     act(() => verMas.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith("Home", { screen: "Movimientos" });
     act(() => tree.unmount());
@@ -584,7 +673,7 @@ describe("HomeV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(findByText(tree, "Aún no hay movimientos en el mes seleccionado.").length).toBeGreaterThan(0);
+    expect(findByText(tree, "No hay movimientos en este mes.").length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -675,19 +764,36 @@ describe("HomeV2", () => {
       act(() => tree.unmount());
     });
 
-    it("sin nada guardado en el dispositivo muestra OfflineBanner y un estado honesto, no 'Crea tu primera cuenta'", async () => {
-      const offlineError = new FirebaseError(
-        "unavailable",
-        "The service is currently unavailable."
-      );
-      mockedListAccounts.mockRejectedValueOnce(offlineError);
+    it.each([
+      ["cuentas", mockedListAccounts],
+      ["movimientos", mockedListTransactions],
+      ["aportes", mockedListGoalContributions],
+      ["pagos", mockedListBills],
+    ])("si faltan %s dice que no hay conexión y deja reintentar, sin saldo parcial ni «no tienes…»", async (_label, source) => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListTransactions.mockResolvedValue([makeTransaction()]);
+      source.mockRejectedValueOnce(new FirebaseError("unavailable", "The service is currently unavailable."));
       const tree = await renderScreen();
       await settle();
 
-      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
-      const empty = tree.root.findByType(EmptyState);
-      expect(empty.props.title).not.toBe("Aún no tienes cuentas.");
-      expect(empty.props.actionLabel).toBeUndefined();
+      expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+      expect(tree.root.findAllByType(EmptyState)).toHaveLength(0);
+      expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
+      expect(allCopy(tree)).not.toMatch(/\$/);
+
+      await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
+      await settle();
+      expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("mientras faltan los movimientos no enseña el saldo inicial como si fuera el actual", async () => {
+      mockedListAccounts.mockResolvedValue([account]);
+      mockedListTransactions.mockReturnValue(new Promise(() => {}));
+      const tree = await renderScreen();
+      await settle();
+      expect(tree.root.findAllByType(Skeleton).length).toBeGreaterThan(0);
+      expect(allCopy(tree)).not.toMatch(/\$/);
       act(() => tree.unmount());
     });
   });
@@ -699,6 +805,62 @@ const allCopy = (tree: ReturnType<typeof renderer.create>) => tree.root
   .flatMap(({ props }) => [props.accessibilityLabel, ...React.Children.toArray(props.children)])
   .filter((part) => typeof part === "string" || typeof part === "number")
   .join(" ");
+
+describe("HomeV2 — cálculo del resumen", () => {
+  const dueToday = makeOccurrence({ dueAt: new Date("2026-08-15T20:00:00.000Z") });
+  const openHome = async () => {
+    mockedListAccounts.mockResolvedValue([account]);
+    mockedListTransactions.mockResolvedValue([makeTransaction()]);
+    mockedListBills.mockResolvedValue([bill]);
+    mockedListBillOccurrences.mockResolvedValue([dueToday]);
+    const tree = await renderScreen();
+    await settle();
+    expect(findByTextIncluding(tree, "Próximos (1)")).toHaveLength(1);
+    return tree;
+  };
+
+  it("no se repite en un render sin datos nuevos y sí cuando cambian", async () => {
+    const calculate = jest.spyOn(dashboardModule, "buildDashboard");
+    const calculateInsights = jest.spyOn(insightsModule, "buildInsights");
+    const tree = await openHome();
+    calculate.mockClear();
+    calculateInsights.mockClear();
+
+    jest.setSystemTime(new Date(NOW.getTime() + 60_000));
+    act(() => tree.update(screen()));
+    expect(calculate).not.toHaveBeenCalled();
+    expect(calculateInsights).not.toHaveBeenCalled();
+
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 77_000 })]);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["space", SPACE_ID] }); });
+    await settle();
+    expect(calculate).toHaveBeenCalled();
+    expect(tree.root.findByType(FlowOverview).props.expense).toBe(77_000);
+    act(() => tree.unmount());
+  });
+
+  it("se actualiza al pasar la medianoche del espacio con Inicio abierto", async () => {
+    const tree = await openHome();
+    act(() => { jest.advanceTimersByTime(14 * 60 * 60_000 + 60_000); }); // 00:01 en Bogota
+    expect(findByTextIncluding(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(findByTextIncluding(tree, "Próximos (1)")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("se actualiza al volver a la app otro día, también con cambio de mes", async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+    });
+    const tree = await openHome();
+    jest.setSystemTime(new Date("2026-09-02T15:00:00.000Z"));
+    act(() => listeners.forEach((listener) => listener("active")));
+    expect(findByTextIncluding(tree, "Vencidos (1)")).toHaveLength(1);
+    expect(tree.root.findByType(SelectField).props.value).toBe("2026-09");
+    act(() => tree.unmount());
+  });
+});
 
 it("con los montos ocultos no queda ninguno en Inicio", async () => {
   mockedListAccounts.mockResolvedValue([account]);

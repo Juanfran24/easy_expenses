@@ -2,6 +2,7 @@ import React from "react";
 import { useWindowDimensions } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
+import { screenErrorLayout } from "@/src/components/ErrorBoundary";
 import HomeV2 from "@/src/screens/Home/HomeV2";
 import PlanWorkspace from "@/src/screens/Payments/PaymentsGate";
 import ReportsV2 from "@/src/screens/Reports/ReportsV2";
@@ -24,6 +25,7 @@ const BottomTabStack = () => {
   const longLabel = { flex: useWindowDimensions().fontScale > 1.3 ? 1.5 : 1 };
   return (
     <Tab.Navigator
+      screenLayout={screenErrorLayout}
       screenOptions={{
         headerShown: false,
         tabBarStyle: {

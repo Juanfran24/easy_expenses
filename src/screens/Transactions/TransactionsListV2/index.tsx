@@ -66,6 +66,7 @@ import {
   TransactionStatus,
   serializeFinanceTransaction,
 } from "@/src/models/FinanceTransaction";
+import { useStore } from "@/src/store";
 import { classifyLoadError, Navigation } from "@/src/utils";
 import type { RootStackParamList } from "@/src/navigation";
 import type { BottomTabParamList } from "@/src/navigation/bottomTab";
@@ -118,8 +119,8 @@ const TYPE_SEGMENT_OPTIONS: { label: string; value: TransactionTypeFilter }[] =
 
 const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
   pending: "Pendiente",
-  posted: "Publicada",
-  void: "Anulada",
+  posted: "Registrado",
+  void: "Anulado",
 };
 
 const STATUS_FILTER_OPTIONS: {
@@ -135,8 +136,8 @@ const STATUS_FILTER_OPTIONS: {
 const COST_NATURE_FILTER_OPTIONS: { label: string; value: CostNatureFilter }[] =
   [
     { label: "Todas", value: "all" },
-    { label: "Fijo", value: "fixed" },
-    { label: "Variable", value: "variable" },
+    { label: "Gastos que se repiten", value: "fixed" },
+    { label: "Gastos del día a día", value: "variable" },
   ];
 
 const normalize = (text: string) =>
@@ -177,7 +178,7 @@ const TransactionRow = React.memo(
 
     const subtitle = isTransfer
       ? `${sourceAccountName ?? "Cuenta"} → ${destinationAccountName ?? "Cuenta"}`
-      : [accountName, categoryName].filter(Boolean).join(" · ") || "Sin cuenta";
+      : [accountName, categoryName === title ? undefined : categoryName].filter(Boolean).join(" · ") || "Sin cuenta";
 
     const amountTone = isVoid
       ? theme.colors.textMuted
@@ -195,7 +196,7 @@ const TransactionRow = React.memo(
         onPress={() => onPress(transaction)}
         accessibilityRole="button"
         accessibilityLabel={describeMaskedMoney(`${title}, ${subtitle}, ${timeLabel}, ${formattedAmount}${
-          isVoid ? ", anulada" : transaction.status === "pending" ? ", pendiente" : ""
+          isVoid ? ", anulado" : transaction.status === "pending" ? ", pendiente" : ""
         }`)}
         style={({ pressed }) => [
           styles.row,
@@ -251,7 +252,7 @@ const TransactionRow = React.memo(
               {timeLabel}
             </Typography.Caption>
             {isVoid ? (
-              <StatusBadge label="Anulada" tone="negative" icon="block" />
+              <StatusBadge label="Anulado" tone="negative" icon="block" />
             ) : null}
             {transaction.status === "pending" ? (
               <StatusBadge label="Pendiente" tone="warning" icon="schedule" />
@@ -343,7 +344,7 @@ const FilterSheetChip = <T extends string>({
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Buscar..."
+              placeholder="Buscar…"
               placeholderTextColor={theme.colors.textMuted}
               style={[
                 styles.sheetSearchInput,
@@ -400,7 +401,7 @@ const FilterSheetChip = <T extends string>({
               <Typography.BodyMedium
                 styles={{ color: theme.colors.textMuted, padding: spacing[20] }}
               >
-                {`No se encontraron resultados para "${query}".`}
+                {`No encontramos «${query}».`}
               </Typography.BodyMedium>
             ) : null
           }
@@ -428,15 +429,20 @@ const TransactionsListV2 = () => {
   const clearBankAlertTray = useCallback(() => {
     navigation.dispatch({ ...CommonActions.setParams({ bankAlertTray: undefined }), source: route.key });
   }, [navigation, route.key]);
+  const timezone =
+    activeSpace?.space.timezone ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Inicio's links say "this month" but mean the month chosen there, so the list names it.
+  const [homePeriodKey] = useState(() =>
+    listParams?.period === "thisMonth" ? useStore.getState().periodKey : null,
+  );
   const routeMonth = activeSpaceId === originSpaceId.current
     ? listParams?.reportMonth ?? listParams?.budgetMonth
+      ?? (homePeriodKey ? { periodKey: homePeriodKey, timezone } : undefined)
     : undefined;
   const periodOptions: FilterSheetOption<ListPeriod>[] = routeMonth
     ? [{ label: formatMonth(routeMonth.periodKey), value: "budgetMonth" }, ...TRANSACTION_PERIOD_OPTIONS]
     : TRANSACTION_PERIOD_OPTIONS;
-  const timezone =
-    activeSpace?.space.timezone ??
-    Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const [searchText, setSearchText] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -733,7 +739,7 @@ const TransactionsListV2 = () => {
           <Pressable
             onPress={() => setSearchText("")}
             accessibilityRole="button"
-            accessibilityLabel="Limpiar búsqueda"
+            accessibilityLabel="Quitar búsqueda"
             style={styles.searchClear}
           >
             <MaterialIcons
@@ -835,9 +841,6 @@ const TransactionsListV2 = () => {
             },
           ]}
         >
-          <Typography.Caption styles={{ color: theme.colors.textMuted }}>
-            Se aplican al elegir una opción
-          </Typography.Caption>
           <View style={styles.chipRow}>
             <FilterSheetChip
               label="Cuenta"
@@ -864,7 +867,7 @@ const TransactionsListV2 = () => {
               testID="filter-chip-status"
             />
             <FilterSheetChip
-              label="Naturaleza"
+              label="Repetición"
               options={COST_NATURE_FILTER_OPTIONS}
               value={costNature}
               allValue="all"
@@ -888,7 +891,7 @@ const TransactionsListV2 = () => {
               ? `Estado: ${TRANSACTION_STATUS_LABELS[status]}`
               : null,
             costNature !== "all"
-              ? `Naturaleza: ${costNature === "fixed" ? "Fijo" : "Variable"}`
+              ? costNature === "fixed" ? "Gastos que se repiten" : "Gastos del día a día"
               : null,
           ]
             .filter(Boolean)
@@ -902,27 +905,27 @@ const TransactionsListV2 = () => {
           accessibilityRole="button"
           accessibilityLabel={
             order === "desc"
-              ? "Más recientes, cambiar orden"
-              : "Más antiguas, cambiar orden"
+              ? "Más recientes primero, cambiar orden"
+              : "Más antiguos primero, cambiar orden"
           }
           style={styles.sortButton}
         >
           <MaterialIcons name="sort" size={18} color={theme.colors.textMuted} />
           <Typography.Caption styles={{ color: theme.colors.textMuted }}>
-            {order === "desc" ? "Más recientes" : "Más antiguas"}
+            {order === "desc" ? "Más recientes primero" : "Más antiguos primero"}
           </Typography.Caption>
         </Pressable>
         {activeFilterCount > 0 && (sections.length > 0 || !hasUnseenPages) ? (
           <Pressable
             onPress={clearFilters}
             accessibilityRole="button"
-            accessibilityLabel={`Limpiar ${activeFilterCount} filtros activos`}
+            accessibilityLabel={`Quitar filtros, ${activeFilterCount} activos`}
             style={styles.clearButton}
           >
             <Typography.LabelMedium
               styles={{ color: theme.colors.brandPrimary }}
             >
-              Limpiar ({activeFilterCount})
+              Quitar filtros ({activeFilterCount})
             </Typography.LabelMedium>
           </Pressable>
         ) : null}
@@ -952,7 +955,7 @@ const TransactionsListV2 = () => {
             <Pressable
               onPress={() => navigation.goBack()}
               accessibilityRole="button"
-              accessibilityLabel="Atrás"
+              accessibilityLabel="Volver"
               style={({ pressed }) => [styles.backButton, pressed && styles.backPressed]}
             >
               <Feather name="arrow-left" size={22} color={theme.colors.textPrimary} />
@@ -979,7 +982,7 @@ const TransactionsListV2 = () => {
         <View style={[styles.ledger, { backgroundColor: theme.colors.surfaceBase }]}>
         {hasBlockingError ? (
           <ErrorState
-            message={offline ? "No pudimos conectar para cargar los movimientos." : message}
+            message={offline ? "No pudimos cargar los movimientos. Revisa tu conexión e inténtalo de nuevo." : message}
             onRetry={() => {
               accountsQuery.refetch();
               categoriesQuery.refetch();
@@ -1015,7 +1018,7 @@ const TransactionsListV2 = () => {
               nextPageFailed ? null : (
                 <View style={styles.emptyWrap}>
                   <Typography.BodyMedium styles={{ color: theme.colors.textSecondary }}>
-                    Quedan movimientos por revisar.
+                    Hay más movimientos por cargar.
                   </Typography.BodyMedium>
                 </View>
               )
@@ -1033,7 +1036,7 @@ const TransactionsListV2 = () => {
                       ? "Ningún movimiento coincide con la búsqueda o los filtros."
                       : "Registra un ingreso, gasto o transferencia."
                   }
-                  actionLabel={hasActiveFilter ? "Limpiar búsqueda y filtros" : undefined}
+                  actionLabel={hasActiveFilter ? "Quitar búsqueda y filtros" : undefined}
                   onAction={hasActiveFilter ? () => { setSearchText(""); clearFilters(); } : undefined}
                 />
               </View>

@@ -1,4 +1,4 @@
-import { DocumentData, QueryDocumentSnapshot, Timestamp } from "firebase/firestore";
+import { DocumentData, QueryDocumentSnapshot, SnapshotOptions, Timestamp } from "firebase/firestore";
 import { financeTransactionFromFirestore } from "./financeTransaction";
 
 const fakeSnapshot = (
@@ -156,6 +156,22 @@ describe("financeTransactionFromFirestore", () => {
     });
 
     expect(() => financeTransactionFromFirestore(snapshot)).toThrow();
+  });
+
+  // El SDK devuelve null en una hora del servidor pendiente, salvo que se pida la estimación.
+  it("con la escritura pendiente usa la hora estimada, pero rechaza un updatedAt nulo ya guardado", () => {
+    const now = new Date();
+    const data = {
+      type: "income", status: "posted", amountMinor: 10_000, currency: "COP", occurredAt: now,
+      accountId: "acc-1", categoryId: "cat-1", createdBy: "u1", updatedBy: "u1", createdAt: now, updatedAt: null, schemaVersion: 2,
+    };
+    const pending = {
+      id: "tx-pending",
+      data: (options?: SnapshotOptions) => ({ ...data, updatedAt: options?.serverTimestamps === "estimate" ? now : null }),
+    } as unknown as QueryDocumentSnapshot<DocumentData>;
+
+    expect(financeTransactionFromFirestore(pending).updatedAt).toBe(now);
+    expect(() => financeTransactionFromFirestore(fakeSnapshot("tx-null", data))).toThrow("toDate");
   });
 
   it("rechaza un documento sin createdAt/updatedAt/occurredAt", () => {

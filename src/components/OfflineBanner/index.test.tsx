@@ -12,7 +12,7 @@ describe("OfflineBanner", () => {
     });
     const texts = tree.root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain(
-      "Sin conexión. Estás viendo la información disponible en este dispositivo."
+      "Sin conexión. Ves lo último que se cargó."
     );
     expect(tree.root.findByType(MaterialIcons).props.name).toBe("cloud-off");
     act(() => tree.unmount());

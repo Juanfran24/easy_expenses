@@ -1,8 +1,9 @@
-import { collection, deleteField, doc, getDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDoc, serverTimestamp, waitForPendingWrites, writeBatch } from "firebase/firestore";
 import { database } from "../../../database";
 import { stripUndefined } from "../../../services/helpers";
 import { UNASSIGNED_ACCOUNT_ID } from "../../../models/Account";
 import {
+  ArchivedBillReferenceError,
   assertSingleLinkedTransaction,
   assertValidBillOccurrenceStatusTransition,
 } from "../../../features/bills/billInvariants";
@@ -13,6 +14,7 @@ import {
 } from "../../../features/transactions/transactionInvariants";
 import { billOccurrenceFromFirestore } from "../converters/billOccurrence";
 import { financeTransactionFromFirestore } from "../converters/financeTransaction";
+import { confirmWrite } from "../documentAccess";
 import { getAccount } from "./accountsRepository";
 import { getBill } from "./billsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
@@ -31,10 +33,26 @@ export interface PayBillOccurrenceInput {
   paidAt?: Date;
 }
 
+export { ArchivedBillReferenceError };
+
 export interface PayBillOccurrenceResult {
   occurrenceId: string;
   transactionId: string;
 }
+
+const readOccurrence = async (spaceId: string, occurrenceId: string) => {
+  const occurrenceRef = doc(database, "spaces", spaceId, "billOccurrences", occurrenceId);
+  let snapshot = await getDoc(occurrenceRef);
+  if (snapshot.metadata.hasPendingWrites) {
+    // Un envío anterior sin confirmar ya se ve como hecho: hay que saber si el servidor lo aceptó.
+    await confirmWrite(waitForPendingWrites(database));
+    snapshot = await getDoc(occurrenceRef);
+  }
+  if (!snapshot.exists()) {
+    throw new Error(`Ocurrencia no encontrada: ${occurrenceId}`);
+  }
+  return { occurrenceRef, occurrence: billOccurrenceFromFirestore(snapshot) };
+};
 
 // Plan §8.3, batch atómico de "Marcar pagado":
 // 1. Validar que la ocurrencia no tenga `linkedTransactionId`.
@@ -53,9 +71,8 @@ export interface PayBillOccurrenceResult {
 // (firestore.rules): `linkedTransactionId` solo se puede fijar si
 // `resource.data` (el documento ya confirmado en el servidor) todavía no lo
 // tenía, así que el segundo commit en llegar es rechazado por el servidor
-// aunque haya leído un estado "scheduled" obsoleto. `assertSingleLinkedTransaction`
-// aquí es la misma barrera del lado del cliente, por si la ocurrencia ya
-// estaba pagada en la lectura inicial (caso común: reintento tras refetch).
+// aunque haya leído un estado "scheduled" obsoleto. Si la lectura inicial ya la
+// encuentra pagada (reintento de un envío que sí llegó), devuelve ese gasto.
 //
 // El paso 4 (cancelar notificación) es un no-op documentado: sin
 // `expo-notifications` instalado todavía (S-07.3) ninguna ocurrencia tiene
@@ -66,12 +83,10 @@ export const payBillOccurrence = async (
   uid: string,
   input: PayBillOccurrenceInput
 ): Promise<PayBillOccurrenceResult> => {
-  const occurrenceRef = doc(database, "spaces", spaceId, "billOccurrences", input.occurrenceId);
-  const occurrenceSnapshot = await getDoc(occurrenceRef);
-  if (!occurrenceSnapshot.exists()) {
-    throw new Error(`Ocurrencia no encontrada: ${input.occurrenceId}`);
+  const { occurrenceRef, occurrence } = await readOccurrence(spaceId, input.occurrenceId);
+  if (occurrence.status === "paid" && occurrence.linkedTransactionId) {
+    return { occurrenceId: occurrence.id, transactionId: occurrence.linkedTransactionId };
   }
-  const occurrence = billOccurrenceFromFirestore(occurrenceSnapshot);
   assertValidBillOccurrenceStatusTransition(occurrence.status, "paid");
   assertSingleLinkedTransaction(occurrence);
 
@@ -84,6 +99,9 @@ export const payBillOccurrence = async (
     getAccount(spaceId, accountId),
     getSpaceCategory(spaceId, bill.categoryId),
   ]);
+
+  if (account.archivedAt) throw new ArchivedBillReferenceError(`La cuenta ${account.name}`);
+  if (category.archivedAt) throw new ArchivedBillReferenceError(`La categoría ${category.name}`);
 
   const candidate: TransactionCandidate = {
     type: "expense",
@@ -106,10 +124,11 @@ export const payBillOccurrence = async (
     categoryId: bill.categoryId,
     payee: bill.name,
     billOccurrenceId: occurrence.id,
+    costNature: bill.recurrence ? "fixed" as const : undefined,
     createdBy: uid,
     updatedBy: uid,
     createdAt: now,
-    updatedAt: now,
+    updatedAt: serverTimestamp(),
     schemaVersion: 2 as const,
   });
 
@@ -122,9 +141,8 @@ export const payBillOccurrence = async (
     linkedTransactionId: transactionRef.id,
     updatedAt: now,
   });
-  await batch.commit();
-
-  await reconcileBillOccurrenceNotifications(spaceId, bill, {
+  // Los recordatorios van con el envío: si llega tarde, también se cancelan.
+  await confirmWrite(batch.commit().then(() => reconcileBillOccurrenceNotifications(spaceId, bill, {
     ...occurrence,
     status: "paid",
     paidAt,
@@ -132,18 +150,21 @@ export const payBillOccurrence = async (
     linkedTransactionId: transactionRef.id,
   }).catch((error) => {
     console.error("No se pudo cancelar la notificación de la obligación pagada:", error);
-  });
+  })));
 
   return { occurrenceId: occurrence.id, transactionId: transactionRef.id };
 };
 
 export interface UndoBillOccurrencePaymentInput {
   occurrenceId: string;
+  // Gasto que se quiere anular, cuando se parte de él y no del pago.
+  transactionId?: string;
 }
 
 export interface UndoBillOccurrencePaymentResult {
   occurrenceId: string;
-  transactionId: string;
+  // Falta si el pago ya estaba deshecho y no se dijo de qué gasto se partía.
+  transactionId?: string;
 }
 
 // Plan §8.3: "deshacer el pago debe requerir confirmación [U-06.3,
@@ -161,16 +182,18 @@ export const undoBillOccurrencePayment = async (
   uid: string,
   input: UndoBillOccurrencePaymentInput
 ): Promise<UndoBillOccurrencePaymentResult> => {
-  const occurrenceRef = doc(database, "spaces", spaceId, "billOccurrences", input.occurrenceId);
-  const occurrenceSnapshot = await getDoc(occurrenceRef);
-  if (!occurrenceSnapshot.exists()) {
-    throw new Error(`Ocurrencia no encontrada: ${input.occurrenceId}`);
-  }
-  const occurrence = billOccurrenceFromFirestore(occurrenceSnapshot);
+  const { occurrenceRef, occurrence } = await readOccurrence(spaceId, input.occurrenceId);
   assertValidBillOccurrenceStatusTransition(occurrence.status, "scheduled");
   const linkedTransactionId = occurrence.linkedTransactionId;
+  if (occurrence.status === "scheduled" && !linkedTransactionId) {
+    return { occurrenceId: occurrence.id, transactionId: input.transactionId };
+  }
   if (!linkedTransactionId) {
     throw new Error(`La ocurrencia "${occurrence.id}" no tiene una transacción vinculada para deshacer.`);
+  }
+
+  if (input.transactionId && input.transactionId !== linkedTransactionId) {
+    throw new Error(`La transacción ${input.transactionId} ya no está vinculada a la ocurrencia "${occurrence.id}".`);
   }
 
   const transactionRef = doc(database, "spaces", spaceId, "transactions", linkedTransactionId);
@@ -184,7 +207,7 @@ export const undoBillOccurrencePayment = async (
 
   const now = new Date();
   const batch = writeBatch(database);
-  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: now });
+  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: serverTimestamp() });
   batch.update(occurrenceRef, {
     status: "scheduled",
     paidAt: deleteField(),
@@ -192,9 +215,7 @@ export const undoBillOccurrencePayment = async (
     linkedTransactionId: deleteField(),
     updatedAt: now,
   });
-  await batch.commit();
-
-  await reconcileBillOccurrenceNotifications(spaceId, bill, {
+  await confirmWrite(batch.commit().then(() => reconcileBillOccurrenceNotifications(spaceId, bill, {
     ...occurrence,
     status: "scheduled",
     paidAt: null,
@@ -202,7 +223,7 @@ export const undoBillOccurrencePayment = async (
     linkedTransactionId: null,
   }).catch((error) => {
     console.error("No se pudo reprogramar la notificación de la obligación:", error);
-  });
+  })));
 
   return { occurrenceId: occurrence.id, transactionId: linkedTransactionId };
 };

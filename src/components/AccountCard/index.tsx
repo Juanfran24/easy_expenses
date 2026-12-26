@@ -8,7 +8,7 @@ import { darkTheme } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { AccountType } from "@/src/models/Account";
-import { CurrencyCode } from "@/src/domain/money";
+import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 
 type MaterialIconName = keyof typeof MaterialIcons.glyphMap;
@@ -62,13 +62,17 @@ export const AccountCard = ({
   const money = useMoneyFormat();
   const iconBackground = accountColor ?? darkTheme.colors.brandSubtle;
   const iconTint = resolveIconTint(iconBackground);
+  const balance = money(balanceMinor, currency);
+  const status = archived ? "Archivada" : includeInTotal ? undefined : "No incluida en el total";
+  // The label replaces everything inside the card, so it repeats what the card shows.
+  const accessibilityLabel = describeMaskedMoney([`Ver detalle de ${name}`, balance, typeLabel, status].filter(Boolean).join(". "));
 
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Ver detalle de ${name}`}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint="Abre el historial y las acciones de la cuenta"
       style={({ pressed }) => [styles.card, pressed && styles.pressedOpacity]}
     >
@@ -81,16 +85,16 @@ export const AccountCard = ({
             {name}
           </Typography.BodyLarge>
           <Typography.BodyLarge styles={{ color: color.textPrimary }}>
-            {money(balanceMinor, currency)}
+            {balance}
           </Typography.BodyLarge>
         </View>
         <View style={styles.row}>
           <Typography.Caption styles={{ color: color.textMuted }}>{typeLabel}</Typography.Caption>
-          {archived ? (
-            <StatusBadge label="Archivada" tone="neutral" icon="archive" />
-          ) : !includeInTotal ? (
-            <Typography.Caption styles={{ color: color.textMuted }}>No incluida en el total</Typography.Caption>
-          ) : null}
+          {!status ? null : archived ? (
+            <StatusBadge label={status} tone="neutral" icon="archive" />
+          ) : (
+            <Typography.Caption styles={{ color: color.textMuted }}>{status}</Typography.Caption>
+          )}
         </View>
       </View>
     </Pressable>

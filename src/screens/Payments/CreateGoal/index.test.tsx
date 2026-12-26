@@ -15,6 +15,9 @@ import { SavingsGoal, serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { RootStackParamList } from "@/src/navigation";
 import { createNavigationMock } from "@/src/test/navigationMock";
 import { seedStore } from "@/src/test/storeTestHelpers";
+import { FirebaseError } from "firebase/app";
+import { AppDialog } from "@/src/components/AppDialog";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import CreateGoal from "./index";
 
 const mockNavigation = createNavigationMock(); let params: RootStackParamList["CreateGoal"];
@@ -80,9 +83,26 @@ it("edita, pausa y confirma eliminar sin borrar históricos", async () => {
   expect(status.mutateAsync).toHaveBeenCalledWith({ goalId: "g1", status: "paused" });
   act(() => buttons.find((item) => item.props.title === "Eliminar meta")!.props.onPress());
   const dialog = tree.root.findByType(ConfirmDialog);
-  expect(dialog.props.message).toContain("no se eliminarán");
+  expect(dialog.props.message).toBe("Se borrará «Viaje». Tus movimientos no cambian.");
   await act(async () => { await dialog.props.onConfirm(); });
   expect(remove.mutateAsync).toHaveBeenCalledWith("g1");
+  act(() => tree.unmount());
+});
+
+it("al archivar avisa que no se puede deshacer y un rechazo no muestra el mensaje interno", async () => {
+  params = { goal: serializeSavingsGoal(goal) };
+  const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  status.mutateAsync.mockRejectedValueOnce(new Error('No se puede cambiar el estado de la meta de "archived" a "archived".'));
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<Screen />); });
+  act(() => tree.root.find((item) => item.props.accessibilityLabel === "Administrar meta" && typeof item.props.onPress === "function").props.onPress());
+  act(() => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Archivar meta")!.props.onPress());
+  const dialog = tree.root.findByType(ConfirmDialog);
+  expect(dialog.props.message).toBe("Ya no verás «Viaje» en Metas y no podrás recuperarla. Tus movimientos no cambian.");
+  await act(async () => { await dialog.props.onConfirm(); });
+  expect(alert).toHaveBeenCalledWith("No se archivó la meta", "Revisa tu conexión e inténtalo de nuevo.");
+  consoleError.mockRestore();
   act(() => tree.unmount());
 });
 
@@ -123,5 +143,44 @@ it("oculta el borrador de A y no ejecuta confirmaciones retenidas bajo B", async
   const createButton = tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Crear meta")!;
   await act(async () => createButton.props.onPress());
   expect(create.mutateAsync).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+});
+
+it("al eliminar sin confirmación del servidor avisa y permite reintentar", async () => {
+  params = { goal: serializeSavingsGoal(goal) };
+  const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+  remove.mutateAsync.mockRejectedValueOnce(new UnconfirmedWriteError(new Promise(() => {})));
+  mockNavigation.goBack.mockClear();
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<Screen />); });
+  const management = tree.root.find((item) => item.props.accessibilityLabel === "Administrar meta" && typeof item.props.onPress === "function");
+  act(() => management.props.onPress());
+  const askDelete = () => act(() => tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Eliminar meta" && props.variant === "text")!.props.onPress());
+  askDelete();
+  await act(async () => { await tree.root.findByType(ConfirmDialog).props.onConfirm(); });
+  expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.stringContaining("No pudimos confirmar"));
+  expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+  expect(mockNavigation.goBack).not.toHaveBeenCalled();
+
+  askDelete();
+  await act(async () => { await tree.root.findByType(ConfirmDialog).props.onConfirm(); });
+  expect(remove.mutateAsync).toHaveBeenCalledTimes(2);
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+});
+
+it("reintentar la creación usa el mismo intento y un fallo de Firebase no se muestra en inglés", async () => {
+  const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+  create.mutateAsync.mockRejectedValueOnce(new FirebaseError("unavailable", "Failed to get document because the client is offline."));
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<Screen />); });
+  fill(tree);
+  const save = () => act(async () => { await tree.root.findAllByType(AppButton).find(({ props }) => props.title === "Crear meta")!.props.onPress(); });
+  await save();
+  expect(alert).toHaveBeenCalledWith("No se guardó la meta", "Revisa tu conexión e inténtalo de nuevo.");
+  await save();
+  const [first, second] = create.mutateAsync.mock.calls.map(([input]) => input.attempt);
+  expect(first).toBeDefined();
+  expect(second).toBe(first);
   act(() => tree.unmount());
 });

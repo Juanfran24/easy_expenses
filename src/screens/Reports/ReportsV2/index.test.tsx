@@ -199,7 +199,7 @@ describe("ReportsV2", () => {
     source.mockRejectedValueOnce(new FirebaseError(code, "NO-EXPONER"));
     await act(async () => { await queryClient.refetchQueries(); });
     const protectedScreen = () => {
-      expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos confirmar tu acceso a este reporte.");
+      expect(tree.root.findByType(ErrorState).props.message).toBe("No pudimos abrir este reporte. Puede que ya no tengas acceso a este espacio.");
       expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
       expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
       expect(tree.root.findAllByType(MonthStepper)).toHaveLength(0);
@@ -214,16 +214,12 @@ describe("ReportsV2", () => {
     protectedScreen();
 
     const ordinaryRead = source.getMockImplementation()!;
-    source.mockImplementation((...args: unknown[]) =>
-      args.includes("server") ? Promise.reject(offline) : ordinaryRead(...args)
-    );
+    source.mockRejectedValue(offline);
     await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
     protectedScreen();
 
     source.mockImplementation(ordinaryRead);
-    mockedListTransactions.mockImplementation(async (_id, _limit, readSource) =>
-      [makeTransaction({ amountMinor: readSource === "server" ? 42_000 : 20_000 })]
-    );
+    mockedListTransactions.mockResolvedValue([makeTransaction({ amountMinor: 42_000 })]);
     await act(async () => { await tree.root.findByType(ErrorState).props.onRetry(); });
     expect(screenCopy(tree)).toContain("CATEGORIA-CENTINELA");
     expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(42_000);
@@ -239,7 +235,7 @@ describe("ReportsV2", () => {
     await act(async () => { await queryClient.refetchQueries(); });
 
     let resolveServer!: (rows: FinanceTransaction[]) => void;
-    mockedListTransactions.mockImplementation(async (_id, _limit, source) => source === "server"
+    mockedListTransactions.mockImplementation(async (id) => id === SPACE_ID
       ? new Promise<FinanceTransaction[]>((resolve) => { resolveServer = resolve; })
       : [makeTransaction()]);
     let retry!: Promise<void>;
@@ -254,7 +250,7 @@ describe("ReportsV2", () => {
     expect(tree.root.findByType(FlowHero).props.flow.current.expenseMinor).toBe(20_000);
     await act(async () => { seedStore({ activeSpaceId: SPACE_ID }); });
     expect(tree.root.findAllByType(FlowHero)).toHaveLength(0);
-    expect(tree.root.findByType(ErrorState).props.message).toContain("confirmar tu acceso");
+    expect(tree.root.findByType(ErrorState).props.message).toContain("Puede que ya no tengas acceso");
     act(() => tree.unmount());
   });
 
@@ -395,10 +391,9 @@ describe("ReportsV2", () => {
     const tree = await renderScreen();
     await settle();
 
-    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(1);
-    expect(tree.root.findByType(EmptyState).props.title).toBe(
-      "No hay un reporte completo guardado para este espacio."
-    );
+    // Nothing was saved on the phone, so the banner would promise data that is not there.
+    expect(tree.root.findAllByType(OfflineBanner)).toHaveLength(0);
+    expect(tree.root.findByType(EmptyState).props.title).toBe("Conéctate para ver tus reportes.");
     act(() => tree.unmount());
   });
 
@@ -444,7 +439,7 @@ describe("ReportsV2", () => {
     });
 
     const fixedCard = tree.root.find(
-      (node) => node.props.accessibilityHint === "Ver movimientos: gastos fijos" && typeof node.props.onPress === "function"
+      (node) => node.props.accessibilityHint === "Ver movimientos: gastos que se repiten" && typeof node.props.onPress === "function"
     );
     act(() => fixedCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith("TransactionsListV2", {
@@ -547,7 +542,7 @@ describe("ReportsV2", () => {
     expect(copy).toContain(`${formatMoney(30_000, "COP")} más que en jul.`);
     expect(copy).toContain("Sin gastos en jul.");
     expect(copy).toContain("Te quedó el 40 % de lo que ingresó");
-    expect(copy).toContain("Todo fijo");
+    expect(copy).toContain("Todo se repite");
     act(() => tree.unmount());
   });
 

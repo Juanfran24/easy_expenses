@@ -68,9 +68,9 @@ export function useReportAccess(user: User | null, spaceId: string | null, denie
       const spaces = await listUserSpaces(user.uid, "server");
       if (!spaces.some(({ space }) => space.id === spaceId)) return;
       const [transactions, budgets, categories] = await Promise.all([
-        listTransactions(spaceId, undefined, "server"),
-        listBudgets(spaceId, "server"),
-        listSpaceCategories(spaceId, "server"),
+        listTransactions(spaceId),
+        listBudgets(spaceId),
+        listSpaceCategories(spaceId),
       ]);
       if (mountedScope.current !== scope || refusals.get(spaceId) !== denial) return;
 

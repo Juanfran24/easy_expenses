@@ -239,7 +239,7 @@ describe("validateTransactionInvariants", () => {
         sourceAccount: archivedAccount,
         destinationAccount: activeAccount,
       })
-    ).toThrow(/cuenta archivada/);
+    ).toThrow("La cuenta de origen está archivada. Elige otra.");
   });
 
   it("rechaza una transferencia entre cuentas de distinta moneda", () => {

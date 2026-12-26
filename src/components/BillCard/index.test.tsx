@@ -32,7 +32,7 @@ const baseOccurrence: BillOccurrenceWithBill = {
 };
 
 const allTexts = (tree: ReturnType<typeof renderer.create>) =>
-  tree.root.findAllByType(Text).map((t) => t.props.children);
+  tree.root.findAllByType(Text).map((t) => React.Children.toArray(t.props.children).filter((child) => typeof child === "string").join(""));
 const createCard = (card: React.ReactElement) => renderer.create(<ThemeProvider>{card}</ThemeProvider>);
 
 describe("BillCard", () => {
@@ -57,7 +57,7 @@ describe("BillCard", () => {
     act(() => tree.unmount());
   });
 
-  it('sin cuenta predeterminada muestra "Sin cuenta predeterminada"', () => {
+  it('sin cuenta muestra "Sin cuenta elegida"', () => {
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
       tree = createCard(
@@ -111,7 +111,7 @@ describe("BillCard", () => {
 
     const texts = allTexts(tree).flat().join(" ");
     expect(texts).toContain("Pagado el");
-    expect(texts).toContain("Vencimiento original: 20 ago. 2026");
+    expect(texts).toContain("Vencía el 20 ago. 2026");
     expect(texts).not.toContain("Vence el");
     act(() => tree.unmount());
   });
@@ -245,6 +245,7 @@ describe("BillCard", () => {
     const button = tree.root.findAllByType(AppButton).find((b) => b.props.title === "Marcando...")!;
     expect(button).toBeDefined();
     expect(button.props.loading).toBe(true);
+    expect(tree.root.findAll(({ props }) => props.accessibilityLabel === "Marcando..." && props.accessibilityState?.busy).length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 
@@ -266,7 +267,7 @@ describe("BillCard", () => {
       );
     });
 
-    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 cuotas vencidas", "Venció el 20 de ago."]));
+    expect(allTexts(tree)).toEqual(expect.arrayContaining(["Cada 2 meses", "3 pagos vencidos", "Venció el 20 de ago."]));
     const title = tree.root.findAllByType(Text).find(({ props }) => props.children === name);
     expect(title).toBeDefined();
     expect(title?.props.numberOfLines).toBeUndefined();
@@ -274,7 +275,7 @@ describe("BillCard", () => {
       props.accessibilityRole === "button" && typeof props.onPress === "function"
     ));
     expect(review.findAllByType(AppButton)).toHaveLength(0);
-    expect(pay.props.accessibilityLabel).toBe("Marcar pagado");
+    expect(pay.props.accessibilityLabel).toBe(`Marcar pagado: ${name}. Venció el 20 de ago.`);
     act(() => pay.props.onPress());
     expect(onPay).toHaveBeenCalledTimes(1);
     expect(onReview).not.toHaveBeenCalled();

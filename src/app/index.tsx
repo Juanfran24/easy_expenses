@@ -19,6 +19,8 @@ import { fonts } from "../shared/theme/typography";
 import { configureNotificationHandler } from "../features/notifications/notificationSetup";
 import { startHiddenAmounts } from "../features/hidden-amounts/persistence";
 import { LaunchSplash } from "../components/LaunchSplash";
+import { AppDialogHost } from "../components/AppDialog";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { SuccessNoticeHost, SuccessNoticeProvider } from "../components/SuccessNotice";
 
 // SplashScreen.preventAutoHideAsync is called in index.js, before this file loads.
@@ -34,6 +36,8 @@ const navigationTheme = {
     notification: darkTheme.colors.danger,
   },
 };
+
+const hideNativeSplash = () => void SplashScreen.hideAsync().catch(() => undefined);
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -58,13 +62,16 @@ export default function App() {
     >
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1 }} edges={["bottom", "left", "right"]}>
-          <QueryProvider>
-            <ThemeProvider>
-              <AppProvider>
-                <AppGate />
-              </AppProvider>
-            </ThemeProvider>
-          </QueryProvider>
+          {/* A failure up here can come before the intro, which is what hides the native splash. */}
+          <ErrorBoundary where="la raíz de la app" onError={hideNativeSplash}>
+            <QueryProvider>
+              <ThemeProvider>
+                <AppProvider>
+                  <AppGate />
+                </AppProvider>
+              </ThemeProvider>
+            </QueryProvider>
+          </ErrorBoundary>
         </SafeAreaView>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -79,7 +86,7 @@ export function AppGate() {
   const revealIntro = useCallback(() => {
     if (nativeHidden.current) return;
     nativeHidden.current = true;
-    void SplashScreen.hideAsync().catch(() => undefined);
+    hideNativeSplash();
   }, []);
 
   return (
@@ -87,10 +94,14 @@ export function AppGate() {
       <StatusBar barStyle="light-content" backgroundColor={darkTheme.colors.surfaceBase} />
       {!isLoadingSignIn ? (
         <SuccessNoticeProvider>
-          <NavigationContainer theme={navigationTheme}>
-            <RootLayout introVisible={showIntro} />
-          </NavigationContainer>
+          {/* Inside the session, so trying again keeps it open and does not replay the intro. */}
+          <ErrorBoundary where="la navegación">
+            <NavigationContainer theme={navigationTheme}>
+              <RootLayout introVisible={showIntro} />
+            </NavigationContainer>
+          </ErrorBoundary>
           <SuccessNoticeHost />
+          <AppDialogHost />
         </SuccessNoticeProvider>
       ) : null}
       {showIntro ? <LaunchSplash ready={!isLoadingSignIn} onLayout={revealIntro} onFinished={finishIntro} /> : null}

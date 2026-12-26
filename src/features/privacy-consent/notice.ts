@@ -1,7 +1,7 @@
 import { USE_FIREBASE_EMULATOR } from "@/src/config/config";
 
 export const privacyNoticeVersion = "v1";
-export const privacyPolicyUnavailable = "No pudimos abrir la política de privacidad.";
+export const privacyPolicyUnavailable = "No pudimos abrir la política de privacidad. Revisa tu conexión e inténtalo de nuevo.";
 
 export function privacyPolicyUrl() {
   const value = process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim();
@@ -14,6 +14,14 @@ export function privacyPolicyUrl() {
     return undefined;
   }
   return undefined;
+}
+
+/** The terms are published next to the policy, so they need no variable of their own. */
+export function termsUrl() {
+  const policy = privacyPolicyUrl();
+  if (!policy) return undefined;
+  // Hosting serves clean addresses; the local pages keep their extension.
+  return new URL(new URL(policy).pathname.endsWith(".html") ? "terminos.html" : "/terminos", policy).href;
 }
 
 export async function ensurePrivacyPolicyAvailable() {

@@ -8,6 +8,7 @@ import { SavingsGoal } from "../../models/SavingsGoal";
 import { dateKeyInTimeZone, periodKeyInTimeZone } from "../../utils";
 import { isAccountArchived } from "../accounts/accountHelpers";
 import {
+  accountsToShow,
   calculateAccountBalance,
   calculateSpaceBalance,
 } from "../accounts/balanceSelector";
@@ -44,7 +45,9 @@ export interface DashboardFlow {
 
 export interface DashboardObligations {
   overdue: BillOccurrenceWithBill[];
+  overdueTotalMinor: number;
   upcoming: BillOccurrenceWithBill[];
+  upcomingTotalMinor: number;
 }
 
 export interface DashboardBudgetAttention {
@@ -128,6 +131,9 @@ const dateKeyToUtcTimestamp = (dateKey: string): number => {
   return Date.UTC(year, month - 1, day);
 };
 
+const totalMinor = (occurrences: BillOccurrenceWithBill[]): number =>
+  occurrences.reduce((total, { amountMinor }) => total + amountMinor, 0);
+
 export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
   const {
     periodKey,
@@ -143,7 +149,7 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
     recentTransactionsLimit = 3,
   } = params;
 
-  const accountBalances = accounts
+  const accountBalances = accountsToShow(accounts, transactions)
     .filter((account) => !isAccountArchived(account))
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((account) => ({
@@ -235,7 +241,12 @@ export const buildDashboard = (params: BuildDashboardParams): Dashboard => {
       previous,
       netDeltaMinor: current.netMinor - previous.netMinor,
     },
-    obligations: { overdue, upcoming },
+    obligations: {
+      overdue,
+      overdueTotalMinor: totalMinor(overdue),
+      upcoming,
+      upcomingTotalMinor: totalMinor(upcoming),
+    },
     budgetsAtRisk,
     priorityGoal: selectPriorityGoal(savingsGoals, goalContributions),
     recentTransactions,

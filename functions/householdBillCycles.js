@@ -1,7 +1,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 
 const conflict = () => new HttpsError(
-  "failed-precondition", "Los ciclos de esta obligación necesitan revisión.",
+  "failed-precondition", "No pudimos actualizar las fechas de este pago. Inténtalo de nuevo.",
 );
 
 function civilDay(date, timezone) {

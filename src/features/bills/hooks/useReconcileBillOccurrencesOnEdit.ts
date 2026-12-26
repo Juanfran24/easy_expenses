@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bill, RecurrenceRule } from "../../../models/Bill";
 import { useStore } from "../../../store";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
+import { cancelBillOccurrenceNotifications } from "../../notifications/billOccurrenceNotifications";
 import {
   reconcileBillOccurrencesOnEdit,
 } from "../../recurrence/materializeBillOccurrences";
@@ -21,10 +22,12 @@ export const useReconcileBillOccurrencesOnEdit = (
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (params: ReconcileBillOccurrencesInput) => {
+    mutationFn: async (params: ReconcileBillOccurrencesInput) => {
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
       if (!bill) throw new Error("No hay una obligación para reconciliar");
-      return reconcileBillOccurrencesOnEdit(activeSpaceId, bill, params);
+      const removed = await reconcileBillOccurrencesOnEdit(activeSpaceId, bill, params);
+      await cancelBillOccurrenceNotifications(activeSpaceId, removed)
+        .catch((error: unknown) => console.error("No se pudieron cancelar los recordatorios:", error));
     },
     onSuccess: () => {
       if (activeSpaceId) {

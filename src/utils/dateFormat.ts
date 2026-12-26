@@ -2,8 +2,23 @@
 // because its es-CO output changes between engines («22 de dic de 2026», «22/12/2026»).
 const months = ["ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sept.", "oct.", "nov.", "dic."];
 
+/** One Intl formatter per time zone: creating one for every movement took seconds with a long history. */
+export const formatterByZone = (locale: string, options: Intl.DateTimeFormatOptions) => {
+  const byZone = new Map<string, Intl.DateTimeFormat>();
+  return (timeZone?: string) => {
+    // The device's zone can change while the app is open, so that formatter is not kept.
+    if (timeZone === undefined) return new Intl.DateTimeFormat(locale, options);
+    const formatter = byZone.get(timeZone) ?? new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    byZone.set(timeZone, formatter);
+    return formatter;
+  };
+};
+
+const dayFormatter = formatterByZone("en-US", { year: "numeric", month: "numeric", day: "numeric" });
+const timeFormatter = formatterByZone("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+
 const civilDay = (date: Date, timeZone?: string) => {
-  const parts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "numeric", day: "numeric", timeZone }).formatToParts(date);
+  const parts = dayFormatter(timeZone).formatToParts(date);
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
   return { year: read("year"), month: months[read("month") - 1], day: read("day") };
 };
@@ -44,7 +59,7 @@ export const formatMonth = (periodKey: string) => `${monthAxisLabel(periodKey)} 
 
 /** «8:07 p. m.» */
 export const formatTime = (date: Date, timeZone?: string) => {
-  const parts = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).formatToParts(date);
+  const parts = timeFormatter(timeZone).formatToParts(date);
   const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
   return `${read("hour")}:${read("minute")} ${read("dayPeriod").toUpperCase() === "AM" ? "a. m." : "p. m."}`;
 };

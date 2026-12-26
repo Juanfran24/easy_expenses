@@ -1,4 +1,4 @@
-import { collection, deleteField, doc, getDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDoc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { database } from "../../../database";
 import { stripUndefined } from "../../../services/helpers";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../../../features/transactions/transactionInvariants";
 import { recurringOccurrenceFromFirestore } from "../converters/recurringOccurrence";
 import { financeTransactionFromFirestore } from "../converters/financeTransaction";
+import { confirmWrite } from "../documentAccess";
 import { getAccount } from "./accountsRepository";
 import { getRecurringRule } from "./recurringRulesRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
@@ -82,7 +83,7 @@ export const confirmRecurringOccurrence = async (
     createdBy: uid,
     updatedBy: uid,
     createdAt: now,
-    updatedAt: now,
+    updatedAt: serverTimestamp(),
     schemaVersion: 2 as const,
   });
 
@@ -94,7 +95,7 @@ export const confirmRecurringOccurrence = async (
     linkedTransactionId: transactionRef.id,
     updatedAt: now,
   });
-  await batch.commit();
+  await confirmWrite(batch.commit());
 
   return { occurrenceId: occurrence.id, transactionId: transactionRef.id };
 };
@@ -145,14 +146,14 @@ export const undoRecurringOccurrenceConfirmation = async (
 
   const now = new Date();
   const batch = writeBatch(database);
-  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: now });
+  batch.update(transactionRef, { status: "void", updatedBy: uid, updatedAt: serverTimestamp() });
   batch.update(occurrenceRef, {
     status: "pending",
     confirmedAt: deleteField(),
     linkedTransactionId: deleteField(),
     updatedAt: now,
   });
-  await batch.commit();
+  await confirmWrite(batch.commit());
 
   return { occurrenceId: occurrence.id, transactionId: linkedTransactionId };
 };

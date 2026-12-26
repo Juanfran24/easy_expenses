@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useActiveSpace } from "@/src/features/spaces";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -15,10 +16,13 @@ import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { getTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { formatMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
+import { useUndoBillOccurrencePayment } from "@/src/features/bills/hooks/useUndoBillOccurrencePayment";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { useGoalContributionForTransaction } from "@/src/features/goals/hooks/useGoalContributionForTransaction";
 import { buildDuplicateTransactionDraft } from "@/src/features/transactions/duplicateTransaction";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
 import {
@@ -33,7 +37,7 @@ import { color } from "@/src/shared/theme/colors";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
 import { formatDayTime } from "@/src/utils/dateFormat";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { classifyLoadError, Navigation, summarizeLoad } from "@/src/utils";
 
 type TransactionDetailV2RouteProp = RouteProp<RootStackParamList, "TransactionDetailV2">;
 
@@ -85,6 +89,8 @@ const TransactionDetailV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const updateTransactionMutation = useUpdateTransaction();
+  const undoPaymentMutation = useUndoBillOccurrencePayment();
+  const isChangingStatus = updateTransactionMutation.isPending || undoPaymentMutation.isPending;
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
@@ -115,10 +121,11 @@ const TransactionDetailV2 = () => {
   const amountLabel = `${amountPrefix}${money(transaction.amountMinor, transaction.currency)}`;
   const formattedDate = formatDayTime(transaction.occurredAt, activeSpace?.space.timezone);
 
+  const repeats = transaction.type === "expense" && transaction.costNature === "fixed";
   const linkedEntityLabel = transaction.billOccurrenceId
     ? "Un pago programado"
     : transaction.recurringOccurrenceId
-    ? "Un movimiento recurrente"
+    ? "Un movimiento que se repite"
     : undefined;
 
   const isHousehold = activeSpace?.space.type === "household";
@@ -131,8 +138,17 @@ const TransactionDetailV2 = () => {
   const canConfirm = canWrite && !managedInPlan && transaction.status === "pending";
   if (!canVoid && confirmVoidVisible) setConfirmVoidVisible(false);
 
+  const contributionQuery = useGoalContributionForTransaction(transaction.id, inScope && isTransfer && canVoid);
+  // Mientras carga o si falló, no se sabe: anular también quitaría el aporte, así que se avisa.
+  const contributionNotice = !isTransfer ? ""
+    : contributionQuery.data ? " También se quitará el aporte de la meta."
+    : contributionQuery.isSuccess ? ""
+    : " Si es un aporte a una meta, también se quitará de ella.";
+
   const loadError = transactionQuery.error ?? accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = !inScope || transactionQuery.isError || accountsQuery.isError || categoriesQuery.isError;
+  const { blockingMessage } = summarizeLoad([transactionQuery, accountsQuery, categoriesQuery]);
+  // Solo la falta de red deja seguir viendo lo cargado: un acceso retirado oculta el movimiento.
+  const hasBlockingError = !inScope || !!blockingMessage || (transactionQuery.isError && !classifyLoadError(transactionQuery.error).offline);
   const isLoading = accountsQuery.isLoading || categoriesQuery.isLoading;
 
   const handleEdit = () => {
@@ -157,13 +173,23 @@ const TransactionDetailV2 = () => {
   const changeStatus = async (nextStatus: TransactionStatus) => {
     if (!user?.uid || !canWrite || managedInPlan) return;
     try {
+      // Anular solo el gasto dejaría el pago como «Pagado» en Plan.
+      if (nextStatus === "void" && transaction.billOccurrenceId) {
+        await undoPaymentMutation.mutateAsync({
+          occurrenceId: transaction.billOccurrenceId,
+          transactionId: transaction.id,
+        });
+        return;
+      }
       await updateTransactionMutation.mutateAsync({
         transactionId: transaction.id,
         patch: { status: nextStatus },
       });
     } catch (error) {
       console.error("Error al cambiar el estado de la transacción:", error);
-      Alert.alert("Error", "No se pudo actualizar el estado. Inténtalo de nuevo.");
+      setConfirmVoidVisible(false);
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+      AppDialog.alert("No se guardó el cambio", "Revisa tu conexión e inténtalo de nuevo.");
     }
   };
 
@@ -189,7 +215,7 @@ const TransactionDetailV2 = () => {
       <ScreenScaffold scroll>
         <AppTopBar title="Detalle del movimiento" onBack={() => navigation.goBack()} />
         <ErrorState
-          message={inScope ? message : "Este movimiento no está disponible en el espacio activo."}
+          message={inScope ? message : "No encontramos este movimiento en este espacio."}
           retryLabel={inScope ? undefined : "Volver"}
           onRetry={inScope ? () => {
             transactionQuery.refetch();
@@ -254,20 +280,23 @@ const TransactionDetailV2 = () => {
             </>
           )}
           <DetailRow label="Fecha" value={formattedDate} />
-          {isHousehold ? <DetailRow label="Autor" value={authorLabel} /> : null}
+          {isHousehold ? <DetailRow label="Lo registró" value={authorLabel} /> : null}
           {transaction.note ? <DetailRow label="Nota" value={transaction.note} /> : null}
+          {repeats ? <DetailRow label="¿Se repite?" value="Sí" /> : null}
           {linkedEntityLabel ? <DetailRow label="Relacionado con" value={linkedEntityLabel} /> : null}
-          {managedInPlan && transaction.status !== "void"
-            ? <Typography.BodyMedium>Para deshacer este pago, ve a Plan › Pagos.</Typography.BodyMedium>
+          {managedInPlan && canWrite && transaction.status !== "void"
+            ? <Typography.BodyMedium>Para corregir este gasto, ve a Plan › Pagos › Historial y deshaz el pago. Después, en Pendientes, edítalo y márcalo como pagado: quedará con la fecha de ese día.</Typography.BodyMedium>
             : null}
         </View>
+
+        {repeats && transaction.status !== "void" ? <AppButton variant="secondary" title="Ver pagos programados" nameIcon="event-repeat" onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })} /> : null}
 
         {canWrite ? <View style={styles.actions}>
           {canConfirm ? (
             <AppButton
-              title={updateTransactionMutation.isPending ? "Confirmando..." : "Confirmar"}
+              title={isChangingStatus ? "Confirmando..." : "Confirmar movimiento"}
               onPress={handleConfirm}
-              loading={updateTransactionMutation.isPending}
+              loading={isChangingStatus}
               variant="primary"
             />
           ) : null}
@@ -277,9 +306,9 @@ const TransactionDetailV2 = () => {
           </View>
           {canVoid ? (
             <AppButton
-              title={updateTransactionMutation.isPending ? "Anulando..." : "Anular movimiento"}
+              title={isChangingStatus ? "Anulando..." : "Anular movimiento"}
               onPress={handleVoid}
-              loading={updateTransactionMutation.isPending}
+              loading={isChangingStatus}
               variant="text"
               borderless
               textAndIconColor={color.negative}
@@ -290,10 +319,12 @@ const TransactionDetailV2 = () => {
       <ConfirmDialog
         visible={canVoid && confirmVoidVisible}
         title="Anular movimiento"
-        message={`El movimiento por ${formattedAmount} del ${formattedDate} dejará de contar en balances y presupuestos, pero permanecerá en el historial.`}
-        confirmLabel="Anular"
+        message={`El movimiento de ${formattedAmount} del ${formattedDate} ya no contará en tus saldos ni presupuestos. Lo seguirás viendo en Historial.${
+          transaction.billOccurrenceId ? " El pago programado volverá a quedar pendiente en Plan." : ""
+        }${contributionNotice}`}
+        confirmLabel="Sí, anular"
         tone="destructive"
-        loading={updateTransactionMutation.isPending}
+        loading={isChangingStatus}
         onConfirm={handleVoidConfirm}
         onCancel={() => setConfirmVoidVisible(false)}
       />

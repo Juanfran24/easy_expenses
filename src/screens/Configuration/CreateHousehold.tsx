@@ -16,6 +16,7 @@ import { manageHouseholdMembership, newHouseholdRequestId } from "@/src/data/fir
 import { auth } from "@/src/database";
 import { isValidCurrencyCode, SUPPORTED_CURRENCIES } from "@/src/domain/money";
 import { useActiveSpace } from "@/src/features/spaces";
+import { timezoneLabel } from "@/src/features/spaces/timezoneLabel";
 import { Navigation } from "@/src/utils";
 
 const currencyNames: Record<string, string> = {
@@ -39,7 +40,7 @@ export default function CreateHousehold() {
   const [baseCurrency, setCurrency] = useState(personal && isValidCurrencyCode(personal.baseCurrency) ? personal.baseCurrency : "COP");
   const [timezone, setTimezone] = useState(() => personal?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Bogota");
   const [zoneOptions] = useState(() => [...new Set([timezone, ...fallbackZones, ...(intl.supportedValuesOf?.("timeZone") ?? [])])]
-    .map((value) => ({ value, label: value })));
+    .map((value) => ({ value, label: timezoneLabel(value) })));
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
@@ -73,7 +74,7 @@ export default function CreateHousehold() {
       discard.leaveAfterSave(() => navigation.goBack());
     } catch {
       if (auth.currentUser === user) {
-        setSaveError("No pudimos confirmar la creación del espacio. Reintenta con estos mismos datos.");
+        setSaveError("No sabemos si se creó el espacio. Toca «Reintentar»: no se creará dos veces.");
       }
     } finally {
       pending.current = false;
@@ -85,7 +86,7 @@ export default function CreateHousehold() {
   return (
     <FinanceFormScaffold scroll footer={<View style={{ gap: 8 }}>
       <AppButton title={saveError ? "Reintentar" : "Crear espacio"} onPress={submit} loading={busy} disabled={!user} />
-      <AppButton title="Descartar cambios" variant="secondary" onPress={() => navigation.goBack()} disabled={busy} />
+      <AppButton title="Cancelar" variant="secondary" onPress={() => navigation.goBack()} disabled={busy} />
     </View>}>
       {discard.dialog}
       <ScreenBackHeader title="Crear espacio" onBack={() => navigation.goBack()} />
@@ -95,7 +96,7 @@ export default function CreateHousehold() {
       <SelectField label="Moneda" value={baseCurrency} options={currencyOptions} onChange={setCurrency} disabled={locked} wrapValue />
       <SelectField label="Zona horaria" value={timezone} options={zoneOptions} onChange={setTimezone} disabled={locked}
         searchPlaceholder="Buscar zona horaria" wrapValue />
-      <Typography.Caption>La moneda y la zona horaria quedan fijas después de crear el espacio.</Typography.Caption>
+      <Typography.Caption>La moneda y la hora no se pueden cambiar después de crear el espacio.</Typography.Caption>
       {saveError ? <Typography.BodyMedium accessibilityRole="alert">{saveError}</Typography.BodyMedium> : null}
     </FinanceFormScaffold>
   );

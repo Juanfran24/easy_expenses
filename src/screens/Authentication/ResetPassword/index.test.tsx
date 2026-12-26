@@ -62,6 +62,27 @@ describe("ResetPassword", () => {
     act(() => tree.unmount());
   });
 
+  it("quita los espacios del correo al validar, al enviar y al confirmar", async () => {
+    mockHandleResetPassword.mockResolvedValue(undefined);
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => { tree = renderer.create(withAuthSafeArea(<ResetPassword />)); });
+    const texts = () => tree.root.findAllByType(Text).map((t) => t.props.children);
+    const submit = () => act(async () => {
+      tree.root.findAllByType(AppButton).find((b) => b.props.title === "Enviar enlace")!.props.onPress();
+    });
+    const emailInput = tree.root.findByType(TextField);
+    act(() => emailInput.props.onChangeText("  "));
+    await submit();
+    expect(mockHandleResetPassword).not.toHaveBeenCalled();
+    expect(texts()).toContain("Escribe el correo de tu cuenta.");
+
+    act(() => emailInput.props.onChangeText(" a@a.com "));
+    await submit();
+    expect(mockHandleResetPassword).toHaveBeenCalledWith("a@a.com");
+    expect(texts()).toContain("a@a.com");
+    act(() => tree.unmount());
+  });
+
   it("muestra el error mapeado del contexto cuando el envío falla", async () => {
     mockContextError = "No existe una cuenta con este correo electrónico";
     mockHandleResetPassword.mockRejectedValue(
@@ -80,7 +101,7 @@ describe("ResetPassword", () => {
 
     const submit = tree.root
       .findAllByType(AppButton)
-      .find((b) => b.props.title === "Enviar enlace de recuperación")!;
+      .find((b) => b.props.title === "Enviar enlace")!;
 
     await act(async () => {
       submit.props.onPress();

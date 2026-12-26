@@ -23,9 +23,9 @@ export function useDiscardConfirmation(dirty: boolean) {
   const dialog = visible ? (
     <ConfirmDialog
       visible
-      title="Descartar cambios"
-      message="Tienes cambios sin guardar. ¿Quieres salir sin guardarlos?"
-      confirmLabel="Descartar"
+      title="¿Salir sin guardar?"
+      message="Perderás los cambios que hiciste."
+      confirmLabel="Salir"
       onCancel={close}
       onConfirm={() => {
         const leave = pending.current;

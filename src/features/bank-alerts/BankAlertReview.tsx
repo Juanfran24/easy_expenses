@@ -27,6 +27,7 @@ import {
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAccounts } from "@/src/features/accounts";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions/hooks/useTransactions";
@@ -149,7 +150,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
   const range = useMemo(() => dayRange(date, timezone), [date, timezone]);
   const history = useQuery({
     queryKey: ["space", spaceId, "transactions", "bank-alert-day", uid, date, timezone],
-    queryFn: () => listTransactionsPage(spaceId, range, 100, undefined, "server"),
+    queryFn: () => listTransactionsPage(spaceId, range, 100),
     retry: false,
     networkMode: "always",
     refetchOnMount: "always",
@@ -232,7 +233,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
         finish(attempt.current.id, "Este movimiento ya estaba registrado");
         return;
       }
-      let message = "No confirmamos el guardado. Reintenta para comprobar el mismo movimiento.";
+      let message = "No sabemos si se guardó. Toca «Reintentar»: no se registrará dos veces.";
       if (error instanceof ImportedExpenseValidationError) {
         attempt.current = undefined;
         message = error.message;
@@ -253,7 +254,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
       <FinanceFormScaffold scroll style={{ paddingBottom: insets.bottom }} footer={
         <>
           {saveError ? <Typography.BodyMedium accessibilityRole="alert" styles={styles.saveError}>{saveError}</Typography.BodyMedium> : null}
-          <AppButton title={saveError && locked ? "Reintentar guardado" : type ? saveLabels[type] : "Registrar movimiento"}
+          <AppButton title={saveError && locked ? "Reintentar" : type ? saveLabels[type] : "Registrar movimiento"}
             loading={busy} disabled={!locked && (!input || history.isFetching)} onPress={save} />
         </>
       }>
@@ -266,7 +267,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
         </View>
         {duplicate && (
           <View accessibilityLiveRegion="polite" style={styles.warning}>
-            <Typography.TitleSmall>Posible duplicado</Typography.TitleSmall>
+            <Typography.TitleSmall>Puede que ya esté registrado</Typography.TitleSmall>
             <Typography.Caption>Ya hay un movimiento similar para estas cuentas, monto y fecha.</Typography.Caption>
           </View>
         )}
@@ -276,7 +277,7 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
           label="Monto" currency="COP" amountMinor={amount} appearance="hero" onChangeAmount={setAmount}
           disabled={locked || busy}
           helperText={draft.amountIssue === "fractionalCOP" && amount === null
-            ? "La alerta contiene centavos. Verifica el importe antes de ingresar un valor en pesos enteros."
+            ? "La alerta trae centavos. Escribe el monto sin centavos."
             : undefined}
         />
         {type ? <>
@@ -284,20 +285,20 @@ function ReviewForm({ draft, attemptId, uid, spaceId, timezone, accounts, catego
             placeholder="Elegir cuenta" value={account || null} options={accountOptions}
             onChange={setAccount} disabled={locked || busy}
             suggestion={suggest(type === "transfer" ? recent?.sourceAccountId : recent?.accountId, account, accountOptions, setAccount)}
-            helperText={!selectableAccounts.length ? "Crea primero una cuenta Personal en COP." : undefined} />
+            helperText={!selectableAccounts.length ? "Primero crea una cuenta en pesos en tu espacio Personal." : undefined} />
           {type === "transfer"
             ? <SelectField label="Hacia qué cuenta" placeholder="Elegir cuenta" value={destination || null} options={accountOptions}
               onChange={setDestination} disabled={locked || busy}
               suggestion={suggest(recent?.destinationAccountId, destination, accountOptions, setDestination)}
               errorText={destination && account === destination ? "Elige dos cuentas distintas." : undefined} />
-            : <SelectField label="Categoría" placeholder="Elegir categoría" value={category || null} options={categoryOptions}
+            : <CategoryField type={type} value={category || null}
               suggestion={suggest(recent?.categoryId, category, categoryOptions, setCategory)}
               onChange={setCategory} disabled={locked || busy} />}
         </> : null}
         <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={timezone} disabled={locked || busy}
           helperText={draft.civilTime ? undefined : "La alerta no incluía hora. Ajústala si corresponde."} />
         {type ? (
-          <TextField label={type === "transfer" ? "Concepto (opcional)" : type === "income" ? "Quién te pagó" : "Dónde gastaste"} value={concepts[type] ?? ""}
+          <TextField label={type === "transfer" ? "¿Para qué fue? (opcional)" : type === "income" ? "Quién te pagó" : "Dónde gastaste"} value={concepts[type] ?? ""}
             onChangeText={(value) => setConcepts((current) => ({ ...current, [type]: value }))}
             maxLength={80} disabled={locked || busy} />
         ) : null}

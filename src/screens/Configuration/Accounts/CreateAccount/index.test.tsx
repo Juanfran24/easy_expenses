@@ -4,7 +4,8 @@
 // persiste el texto formateado.
 
 import React from "react";
-import { Alert, Switch } from "react-native";
+import { StyleSheet, Switch } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createNavigationMock } from "@/src/test/navigationMock";
@@ -15,6 +16,7 @@ import { TextField } from "@/src/components/TextField";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
 import { Account } from "@/src/models/Account";
+import { getContrastRatio } from "@/src/shared/theme/colors";
 import {
   createAccount,
   listAccounts,
@@ -22,6 +24,7 @@ import {
 } from "@/src/data/firebase/repositories/accountsRepository";
 import { getSpace, listUserSpaceRefs } from "@/src/data/firebase/repositories/spacesRepository";
 import { Space } from "@/src/models/Space";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import CreateAccount from "./index";
 
 jest.setTimeout(15000);
@@ -44,7 +47,7 @@ type RouteAccountParam = {
   includeInTotal: boolean;
   sortOrder: number;
 };
-let mockRouteParams: { account?: RouteAccountParam } = {};
+let mockRouteParams: { account?: RouteAccountParam; preset?: Pick<Account, "name" | "type"> } = {};
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   usePreventRemove: jest.fn(),
@@ -142,6 +145,37 @@ const settle = async () => {
 };
 
 describe("CreateAccount — creación", () => {
+  it("desde la bienvenida trae nombre y tipo, editables, y deja listo el saldo", async () => {
+    mockRouteParams = { preset: { name: "Nequi", type: "wallet" } };
+    mockedCreateAccount.mockResolvedValue({ id: "acc-new" });
+    const tree = await renderScreen();
+    await settle();
+    const nameField = () => tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+    const typeSelect = () => tree.root.findByType(SelectField);
+    const submit = () => tree.root.findAllByType(AppButton).find((b) => b.props.title === "Crear cuenta")!;
+
+    expect(tree.root.findByType(AmountField).props).toMatchObject({ autoFocus: true, amountMinor: 0 });
+    expect(nameField().props.value).toBe("Nequi");
+    expect(typeSelect().props.value).toBe("wallet");
+    act(() => nameField().props.onChangeText("Nequi personal"));
+    act(() => typeSelect().props.onChange("savings"));
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(150_000));
+    await act(async () => { submit().props.onPress(); });
+
+    expect(mockedCreateAccount).toHaveBeenCalledWith("space-1", "u1", expect.objectContaining({
+      name: "Nequi personal", type: "savings", openingBalanceMinor: 150_000,
+    }));
+    act(() => tree.unmount());
+  });
+
+  it("sin datos puestos abre vacía y no levanta el teclado", async () => {
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!.props.value).toBe("");
+    expect(tree.root.findByType(AmountField).props).toMatchObject({ autoFocus: false, label: "Saldo de hoy" });
+    act(() => tree.unmount());
+  });
+
   it("bloquea un nombre vacío y no llama al repositorio", async () => {
     const tree = await renderScreen();
     await settle();
@@ -152,14 +186,14 @@ describe("CreateAccount — creación", () => {
     });
 
     const nameField = tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
-    expect(nameField.props.errorText).toBe("El nombre de la cuenta es obligatorio");
+    expect(nameField.props.errorText).toBe("Escribe un nombre para la cuenta.");
     expect(mockedCreateAccount).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
   it("crea la cuenta con la moneda del espacio activo, sortOrder al final y el saldo escrito", async () => {
     mockedCreateAccount.mockResolvedValue({ id: "acc-new" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();
@@ -226,6 +260,87 @@ describe("CreateAccount — creación", () => {
   });
 });
 
+describe("CreateAccount — sin confirmación del servidor", () => {
+  const never = () => new UnconfirmedWriteError(new Promise(() => {}));
+  const press = (tree: renderer.ReactTestRenderer, title: string) =>
+    act(async () => { tree.root.findAllByType(AppButton).find((b) => b.props.title === title)!.props.onPress(); });
+  const nameField = (tree: renderer.ReactTestRenderer) =>
+    tree.root.findAllByType(TextField).find((f) => f.props.label === "Nombre de la cuenta")!;
+
+  it("avisa, conserva lo escrito y reintenta con el mismo intento", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockedCreateAccount.mockRejectedValueOnce(never()).mockResolvedValue({ id: "acc-new" });
+    const tree = await renderScreen();
+    await settle();
+    act(() => nameField(tree).props.onChangeText("Nequi"));
+    await press(tree, "Crear cuenta");
+
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.stringContaining("No pudimos confirmar"));
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    expect(nameField(tree).props.value).toBe("Nequi");
+    // El tipo no se puede cambiar en una cuenta que quizá ya existe.
+    expect(tree.root.findByType(SelectField).props.disabled).toBe(true);
+
+    await press(tree, "Crear cuenta");
+    const [first, second] = mockedCreateAccount.mock.calls.map(([, , input]) => input.attempt);
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("al editar tampoco afirma que no se guardó", async () => {
+    mockRouteParams = { account: { id: "acc-1", name: "Nequi", type: "wallet", openingBalanceMinor: 0, includeInTotal: true, sortOrder: 1 } };
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockedUpdateAccount.mockRejectedValue(never());
+    const tree = await renderScreen();
+    await settle();
+    await press(tree, "Guardar cambios");
+    expect(alert).toHaveBeenCalledWith("Cambio sin confirmar", expect.not.stringContaining("No se guardó"));
+    act(() => tree.unmount());
+  });
+
+  it("si no se guardó dice qué hacer", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const alert = jest.spyOn(AppDialog, "alert").mockReset().mockImplementation(() => {});
+    mockRouteParams = { preset: { name: "Nequi", type: "wallet" } };
+    mockedCreateAccount.mockRejectedValue(new Error("Missing or insufficient permissions."));
+    const tree = await renderScreen();
+    await settle();
+    await press(tree, "Crear cuenta");
+    expect(alert.mock.calls).toEqual([["No se guardó la cuenta", "Revisa tu conexión e inténtalo de nuevo."]]);
+    act(() => tree.unmount());
+  });
+});
+
+describe("CreateAccount — color", () => {
+  const swatches = (tree: renderer.ReactTestRenderer) => tree.root.findAll(({ type, props }) =>
+    typeof type === "string" && props.accessibilityRole === "button" && String(props.accessibilityLabel).startsWith("Color: "));
+  const mark = (swatch: renderer.ReactTestInstance) =>
+    swatch.findAll(({ type, props }) => typeof type === "string" && props.children === "[icon:check]");
+
+  it("cada color tiene nombre y el elegido lleva una marca, no solo otro borde", async () => {
+    const tree = await renderScreen();
+    await settle();
+
+    expect(swatches(tree).map(({ props }) => props.accessibilityLabel)).toEqual([
+      "Color: Blanco", "Color: Menta", "Color: Violeta", "Color: Rosa", "Color: Naranja", "Color: Coral", "Color: Azul", "Color: Verde",
+    ]);
+    for (const [index, { props }] of swatches(tree).entries()) {
+      act(() => props.onClick());
+      const chosen = swatches(tree).filter((swatch) => swatch.props.accessibilityState.selected);
+      expect(chosen.map((swatch) => swatch.props.accessibilityLabel)).toEqual([props.accessibilityLabel]);
+      expect(swatches(tree).map((swatch) => mark(swatch).length)).toEqual(swatches(tree).map((_swatch, position) => position === index ? 1 : 0));
+
+      const background = chosen[0].findAll(({ type, props: view }) => typeof type === "string" && !!StyleSheet.flatten(view.style)?.backgroundColor)[0];
+      expect(getContrastRatio(mark(chosen[0])[0].props.color, StyleSheet.flatten(background.props.style).backgroundColor)).toBeGreaterThanOrEqual(3);
+    }
+    act(() => tree.unmount());
+  });
+});
+
 describe("CreateAccount — edición", () => {
   const editingAccount: RouteAccountParam = {
     id: "acc-1",
@@ -256,7 +371,7 @@ describe("CreateAccount — edición", () => {
 
   it("guarda cambios llamando a updateAccount, no a createAccount, y no cambia sortOrder", async () => {
     mockedUpdateAccount.mockResolvedValue({ id: "acc-1" });
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
 
     const tree = await renderScreen();
     await settle();

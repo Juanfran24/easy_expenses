@@ -75,12 +75,12 @@ function MissingNotices() {
 
   return <>
     <Typography.BodyMedium styles={styles.warning}>
-      Las alertas aparecerán en Por revisar, pero no recibirás avisos.
+      Las alertas llegarán a «Por revisar», pero tu teléfono no te avisará.
     </Typography.BodyMedium>
-    <AppButton title="Permitir avisos" variant="secondary" onPress={() => void allow()} />
+    <AppButton title="Activar notificaciones" variant="secondary" onPress={() => void allow()} />
     {failed ? (
       <Typography.BodyMedium accessibilityRole="alert">
-        {`No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca ${APP_NAME}.`}
+        {`No pudimos abrir Ajustes. Abre los ajustes de tu teléfono y busca ${APP_NAME}.`}
       </Typography.BodyMedium>
     ) : null}
   </>;

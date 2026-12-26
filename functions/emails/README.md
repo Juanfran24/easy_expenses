@@ -20,7 +20,8 @@ La función reemplaza `%LINK%`, `Hola, %DISPLAY_NAME%.` y `__SITIO__`. El nombre
 1. Verificar el dominio en Resend, sin activar el seguimiento de clics ni de aperturas: cambiaría los enlaces.
 2. Crear el secreto **antes** de desplegar: `npx firebase functions:secrets:set RESEND_API_KEY --project <proyecto>`. Sin él, el despliegue de la función falla.
 3. Activar el TTL de Firestore en `accountEmailLimits.expiresAt`. Sin él todo funciona, pero los contadores vencidos se acumulan.
-4. Publicar la web con `/cuenta`, después la función y por último la app.
+4. En `web/account-deletion/config.json`, indicar en `appScheme` la app que abre el botón «Abrir Platario»: `platario` o, en staging, `platarioalertsqa`.
+5. Publicar la web con `/cuenta`, después la función y por último la app.
 
 ## Respaldo y límites
 

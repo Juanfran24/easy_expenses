@@ -1,10 +1,8 @@
 import {
-  addDoc,
   collection,
   deleteField,
   doc,
   getDoc,
-  getDocs,
   orderBy,
   query,
   QueryConstraint,
@@ -21,6 +19,7 @@ import {
   assertValidRecurringOccurrenceStatusTransition,
 } from "../../../features/recurrence/recurringRuleInvariants";
 import { recurringOccurrenceFromFirestore } from "../converters/recurringOccurrence";
+import { confirmWrite, listFromServer, newDocument, WriteAttempt } from "../documentAccess";
 
 // Mismo patrón que billOccurrencesRepository.ts (S-06.1).
 export interface NewRecurringOccurrenceInput {
@@ -52,8 +51,7 @@ export const listRecurringOccurrences = async (
   constraints.push(orderBy("occurredAt", "asc"));
 
   const q = query(collection(database, "spaces", spaceId, "recurringOccurrences"), ...constraints);
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map(recurringOccurrenceFromFirestore);
+  return listFromServer(q, recurringOccurrenceFromFirestore);
 };
 
 export const getRecurringOccurrence = async (
@@ -69,24 +67,24 @@ export const getRecurringOccurrence = async (
 
 // Toda ocurrencia nace "pending" (plan §8.4: "presenta pendientes para
 // confirmar"). Sin id determinista — para uso manual/futuro (mismo rol que
-// createBillOccurrence frente a createBillOccurrenceWithId).
+// createBillOccurrence frente a createMissingBillOccurrences).
 export const createRecurringOccurrence = async (
   spaceId: string,
-  input: NewRecurringOccurrenceInput
+  { attempt, ...input }: NewRecurringOccurrenceInput & { attempt?: WriteAttempt }
 ): Promise<RecurringOccurrence> => {
   assertSafeAmount(input.amountMinor);
 
-  const now = new Date();
+  const { ref, createdAt } = newDocument(collection(database, "spaces", spaceId, "recurringOccurrences"), attempt);
   const payload = stripUndefined({
     ...input,
     status: "pending" as RecurringOccurrenceStatus,
-    createdAt: now,
-    updatedAt: now,
+    createdAt,
+    updatedAt: createdAt,
     schemaVersion: 2 as const,
   });
 
-  const docRef = await addDoc(collection(database, "spaces", spaceId, "recurringOccurrences"), payload);
-  return { id: docRef.id, ...payload } as RecurringOccurrence;
+  await confirmWrite(setDoc(ref, payload));
+  return { id: ref.id, ...payload } as RecurringOccurrence;
 };
 
 // Variante con id determinista (plan §8.4: "identificadores deterministas
@@ -112,7 +110,7 @@ export const createRecurringOccurrenceWithId = async (
     schemaVersion: 2 as const,
   });
 
-  await setDoc(doc(database, "spaces", spaceId, "recurringOccurrences", occurrenceId), payload);
+  await confirmWrite(setDoc(doc(database, "spaces", spaceId, "recurringOccurrences", occurrenceId), payload));
   return { id: occurrenceId, ...payload } as RecurringOccurrence;
 };
 
@@ -145,6 +143,6 @@ export const updateRecurringOccurrence = async (
     }
   });
 
-  await updateDoc(occurrenceRef, payload);
+  await confirmWrite(updateDoc(occurrenceRef, payload));
   return { id: occurrenceId };
 };

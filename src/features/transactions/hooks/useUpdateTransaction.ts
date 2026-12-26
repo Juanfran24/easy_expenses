@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../../context/AuthContext/useAuth";
+import { onLateWrite } from "../../../data/firebase/documentAccess";
+import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import { useStore } from "../../../store";
 import {
   TransactionUpdateInput,
@@ -10,6 +12,14 @@ export const useUpdateTransaction = () => {
   const { user } = useAuth();
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
+  const refresh = (spaceId: string, includeGoals?: boolean, includeBills?: boolean) => {
+    if (includeBills) queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
+    if (includeGoals) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals(spaceId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.goalContributions(spaceId) });
+    }
+    return queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] });
+  };
 
   return useMutation({
     mutationFn: async ({
@@ -24,7 +34,12 @@ export const useUpdateTransaction = () => {
       const updated = await updateTransaction(activeSpaceId, transactionId, user.uid, patch);
       return { ...updated, spaceId: activeSpaceId };
     },
-    onSuccess: ({ spaceId }) =>
-      queryClient.invalidateQueries({ queryKey: ["space", spaceId, "transactions"] }),
+    onMutate: () => ({ spaceId: activeSpaceId }),
+    onSuccess: ({ spaceId, goalContributionUndone, billPaymentUpdated }) => refresh(spaceId, goalContributionUndone, billPaymentUpdated),
+    onError: (error, { patch }, scope) =>
+      // Sin respuesta no se sabe si había un aporte o un pago ligados: se releen si el cambio pudo afectarlos.
+      onLateWrite(error, () => {
+        if (scope?.spaceId) void refresh(scope.spaceId, patch.status === "void", patch.amountMinor !== undefined);
+      }),
   });
 };

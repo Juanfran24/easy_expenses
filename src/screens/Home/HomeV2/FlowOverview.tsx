@@ -43,7 +43,7 @@ export function FlowOverview({
       </View>
       {!hasFlow ? (
         <View style={panelStyle}>
-          <Typography.LabelLarge styles={{ color: colors.textPrimary }}>No hay ingresos ni gastos confirmados</Typography.LabelLarge>
+          <Typography.LabelLarge styles={{ color: colors.textPrimary }}>No hay ingresos ni gastos en este mes</Typography.LabelLarge>
           <Typography.BodyMedium styles={{ color: colors.textSecondary }}>
             Las transferencias entre tus cuentas no cuentan en este resumen.
           </Typography.BodyMedium>
@@ -87,8 +87,8 @@ export function FlowOverview({
               {hasComparison && deltaLabel ? <Typography.Caption styles={{ color: colors.textMuted }}>{deltaLabel}</Typography.Caption> : null}
               {savingsRate !== null ? (
                 <View style={styles.line}>
-                  <Typography.Caption styles={{ color: colors.textMuted }}>Tasa de ahorro</Typography.Caption>
-                  <Typography.LabelMedium styles={[styles.amount, { color: colors.textPrimary }]}>{savingsRate}%</Typography.LabelMedium>
+                  <Typography.Caption styles={{ color: colors.textMuted }}>{savingsRate < 0 ? "Gastaste de más" : "Lo que te quedó"}</Typography.Caption>
+                  <Typography.LabelMedium styles={[styles.amount, { color: colors.textPrimary }]}>{Math.abs(savingsRate)} %</Typography.LabelMedium>
                 </View>
               ) : null}
             </View>

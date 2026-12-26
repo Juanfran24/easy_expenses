@@ -18,7 +18,7 @@ describe("DateTimeField", () => {
       );
     });
     const texts = tree.root.findAllByType(Text);
-    expect(texts.some((t) => t.props.children === "Seleccionar fecha")).toBe(true);
+    expect(texts.some((t) => t.props.children === "Elegir fecha")).toBe(true);
     act(() => tree.unmount());
   });
 

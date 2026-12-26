@@ -51,7 +51,7 @@ export const DateTimeField = ({
   const helperMessage = hasError ? errorText : helperText;
   const displayText = value
     ? (variant === "time" ? formatTime : formatDay)(value, timezone)
-    : placeholder ?? (variant === "time" ? "Seleccionar hora" : "Seleccionar fecha");
+    : placeholder ?? (variant === "time" ? "Elegir hora" : "Elegir fecha");
 
   return (
     <View>

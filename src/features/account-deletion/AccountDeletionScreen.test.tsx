@@ -47,7 +47,7 @@ it("requiere confirmación y reautenticación antes de enviar; conserva el compr
       { spaceId: "guest", name: "Hogar del Parque", action: "leave" },
     ],
   });
-  jest.mocked(reauthenticateForDeletion).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  jest.mocked(reauthenticateForDeletion).mockResolvedValueOnce(false);
   jest.mocked(requestAccountDeletion).mockResolvedValue("pending");
   const client = createTestQueryClient();
   const onClose = jest.fn();
@@ -65,14 +65,14 @@ it("requiere confirmación y reautenticación antes de enviar; conserva el compr
       "Qué se eliminará", "Qué pasa con tus otros espacios",
       "Cambia de propietario", "Se cerrará", "Sales de este espacio",
     ]));
-    expect(button("Continuar para verificar mi identidad").props.disabled).toBe(true);
+    expect(button("Continuar").props.disabled).toBe(true);
     act(() => tree.root.findAllByType(PressableType).find((node) => node.props.accessibilityRole === "checkbox")!.props.onPress());
-    act(() => button("Continuar para verificar mi identidad").props.onPress());
+    act(() => button("Continuar").props.onPress());
     expect(texts()).toContain("Confirma tu identidad");
     act(() => button("Volver al resumen").props.onPress());
-    expect(button("Continuar para verificar mi identidad").props.disabled).toBe(true);
+    expect(button("Continuar").props.disabled).toBe(true);
     act(() => tree.root.findAllByType(PressableType).find((node) => node.props.accessibilityRole === "checkbox")!.props.onPress());
-    act(() => button("Continuar para verificar mi identidad").props.onPress());
+    act(() => button("Continuar").props.onPress());
     const close = tree.root.findAllByType(PressableType).find((node) => node.props.accessibilityLabel === "Volver");
     expect(close?.props.onPress).toBe(onClose);
     expect(requestAccountDeletion).not.toHaveBeenCalled();
@@ -81,6 +81,13 @@ it("requiere confirmación y reautenticación antes de enviar; conserva el compr
     expect(requestAccountDeletion).not.toHaveBeenCalled();
     expect(savePendingReceipt).not.toHaveBeenCalled();
 
+    jest.mocked(reauthenticateForDeletion).mockRejectedValueOnce(new Error("auth/invalid-credential"));
+    act(() => field("Contraseña actual").props.onChangeText("otra"));
+    await act(async () => button("Solicitar eliminación").props.onPress());
+    expect(texts()).toContain("No pudimos confirmar la solicitud. Revisa tu contraseña y tu conexión, e inténtalo de nuevo.");
+    expect(requestAccountDeletion).not.toHaveBeenCalled();
+
+    jest.mocked(reauthenticateForDeletion).mockResolvedValueOnce(true);
     act(() => field("Contraseña actual").props.onChangeText("synthetic-password"));
     await act(async () => button("Solicitar eliminación").props.onPress());
     expect(requestAccountDeletion).toHaveBeenCalledWith(confirmation, receipt);

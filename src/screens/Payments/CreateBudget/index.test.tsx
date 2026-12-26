@@ -1,5 +1,8 @@
 import React from "react";
-import { Alert, Switch } from "react-native";
+import { Switch } from "react-native";
+import { FirebaseError } from "firebase/app";
+import { AppDialog } from "@/src/components/AppDialog";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import renderer, { act } from "react-test-renderer";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AmountField } from "@/src/components/AmountField";
@@ -114,7 +117,7 @@ beforeEach(() => {
   mockedListUserSpaceRefs.mockReset().mockResolvedValue([{ spaceId: "space-1", role: "owner" }]);
   mockedGetSpace.mockReset().mockResolvedValue(space);
   mockNavigation.goBack.mockReset();
-  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  jest.spyOn(AppDialog, "alert").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -141,9 +144,9 @@ const field = (tree: renderer.ReactTestRenderer, label: string) =>
 const submit = (tree: renderer.ReactTestRenderer, title: string) =>
   tree.root.findAllByType(AppButton).find((candidate) => candidate.props.title === title)!;
 
-const openPreferences = (tree: renderer.ReactTestRenderer) => {
-  const control = tree.root.find((node) => node.props.accessibilityLabel === "Preferencias" && typeof node.props.onPress === "function");
-  if (!control.props.accessibilityState.expanded) act(() => control.props.onPress());
+const expectNoRepeatOption = (tree: renderer.ReactTestRenderer) => {
+  expect(tree.root.findAllByType(Switch)).toHaveLength(0);
+  expect(tree.root.findAll((node) => node.props.accessibilityLabel === "Preferencias")).toHaveLength(0);
 };
 
 describe("CreateBudget - creación", () => {
@@ -151,9 +154,9 @@ describe("CreateBudget - creación", () => {
     act(() => seedStore({ periodKey: "2026-08" }));
     mockRouteParams = { initialMonth: { spaceId, periodKey: "2026-07" } };
     const tree = await renderScreen();
-    expect(field(tree, "Periodo").props.value).toBe(expected);
-    act(() => field(tree, "Periodo").props.onChange("2026-06"));
-    expect(field(tree, "Periodo").props.value).toBe("2026-06");
+    expect(field(tree, "Mes").props.value).toBe(expected);
+    act(() => field(tree, "Mes").props.onChange("2026-06"));
+    expect(field(tree, "Mes").props.value).toBe("2026-06");
     expect(useStore.getState().periodKey).toBe("2026-08");
     act(() => tree.unmount());
   });
@@ -193,10 +196,13 @@ describe("CreateBudget - creación", () => {
   it("permite crear una categoría de gasto desde el selector sin perder el límite", async () => {
     const tree = await renderScreen();
     act(() => {
-      field(tree, "Alcance").props.onChange("category");
+      field(tree, "¿Qué quieres limitar?").props.onChange("category");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
     });
-    act(() => field(tree, "Categoría").props.footerAction.onPress());
+    const tap = (label: string) => act(() => tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function")[0].props.onPress());
+    await act(async () => { await jest.advanceTimersByTimeAsync(10); });
+    tap("Categoría");
+    tap("Crear categoría");
     expect(mockNavigation.navigate).toHaveBeenCalledWith("CreateCategory", { spaceId: "space-1", type: "expense", lockType: true });
     expect(tree.root.findByType(AmountField).props.amountMinor).toBe(50_000);
     act(() => tree.unmount());
@@ -207,7 +213,7 @@ describe("CreateBudget - creación", () => {
 
     const tree = await renderScreen();
 
-    expect(field(tree, "Periodo").props.value).toBe("2026-07");
+    expect(field(tree, "Mes").props.value).toBe("2026-07");
     act(() => tree.unmount());
   });
 
@@ -215,12 +221,11 @@ describe("CreateBudget - creación", () => {
     mockedCreateBudget.mockResolvedValue({ id: "new-budget" });
     const tree = await renderScreen();
 
-    act(() => field(tree, "Alcance").props.onChange("category"));
-    openPreferences(tree);
+    expectNoRepeatOption(tree);
+    act(() => field(tree, "¿Qué quieres limitar?").props.onChange("category"));
     act(() => {
       field(tree, "Categoría").props.onChange("cat-1");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
-      tree.root.findByType(Switch).props.onValueChange(true);
     });
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
@@ -230,7 +235,7 @@ describe("CreateBudget - creación", () => {
       categoryId: "cat-1",
       limitMinor: 50_000,
       currency: "COP",
-      repeatsMonthly: true,
+      attempt: expect.anything(),
     });
     expect(mockNavigation.goBack).toHaveBeenCalled();
     act(() => tree.unmount());
@@ -241,7 +246,7 @@ describe("CreateBudget - creación", () => {
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
     expect(tree.root.findByType(AmountField).props.errorText).toBe(
-      "El límite debe ser un valor mayor que cero."
+      "Escribe un límite mayor que cero."
     );
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -250,25 +255,58 @@ describe("CreateBudget - creación", () => {
   it("exige categoría cuando el alcance es categoría", async () => {
     const tree = await renderScreen();
     act(() => {
-      field(tree, "Alcance").props.onChange("category");
+      field(tree, "¿Qué quieres limitar?").props.onChange("category");
       tree.root.findByType(AmountField).props.onChangeAmount(50_000);
     });
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
-    expect(Alert.alert).toHaveBeenCalledWith("Error", "Selecciona una categoría.");
+    expect(AppDialog.alert).toHaveBeenCalledWith("Revisa los datos", "Elige una categoría.");
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 
-  it("muestra el error del backend y no navega atrás", async () => {
-    mockedCreateBudget.mockRejectedValue(new Error("Ya existe un presupuesto para este alcance."));
+  it("un guardado sin confirmar lo avisa y solo deja corregir el límite antes de reintentar", async () => {
+    const error = new UnconfirmedWriteError(new Promise(() => {}));
+    mockedCreateBudget.mockRejectedValueOnce(error).mockResolvedValueOnce({ id: "2026-08_total" });
     const tree = await renderScreen();
     act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
     await act(async () => submit(tree, "Crear presupuesto").props.onPress());
 
-    expect(Alert.alert).toHaveBeenCalledWith(
-      "Error",
-      "Ya existe un presupuesto para este alcance."
+    expect(AppDialog.alert).toHaveBeenCalledWith("Cambio sin confirmar", error.message);
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    // Otro mes u otro alcance serían un segundo presupuesto.
+    expect(field(tree, "Mes").props.disabled).toBe(true);
+    expect(field(tree, "¿Qué quieres limitar?").props.disabled).toBe(true);
+
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(60_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+    const [[, , first], [, , retry]] = mockedCreateBudget.mock.calls;
+    expect(retry.attempt).toBe(first.attempt);
+    expect(retry.limitMinor).toBe(60_000);
+    act(() => tree.unmount());
+  });
+
+  it("no enseña el mensaje en inglés de Firebase", async () => {
+    mockedCreateBudget.mockRejectedValue(new FirebaseError("unavailable", "client is offline"));
+    const tree = await renderScreen();
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+    expect(AppDialog.alert).toHaveBeenCalledWith("No se guardó el presupuesto", "Revisa tu conexión e inténtalo de nuevo.");
+    act(() => tree.unmount());
+  });
+
+  it.each([
+    ["si ya hay uno igual, dice dónde editarlo", 'Ya existe un presupuesto para el periodo "2026-08" y este alcance.', "Ya tienes un presupuesto igual para ese mes. Edítalo en Presupuestos."],
+    ["no enseña un mensaje interno", 'Categoría no resuelta para categoryId "cat-1".', "Revisa tu conexión e inténtalo de nuevo."],
+  ])("%s y no navega atrás", async (_name, message, shown) => {
+    mockedCreateBudget.mockRejectedValue(new Error(message));
+    const tree = await renderScreen();
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(50_000));
+    await act(async () => submit(tree, "Crear presupuesto").props.onPress());
+
+    expect(AppDialog.alert).toHaveBeenCalledWith(
+      "No se guardó el presupuesto",
+      shown
     );
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -283,13 +321,13 @@ describe("CreateBudget — edición", () => {
   it("precarga y deshabilita periodo, alcance y categoría", async () => {
     const tree = await renderScreen();
 
-    expect(field(tree, "Periodo").props).toEqual(
+    expect(field(tree, "Mes").props).toEqual(
       expect.objectContaining({ value: "2025-01", disabled: true })
     );
-    expect(field(tree, "Periodo").props.options).toEqual([
-      { label: "2025-01", value: "2025-01" },
+    expect(field(tree, "Mes").props.options).toEqual([
+      { label: "Enero de 2025", value: "2025-01" },
     ]);
-    expect(field(tree, "Alcance").props).toEqual(
+    expect(field(tree, "¿Qué quieres limitar?").props).toEqual(
       expect.objectContaining({ value: "category", disabled: true })
     );
     expect(field(tree, "Categoría").props).toEqual(
@@ -299,19 +337,16 @@ describe("CreateBudget — edición", () => {
     act(() => tree.unmount());
   });
 
-  it("actualiza únicamente límite y repetición mensual", async () => {
+  it.each([false, true])("actualiza únicamente el límite (repeatsMonthly guardado: %s)", async (repeatsMonthly) => {
+    mockRouteParams = { budget: serializeBudget({ ...editingBudget, repeatsMonthly }) };
     mockedUpdateBudget.mockResolvedValue({ id: editingBudget.id });
     const tree = await renderScreen();
-    openPreferences(tree);
-    act(() => {
-      tree.root.findByType(AmountField).props.onChangeAmount(90_000);
-      tree.root.findByType(Switch).props.onValueChange(true);
-    });
+    expectNoRepeatOption(tree);
+    act(() => tree.root.findByType(AmountField).props.onChangeAmount(90_000));
     await act(async () => submit(tree, "Guardar cambios").props.onPress());
 
     expect(mockedUpdateBudget).toHaveBeenCalledWith("space-1", editingBudget.id, {
       limitMinor: 90_000,
-      repeatsMonthly: true,
     });
     expect(mockedCreateBudget).not.toHaveBeenCalled();
     expect(mockNavigation.goBack).toHaveBeenCalled();

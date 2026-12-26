@@ -5,11 +5,14 @@ const { assertAccountWritable, isDocumentId } = require("./householdAccess");
 const { computeRecurrenceOccurrenceDates } = require("./recurrenceCalendar");
 const { civilDay, readCycles, persistMissingCycles } = require("./householdBillCycles");
 
-const actions = new Set(["create", "edit", "materialize", "pay", "undo", "skip"]);
-const invalid = () => new HttpsError("invalid-argument", "Los datos del pago no son válidos.");
-const stale = () => new HttpsError("failed-precondition", "El pago cambió. Actualiza la lista y vuelve a intentarlo.");
-const occupied = () => new HttpsError("already-exists", "Ya existe una cuota para el ciclo elegido.");
-const forbidden = () => new HttpsError("permission-denied", "No puedes gestionar los pagos de este Hogar.");
+const actions = new Set(["create", "edit", "materialize", "pay", "undo", "skip", "stopRepeating"]);
+const invalid = () => new HttpsError("invalid-argument", "Revisa los datos del pago e inténtalo de nuevo.");
+const stale = () => new HttpsError("failed-precondition", "El pago cambió. Actualiza la lista e inténtalo de nuevo.");
+const occupied = () => new HttpsError("already-exists", "Ya hay un pago en esa fecha. Elige otra.");
+const forbidden = () => new HttpsError("permission-denied", "No tienes permiso para cambiar los pagos de este espacio.");
+const archived = (label, document) => new HttpsError(
+  "invalid-argument", `${label} ${document.get("name")} está archivada. Edita el pago y elige otra.`,
+);
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const amountIsValid = (value) => Number.isSafeInteger(value) && value > 0;
 
@@ -48,7 +51,30 @@ function storedRecurrence(value) {
   };
 }
 
-function billInput(value) {
+// Debe reflejar `startsNewSeries` de src/features/recurrence/continueRecurrence.ts.
+function startsNewSeries(previous, next) {
+  return ["frequency", "interval", "weekday", "dayOfMonth"].some((field) => previous[field] !== next[field])
+    || (previous.count == null && next.count != null);
+}
+
+// Una cuota pendiente que quita el sistema se borra con su reserva: si la repetición vuelve, se crea otra vez.
+function removeCycles(tx, cycles, entries) {
+  for (const { occurrence, key } of entries) {
+    cycles.missing.delete(key);
+    tx.delete(cycles.reservations.doc(key));
+    tx.delete(occurrence.ref);
+  }
+}
+
+// Mismos topes que firestore.rules. Un pago anterior a ellos se puede editar si ese campo no cambia.
+function exceedsLimits({ name, note = "", reminderOffsetsDays }, current) {
+  return (name.length > 200 && name !== current?.name)
+    || (note.length > 1000 && note !== current?.note)
+    || (reminderOffsetsDays.length > 10
+      && JSON.stringify(reminderOffsetsDays) !== JSON.stringify(current?.reminderOffsetsDays));
+}
+
+function billInput(value, current) {
   const name = typeof value?.name === "string" ? value.name.trim() : "";
   if (!name || !amountIsValid(value.defaultAmountMinor)
       || !isDocumentId(value.categoryId)
@@ -56,22 +82,24 @@ function billInput(value) {
       || !Array.isArray(value.reminderOffsetsDays)
       || value.reminderOffsetsDays.some((days) => !Number.isSafeInteger(days) || days < 0)
       || (value.note != null && typeof value.note !== "string")) throw invalid();
-  return {
+  const bill = {
     name, defaultAmountMinor: value.defaultAmountMinor, categoryId: value.categoryId,
     defaultAccountId: value.defaultAccountId ?? null, recurrence: recurrenceInput(value.recurrence),
     reminderOffsetsDays: value.reminderOffsetsDays,
     ...(value.note?.trim() ? { note: value.note.trim() } : {}),
   };
+  if (exceedsLimits(bill, current)) throw invalid();
+  return bill;
 }
 
 async function validateSelections(tx, spaceRef, currency, bill, previous) {
   const category = await tx.get(spaceRef.collection("categories").doc(bill.categoryId));
-  if (category.get("type") !== "expense"
-      || (category.get("archivedAt") && bill.categoryId !== previous?.categoryId)) throw invalid();
+  if (category.get("type") !== "expense") throw invalid();
+  if (category.get("archivedAt") && bill.categoryId !== previous?.categoryId) throw archived("La categoría", category);
   if (bill.defaultAccountId) {
     const account = await tx.get(spaceRef.collection("accounts").doc(bill.defaultAccountId));
-    if (account.get("currency") !== currency
-        || (account.get("archivedAt") && bill.defaultAccountId !== previous?.defaultAccountId)) throw invalid();
+    if (account.get("currency") !== currency) throw invalid();
+    if (account.get("archivedAt") && bill.defaultAccountId !== previous?.defaultAccountId) throw archived("La cuenta", account);
   }
 }
 
@@ -129,14 +157,16 @@ async function editBill(tx, context, billRef, current, cycles, input) {
   if (!selected) throw stale();
   const { occurrence, key: oldKey } = selected;
   if (input.expectedStatus !== undefined && occurrence.get("status") !== input.expectedStatus) throw stale();
-  const updated = billInput(input.bill);
+  const updated = billInput(input.bill, current);
   const dueAt = parseDate(input.dueAt);
   const nextKey = civilDay(dueAt, timezone);
   const scheduled = occurrence.get("status") === "scheduled";
   if (reanchor && (!scheduled || !updated.recurrence || +updated.recurrence.startsAt !== +dueAt)) throw stale();
   if (!scheduled && +occurrence.get("dueAt").toDate() !== +dueAt) throw stale();
   if (!scheduled) updated.defaultAmountMinor = current.defaultAmountMinor;
-  if (!reanchor && updated.recurrence && current.recurrence) {
+  // La serie que sigue conserva su comienzo, y con él la cuenta de pagos.
+  if (!reanchor && updated.recurrence && current.recurrence
+      && !startsNewSeries(current.recurrence, updated.recurrence)) {
     updated.recurrence.startsAt = current.recurrence.startsAt.toDate();
   }
   const moving = reanchor && nextKey !== oldKey;
@@ -154,17 +184,19 @@ async function editBill(tx, context, billRef, current, cycles, input) {
     const generated = updated.recurrence
       ? computeRecurrenceOccurrenceDates(updated.recurrence, { timezone, horizonEnd }) : [];
     const keys = new Set(generated.map((date) => civilDay(date, timezone)));
+    const today = civilDay(startedAt, timezone);
     const remaining = Array.from(cycles.byId.values())
       .filter((entry) => entry.occurrence.id !== occurrenceId
         && entry.occurrence.get("status") === "scheduled"
-        && entry.occurrence.get("dueAt").toMillis() >= +startedAt
+        && civilDay(entry.occurrence.get("dueAt").toDate(), timezone) > today
         && (!updated.recurrence || entry.occurrence.get("dueAt").toMillis() <= +horizonEnd))
       .sort((a, b) => a.occurrence.get("dueAt").toMillis() - b.occurrence.get("dueAt").toMillis());
     for (const entry of scope === "onlyFuture" ? remaining.slice(1) : remaining) {
-      if (!keys.has(entry.key)) obsolete.push(entry.occurrence.ref);
+      if (!keys.has(entry.key)) obsolete.push(entry);
     }
   }
-  if (obsolete.length + cycles.missing.size > 450) throw stale();
+  if (obsolete.length * 2 + cycles.missing.size > 450) throw stale();
+  removeCycles(tx, cycles, obsolete);
   persistMissingCycles(tx, cycles, moving ? oldKey : undefined);
   if (moving) {
     if (!cycles.missing.has(oldKey)) tx.delete(cycles.reservations.doc(oldKey));
@@ -183,8 +215,26 @@ async function editBill(tx, context, billRef, current, cycles, input) {
       ...(moving ? { cycleDueAt: dueAt } : needsOriginal ? { cycleDueAt: retainedDate } : {}),
     });
   }
-  for (const ref of obsolete) tx.update(ref, { status: "skipped", updatedAt: now });
   return { billId: billRef.id, occurrenceId };
+}
+
+function stopRepeating(tx, context, billRef, bill, cycles, input) {
+  const { timezone, now, startedAt } = context;
+  const { expectedRevision, due } = input;
+  if (!["keep", "skip"].includes(due)) throw invalid();
+  if (!bill.recurrence || (bill.householdRevision ?? 0) !== expectedRevision) throw stale();
+  // Lo que vence hoy o antes quizá se debe: solo se omite si la persona lo eligió.
+  const today = civilDay(startedAt, timezone);
+  const pending = Array.from(cycles.byId.values()).filter(({ occurrence }) => occurrence.get("status") === "scheduled");
+  const isUpcoming = ({ occurrence }) => civilDay(occurrence.get("dueAt").toDate(), timezone) > today;
+  const upcoming = pending.filter(isUpcoming);
+  const omitted = due === "skip" ? pending.filter((entry) => !isUpcoming(entry)) : [];
+  if (upcoming.length * 2 + omitted.length + cycles.missing.size > 450) throw stale();
+  removeCycles(tx, cycles, upcoming);
+  persistMissingCycles(tx, cycles);
+  tx.update(billRef, { recurrence: null, householdRevision: expectedRevision + 1, updatedAt: now });
+  for (const { occurrence } of omitted) tx.update(occurrence.ref, { status: "skipped", updatedAt: now });
+  return { billId: billRef.id };
 }
 
 async function changePayment(tx, context, bill, cycles, occurrence, input) {
@@ -212,11 +262,6 @@ async function changePayment(tx, context, bill, cycles, occurrence, input) {
     return { occurrenceId, transactionId };
   }
   if (status !== "scheduled" || linked || active.length > 0) throw stale();
-  if (action === "skip") {
-    persistMissingCycles(tx, cycles);
-    tx.update(occurrence.ref, { status: "skipped", updatedAt: now });
-    return { occurrenceId };
-  }
 
   const amountMinor = occurrence.get("amountMinor");
   if ((input.expectedRevision !== undefined && input.expectedRevision !== (bill.householdRevision ?? 0))
@@ -224,6 +269,12 @@ async function changePayment(tx, context, bill, cycles, occurrence, input) {
       || (input.expectedDueAt !== undefined && +parseDate(input.expectedDueAt) !== occurrence.get("dueAt").toMillis())) {
     throw stale();
   }
+  if (action === "skip") {
+    persistMissingCycles(tx, cycles);
+    tx.update(occurrence.ref, { status: "skipped", updatedAt: now });
+    return { occurrenceId };
+  }
+
   const accountId = input.accountId ?? bill.defaultAccountId ?? "unassigned";
   if (!amountIsValid(amountMinor) || !isDocumentId(accountId)) throw invalid();
   await validateSelections(tx, spaceRef, currency, { ...bill, defaultAccountId: accountId });
@@ -233,6 +284,7 @@ async function changePayment(tx, context, bill, cycles, occurrence, input) {
   tx.create(transaction, {
     type: "expense", status: "posted", amountMinor, currency, occurredAt: paidAt,
     accountId, categoryId: bill.categoryId, payee: bill.name, billOccurrenceId: occurrenceId,
+    ...(bill.recurrence ? { costNature: "fixed" } : {}),
     createdBy: uid, updatedBy: uid, createdAt: now, updatedAt: now, schemaVersion: 2,
   });
   tx.update(occurrence.ref, {
@@ -242,7 +294,7 @@ async function changePayment(tx, context, bill, cycles, occurrence, input) {
 }
 
 async function manageHouseholdBill(db, uid, input) {
-  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para gestionar pagos.");
+  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
   if (!actions.has(input?.action) || !isDocumentId(input.spaceId)) throw invalid();
   if (input.expectedActor !== undefined && input.expectedActor !== uid) throw forbidden();
   const { action, requestId } = input;
@@ -281,7 +333,7 @@ async function manageHouseholdBill(db, uid, input) {
     } else {
       const { occurrenceId } = input;
       let billId = input.billId;
-      if (action !== "materialize") {
+      if (action !== "materialize" && action !== "stopRepeating") {
         if (!isDocumentId(occurrenceId)) throw invalid();
         const occurrence = await tx.get(spaceRef.collection("billOccurrences").doc(occurrenceId));
         if (!occurrence.exists || (billId && occurrence.get("billId") !== billId)) throw stale();
@@ -293,9 +345,9 @@ async function manageHouseholdBill(db, uid, input) {
       if (!bill || bill.currency !== currency || bill.timezone !== timezone) throw stale();
       const cycles = await readCycles(tx, spaceRef, billRef, timezone);
       if (action === "materialize") return materialize(tx, context, billRef, bill, cycles);
-      result = action === "edit"
-        ? await editBill(tx, context, billRef, bill, cycles, input)
-        : await changePayment(tx, context, bill, cycles, cycles.byId.get(occurrenceId).occurrence, input);
+      if (action === "stopRepeating") result = stopRepeating(tx, context, billRef, bill, cycles, input);
+      else if (action === "edit") result = await editBill(tx, context, billRef, bill, cycles, input);
+      else result = await changePayment(tx, context, bill, cycles, cycles.byId.get(occurrenceId).occurrence, input);
     }
     tx.create(receipt, { action, fingerprint, result, createdAt: context.now });
     return result;

@@ -1,8 +1,11 @@
 import React from "react";
-import { Modal, Text } from "react-native";
+import { Modal, Pressable, Text } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { AppButton } from "../AppButton";
 import ConfirmDialog from "./index";
+
+// Desde RN 0.81, `Pressable` es `React.memo(...)` — ver AppButton/index.test.tsx.
+const PressableType = (Pressable as unknown as { type?: React.ComponentType<unknown> }).type ?? Pressable;
 
 const allTexts = (tree: ReturnType<typeof renderer.create>) =>
   tree.root.findAllByType(Text).map((t) => t.props.children);
@@ -109,7 +112,27 @@ describe("ConfirmDialog", () => {
     act(() => tree.unmount());
   });
 
-  it("loading deshabilita ambos botones y cambia el texto del CTA, sin permitir cancelar tocando el overlay", () => {
+  it("el fondo cierra al tocarlo, pero el lector de pantalla solo encuentra los dos botones", () => {
+    const onCancel = jest.fn();
+    let tree!: ReturnType<typeof renderer.create>;
+    act(() => {
+      tree = renderer.create(
+        <ConfirmDialog visible title="Deshacer pago" message="mensaje" confirmLabel="Deshacer pago" onConfirm={jest.fn()} onCancel={onCancel} />
+      );
+    });
+
+    const announced = tree.root.findAll(({ type, props }) => typeof type === "string" && props.accessible === true);
+    expect(announced.map(({ props }) => props.accessibilityLabel)).toEqual(["Cancelar", "Deshacer pago"]);
+    expect(tree.root.findAll(({ props }) => props.accessibilityLabel === "Cerrar")).toHaveLength(0);
+
+    const backdrop = tree.root.findAllByType(PressableType).find(({ props }) => props.accessible === false)!;
+    expect(backdrop.props.importantForAccessibility).toBe("no");
+    act(() => backdrop.props.onPress());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("loading deshabilita ambos botones y conserva el nombre del CTA, sin permitir cancelar tocando el overlay", () => {
     const onCancel = jest.fn();
     let tree!: ReturnType<typeof renderer.create>;
     act(() => {
@@ -128,7 +151,9 @@ describe("ConfirmDialog", () => {
 
     const buttons = tree.root.findAllByType(AppButton);
     expect(buttons.every((b) => b.props.disabled || b.props.loading)).toBe(true);
-    expect(allTexts(tree)).toContain("Procesando...");
+    expect(buttons[1].props.title).toBe("Deshacer pago");
+    act(() => tree.root.findAllByType(PressableType).find(({ props }) => props.accessible === false)!.props.onPress());
+    expect(onCancel).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

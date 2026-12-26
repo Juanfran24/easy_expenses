@@ -33,6 +33,13 @@ const civilDateLabel = ({ civilDate, civilTime }: DetectedDraft["draft"]) => {
 const amountLabel = ({ amountMinor }: DetectedDraft["draft"]) =>
   amountMinor !== undefined ? formatMoney(amountMinor, "COP") : undefined;
 
+const UNKNOWN_AMOUNT = "Monto por confirmar";
+const UNKNOWN_MERCHANT = "No sabemos dónde fue";
+
+/** Tells apart the buttons of each alert for a screen reader. */
+const alertName = ({ draft }: DetectedDraft) =>
+  [amountLabel(draft) ?? UNKNOWN_AMOUNT, draft.merchant ?? UNKNOWN_MERCHANT, civilDateLabel(draft)].join(", ");
+
 const discardMessage = ({ draft }: DetectedDraft) => {
   const amount = amountLabel(draft);
   return `Se quitará la alerta${amount ? ` de ${amount}` : ""} del ${civilDateLabel(draft)} y no se registrará ningún movimiento. No podrás recuperarla.`;
@@ -104,18 +111,18 @@ export function PendingAlertsSheet({ uid, spaceId, drafts, onClose, onChanged }:
           <View key={entry.id} style={styles.row}>
             <View style={styles.summary}>
               <Typography.TitleSmall>
-                {amountLabel(entry.draft) ?? "Monto por confirmar"}
+                {amountLabel(entry.draft) ?? UNKNOWN_AMOUNT}
               </Typography.TitleSmall>
               <Typography.BodyMedium styles={styles.secondary}>{civilDateLabel(entry.draft)}</Typography.BodyMedium>
-              <Typography.BodyMedium>{entry.draft.merchant ?? "Comercio sin identificar"}</Typography.BodyMedium>
+              <Typography.BodyMedium>{entry.draft.merchant ?? UNKNOWN_MERCHANT}</Typography.BodyMedium>
             </View>
             <View style={styles.actions}>
               <View style={styles.action}>
-                <AppButton title="Revisar" loading={busyId === entry.id} disabled={!!busyId}
+                <AppButton title="Revisar" accessibilityLabel={`Revisar: ${alertName(entry)}`} loading={busyId === entry.id} disabled={!!busyId}
                   onPress={() => void review(entry.id)} />
               </View>
               <View style={styles.action}>
-                <AppButton title="Descartar" variant="secondary" disabled={!!busyId}
+                <AppButton title="Descartar" accessibilityLabel={`Descartar: ${alertName(entry)}`} variant="secondary" disabled={!!busyId}
                   onPress={() => setDiscarding(entry)} />
               </View>
             </View>

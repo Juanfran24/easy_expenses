@@ -39,8 +39,9 @@ Firestore Security Rules, que es exactamente el motivo de ser de PR-03).
 | `EXPO_PUBLIC_APP_ID` | ídem | `appId` de Firebase |
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID` | Ninguna hoy | ID del cliente OAuth de Android. El código no la lee: Google identifica la app por paquete y huella |
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | [`src/hooks/useGoogleAuth.tsx`](../src/hooks/useGoogleAuth.tsx) | ID del cliente OAuth web. El inicio de sesión con Google lo usa como `webClientId` para obtener el token que valida Firebase |
-| `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores. [`build.gradle`](../modules/bank-alerts/android/build.gradle) del módulo también la lee, pero solo de la terminal, no de `.env`: con `true`, el build acepta además notificaciones de prueba enviadas por adb. Gradle rechaza esa opción en el perfil `production` de EAS |
+| `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores. [`build.gradle`](../modules/bank-alerts/android/build.gradle) del módulo también la lee, pero solo de la terminal, no de `.env`: con `true`, el build acepta además notificaciones de prueba enviadas por adb. El perfil `production` de EAS se detiene si está encendida |
 | `EXPO_PUBLIC_BANK_ALERTS_SMS` | [`app.config.ts`](../app.config.ts), [`plugins/withBankAlertSms.js`](../plugins/withBankAlertSms.js) | Interruptor de compilación del canal SMS. Con `true` (valor exacto) **al ejecutar prebuild**, el manifiesto declara `RECEIVE_SMS` y el receptor, y la app ofrece «SMS del banco». Sin ella no se declaran, y un prebuild sin la variable retira lo que añadió uno anterior. No definirla en builds para Google Play hasta que Google apruebe el uso del permiso; el perfil `production` de `eas.json` la fija en `false`. Ver «Cambiar el canal SMS», debajo |
+| `EXPO_PUBLIC_PRIVACY_POLICY_URL` | [`notice.ts`](../src/features/privacy-consent/notice.ts), [`AccountDeletionScreen.tsx`](../src/features/account-deletion/AccountDeletionScreen.tsx) | Dirección pública de la política. Sin ella, o si no responde, nadie puede registrarse |
 | `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Platario Alertas QA»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
 
 ### Cambiar el canal SMS
@@ -63,10 +64,10 @@ carpeta `android/` existente conserva la elección anterior.
    ```
 
 Si el manifiesto contiene `RECEIVE_SMS`, no subir el artefacto a ninguna pista de
-Play. No definir tampoco esta variable en el entorno de producción de EAS: la
-documentación de Expo consultada el 21 de diciembre de 2026 no aclara si gana ese
-valor o el de `eas.json`. Si llega con `true` al perfil `production` de EAS,
-`app.config.ts` detiene el build. Un `APP_VARIANT` mal escrito también lo detiene.
+Play. Si la variable está también en el entorno de producción de EAS, EAS CLI avisa y
+usa el valor de `eas.json`. Si aun así llega con `true` al perfil `production`,
+`app.config.ts` detiene el build ([sección 8](#8-compilación-de-producción)). Un
+`APP_VARIANT` mal escrito también lo detiene.
 
 **Hallazgo menor, documentado y no corregido en esta sesión** (aparece también en
 `ADR-0001`, consecuencias): [`src/config/config.ts`](../src/config/config.ts)
@@ -100,8 +101,9 @@ real con las reglas del repo desplegadas.
 - `firebase.json` + `.firebaserc` versionan `firestore.rules` y
   `firestore.indexes.json`, con dos alias: `default` (`easy-expenses-api`,
   producción) y `staging` (`easy-expenses-staging`, creado en S-03.3).
-  **Solo se ha desplegado a `staging`** — producción sigue sin reglas
-  versionadas desplegadas desde este repo, sin autorización explícita.
+  Producción recibió las reglas de este repositorio en agosto de 2026
+  ([ficha S-05.8b](SESIONES_POTENCIACION_EASY_EXPENSES.md)). Lo posterior (reglas,
+  índices, Functions y web) solo está en `staging`.
 
 Mapa de responsabilidad por sesión, para que quede trazable desde este
 documento:
@@ -110,13 +112,17 @@ documento:
 | --- | --- | --- |
 | **Local / dev** | `npm run emulators` levanta Firestore+Auth emulados con las reglas del repo; la app se conecta si `.env` lo pide (sección 5) | **S-03.1** ✅ |
 | **Staging** (`easy-expenses-staging`) | Proyecto real creado, Firestore Native en `nam5` (misma región que prod), `firestore.rules`/`firestore.indexes.json` del repo desplegados, Authentication con Email/Password habilitado, App Check para Firestore en modo monitor (`Unenforced`) | **S-03.3** ✅ — verificado con una prueba en vivo (dos usuarios reales, ver ficha de sesión) |
-| **Producción** (`easy-expenses-api`) | Único proyecto que la app real usa. Reglas reales desplegadas ahí son **desconocidas desde este repo** — nunca se ha corrido `firebase deploy --project default` | Sigue sin tocarse; **no se toca sin autorización explícita** (prohibición permanente del §2 del plan / §4 de este documento) |
+| **Producción** (`easy-expenses-api`) | Único proyecto que la app real usa. Tiene las reglas de agosto de 2026; faltan las actuales, los índices, las Functions y la web | **No se toca sin autorización explícita** (prohibición permanente del §2 del plan). Pasos en la [lista de salida](qa/2026-12-24-lista-de-salida.md) |
 
-**Riesgo que sigue igual**: el emulador (y ahora staging) son opt-in por
-configuración manual, no el default. Si alguien no cambia su `.env` local,
-sigue hablando con producción sin ningún aviso en la app. Candidato de mejora
-para una sesión futura (no bloqueante): un indicador visual en dev de contra
-qué proyecto está hablando la app.
+**Qué avisa y qué se detiene**: los emuladores y staging se eligen a mano; si nadie
+cambia `.env`, la app habla con producción.
+
+- **En el equipo**, sin `APP_VARIANT`, `app.config.ts` escribe en la consola a qué
+  proyecto apunta: «ATENCIÓN: Platario apunta a PRODUCCIÓN (easy-expenses-api)», otro
+  proyecto, los emuladores o ninguno. Aparece al ejecutar `expo start`, `prebuild` o
+  Gradle. **Solo avisa, no se detiene**; dentro de la app no se muestra nada.
+- **En EAS**, todo perfil distinto de `production` se detiene si apunta a producción
+  ([sección 8](#8-compilación-de-producción)).
 
 **Reglas v1 completas desde S-03.2**: `firestore.rules` exige que
 `request.auth.uid` sea el dueño del documento (no solo que haya sesión),
@@ -295,7 +301,8 @@ Todo es en `easy-expenses-staging`.
 - **Ya existe** desde la [certificación del 19 de diciembre](qa/2026-12-19-certificacion-oauth-staging.md):
   el plan Blaze, el proveedor Google, el cliente OAuth web y las siete Functions,
   incluida una versión de `recordPrivacyConsent` anterior a las alertas.
-- **Falta:** la app Android, su huella y la versión nueva de `recordPrivacyConsent`.
+- **Registradas el 23 de diciembre de 2026:** la app Android `app.platario.alertsqa` y su huella SHA-1.
+  Google ya creó su cliente OAuth. Los pasos 1 y 2 quedan como referencia.
 
 1. **Registrar la app.** Firebase → Configuración del proyecto → Tus apps → Añadir
    app → Android, con el paquete `app.platario.alertsqa`.
@@ -340,7 +347,8 @@ a evaluar `app.config.ts` y genera el JavaScript con las variables de ese moment
   `EXPO_NO_DOTENV` no es `1` ni `true`. Las demás variables no se comprueban.
 - Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se comprueba ninguna de esas cuatro.
 - Si falta `APP_VARIANT`, **la comprobación no actúa**: el paquete seguiría siendo el de
-  pruebas, pero el JavaScript podría tomar los valores de producción de `.env`.
+  pruebas, pero el JavaScript podría tomar los valores de producción de `.env`. La
+  consola avisa a qué proyecto apunta: si dice «PRODUCCIÓN», cancelar.
 
 ```powershell
 $env:EXPO_NO_DOTENV = "1"
@@ -389,6 +397,114 @@ la app. Requiere el plan Blaze. Ver
 [«Publicación y operación»](qa/2026-12-05-privacidad-y-tiendas.md#publicación-y-operación).
 
 Cada despliegue requiere autorización.
+
+## 8. Compilación de producción
+
+El AAB de Google Play sale solo del perfil `production` de [`eas.json`](../eas.json), en
+los servidores de EAS. Los pasos para publicarlo están en la
+[lista de salida](qa/2026-12-24-lista-de-salida.md).
+
+### Qué detiene el build
+
+`app.config.ts` nombra todas las variables que fallan, nunca su valor:
+
+| Variable | Se detiene si… |
+| --- | --- |
+| `EXPO_PUBLIC_API_KEY` | Falta |
+| `EXPO_PUBLIC_PROJECT_ID` | No es `easy-expenses-api` |
+| `EXPO_PUBLIC_AUTH_DOMAIN` | No es `easy-expenses-api.firebaseapp.com` |
+| `EXPO_PUBLIC_STORAGE_BUCKET` | No empieza por `easy-expenses-api.` |
+| `EXPO_PUBLIC_MESSAGING_SENDER_ID` | Falta. Es el número del proyecto |
+| `EXPO_PUBLIC_APP_ID` | No empieza por `1:<número del proyecto>:` |
+| `EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB` | No empieza por `<número del proyecto>-` |
+| `EXPO_PUBLIC_PRIVACY_POLICY_URL` | Falta, no es `https` o contiene `staging` |
+| `EXPO_PUBLIC_USE_FIREBASE_EMULATOR`, `EXPO_PUBLIC_BANK_ALERT_QA`, `EXPO_PUBLIC_BANK_ALERTS_SMS` | Valen `true` |
+| `APP_VARIANT` | Tiene cualquier valor |
+
+No puede saber a qué proyecto pertenece la clave de API, ni si el número del proyecto es
+el de producción, ni si la política responde. Eso se revisa en la lista de salida.
+
+### Los demás perfiles
+
+`development`, `preview` y cualquier otro perfil son para pruebas. El build se detiene si
+`EXPO_PUBLIC_PROJECT_ID` o `EXPO_PUBLIC_AUTH_DOMAIN` faltan o son de `easy-expenses-api`.
+Con `EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true` no se exigen, porque no se usa ningún proyecto
+real. Tampoco aquí se puede saber a qué proyecto pertenece la clave de API.
+
+Cada perfil toma las variables del entorno de EAS con su mismo nombre (`environment` en
+`eas.json`). Hay que definir las de staging en `development` y en `preview` antes del primer
+build. La app de `development` carga después el JavaScript de Metro, que usa el `.env` del
+equipo: ahí vale el aviso de la consola, no esta comprobación.
+
+### Dónde actúa
+
+Depende de `EAS_BUILD_PROFILE`, que [solo existe en los servidores de EAS][eas-variables].
+Antes de subir el código, EAS CLI también evalúa `app.config.ts` en el equipo, dos veces:
+primero solo con el `env` de `eas.json` y después con las variables del proyecto. Ahí la
+comprobación no actúa, y por eso `eas build` no falla por una variable que aún no se ha
+cargado. En esa evaluación la consola puede avisar de que falta el proyecto o nombrar otro:
+el que cuenta es el del servidor.
+
+- **No añadir `EAS_BUILD_PROFILE` a `eas.json`** ni dejarla en la terminal: la primera
+  evaluación fallaría siempre.
+- Las ocho primeras variables van en el entorno `production` de EAS, con visibilidad
+  «Plain text» o «Sensitive». No sirve «Secret»: no se puede leer fuera de EAS, y estos
+  valores viajan dentro de la app de todos modos.
+- `.env` no interviene: Git lo ignora y no se sube.
+
+Para comprobar las variables sin gastar una compilación (PowerShell, con sesión en EAS):
+
+```powershell
+$env:EXPO_NO_DOTENV = "1"
+npx eas-cli@latest env:exec production "set EAS_BUILD_PROFILE=production&& npx expo config --type public"
+```
+
+Si falta algo, el error lo nombra. Si no, muestra la configuración.
+
+### Decisiones de `eas.json`
+
+- **`credentialsSource: remote`:** EAS guarda la clave de subida, así no hay claves en el
+  equipo ni en el repositorio. Google firma la app con otra clave y permite cambiar la de
+  subida si se pierde.
+- **`track: internal` y `releaseStatus: draft`:** `eas submit` deja un borrador que nadie
+  recibe hasta publicarlo en Play Console. La prueba interna permite comprobar la app ya
+  firmada por Google; después, el mismo AAB pasa a la prueba cerrada sin volver a compilar.
+- **Sin `.easignore`:** sustituiría a todos los `.gitignore`, y un olvido subiría claves.
+  EAS sí sube los archivos sin confirmar que Git no ignora: compilar con el árbol limpio.
+
+### Permisos y copias de seguridad
+
+`app.config.ts` retira los permisos que las librerías declaran y la app no usa: mostrarse
+sobre otras apps, almacenamiento, biometría, origen de la instalación e insignias de
+fabricantes. En debug se conserva `SYSTEM_ALERT_WINDOW`, que usan las herramientas de
+desarrollo. Si algún día se usan `requireAuthentication` de SecureStore o
+`setBadgeCountAsync`, hay que quitar su permiso de esa lista.
+
+Las copias de Android están apagadas (`allowBackup: false`). Desde Android 12 eso no
+impide que algunos teléfonos copien los datos al cambiar de equipo
+([Android][android-copias]); [`withoutDeviceTransfer`](../plugins/withoutDeviceTransfer.js)
+los excluye también ahí. Al cambiar de teléfono hay que iniciar sesión de nuevo.
+
+Estos cambios se aplican al ejecutar prebuild. EAS lo hace siempre; una carpeta
+`android/` local conserva los permisos anteriores hasta repetirlo.
+
+### Revisar el AAB
+
+```powershell
+java -jar bundletool.jar dump manifest --bundle platario.aab | Select-String "package=|uses-permission|allowBackup|dataExtractionRules"
+tar -xf platario.aab base/assets/index.android.bundle
+Select-String -Path base\assets\index.android.bundle -Pattern "easy-expenses-(api|staging)" -AllMatches | ForEach-Object { $_.Matches.Value } | Sort-Object -Unique
+```
+
+- El paquete es `app.platario`, `allowBackup` es `false` y las reglas son
+  `@xml/no_data_extraction`.
+- Solo pide `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`,
+  `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `c2dm.permission.RECEIVE` y el permiso
+  interno `app.platario.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
+- El JavaScript contiene `easy-expenses-api` y no `easy-expenses-staging`.
+
+[eas-variables]: https://docs.expo.dev/eas/environment-variables/usage/#built-in-environment-variables
+[android-copias]: https://developer.android.com/identity/data/autobackup#EnablingAutoBackup
 
 ## Correos de cuenta y dominio
 

@@ -1,5 +1,5 @@
 import { FirebaseError } from "firebase/app";
-import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, runTransaction } from "firebase/firestore";
+import { collection, doc, getDoc, getDocFromServer, getDocsFromServer, runTransaction } from "firebase/firestore";
 import { ensurePersonalSpace, getSpace, listUserSpaceRefs } from "./spacesRepository";
 
 jest.mock("../../../database", () => ({ database: {} }));
@@ -13,7 +13,6 @@ jest.mock("firebase/firestore", () => ({
   doc: jest.fn(() => ({ __type: "doc" })),
   getDoc: jest.fn(),
   getDocFromServer: jest.fn(),
-  getDocs: jest.fn(),
   getDocsFromServer: jest.fn(),
   runTransaction: jest.fn(),
 }));
@@ -21,7 +20,6 @@ jest.mock("firebase/firestore", () => ({
 const mockedDoc = doc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
 const mockedGetDocFromServer = getDocFromServer as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
 const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
 const mockedRunTransaction = runTransaction as jest.Mock;
 
@@ -30,7 +28,6 @@ beforeEach(() => {
   mockedDoc.mockReset().mockReturnValue({ __type: "doc" });
   mockedGetDoc.mockReset();
   mockedGetDocFromServer.mockReset();
-  mockedGetDocs.mockReset();
   mockedGetDocsFromServer.mockReset();
   mockedRunTransaction.mockReset();
 });
@@ -182,7 +179,7 @@ describe("getSpace", () => {
 
 describe("listUserSpaceRefs", () => {
   it("mapea los documentos de spaceRefs a SpaceRef[]", async () => {
-    mockedGetDocs.mockResolvedValue({
+    mockedGetDocsFromServer.mockResolvedValue({
       empty: false,
       docs: [{ id: "space-1", data: () => ({ role: "owner" }) }],
     });

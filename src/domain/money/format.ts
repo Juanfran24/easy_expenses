@@ -9,6 +9,20 @@ import { CurrencyCode, getCurrencyExponent } from "./currency";
 
 const DEFAULT_LOCALE = "es-CO";
 
+// Creating an Intl formatter is slow, and a list needs one amount per row.
+const formatters = new Map<string, Intl.NumberFormat>();
+const currencyFormatter = (locale: string, currency: CurrencyCode, fractionDigits: number) => {
+  const key = `${locale}|${currency}|${fractionDigits}`;
+  const formatter = formatters.get(key) ?? new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  formatters.set(key, formatter);
+  return formatter;
+};
+
 export const formatMoney = (
   amountMinor: number,
   currency: CurrencyCode,
@@ -16,12 +30,7 @@ export const formatMoney = (
 ): string => {
   const exponent = getCurrencyExponent(currency);
   const amount = amountMinor / 10 ** exponent;
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  }).format(amount);
+  return currencyFormatter(locale, currency, exponent).format(amount);
 };
 
 interface Separators {
@@ -33,12 +42,7 @@ interface Separators {
 // hardcodean), forzando dos decimales en la sonda para exponer siempre un
 // token "decimal" aunque la moneda real (p. ej. COP) no muestre centavos.
 const getSeparators = (locale: string, currency: CurrencyCode): Separators => {
-  const parts = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).formatToParts(1234.5);
+  const parts = currencyFormatter(locale, currency, 2).formatToParts(1234.5);
   return {
     group: parts.find((part) => part.type === "group")?.value ?? ",",
     decimal: parts.find((part) => part.type === "decimal")?.value ?? ".",
@@ -106,12 +110,7 @@ export const formatMoneyInput = (
   const whole = Number(wholeRaw || "0");
   const fraction = decimalParts.join("").slice(0, exponent);
 
-  const parts = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).formatToParts(whole);
+  const parts = currencyFormatter(locale, currency, 0).formatToParts(whole);
 
   let lastNumeric = -1;
   parts.forEach((part, index) => {

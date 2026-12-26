@@ -33,8 +33,8 @@ export interface ReportCategoryBreakdownEntry {
 
 export interface ReportCostNatureBreakdown {
   fixedMinor: number;
+  /** Everything that is not marked as repeating. */
   variableMinor: number;
-  uncategorizedMinor: number;
 }
 
 export interface ReportBudgetComparisonEntry {
@@ -157,14 +157,12 @@ export const buildReportSummary = (
     (result, transaction) => {
       if (transaction.costNature === "fixed") {
         result.fixedMinor += transaction.amountMinor;
-      } else if (transaction.costNature === "variable") {
-        result.variableMinor += transaction.amountMinor;
       } else {
-        result.uncategorizedMinor += transaction.amountMinor;
+        result.variableMinor += transaction.amountMinor;
       }
       return result;
     },
-    { fixedMinor: 0, variableMinor: 0, uncategorizedMinor: 0 }
+    { fixedMinor: 0, variableMinor: 0 }
   );
 
   const currentBudgets = budgets.filter((budget) => budget.periodKey === periodKey);

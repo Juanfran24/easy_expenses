@@ -19,6 +19,9 @@ export interface BillOccurrence {
   id: string;
   billId: string;
   dueAt: Date;
+  // Fecha que la serie le dio, si la cuota se movió de día: sin ella, la
+  // materialización volvería a crear esa fecha.
+  cycleDueAt?: Date;
   amountMinor: number;
   status: BillOccurrenceStatus;
   paidAt?: Date | null;
@@ -39,9 +42,10 @@ export interface BillOccurrence {
 // models/FinanceTransaction.ts#SerializedFinanceTransaction (S-05.7).
 export type SerializedBillOccurrence = Omit<
   BillOccurrence,
-  "dueAt" | "paidAt" | "migratedAt" | "createdAt" | "updatedAt"
+  "dueAt" | "cycleDueAt" | "paidAt" | "migratedAt" | "createdAt" | "updatedAt"
 > & {
   dueAt: string;
+  cycleDueAt?: string;
   paidAt?: string | null;
   migratedAt?: string;
   createdAt: string;
@@ -53,6 +57,7 @@ export const serializeBillOccurrence = (
 ): SerializedBillOccurrence => ({
   ...occurrence,
   dueAt: occurrence.dueAt.toISOString(),
+  cycleDueAt: occurrence.cycleDueAt?.toISOString(),
   paidAt: occurrence.paidAt == null ? occurrence.paidAt : occurrence.paidAt.toISOString(),
   migratedAt: occurrence.migratedAt?.toISOString(),
   createdAt: occurrence.createdAt.toISOString(),
@@ -64,6 +69,7 @@ export const deserializeBillOccurrence = (
 ): BillOccurrence => ({
   ...occurrence,
   dueAt: new Date(occurrence.dueAt),
+  cycleDueAt: occurrence.cycleDueAt ? new Date(occurrence.cycleDueAt) : undefined,
   paidAt: occurrence.paidAt == null ? occurrence.paidAt : new Date(occurrence.paidAt),
   migratedAt: occurrence.migratedAt ? new Date(occurrence.migratedAt) : undefined,
   createdAt: new Date(occurrence.createdAt),

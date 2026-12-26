@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Alert, LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
+import { LayoutChangeEvent, ScrollView, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
+import { MaterialIcons } from "@expo/vector-icons";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
 import { SegmentedTabs } from "@/src/components/SegmentedTabs";
@@ -9,87 +11,58 @@ import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
 import { AmountField } from "@/src/components/AmountField";
 import { SelectField } from "@/src/components/SelectField";
-import { DateTimeField } from "@/src/components/DateTimeField";
 import { DateAndTimeFields } from "@/src/components/DateTimeField/DateAndTimeFields";
 import { TextField } from "@/src/components/TextField";
 import { OptionalFields } from "@/src/components/PlanningForm";
-import AppSwitch from "@/src/components/Inputs/AppSwitch";
+import { FilterChip } from "@/src/components/FilterChip";
 import { ErrorState } from "@/src/components/ErrorState";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
-import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
+import { GoalContributionLockedError } from "@/src/features/goals/goalInvariants";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
+import { ArchivedSelectionError } from "@/src/features/transactions/transactionInvariants";
 import { findRecentSuggestion } from "@/src/features/transactions/recentSuggestions";
 import { useCreateTransaction } from "@/src/features/transactions/hooks/useCreateTransaction";
 import { useTransactions } from "@/src/features/transactions/hooks/useTransactions";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
-import { useCreateRecurringRule } from "@/src/features/recurrence/hooks/useCreateRecurringRule";
-import { resolveRecurrenceStart } from "@/src/features/recurrence/resolveRecurrenceStart";
+import { useScheduleNextPayment } from "@/src/features/bills/hooks/useScheduleNextPayment";
+import { nextRepeat, type RepeatFrequency } from "@/src/features/recurrence/nextRepeat";
 import {
   NewTransactionInput,
   TransactionUpdateInput,
 } from "@/src/data/firebase/repositories/transactionsRepository";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
+import { formatDayInSentence } from "@/src/utils/dateFormat";
 import { RootStackParamList } from "@/src/navigation";
 import { TransactionType } from "@/src/models/FinanceTransaction";
-import { RecurrenceRule } from "@/src/models/Bill";
 import { color } from "@/src/shared/theme/colors";
-import { formFieldGap, spacing } from "@/src/shared/theme/spacing";
+import { spacing } from "@/src/shared/theme/spacing";
 
 type CreateTransactionV2RouteProp = RouteProp<RootStackParamList, "CreateTransactionV2">;
-type Frequency = "weekly" | "monthly" | "yearly";
-type EndType = "never" | "date" | "count";
 
 const TYPE_OPTIONS = [
   { label: "Gasto", value: "expense", testID: "transaction-type-expense" },
   { label: "Ingreso", value: "income", testID: "transaction-type-income" },
   { label: "Transferencia", value: "transfer", testID: "transaction-type-transfer" },
 ] as const;
-const COST_NATURE_OPTIONS = [
-  { label: "Fijo", value: "fixed" },
-  { label: "Variable", value: "variable" },
-];
-const FREQUENCY_OPTIONS = [
-  { label: "Semanal", value: "weekly" },
-  { label: "Mensual", value: "monthly" },
-  { label: "Anual", value: "yearly" },
-];
-const END_OPTIONS = [
-  { label: "Nunca", value: "never" },
-  { label: "Fecha", value: "date" },
-  { label: "Número de ocurrencias", value: "count" },
-];
-const WEEKDAY_OPTIONS = [
-  { label: "Domingo", value: "0" },
-  { label: "Lunes", value: "1" },
-  { label: "Martes", value: "2" },
-  { label: "Miércoles", value: "3" },
-  { label: "Jueves", value: "4" },
-  { label: "Viernes", value: "5" },
-  { label: "Sábado", value: "6" },
+const REPEAT_OPTIONS: { label: string; value: RepeatFrequency | null }[] = [
+  { label: "No", value: null },
+  { label: "Cada semana", value: "weekly" },
+  { label: "Cada mes", value: "monthly" },
+  { label: "Cada año", value: "yearly" },
 ];
 const RECENT_LOOKBACK = 20;
-
-const intervalLabel = (frequency: Frequency) => {
-  if (frequency === "weekly") return "Repetir cada (semanas)";
-  if (frequency === "monthly") return "Repetir cada (meses)";
-  return "Repetir cada (años)";
-};
 
 type FieldKey =
   | "amount"
   | "account"
   | "sourceAccount"
   | "destinationAccount"
-  | "category"
-  | "frequency"
-  | "interval"
-  | "weekday"
-  | "dayOfMonth"
-  | "endsAt"
-  | "count";
+  | "category";
 type FormErrors = Partial<Record<FieldKey, string>>;
 
 const CreateTransactionV2 = () => {
@@ -105,9 +78,11 @@ const CreateTransactionV2 = () => {
   const accountsQuery = useAccounts();
   const categoriesQuery = useSpaceCategories();
   const recentQuery = useTransactions(RECENT_LOOKBACK);
+  const attempt = useRef<WriteAttempt>({});
+  const sentAsRepeating = useRef(false);
   const createTransactionMutation = useCreateTransaction();
   const updateTransactionMutation = useUpdateTransaction();
-  const createRecurringRuleMutation = useCreateRecurringRule();
+  const scheduleNextPayment = useScheduleNextPayment();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
@@ -126,17 +101,7 @@ const CreateTransactionV2 = () => {
   const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? "");
   const [payee, setPayee] = useState(transaction?.payee ?? "");
   const [note, setNote] = useState(transaction?.note ?? "");
-  const [costNature, setCostNature] = useState<"" | "fixed" | "variable">(
-    transaction?.costNature ?? ""
-  );
-  const [isRecurring, setIsRecurring] = useState(false);
-  const [frequency, setFrequency] = useState<Frequency>("weekly");
-  const [intervalText, setIntervalText] = useState("1");
-  const [weekday, setWeekday] = useState(String(occurredAt.getDay()));
-  const [dayOfMonth, setDayOfMonth] = useState(String(occurredAt.getDate()));
-  const [endType, setEndType] = useState<EndType>("never");
-  const [endsAt, setEndsAt] = useState<Date | null>(null);
-  const [countText, setCountText] = useState("");
+  const [repeat, setRepeat] = useState<RepeatFrequency | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
 
   const scrollViewRef = useRef<ScrollView>(null);
@@ -146,7 +111,7 @@ const CreateTransactionV2 = () => {
   const fieldOffsets = useRef<Partial<Record<FieldKey, number>>>({});
   const discard = useDiscardChanges(navigation, [
     type, amountMinor, occurredAt, accountId, sourceAccountId, destinationAccountId, categoryId,
-    payee, note, costNature, isRecurring, frequency, intervalText, weekday, dayOfMonth, endType, endsAt, countText,
+    payee, note, repeat,
   ]);
   const notifySuccess = useSuccessNotice();
   const fieldLayout = (key: FieldKey) => (event: LayoutChangeEvent) => {
@@ -166,10 +131,9 @@ const CreateTransactionV2 = () => {
   }, [accounts, accountId, sourceAccountId, destinationAccountId]);
   const categoryItems = useMemo(() => {
     if (!categoryType) return [];
-    return selectableSpaceCategories(categories, categoryType, categoryId ? [categoryId] : []).map(
-      (category) => ({ label: category.name, value: category.id })
-    );
-  }, [categories, categoryType, categoryId]);
+    return categories.filter((category) => category.type === categoryType && !category.archivedAt)
+      .map((category) => ({ label: category.name, value: category.id }));
+  }, [categories, categoryType]);
   const recentSuggestion = useMemo(
     () => findRecentSuggestion(recentTransactions, type),
     [recentTransactions, type]
@@ -195,14 +159,20 @@ const CreateTransactionV2 = () => {
 
   const changeType = (nextType: TransactionType) => {
     setType(nextType);
-    if (nextType === "transfer") setIsRecurring(false);
+    if (nextType !== "expense") setRepeat(null);
+    setCategoryId("");
     setErrors({});
   };
+
+  const nextPayment = useMemo(
+    () => !isEditing && type === "expense" && repeat ? nextRepeat(repeat, occurredAt, timezone) : null,
+    [isEditing, type, repeat, occurredAt, timezone]
+  );
 
   const isSaving =
     createTransactionMutation.isPending ||
     updateTransactionMutation.isPending ||
-    createRecurringRuleMutation.isPending;
+    scheduleNextPayment.isPending;
 
   const handleSave = async () => {
     if (!canWrite) return;
@@ -214,51 +184,26 @@ const CreateTransactionV2 = () => {
     };
 
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
-      invalidate("amount", "El monto debe ser un valor mayor que cero.");
+      invalidate("amount", "Escribe un monto mayor que cero.");
     }
     if (isTransfer) {
-      if (!sourceAccountId) invalidate("sourceAccount", "Selecciona la cuenta de origen.");
+      if (!sourceAccountId) invalidate("sourceAccount", "Elige desde qué cuenta sale.");
       if (!destinationAccountId) {
-        invalidate("destinationAccount", "Selecciona la cuenta de destino.");
+        invalidate("destinationAccount", "Elige a qué cuenta llega.");
       } else if (sourceAccountId && sourceAccountId === destinationAccountId) {
         invalidate(
           "destinationAccount",
-          "La cuenta de origen y la de destino deben ser distintas."
+          "Elige dos cuentas distintas."
         );
       }
     } else {
       if (!accountId) {
         invalidate(
           "account",
-          type === "income" ? "Selecciona la cuenta destino." : "Selecciona la cuenta origen."
+          type === "income" ? "Elige en qué cuenta lo recibiste." : "Elige con qué cuenta pagaste."
         );
       }
-      if (!categoryId) invalidate("category", "Selecciona una categoría.");
-    }
-
-    const interval = Number(intervalText);
-    const parsedDayOfMonth = Number(dayOfMonth);
-    const count = Number(countText);
-    if (isRecurring) {
-      if (!frequency) invalidate("frequency", "Selecciona la frecuencia.");
-      if (!Number.isInteger(interval) || interval < 1) {
-        invalidate("interval", "El intervalo debe ser un entero mayor que cero.");
-      }
-      if (frequency === "weekly" && weekday === "") {
-        invalidate("weekday", "Selecciona el día de la semana.");
-      }
-      if (
-        frequency === "monthly" &&
-        (!Number.isInteger(parsedDayOfMonth) || parsedDayOfMonth < 1 || parsedDayOfMonth > 31)
-      ) {
-        invalidate("dayOfMonth", "El día del mes debe estar entre 1 y 31.");
-      }
-      if (endType === "date" && !endsAt) {
-        invalidate("endsAt", "Selecciona la fecha de fin.");
-      }
-      if (endType === "count" && (!Number.isInteger(count) || count < 1)) {
-        invalidate("count", "El número de ocurrencias debe ser un entero mayor que cero.");
-      }
+      if (!categoryId) invalidate("category", "Elige una categoría.");
     }
 
     setErrors(nextErrors);
@@ -277,7 +222,7 @@ const CreateTransactionV2 = () => {
           amountMinor: amountMinor!,
           currency,
           occurredAt,
-          note: note.trim() || undefined,
+          note: note.trim() || null,
         };
         if (isTransfer) {
           patch.sourceAccountId = sourceAccountId;
@@ -285,8 +230,7 @@ const CreateTransactionV2 = () => {
         } else {
           patch.accountId = accountId;
           patch.categoryId = categoryId;
-          patch.payee = payee.trim() || undefined;
-          if (type === "expense" && costNature) patch.costNature = costNature;
+          patch.payee = payee.trim() || null;
         }
         await updateTransactionMutation.mutateAsync({ transactionId: transaction.id, patch });
       } else {
@@ -296,7 +240,10 @@ const CreateTransactionV2 = () => {
           currency,
           occurredAt,
           note: note.trim() || undefined,
+          attempt: attempt.current,
         };
+        // Las reglas no dejan quitar costNature: un reintento sin repetición lo corrige en vez de omitirlo.
+        if (sentAsRepeating.current) input.costNature = "variable";
         if (isTransfer) {
           input.sourceAccountId = sourceAccountId;
           input.destinationAccountId = destinationAccountId;
@@ -304,58 +251,64 @@ const CreateTransactionV2 = () => {
           input.accountId = accountId;
           input.categoryId = categoryId;
           input.payee = payee.trim() || undefined;
-          if (type === "expense" && costNature) input.costNature = costNature;
+          // «fixed» is how a repeating expense is stored.
+          if (nextPayment) input.costNature = "fixed";
         }
+        sentAsRepeating.current ||= input.costNature === "fixed";
         await createTransactionMutation.mutateAsync(input);
       }
     } catch (error) {
+      if (error instanceof UnconfirmedWriteError) {
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
+      if (error instanceof GoalContributionLockedError) {
+        AppDialog.alert("No se puede cambiar", error.message);
+        return;
+      }
+      if (error instanceof ArchivedSelectionError) {
+        AppDialog.alert("Revisa los datos", error.message);
+        return;
+      }
       console.error("Error al guardar la transacción:", error);
-      Alert.alert("Error", "No se pudo guardar la transacción. Inténtalo de nuevo.");
+      AppDialog.alert("No se guardó el movimiento", "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.");
       return;
     }
 
-    if (!isEditing && isRecurring && type !== "transfer") {
-      const draft = {
-        frequency,
-        interval,
-        weekday: frequency === "weekly" ? Number(weekday) : undefined,
-        dayOfMonth: frequency === "monthly" ? parsedDayOfMonth : undefined,
-      };
-      const recurrence: RecurrenceRule = {
-        ...draft,
-        startsAt: resolveRecurrenceStart(draft, occurredAt, timezone),
-        endsAt: endType === "date" ? endsAt : null,
-        count: endType === "count" ? count : null,
-      };
+    if (nextPayment && activeSpace) {
       try {
-        await createRecurringRuleMutation.mutateAsync({
-          type,
-          amountMinor: amountMinor!,
-          currency,
-          categoryId,
-          accountId,
-          payee: payee.trim() || undefined,
-          note: note.trim() || undefined,
-          recurrence,
-          timezone,
+        await scheduleNextPayment.mutateAsync({
+          spaceId: activeSpace.space.id,
+          household: activeSpace.space.type === "household",
+          bill: {
+            name: payee.trim() || categories.find((category) => category.id === categoryId)?.name || "Pago",
+            defaultAmountMinor: amountMinor!,
+            currency,
+            categoryId,
+            defaultAccountId: accountId,
+            note: note.trim() || undefined,
+            recurrence: nextPayment,
+            timezone,
+          },
         });
       } catch (error) {
-        console.error("Error al crear la regla recurrente:", error);
-        Alert.alert(
-          "Transaccion guardada",
-          "La transaccion se guardo, pero no se pudo crear la regla recurrente. Puedes intentarlo de nuevo mas tarde."
+        console.error("Error al programar el próximo pago:", error);
+        AppDialog.alert(
+          "El gasto quedó registrado",
+          error instanceof UnconfirmedWriteError
+            ? "Aún no pudimos confirmar el próximo pago. Cuando vuelva la conexión, mira si ya aparece en Pagos programados antes de crearlo."
+            : "No pudimos programar el próximo pago. Revisa Pagos programados y, si no aparece, créalo ahí."
         );
         discard.leaveAfterSave(() => navigation.goBack());
         return;
       }
     }
 
-    notifySuccess(isEditing ? "Movimiento actualizado" : isTransfer ? "Transferencia registrada" : type === "income" ? "Ingreso registrado" : "Gasto registrado");
+    notifySuccess(isEditing ? "Movimiento actualizado" : isTransfer ? "Transferencia registrada" : type === "income" ? "Ingreso registrado" : nextPayment ? "Gasto registrado y próximo pago programado" : "Gasto registrado");
     discard.leaveAfterSave(() => navigation.goBack());
   };
 
-  const loadError = accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
+  const { blockingMessage } = summarizeLoad([accountsQuery, categoriesQuery]);
   const title = isEditing
     ? "Editar movimiento"
     : type === "income"
@@ -364,14 +317,13 @@ const CreateTransactionV2 = () => {
         ? "Nueva transferencia"
         : "Nuevo gasto";
 
-  if (hasBlockingError) {
-    const { message } = classifyLoadError(loadError);
+  if (blockingMessage) {
     return (
       <FinanceFormScaffold>
         {discard.dialog}
         <ScreenBackHeader title={title} onBack={() => navigation.goBack()} />
         <ErrorState
-          message={message}
+          message={blockingMessage}
           onRetry={() => {
             accountsQuery.refetch();
             categoriesQuery.refetch();
@@ -440,7 +392,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("sourceAccount")} testID="field-sourceAccount" onLayout={fieldLayout("sourceAccount")}>
                 <SelectField
                   label="Desde qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={sourceAccountId}
                   onChange={(value) => {
@@ -457,7 +409,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("destinationAccount")} testID="field-destinationAccount" onLayout={fieldLayout("destinationAccount")}>
                 <SelectField
                   label="Hacia qué cuenta"
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={destinationAccountId}
                   onChange={(value) => {
@@ -477,7 +429,7 @@ const CreateTransactionV2 = () => {
               <View ref={fieldNode("account")} testID="field-account" onLayout={fieldLayout("account")}>
                 <SelectField
                   label={type === "income" ? "Recibir en" : "Pagar desde"}
-                  placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Elegir cuenta"}
+                  placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
                   options={accountItems}
                   value={accountId}
                   onChange={(value) => {
@@ -492,30 +444,20 @@ const CreateTransactionV2 = () => {
                 />
               </View>
               <View ref={fieldNode("category")} testID="field-category" onLayout={fieldLayout("category")}>
-                <SelectField
-                  label="Categoría"
-                  placeholder={
-                    categoriesQuery.isLoading
-                      ? "Cargando categorías..."
-                      : categoryItems.length === 0
-                        ? "No hay categorías todavía"
-                        : "Elegir categoría"
-                  }
-                  options={categoryItems}
+                <CategoryField
+                  type={type}
                   value={categoryId}
                   onChange={(value) => {
                     setCategoryId(value);
                     clearError("category");
                   }}
+                  disabled={isSaving}
                   errorText={errors.category}
                   suggestion={categorySuggestionLabel ? {
                     label: categorySuggestionLabel,
                     onPress: () => applySuggestion(() => setCategoryId(recentSuggestion!.categoryId!), "category"),
                   } : undefined}
-                  footerAction={!isSaving && categoriesQuery.isSuccess && activeSpace && activeSpace.role !== "viewer" && (type === "expense" || type === "income") ? {
-                    label: "Crear categoría",
-                    onPress: () => navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type, lockType: true }),
-                  } : undefined}
+                  onCreateNew={activeSpace ? () => navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type, lockType: true }) : undefined}
                 />
               </View>
             </>
@@ -523,7 +465,27 @@ const CreateTransactionV2 = () => {
 
           <DateAndTimeFields value={occurredAt} onChange={setOccurredAt} timezone={timezone} disabled={isSaving} />
 
-          <OptionalFields title={isTransfer ? "Nota" : type === "income" ? "Quién te pagó y nota" : "Comercio, nota y tipo de gasto"} initiallyOpen={!!(payee || note || costNature)}>
+          {!isEditing && type === "expense" ? (
+            <View style={styles.repeat}>
+              <Typography.LabelMedium>¿Se repite?</Typography.LabelMedium>
+              <View style={styles.chips}>
+                {REPEAT_OPTIONS.map((option) => (
+                  <FilterChip key={option.label} appearance="subtle" label={option.label} selected={repeat === option.value} onPress={() => setRepeat(option.value)} />
+                ))}
+              </View>
+              {nextPayment ? (
+                <View style={styles.nextPayment} accessibilityLiveRegion="polite">
+                  <MaterialIcons name="event-available" size={22} color={color.brand} importantForAccessibility="no" />
+                  <View style={styles.nextPaymentCopy}>
+                    <Typography.LabelLarge>{`Próximo pago: ${formatDayInSentence(nextPayment.startsAt, timezone)}`}</Typography.LabelLarge>
+                    <Typography.Caption styles={{ color: color.textSecondary }}>Lo verás en Pagos programados. Cuando lo pagues, márcalo ahí y el gasto se registra solo.</Typography.Caption>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          <OptionalFields title={isTransfer ? "Nota" : type === "income" ? "Quién te pagó y nota" : "Dónde gastaste y nota"} initiallyOpen={!!(payee || note)}>
           {!isTransfer ? (
             <TextField
               label={type === "income" ? "Quién te pagó" : "Dónde gastaste"}
@@ -536,135 +498,19 @@ const CreateTransactionV2 = () => {
             />
           ) : null}
 
-          {type === "expense" ? (
-            <SelectField
-              label="Tipo de gasto"
-              value={costNature}
-              onChange={(value) => {
-                setCostNature(value as "fixed" | "variable");
-              }}
-              options={COST_NATURE_OPTIONS}
-            />
-          ) : null}
-
             <TextField
               label="Nota"
-              placeholder="Ingresar nota"
+              placeholder="Escribe una nota"
               value={note}
               onChangeText={(value) => {
                 setNote(value);
               }}
               multiline
               numberOfLines={4}
+              maxLength={1000}
             />
           </OptionalFields>
 
-          {!isEditing && !isTransfer ? (
-            <View style={styles.recurrenceSection}>
-              <AppSwitch
-                label="Repetir este movimiento"
-                value={isRecurring}
-                onValueChange={(value) => {
-                  setIsRecurring(value);
-                  setErrors({});
-                }}
-              />
-              <Typography.Caption styles={{ color: color.textMuted }}>Se guarda el movimiento actual y, si activas esta opción, también su regla de repetición.</Typography.Caption>
-              {isRecurring ? (
-                <View style={styles.recurrenceFields}>
-                  <View ref={fieldNode("frequency")} testID="field-frequency" onLayout={fieldLayout("frequency")}>
-                    <SelectField
-                      label="Frecuencia"
-                      options={FREQUENCY_OPTIONS}
-                      value={frequency}
-                      onChange={(value) => {
-                        setFrequency(value as Frequency);
-                        clearError("frequency");
-                      }}
-                      errorText={errors.frequency}
-                    />
-                  </View>
-                  <View ref={fieldNode("interval")} testID="field-interval" onLayout={fieldLayout("interval")}>
-                    <TextField
-                      label={intervalLabel(frequency)}
-                      type="number"
-                      value={intervalText}
-                      onChangeText={(value) => {
-                        setIntervalText(value);
-                        clearError("interval");
-                      }}
-                      errorText={errors.interval}
-                    />
-                  </View>
-                  {frequency === "weekly" ? (
-                    <View ref={fieldNode("weekday")} testID="field-weekday" onLayout={fieldLayout("weekday")}>
-                      <SelectField
-                        label="Día de la semana"
-                        options={WEEKDAY_OPTIONS}
-                        value={weekday}
-                        onChange={(value) => {
-                          setWeekday(value);
-                          clearError("weekday");
-                        }}
-                        errorText={errors.weekday}
-                      />
-                    </View>
-                  ) : null}
-                  {frequency === "monthly" ? (
-                    <View ref={fieldNode("dayOfMonth")} testID="field-dayOfMonth" onLayout={fieldLayout("dayOfMonth")}>
-                      <TextField
-                        label="Día del mes"
-                        type="number"
-                        value={dayOfMonth}
-                        placeholder="1-31"
-                        onChangeText={(value) => {
-                          setDayOfMonth(value);
-                          clearError("dayOfMonth");
-                        }}
-                        errorText={errors.dayOfMonth}
-                      />
-                    </View>
-                  ) : null}
-                  <SelectField
-                    label="Fin"
-                    options={END_OPTIONS}
-                    value={endType}
-                    onChange={(value) => {
-                      setEndType(value as EndType);
-                    }}
-                  />
-                  {endType === "date" ? (
-                    <View ref={fieldNode("endsAt")} testID="field-endsAt" onLayout={fieldLayout("endsAt")}>
-                      <DateTimeField
-                        label="Fecha de fin"
-                        value={endsAt}
-                        onChange={(value) => {
-                          setEndsAt(value);
-                          clearError("endsAt");
-                        }}
-                        variant="date"
-                        errorText={errors.endsAt}
-                      />
-                    </View>
-                  ) : null}
-                  {endType === "count" ? (
-                    <View ref={fieldNode("count")} testID="field-count" onLayout={fieldLayout("count")}>
-                      <TextField
-                        label="Número de ocurrencias"
-                        type="number"
-                        value={countText}
-                        onChangeText={(value) => {
-                          setCountText(value);
-                          clearError("count");
-                        }}
-                        errorText={errors.count}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
         </View>
         </View>
     </FinanceFormScaffold>
@@ -681,10 +527,8 @@ const styles = StyleSheet.create({
     color: color.textMuted,
     marginBottom: spacing[8],
   },
-  recurrenceSection: {
-    gap: formFieldGap,
-  },
-  recurrenceFields: {
-    gap: formFieldGap,
-  },
+  repeat: { gap: spacing[8] },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing[8] },
+  nextPayment: { flexDirection: "row", gap: spacing[12], padding: spacing[16], borderRadius: 12, backgroundColor: color.brandStrong },
+  nextPaymentCopy: { flex: 1, gap: spacing[4] },
 });

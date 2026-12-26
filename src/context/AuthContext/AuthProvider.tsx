@@ -8,7 +8,8 @@ import { ensureUnassignedAccount } from "../../data/firebase/repositories/accoun
 import { getCutoverFlagFromServer } from "../../data/firebase/repositories/cutoverFlagsRepository";
 import { materializeSpaceRecurrences } from "../../features/recurrence/materializeSpaceRecurrences";
 import { reconcileSpaceBillNotifications } from "../../features/notifications/reconcileSpaceBillNotifications";
-import { clearHouseholdBillReminders } from "../../features/notifications/householdBillReminders";
+import { setBillReminderOwner } from "../../features/notifications/billReminderOwner";
+import { clearSharedExports } from "../../features/export/deliverFile";
 import { clearDetectedDrafts } from "../../features/bank-alerts/drafts/draftStore";
 import { clearDetection } from "../../features/bank-alerts/detection/settings";
 import { syncPendingNotice } from "../../features/bank-alerts/notification";
@@ -28,9 +29,13 @@ import {
   fetchSignInMethodsForEmail,
 } from "firebase/auth";
 
-const getErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "Ha ocurrido un error inesperado";
 const consentError = "No pudimos completar la autorización. Revisa tu conexión e inténtalo de nuevo.";
+// Only these messages are written for people; any other one stays in the log.
+const getErrorMessage = (error: unknown) => {
+  if (error instanceof Error && [privacyPolicyUnavailable, consentError].includes(error.message)) return error.message;
+  console.error("No se pudo completar la acción de la cuenta:", error);
+  return "No pudimos completar la acción. Revisa tu conexión e inténtalo de nuevo.";
+};
 const currentAuthUid = () => auth.currentUser?.uid;
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -54,6 +59,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const displayName = user?.displayName ?? user?.email ?? "Usuario";
   const {
     handleGoogleAuth,
+    forgetGoogleAccount,
     request: googleAuthRequest,
     error: googleAuthError,
   } = useGoogleAuth();
@@ -97,7 +103,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       unsubscribe = onAuthStateChanged(auth, observe);
     } catch {
-      setError("Error checking login state");
+      setError("No pudimos comprobar tu sesión. Cierra y vuelve a abrir la app.");
       setIsLoading(false);
     }
     return () => {
@@ -135,11 +141,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
   }, [isLoading, reminderSessionUid]);
 
+  // También cubre las sesiones que terminan sin pasar por handleLogout, como al
+  // eliminar la cuenta. Usa la sesión de Firebase por el mismo motivo que arriba.
   useEffect(() => {
     if (isLoading) return;
-    void clearHouseholdBillReminders({ exceptUid: reminderSessionUid }).catch((error) => {
-      console.error("No se pudieron limpiar los recordatorios de Hogar:", error);
+    const owner = reminderSessionUid ?? currentAuthUid();
+    void setBillReminderOwner(owner).catch((error) => {
+      console.error("No se pudieron limpiar los recordatorios de pago:", error);
     });
+    if (owner === undefined) clearSharedExports();
   }, [isLoading, reminderSessionUid]);
 
   // Preparar el espacio tras iniciar sesión con una identidad verificada,
@@ -168,10 +178,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
         setActiveSpaceId(spaceId);
         setWorkspace({ uid, status: "ready" });
+        void setBillReminderOwner(uid, spaceId).catch((error) => {
+          console.error("No se pudieron limpiar los recordatorios de pago:", error);
+        });
+        // Los recordatorios van después para incluir las cuotas recién creadas.
         void materializeSpaceRecurrences(spaceId).catch((error) => {
           console.error("No se pudieron materializar las recurrencias del espacio:", error);
-        });
-        void reconcileSpaceBillNotifications(spaceId).catch((error) => {
+        }).then(() => current ? reconcileSpaceBillNotifications(spaceId) : undefined).catch((error) => {
           console.error("No se pudieron reconciliar las notificaciones de obligaciones:", error);
         });
       } catch (error) {
@@ -329,7 +342,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       } else if (code === "auth/invalid-email") {
         setError("Formato de correo electrónico inválido.");
       } else if (code === "auth/user-disabled") {
-        setError("Esta cuenta ha sido deshabilitada. Contacta a soporte.");
+        setError("Esta cuenta está desactivada.");
       } else {
         setError(getErrorMessage(error));
       }
@@ -343,6 +356,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (consentInFlight.current) return;
     try {
       await signOut(auth);
+      void forgetGoogleAccount();
       setUser(null);
       setConsentRecovery(undefined);
       setUnverifiedEmail(null);
@@ -367,7 +381,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setError(null);
       if (!googleAuthRequest) {
         setError(
-          "Inicio de sesión con Google no está disponible en este momento. Inténtalo de nuevo en unos segundos."
+          "No pudimos entrar con Google. Espera unos segundos e inténtalo de nuevo."
         );
         return;
       }
@@ -395,13 +409,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } catch (error) {
       const code = error instanceof FirebaseError ? error.code : undefined;
       if (code === "auth/invalid-email" || code === "functions/invalid-argument") {
-        setError("Formato de correo electrónico inválido");
+        setError("Revisa el correo: parece incompleto.");
       } else if (code === "auth/too-many-requests" || code === "functions/resource-exhausted") {
         setError("Pediste varios correos seguidos. Espera una hora e inténtalo de nuevo.");
       } else if (code === "auth/network-request-failed") {
-        setError("Sin conexión. Verifica tu internet e inténtalo de nuevo");
+        setError("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
       } else {
-        setError("Error al enviar el correo de recuperación");
+        setError("No pudimos enviar el correo. Inténtalo de nuevo.");
       }
       throw error;
     }

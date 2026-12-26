@@ -71,7 +71,7 @@ export const buildMovementsExport = ({ transactions, accounts, categories, curre
     table: true,
     widths: [12, 12, 14, 26, 20, 20, 20, 16, 36],
     rows: [
-      [header("Fecha"), header("Hora"), header("Tipo"), header("Comercio"), header("Categoría"), header("Cuenta"), header("Hacia"), headerRight(`Monto (${currency})`), header("Nota")],
+      [header("Fecha"), header("Hora"), header("Tipo"), header("Dónde o quién"), header("Categoría"), header("Cuenta"), header("Hacia"), headerRight(`Monto (${currency})`), header("Nota")],
       ...included.map(({ transaction, key, minutes }): Cell[] => {
         const transfer = transaction.type === "transfer";
         return [

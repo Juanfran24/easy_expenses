@@ -97,7 +97,7 @@ jest.mock("@/src/features/bank-alerts/BankAlertReview", () => ({ BankAlertReview
 const PUSH_TEXT = "Platario leerá las notificaciones de las apps bancarias que elijas para detectar compras, pagos, retiros y transferencias, incluso con la app cerrada. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
 const SMS_TEXT = "Platario recibirá los SMS nuevos para detectar alertas de tu banco, incluso con la app cerrada. Android le entregará todos los SMS nuevos, también los personales; Platario descarta los que no son movimientos bancarios. No lee tus mensajes anteriores. El texto se procesa en tu teléfono y se descarta: no se guarda ni se envía. Los datos detectados, como el monto, la fecha, el comercio y los últimos dígitos de la cuenta, se guardan cifrados en tu teléfono para que los revises. Caducan a las 72 horas y se borran la próxima vez que abras la app. Solo se registra lo que tú confirmes.";
 const CONSENT_ERROR = "No pudimos registrar tu autorización. Revisa tu conexión e inténtalo de nuevo.";
-const NO_NOTICES = "Las alertas aparecerán en Por revisar, pero no recibirás avisos.";
+const NO_NOTICES = "Las alertas llegarán a «Por revisar», pero tu teléfono no te avisará.";
 const MISSING = "Falta el permiso de Android";
 const KEY = "bankAlertDetection.v1";
 const NU = "com.nu.production";
@@ -272,7 +272,7 @@ describe("estado", () => {
   });
 });
 
-describe("«Permitir avisos»", () => {
+describe("«Activar notificaciones»", () => {
   let openSettings: jest.SpyInstance;
   beforeEach(() => {
     mockPermission = "denied";
@@ -289,7 +289,7 @@ describe("«Permitir avisos»", () => {
   it.each([["granted", 3_000], ["denied", 3_000], ["granted", 5]])("pide el permiso y respeta la respuesta %s (%d ms)", async (status, ms) => {
     await mount();
     answerAfter(ms, status);
-    await press(tree, "Permitir avisos");
+    await press(tree, "Activar notificaciones");
     expect(mockRequestPermission).toHaveBeenCalledTimes(1);
     expect(openSettings).not.toHaveBeenCalled();
   });
@@ -297,7 +297,7 @@ describe("«Permitir avisos»", () => {
   it("abre Ajustes si Android rechaza sin mostrar el diálogo", async () => {
     await mount();
     answerAfter(5, "denied");
-    await press(tree, "Permitir avisos");
+    await press(tree, "Activar notificaciones");
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -305,10 +305,10 @@ describe("«Permitir avisos»", () => {
     mockCanAskAgain = false;
     openSettings.mockRejectedValue(new Error("no activity"));
     await mount();
-    await press(tree, "Permitir avisos");
+    await press(tree, "Activar notificaciones");
     expect(mockRequestPermission).not.toHaveBeenCalled();
     expect(openSettings).toHaveBeenCalledTimes(1);
-    expect(hasText(tree, "No pudimos abrir Ajustes. Abre los ajustes de tu dispositivo y busca Platario.")).toBe(true);
+    expect(hasText(tree, "No pudimos abrir Ajustes. Abre los ajustes de tu teléfono y busca Platario.")).toBe(true);
   });
 });
 

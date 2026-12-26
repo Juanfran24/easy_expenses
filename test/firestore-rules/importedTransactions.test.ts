@@ -55,7 +55,7 @@ test("an authenticated import changes balances exactly once per confirmed moveme
     });
 
     const balances = async () => {
-      const movements = await listTransactions(spaceId, undefined, "server");
+      const movements = await listTransactions(spaceId);
       return [calculateAccountBalance(source, movements), calculateAccountBalance(destination, movements)];
     };
     const details = { currency: "COP" as const, occurredAt };

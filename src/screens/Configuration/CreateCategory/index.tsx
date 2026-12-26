@@ -13,6 +13,7 @@ import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Skeleton from "@/src/components/Skeleton";
 import { TextField } from "@/src/components/TextField";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { useSaveSpaceCategory } from "@/src/features/categories/hooks/useSaveSpaceCategory";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { useActiveSpace } from "@/src/features/spaces";
@@ -22,7 +23,7 @@ import { appearanceSwatches } from "@/src/shared/theme/appearanceSwatches";
 import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
-import { Navigation } from "@/src/utils";
+import { classifyLoadError, Navigation } from "@/src/utils";
 
 const ICONS = {
   category: "General", home: "Hogar", work: "Trabajo", restaurant: "Comida", school: "Educación",
@@ -32,6 +33,11 @@ const ICONS = {
   pets: "Mascotas", "fitness-center": "Deporte", flight: "Viajes",
   "phone-android": "Telefonía", checkroom: "Ropa", construction: "Mantenimiento",
   savings: "Ahorro", payments: "Cobros", computer: "Tecnología",
+  "directions-bus": "Bus", "shopping-bag": "Compras", chair: "Muebles", "two-wheeler": "Moto",
+  "local-parking": "Parqueadero", "content-cut": "Belleza", "child-care": "Hijos", "volunteer-activism": "Donaciones",
+  "local-bar": "Licor", "smoking-rooms": "Cigarrillos", casino: "Juegos y lotería", subscriptions: "Suscripciones",
+  "credit-card": "Tarjeta de crédito", "health-and-safety": "Seguridad social", "account-balance": "Impuestos",
+  badge: "Honorarios", storefront: "Ventas", "home-work": "Arriendos", undo: "Reembolsos",
 } as const satisfies Partial<Record<React.ComponentProps<typeof MaterialIcons>["name"], string>>;
 const TYPES = { expense: "Gasto", income: "Ingreso" } as const;
 type Params = RootStackParamList["CreateCategory"];
@@ -53,7 +59,7 @@ export default function CreateCategory() {
     <ScreenScaffold horizontalPadding={spacing[16]} contentContainerStyle={styles.content} header={<ScreenBackHeader title={title} onBack={navigation.goBack} />}>
       {isLoading || (canWrite && query.isPending) ? <Skeleton width="100%" height={112} /> : (
         <ErrorState
-          message={!canWrite ? "No puedes gestionar categorías en este espacio." : query.isError ? "No se pudieron cargar las categorías." : "No encontramos esta categoría."}
+          message={!canWrite ? "No puedes gestionar categorías en este espacio." : query.isError ? classifyLoadError(query.error).message : "No encontramos esta categoría."}
           onRetry={canWrite && query.isError ? () => { void query.refetch(); } : navigation.goBack}
           retryLabel={canWrite && query.isError ? "Reintentar" : "Volver"}
         />
@@ -67,6 +73,8 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
   const notifySuccess = useSuccessNotice();
   const save = useSaveSpaceCategory();
   const busy = useRef(false);
+  const attempt = useRef<WriteAttempt>({});
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [type, setType] = useState<SpaceCategoryType>(existing?.type ?? params.type);
   const [name, setName] = useState(existing?.name ?? "");
   const [icon, setIcon] = useState(existing?.icon ?? "category");
@@ -80,7 +88,7 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
     if (busy.current) return;
     const trimmed = name.trim();
     if (!trimmed) return setNameError("Escribe un nombre para la categoría.");
-    if (categories.some((item) => item.id !== existing?.id && item.type === type && item.name.trim().toLocaleLowerCase("es") === trimmed.toLocaleLowerCase("es"))) {
+    if (categories.some((item) => item.id !== (existing?.id ?? attempt.current.id) && item.type === type && item.name.trim().toLocaleLowerCase("es") === trimmed.toLocaleLowerCase("es"))) {
       return setNameError(`Ya existe una categoría de ${TYPES[type].toLowerCase()} con ese nombre.`);
     }
     busy.current = true;
@@ -89,7 +97,7 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
     try {
       await save.mutateAsync(existing
         ? { spaceId: params.spaceId, kind: "update", categoryId: existing.id, change: { kind: "edit", details } }
-        : { spaceId: params.spaceId, kind: "create", input: { ...details, type } });
+        : { spaceId: params.spaceId, kind: "create", input: { ...details, type, attempt: attempt.current } });
       discard.markSaved();
       if (useStore.getState().activeSpaceId === params.spaceId && navigation.isFocused()) {
         notifySuccess(existing ? "Categoría actualizada" : "Categoría creada");
@@ -97,8 +105,10 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
           if (useStore.getState().activeSpaceId === params.spaceId && navigation.isFocused()) navigation.goBack();
         });
       }
-    } catch {
-      setSaveError("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+    } catch (error) {
+      const pending = error instanceof UnconfirmedWriteError;
+      if (pending) setUnconfirmed(true);
+      setSaveError(pending ? error.message : "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
     } finally {
       busy.current = false;
     }
@@ -128,7 +138,8 @@ function CategoryForm({ params, existing, categories }: { params: Params; existi
         </View>
       </View>
       <PlanFormGroup title="Información">
-        {!existing && !params.lockType ? (
+        {/* El tipo no se puede cambiar en una categoría que quizá ya exista. */}
+        {!existing && !params.lockType && !unconfirmed ? (
           <View style={styles.options}>
             {(Object.keys(TYPES) as SpaceCategoryType[]).map((item) => (
               <FilterChip key={item} appearance="subtle" label={TYPES[item]} selected={item === type} onPress={() => { setType(item); setNameError(undefined); }} />

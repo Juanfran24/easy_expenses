@@ -34,6 +34,10 @@ export interface SelectFieldProps {
   /** Text shown instead of the selected option's label (for example «Repetición: todas»). */
   displayValue?: string;
   footerAction?: { label: string; onPress: () => void };
+  /** Icon of the selected option. */
+  icon?: React.ComponentProps<typeof MaterialIcons>["name"];
+  /** Replaces the list inside the sheet. */
+  renderSheet?: (close: () => void) => React.ReactNode;
   /** Recent value offered next to the label; it is applied only when tapped. */
   suggestion?: { label: string; onPress: () => void };
 }
@@ -56,20 +60,22 @@ export const SelectField = ({
   value,
   options,
   onChange,
-  placeholder = "Selecciona una opción",
+  placeholder = "Elige una opción",
   helperText,
   errorText,
   error,
   disabled = false,
   readOnly = false,
   loading = false,
-  searchPlaceholder = "Buscar...",
+  searchPlaceholder = "Buscar…",
   testID,
   compact: compactProp = false,
   wrapValue = false,
   chip = false,
   displayValue,
   footerAction,
+  icon,
+  renderSheet,
   suggestion,
 }: SelectFieldProps) => {
   const compact = compactProp || chip;
@@ -81,6 +87,7 @@ export const SelectField = ({
   const helperMessage = hasError ? errorText : helperText;
 
   const selectedOption = options.find((option) => option.value === value) ?? null;
+  const shownValue = displayValue ?? selectedOption?.label ?? placeholder;
   const searchable = options.length > SEARCH_THRESHOLD;
   const filteredOptions = useMemo(() => {
     if (!searchable || query.trim() === "") return options;
@@ -124,8 +131,10 @@ export const SelectField = ({
         disabled={isInert}
         accessibilityRole="button"
         accessibilityLabel={compact ? `${label}: ${selectedOption?.label ?? placeholder}` : label}
+        accessibilityValue={compact ? undefined : { text: shownValue }}
         accessibilityHint={helperMessage}
         accessibilityState={{ disabled, expanded: visible }}
+        hitSlop={chip ? { top: 2, bottom: 2 } : undefined}
         style={({ pressed }) => [
           styles.box,
           { borderColor: tone.border },
@@ -135,11 +144,12 @@ export const SelectField = ({
           pressed && !isInert && styles.pressedOpacity,
         ]}
       >
+        {icon ? <MaterialIcons name={icon} size={20} color={tone.icon} style={styles.icon} importantForAccessibility="no" /> : null}
         <Typography.BodyLarge
           numberOfLines={wrapValue ? undefined : 1}
           styles={[compact ? styles.compactText : { flex: 1 }, { color: selectedOption ? tone.text : color.textMuted }]}
         >
-          {displayValue ?? (selectedOption ? selectedOption.label : placeholder)}
+          {shownValue}
         </Typography.BodyLarge>
         {loading ? (
           <ActivityIndicator size="small" color={tone.icon} />
@@ -163,7 +173,8 @@ export const SelectField = ({
         </Typography.Caption>
       ) : null}
 
-      <BottomSheet visible={visible} onClose={close} title={label} keyboardAware={searchable} testID={testID ? `${testID}-sheet` : undefined}>
+      <BottomSheet visible={visible} onClose={close} title={label} keyboardAware={searchable || !!renderSheet} testID={testID ? `${testID}-sheet` : undefined}>
+        {renderSheet ? visible ? renderSheet(close) : null : <>
         {searchable ? (
           <View style={styles.searchRow}>
             <MaterialIcons name="search" size={20} color={color.textMuted} />
@@ -207,7 +218,7 @@ export const SelectField = ({
           ListEmptyComponent={
             searchable && query.trim() !== "" ? (
               <Typography.BodyMedium styles={{ color: color.textMuted, padding: spacing[20] }}>
-                {`No se encontraron resultados para "${query}".`}
+                {`No encontramos «${query}».`}
               </Typography.BodyMedium>
             ) : null
           }
@@ -227,6 +238,7 @@ export const SelectField = ({
             </Pressable>
           ) : undefined}
         />
+        </>}
       </BottomSheet>
     </View>
   );
@@ -249,6 +261,7 @@ const styles = StyleSheet.create({
   compact: { borderWidth: 0, paddingHorizontal: spacing[8], gap: spacing[8], minHeight: 48, alignSelf: "flex-start" },
   chip: { borderWidth: 1, borderRadius: radius.full, paddingHorizontal: spacing[16], minHeight: 44, backgroundColor: color.surface },
   compactText: { flexShrink: 1, fontSize: 14 },
+  icon: { marginRight: spacing[12] },
   disabledBox: {
     opacity: 0.5,
   },
@@ -270,6 +283,8 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    // Taller than its row: 48 dp to tap, 44 dp drawn.
+    minHeight: 48,
     color: color.textPrimary,
     fontFamily: "Figtree_Regular",
     fontSize: 16,

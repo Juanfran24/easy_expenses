@@ -43,7 +43,7 @@ function HouseholdImpact({ household }: { household: DeletionPreview["households
       break;
     case "leave":
       label = "Sales de este espacio";
-      description = "Los demás miembros conservan el historial y los saldos.";
+      description = "Las demás personas conservan el historial y los saldos.";
       break;
   }
   return <View style={styles.impactRow}>
@@ -194,10 +194,12 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
       if (errorCode(error) === "functions/failed-precondition") {
         setConfirmed(false);
         setVerifying(false);
-        setFailure("Revisa la vista previa actualizada antes de confirmar de nuevo.");
+        setFailure("Tus datos cambiaron. Revisa el resumen antes de confirmar.");
         void preview.refetch();
       } else {
-        setFailure("No pudimos verificar tu identidad o confirmar la solicitud. Comprueba la cuenta y vuelve a intentarlo.");
+        setFailure(credential.provider === "password"
+          ? "No pudimos confirmar la solicitud. Revisa tu contraseña y tu conexión, e inténtalo de nuevo."
+          : "No pudimos confirmar la solicitud. Usa la misma cuenta de Google con la que entras y revisa tu conexión.");
       }
     } finally {
       setSubmitting(false);
@@ -226,14 +228,14 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
     {showingStatus ? <>
       <ReceiptStatus initialReceipt={result?.receipt} initialStatus={result?.status} onClose={onClose} />
       {cleanup.isError && uid ? <>
-        <Typography.BodyMedium accessibilityRole="alert">Quedó pendiente la limpieza de este dispositivo.</Typography.BodyMedium>
-        <AppButton title="Reintentar limpieza" onPress={() => removeLocalData(uid)} />
+        <Typography.BodyMedium accessibilityRole="alert">Faltó borrar los datos de este teléfono.</Typography.BodyMedium>
+        <AppButton title="Borrar datos del teléfono" onPress={() => removeLocalData(uid)} />
       </> : null}
     </> : <>
       {failure ? <Typography.BodyMedium accessibilityRole="alert">{failure}</Typography.BodyMedium> : null}
       {preview.isFetching ? <Typography.BodyMedium accessibilityLiveRegion="polite">Consultando tus datos…</Typography.BodyMedium> : null}
       {preview.isError ? <>
-        <Typography.BodyMedium accessibilityRole="alert">No pudimos preparar la vista previa. Si el problema continúa, contacta con soporte.</Typography.BodyMedium>
+        <Typography.BodyMedium accessibilityRole="alert">No pudimos cargar el resumen. Revisa tu conexión e inténtalo de nuevo.</Typography.BodyMedium>
         <AppButton title="Reintentar" onPress={() => void preview.refetch()} />
       </> : null}
       {data && !verifying ? <>
@@ -244,9 +246,9 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
             <Typography.BodyMedium>{data.personalCount
               ? formatCount(data.personalCount, "espacio Personal y sus datos", "espacios Personales y sus datos")
               : "No hay espacios Personales."}</Typography.BodyMedium>
-            <Typography.BodyMedium styles={styles.muted}>{data.legacyCount
-              ? formatCount(data.legacyCount, "registro de la versión anterior", "registros de la versión anterior")
-              : "No hay registros de la versión anterior."}</Typography.BodyMedium>
+            {data.legacyCount ? <Typography.BodyMedium styles={styles.muted}>
+              {formatCount(data.legacyCount, "registro de la versión anterior", "registros de la versión anterior")}
+            </Typography.BodyMedium> : null}
           </View>
         </View>
         {data.households.length > 0 ? <View style={styles.section}>
@@ -271,7 +273,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
             ? "Entiendo qué se eliminará y qué pasará con mis otros espacios."
             : "Entiendo qué datos se eliminarán."}</Typography.BodyMedium>
         </Pressable>
-        <AppButton title="Continuar para verificar mi identidad" disabled={!confirmed || preview.isFetching} onPress={() => setVerifying(true)} />
+        <AppButton title="Continuar" disabled={!confirmed || preview.isFetching} onPress={() => setVerifying(true)} />
       </> : null}
       {data && verifying ? <>
         <View style={styles.section}>
@@ -288,7 +290,7 @@ export function AccountDeletionScreen({ user, mode, onClose, onAccepted }: {
             disabled={!password} onPress={() => void submit({ provider: "password", password })} />
         </> : null}
         {canUseGoogle ?
-          <AppButton variant={canUsePassword ? "secondary" : "destructive"} title="Verificar con Google y solicitar eliminación" disabled={submitting}
+          <AppButton variant={canUsePassword ? "secondary" : "destructive"} title="Eliminar mi cuenta con Google" disabled={submitting}
             onPress={() => void submit({ provider: "google.com" })} /> : null}
         <AppButton variant="secondary" title="Volver al resumen" disabled={submitting} onPress={backToSummary} />
       </> : null}

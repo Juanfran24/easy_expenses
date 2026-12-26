@@ -1,24 +1,31 @@
 import React from "react";
-import { formatDay } from "@/src/utils/dateFormat";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
-import { GoalProgress } from "@/src/features/goals";
+import type { GoalProgress } from "@/src/features/goals";
+import { suggestedMonthlyMinor } from "@/src/features/goals/suggestedMonthly";
 import { SavingsGoal } from "@/src/models/SavingsGoal";
-import { useTheme } from "@/src/shared/theme/ThemeProvider";
+import { color } from "@/src/shared/theme/colors";
+import { immersiveChrome } from "@/src/shared/theme/semantic";
 import { radius } from "@/src/shared/theme/radius";
 import { spacing } from "@/src/shared/theme/spacing";
-import { FlexBox } from "../FlexBox";
-import { FlexBetween } from "../FlexBox/FlexBetween";
+import { formatDay } from "@/src/utils/dateFormat";
+import { AppButton } from "../AppButton";
 import { IconButton } from "../IconButton";
+import ProgressBar from "../ProgressBar";
 import StatusBadge from "../StatusBadge";
 import Typography from "../Typography";
 
 type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
+type GoalSummary = Pick<
+  SavingsGoal,
+  "id" | "name" | "targetAmountMinor" | "currency" | "targetDate" | "icon" | "color" | "status"
+>;
+
 interface GoalCardProps {
-  goal: Pick<SavingsGoal, "id" | "name" | "targetAmountMinor" | "currency" | "targetDate" | "icon" | "color" | "status">;
+  goal: GoalSummary;
   progress: GoalProgress;
-  onPress?: () => void;
+  onPress: () => void;
   onEditPress?: () => void;
   readOnly?: boolean;
 }
@@ -29,69 +36,91 @@ const STATUS = {
   archived: { label: "Archivada", tone: "neutral" as const, icon: "archive" as const },
 };
 
+// 100 % solo cuando está completa, y nunca 0 % si ya hay algo aportado.
+const percentText = ({ progressRatio, isComplete }: GoalProgress) => {
+  const percent = Math.round(progressRatio * 100);
+  if (isComplete) return `${percent} %`;
+  return `${Math.min(99, progressRatio > 0 ? Math.max(1, percent) : 0)} %`;
+};
+
+const GoalStatus = ({ status }: { status: SavingsGoal["status"] }) =>
+  status === "active" ? null : <StatusBadge {...STATUS[status]} />;
+
+const useMissingText = (goal: GoalSummary, progress: GoalProgress) => {
+  const money = useMoneyFormat();
+  if (progress.isComplete) return undefined;
+  const missing = `Faltan ${money(progress.remainingMinor, goal.currency)}`;
+  const monthly = goal.status === "active" ? suggestedMonthlyMinor(progress.remainingMinor, goal.targetDate) : null;
+  return monthly === null ? missing : `${missing} · unos ${money(monthly, goal.currency)} al mes`;
+};
+
 export const GoalCard = ({ goal, progress, onPress, onEditPress, readOnly = false }: GoalCardProps) => {
   const money = useMoneyFormat();
-  const theme = useTheme();
-  const barWidth = `${Math.min(Math.max(progress.progressRatio, 0), 1) * 100}%` as `${number}%`;
-  const contributionsLabel = readOnly ? "Ver aportes" : "Ver y añadir aportes";
+  const missing = useMissingText(goal, progress);
+  const canContribute = !readOnly && goal.status === "active";
 
-  const content = (
-    <>
-      <FlexBetween>
-        <FlexBox style={styles.titleRow}>
-          <View style={[styles.icon, { backgroundColor: theme.colors.surfaceSubtle }]}>
-            <MaterialIcons name={goal.icon as MaterialIconName} size={24} color={theme.colors.brandText} />
-          </View>
-          <Typography.TitleSmall numberOfLines={1} ellipsizeMode="tail" styles={{ color: theme.colors.textPrimary }}>
-            {goal.name}
-          </Typography.TitleSmall>
-        </FlexBox>
-        {onEditPress ? (
-          <IconButton name="edit" size={20} onPress={onEditPress} accessibilityLabel={`Editar meta ${goal.name}`} />
-        ) : null}
-      </FlexBetween>
-      {goal.status !== "active" ? (
-        <View style={styles.badge}>
-          <StatusBadge {...STATUS[goal.status]} />
+  return (
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.icon}>
+          <MaterialIcons name={goal.icon as MaterialIconName} size={22} color={goal.color} />
         </View>
-      ) : null}
-      <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceSubtle }]}>
-        <View style={[styles.progressFill, { width: barWidth, backgroundColor: theme.colors.brandPrimary }]} />
+        <View style={styles.heading}>
+          <Typography.LabelLarge numberOfLines={2} ellipsizeMode="tail">{goal.name}</Typography.LabelLarge>
+          {goal.targetDate ? (
+            <Typography.Caption styles={styles.muted}>{`Para el ${formatDay(goal.targetDate)}`}</Typography.Caption>
+          ) : null}
+          <GoalStatus status={goal.status} />
+        </View>
+        {onEditPress ? (
+          <View style={styles.edit}>
+            <IconButton name="edit" size={20} color={color.textMuted} onPress={onEditPress} accessibilityLabel={`Editar meta ${goal.name}`} />
+          </View>
+        ) : null}
       </View>
-      <Typography.Caption styles={[styles.detail, { color: theme.colors.textSecondary }]}>
-        {`Aportado: ${money(progress.contributedMinor, goal.currency)} de ${money(goal.targetAmountMinor, goal.currency)}`}
-      </Typography.Caption>
-      {!progress.isComplete ? (
-        <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
-          {`Faltan: ${money(progress.remainingMinor, goal.currency)}`}
-        </Typography.Caption>
-      ) : null}
-      {goal.targetDate ? (
-        <Typography.Caption styles={[styles.detail, { color: theme.colors.textMuted }]}>
-          {`Fecha objetivo: ${formatDay(goal.targetDate)}`}
-        </Typography.Caption>
-      ) : null}
-    </>
-  );
 
-  const cardStyle = [
-    styles.card,
-    {
-      backgroundColor: theme.colors.surfaceCard,
-      borderColor: theme.colors.borderSubtle,
-      borderWidth: 1,
-    },
-  ];
+      <View style={styles.figures}>
+        <View style={styles.amounts}>
+          <Typography.TitleLarge styles={styles.amount}>{money(progress.contributedMinor, goal.currency)}</Typography.TitleLarge>
+          <Typography.Caption styles={styles.muted}>{`de ${money(goal.targetAmountMinor, goal.currency)}`}</Typography.Caption>
+        </View>
+        <Typography.LabelLarge>{percentText(progress)}</Typography.LabelLarge>
+      </View>
+      <ProgressBar ratio={progress.progressRatio} color={goal.color} />
+      {missing ? <Typography.Caption styles={styles.missing}>{missing}</Typography.Caption> : null}
 
-  return onPress ? (
-    <View style={cardStyle}>
-      {content}
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${contributionsLabel} de ${goal.name}`} style={({ pressed }) => [styles.contribute, { backgroundColor: theme.colors.brandSubtle, opacity: pressed ? 0.7 : 1 }]}>
-        <Typography.LabelMedium styles={{ color: theme.colors.brandText }}>{`${contributionsLabel} →`}</Typography.LabelMedium>
-      </Pressable>
+      <View style={styles.action}>
+        <AppButton
+          variant="secondary"
+          title={canContribute ? "Aportar" : "Ver aportes"}
+          accessibilityLabel={canContribute ? `Aportar a ${goal.name}` : `Ver aportes de ${goal.name}`}
+          onPress={onPress}
+        />
+      </View>
     </View>
-  ) : (
-    <View style={cardStyle}>{content}</View>
+  );
+};
+
+/** Top of the contributions page: which goal it is and how it is going. */
+export const GoalHero = ({ goal, progress }: Pick<GoalCardProps, "goal" | "progress">) => {
+  const money = useMoneyFormat();
+  const missing = useMissingText(goal, progress);
+  return (
+    <View style={styles.hero}>
+      <View style={styles.heroIcon}>
+        <MaterialIcons name={goal.icon as MaterialIconName} size={30} color={goal.color} />
+      </View>
+      <Typography.TitleLarge accessibilityRole="header" styles={styles.centered}>{goal.name}</Typography.TitleLarge>
+      <GoalStatus status={goal.status} />
+      <Typography.BodyMedium styles={styles.centered}>
+        {`Llevas ${money(progress.contributedMinor, goal.currency)} de ${money(goal.targetAmountMinor, goal.currency)}`}
+      </Typography.BodyMedium>
+      <ProgressBar ratio={progress.progressRatio} color={goal.color} style={styles.heroBar} />
+      {missing ? <Typography.Caption styles={[styles.centered, styles.muted]}>{missing}</Typography.Caption> : null}
+      {goal.targetDate ? (
+        <Typography.Caption styles={[styles.centered, styles.muted]}>{`Para el ${formatDay(goal.targetDate)}`}</Typography.Caption>
+      ) : null}
+    </View>
   );
 };
 
@@ -99,40 +128,45 @@ export default GoalCard;
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.lg,
-    paddingVertical: spacing[16],
-    paddingHorizontal: spacing[16],
-    borderCurve: "continuous",
+    backgroundColor: color.surface,
+    borderRadius: radius.surface,
+    borderWidth: 1,
+    borderColor: immersiveChrome.border,
+    padding: spacing[16],
   },
-  contribute: { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", marginTop: 12 },
-  titleRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[12],
-  },
+  header: { flexDirection: "row", alignItems: "center", gap: spacing[12] },
   icon: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.full,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: color.canvas,
     alignItems: "center",
     justifyContent: "center",
   },
-  badge: {
-    alignSelf: "flex-start",
-    marginTop: spacing[8],
+  heading: { flex: 1, alignItems: "flex-start" },
+  edit: { marginRight: -12 },
+  figures: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[12],
+    marginTop: spacing[16],
+    marginBottom: spacing[8],
   },
-  progressTrack: {
-    height: 6,
-    borderRadius: radius.full,
-    marginTop: spacing[12],
-    overflow: "hidden",
+  amounts: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: spacing[8] },
+  amount: { fontVariant: ["tabular-nums"] },
+  muted: { color: color.textMuted },
+  missing: { color: color.textSecondary, marginTop: spacing[8] },
+  action: { marginTop: spacing[16] },
+  hero: { alignItems: "center", gap: spacing[4] },
+  heroIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: color.canvas,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing[4],
   },
-  progressFill: {
-    height: 6,
-    borderRadius: radius.full,
-  },
-  detail: {
-    marginTop: spacing[6],
-  },
+  heroBar: { alignSelf: "center", width: 220, marginVertical: spacing[8] },
+  centered: { textAlign: "center" },
 });

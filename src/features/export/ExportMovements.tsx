@@ -81,7 +81,7 @@ function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Sou
     let ready = false;
     try {
       // From the server: without connection the phone could hold only part of the history.
-      const transactions = await listTransactions(space.id, undefined, "server");
+      const transactions = await listTransactions(space.id);
       const { sheets, decimals, fileName, count } = buildMovementsExport({ transactions, accounts, categories, currency: baseCurrency, timezone, range, todayKey: today });
       if (!count) { setMessage("No hay movimientos en este periodo."); return; }
       const bytes = buildXlsx(sheets, decimals);
@@ -90,7 +90,7 @@ function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Sou
       else if (await saveWorkbook(bytes, fileName)) { onClose(); notifySuccess("Archivo guardado"); }
     } catch (error) {
       setMessage(ready ? (action === "save" ? "No pudimos guardar el archivo. Prueba en otra carpeta o compártelo." : "No pudimos abrir el menú para compartir. Inténtalo de nuevo.")
-        : classifyLoadError(error).offline ? "Necesitas conexión para exportar todo tu historial."
+        : classifyLoadError(error).offline ? "Conéctate a internet para exportar tus movimientos."
         : "No pudimos preparar el archivo. Inténtalo de nuevo.");
     } finally { working.current = false; setBusy(undefined); }
   };
@@ -116,12 +116,12 @@ function ExportSheet({ space, accounts, categories, initialMonth, onClose }: Sou
           </View>
         )}
         {reversed || message ? (
-          <Typography.BodyMedium accessibilityLiveRegion="polite" styles={{ color: colors.expense }}>
+          <Typography.BodyMedium accessibilityLiveRegion="polite" styles={{ color: colors.dangerText }}>
             {reversed ? "«Desde» debe ser anterior a «Hasta»." : message}
           </Typography.BodyMedium>
         ) : null}
         <Typography.Caption styles={{ color: colors.textMuted }}>
-          Incluye cada movimiento, los totales por categoría y el saldo de las cuentas al cierre: te sirve de apoyo para la declaración de renta. Los montos van completos aunque los tengas ocultos en la app.
+          Incluye tus movimientos, el total de cada categoría y el saldo de tus cuentas al final del periodo. Los montos salen completos aunque los tengas ocultos.
         </Typography.Caption>
         <View style={styles.actions}>
           {canSaveToDevice ? <AppButton title="Guardar en el teléfono" onPress={() => run("save")} loading={busy === "save"} disabled={reversed || busy === "share"} /> : null}

@@ -1,5 +1,7 @@
-import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { FinanceFormScaffold } from "@/src/components/FinanceFormScaffold";
 import { ScreenBackHeader } from "@/src/components/ScreenBackHeader";
@@ -13,12 +15,14 @@ import { SelectField } from "@/src/components/SelectField";
 import Typography from "@/src/components/Typography";
 import AppSwitch from "@/src/components/Inputs/AppSwitch";
 import { RootStackParamList } from "@/src/navigation";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { AccountType } from "@/src/models/Account";
 import { isSafeBalanceMinor } from "@/src/domain/money";
 import { ACCOUNT_TYPE_OPTIONS, useAccounts, useCreateAccount, useUpdateAccount } from "@/src/features/accounts";
 import { useUserSpaces } from "@/src/features/spaces";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
+import { appearanceSwatches } from "@/src/shared/theme/appearanceSwatches";
 import { color } from "@/src/shared/theme/colors";
 import { spacing } from "@/src/shared/theme/spacing";
 import { radius } from "@/src/shared/theme/radius";
@@ -44,6 +48,7 @@ const COLOR_PALETTE = [
   "#3BC3FD",
   "#74DB6B",
 ];
+const colorName = (hex: string) => appearanceSwatches.find(([, value]) => value === hex)?.[0];
 
 const CreateAccount = () => {
   const navigation = Navigation();
@@ -51,6 +56,7 @@ const CreateAccount = () => {
   const route = useRoute<CreateAccountRouteProp>();
   const editingAccount = route.params?.account;
   const isEditing = !!editingAccount;
+  const preset = route.params?.preset;
 
   // ADR-0004: la moneda de una cuenta siempre es la del espacio activo, sin
   // selector propio.
@@ -65,27 +71,29 @@ const CreateAccount = () => {
   const updateAccountMutation = useUpdateAccount();
   const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending;
 
-  const [type, setType] = useState<AccountType>(editingAccount?.type ?? "cash");
-  const [name, setName] = useState(editingAccount?.name ?? "");
+  const [type, setType] = useState<AccountType>(editingAccount?.type ?? preset?.type ?? "cash");
+  const [name, setName] = useState(editingAccount?.name ?? preset?.name ?? "");
   const [amountMinor, setAmountMinor] = useState<number | null>(editingAccount?.openingBalanceMinor ?? 0);
   const [accountColor, setAccountColor] = useState(editingAccount?.color ?? COLOR_PALETTE[0]);
   const [includeInTotal, setIncludeInTotal] = useState(editingAccount?.includeInTotal ?? true);
   const [nameError, setNameError] = useState<string | undefined>();
   const [amountError, setAmountError] = useState<string | undefined>();
+  const attempt = useRef<WriteAttempt>({});
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const discard = useDiscardChanges(navigation, [type, name, amountMinor, accountColor, includeInTotal]);
 
   const handleSave = async () => {
     if (!canWrite || isSaving) return;
     let hasError = false;
     if (!name.trim()) {
-      setNameError("El nombre de la cuenta es obligatorio");
+      setNameError("Escribe un nombre para la cuenta.");
       hasError = true;
     } else {
       setNameError(undefined);
     }
 
     if (amountMinor === null || !isSafeBalanceMinor(amountMinor)) {
-      setAmountError("El saldo inicial debe ser un valor válido, mayor o igual a cero");
+      setAmountError(isEditing ? "Escribe el saldo inicial. Puede ser cero." : "Escribe cuánto hay hoy en la cuenta. Puede ser cero.");
       hasError = true;
     } else {
       setAmountError(undefined);
@@ -108,6 +116,7 @@ const CreateAccount = () => {
           includeInTotal,
           sortOrder: accounts.length,
           color: accountColor,
+          attempt: attempt.current,
         });
       }
 
@@ -115,7 +124,12 @@ const CreateAccount = () => {
       discard.leaveAfterSave(() => navigation.goBack());
     } catch (error) {
       console.error("Error al guardar la cuenta:", error);
-      Alert.alert("Error", "No se pudo guardar la cuenta");
+      if (error instanceof UnconfirmedWriteError) {
+        setUnconfirmed(true);
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
+      AppDialog.alert("No se guardó la cuenta", "Revisa tu conexión e inténtalo de nuevo.");
     }
   };
 
@@ -127,11 +141,13 @@ const CreateAccount = () => {
       {discard.dialog}
       <ScreenBackHeader title={isEditing ? "Editar cuenta" : "Crear cuenta"} onBack={() => navigation.goBack()} />
       <AmountField
-        label="Saldo inicial"
+        label={isEditing ? "Saldo inicial" : "Saldo de hoy"}
         appearance="hero"
         amountMinor={amountMinor}
         currency={currency}
         onChangeAmount={setAmountMinor}
+        // Con nombre y tipo puestos, solo falta el saldo.
+        autoFocus={!!preset}
         error={!!amountError}
         errorText={amountError}
       />
@@ -151,6 +167,8 @@ const CreateAccount = () => {
             value={type}
             options={ACCOUNT_TYPE_OPTIONS}
             onChange={(value) => setType(value as AccountType)}
+            // La cuenta quizá ya existe, y el tipo no cambia después de crearla.
+            disabled={unconfirmed}
           />
         )}
 
@@ -173,18 +191,20 @@ const CreateAccount = () => {
               <Pressable
                 key={paletteColor}
                 accessibilityRole="button"
-                accessibilityLabel={`Color ${paletteColor}`}
+                accessibilityLabel={`Color: ${colorName(paletteColor)}`}
                 accessibilityState={{ selected: accountColor === paletteColor }}
                 onPress={() => setAccountColor(paletteColor)}
                 style={({ pressed }) => [styles.swatchControl, accountColor === paletteColor && styles.swatchSelected, pressed && styles.pressed]}
               >
-                <View style={[styles.swatch, { backgroundColor: paletteColor }]} />
+                <View style={[styles.swatch, { backgroundColor: paletteColor }]}>
+                  {accountColor === paletteColor ? <MaterialIcons name="check" size={16} color={color.onBrand} importantForAccessibility="no" /> : null}
+                </View>
               </Pressable>
             ))}
           </View>
         </View>
 
-        <AppSwitch label="Incluir en el total del espacio" value={includeInTotal} onValueChange={setIncludeInTotal} />
+        <AppSwitch label="Sumar al saldo total" value={includeInTotal} onValueChange={setIncludeInTotal} />
       </PlanFormGroup>
 
     </FinanceFormScaffold>
@@ -203,6 +223,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
   },
   swatchSelected: {
     borderColor: color.brand,

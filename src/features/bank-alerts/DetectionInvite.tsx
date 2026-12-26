@@ -90,7 +90,7 @@ function Invite({ uid, spaceId, hidden }: Scope & { hidden: boolean }) {
     <View style={styles.card}>
       <Typography.LabelLarge accessibilityRole="header">Detecta tus movimientos automáticamente</Typography.LabelLarge>
       <Typography.BodyMedium styles={styles.text}>
-        {`${APP_NAME} puede leer los avisos de tus apps bancarias y dejarlos en Por revisar.`}
+        {`${APP_NAME} puede leer las notificaciones de tu banco y dejar los movimientos en «Por revisar».`}
       </Typography.BodyMedium>
       <View style={styles.actions}>
         <AppButton title="Activar" onPress={activate} />

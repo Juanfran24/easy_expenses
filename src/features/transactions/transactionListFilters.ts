@@ -76,7 +76,7 @@ export const filterTransactionsList = (
     if (
       filters.costNature &&
       filters.costNature !== "all" &&
-      transaction.costNature !== filters.costNature
+      (transaction.type !== "expense" || (transaction.costNature === "fixed") !== (filters.costNature === "fixed"))
     ) {
       return false;
     }

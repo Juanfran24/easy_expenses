@@ -49,7 +49,7 @@ async function manageInvite(db, uid, input, { now = Date.now, displayName } = {}
       return { kind: "invites", invites: pending };
     }
     const invite = await tx.get(invites.doc(inviteId));
-    if (invite.get("spaceId") !== spaceId) throw new HttpsError("not-found", "La invitación no existe en este Hogar.");
+    if (invite.get("spaceId") !== spaceId) throw new HttpsError("not-found", "Esa invitación ya no existe en este espacio.");
     const status = invite.get("status");
     if (status === "revoked") return { kind: "invite-revoked" };
     if (status !== "pending") throw unavailable();

@@ -45,9 +45,8 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
     return delta === 0 ? `Igual que en ${previousMonth}` : `${money(Math.abs(delta), currency)} ${delta > 0 ? "más" : "menos"} que en ${previousMonth}`;
   };
   const costs = ([
-    { key: "fixed", label: "Fijos", only: "Todo fijo", amount: costNature.fixedMinor, color: colors.brandPrimary },
-    { key: "variable", label: "Variables", only: "Todo variable", amount: costNature.variableMinor, color: colors.textMuted },
-    { key: "uncategorized", label: "Sin clasificar", only: "Sin clasificar", amount: costNature.uncategorizedMinor, color: colors.borderDefault },
+    { key: "fixed", label: "Gastos que se repiten", only: "Todo se repite", amount: costNature.fixedMinor, color: colors.brandPrimary },
+    { key: "variable", label: "Día a día", only: "Nada se repite", amount: costNature.variableMinor, color: colors.textMuted },
   ] as const).filter((item) => item.amount > 0);
 
   return (
@@ -86,7 +85,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
           </Pressable>
         ) : null}
         <View style={[styles.line, styles.nature]}>
-          <Typography.BodyMedium styles={styles.name}>Gastos fijos y variables</Typography.BodyMedium>
+          <Typography.BodyMedium styles={styles.name}>¿Qué tanto se repite?</Typography.BodyMedium>
           {costs.length === 1 ? <Typography.Caption styles={styles.muted}>{costs[0].only}</Typography.Caption> : null}
         </View>
         {costs.length > 1 ? (
@@ -96,9 +95,9 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
             </View>
             {costs.map((item) => {
               const nature = item.key;
-              const open = onDrillDown && nature !== "uncategorized" ? () => onDrillDown({ costNature: nature }) : undefined;
+              const open = onDrillDown ? () => onDrillDown({ costNature: nature }) : undefined;
               return (
-                <Row key={nature} onPress={open} hint={`Ver movimientos: gastos ${item.label.toLowerCase()}`}>
+                <Row key={nature} onPress={open} hint={`Ver movimientos: ${item.label.toLowerCase()}`}>
                   <View style={[styles.dot, { backgroundColor: item.color }]} importantForAccessibility="no" />
                   <View style={[styles.line, styles.copy]}>
                     <Typography.BodyMedium styles={styles.name}>{item.label}</Typography.BodyMedium>
@@ -109,6 +108,7 @@ export function SpendingBreakdown({ report, currency, onDrillDown }: {
             })}
           </>
         ) : null}
+        <Typography.Caption styles={styles.note}>Sale de tus pagos programados que se repiten.</Typography.Caption>
       </View>
     </>
   );
@@ -207,6 +207,7 @@ const styles = StyleSheet.create({
   amount: { fontVariant: ["tabular-nums"], flexShrink: 1 },
   text: { color: colors.textPrimary },
   muted: { color: colors.textMuted },
+  note: { color: colors.textMuted, marginTop: 4 },
   accent: { color: colors.brandPrimary, flexShrink: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   rail: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: immersiveChrome.surface },

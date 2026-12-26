@@ -1,18 +1,23 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { formatDay } from "@/src/utils/dateFormat";
-import { View } from "react-native";
+import { FlatList, ListRenderItemInfo, Pressable, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { RouteProp, useRoute } from "@react-navigation/native";
+import { AppDialog } from "@/src/components/AppDialog";
 import ScreenScaffold from "@/src/components/ScreenScaffold";
 import AppTopBar from "@/src/components/AppTopBar";
 import { AppButton } from "@/src/components/AppButton";
-import { DetailAction, DetailScene, detailStyles } from "@/src/components/DetailScene";
+import { DetailAction, detailStyles } from "@/src/components/DetailScene";
 import { FilterChip } from "@/src/components/FilterChip";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { BottomSheet } from "@/src/components/BottomSheet";
 import EmptyState from "@/src/components/EmptyState";
 import ErrorState from "@/src/components/ErrorState";
 import Skeleton from "@/src/components/Skeleton";
+import StatusBadge from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { RootStackParamList } from "@/src/navigation";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import {
@@ -33,8 +38,9 @@ import {
 import { FinanceTransaction } from "@/src/models/FinanceTransaction";
 import { useActiveSpace } from "@/src/features/spaces";
 import { color } from "@/src/shared/theme/colors";
+import { immersiveChrome, immersiveGradient } from "@/src/shared/theme/semantic";
 import { spacing } from "@/src/shared/theme/spacing";
-import { Navigation } from "@/src/utils";
+import { Navigation, summarizeLoad } from "@/src/utils";
 
 type AccountDetailRouteProp = RouteProp<RootStackParamList, "AccountDetail">;
 
@@ -47,7 +53,9 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
   const isTransferOut = transaction.type === "transfer" && transaction.sourceAccountId === accountId;
   const isIncoming = transaction.type === "income" || (transaction.type === "transfer" && !isTransferOut);
   const sign = isIncoming ? "+" : "-";
-  const amountColor = isIncoming ? color.positive : color.negative;
+  // Un movimiento anulado no cuenta en el saldo.
+  const isVoid = transaction.status === "void";
+  const amountColor = isVoid ? color.textMuted : isIncoming ? color.positive : color.negative;
   const label =
     transaction.type === "transfer"
       ? isTransferOut
@@ -63,6 +71,7 @@ const HistoryRow = ({ transaction, accountId, timezone }: { transaction: Finance
           {formatDay(transaction.occurredAt, timezone)}
           {transaction.note ? ` · ${transaction.note}` : ""}
         </Typography.Caption>
+        {isVoid ? <StatusBadge label="Anulado" tone="negative" icon="block" /> : null}
       </View>
       <Typography.BodyMedium styles={{ color: amountColor }}>
         {sign}
@@ -83,9 +92,11 @@ const AccountDetail = () => {
   const { activeSpace } = useActiveSpace();
   const canWrite = !!activeSpace && activeSpace.role !== "viewer";
 
-  const { data: accounts = [], isLoading: isLoadingAccounts, isError: isAccountsError, refetch: refetchAccounts } =
-    useAccounts();
-  const { data: transactions = [], isLoading: isLoadingTransactions } = useTransactions();
+  const accountsQuery = useAccounts();
+  const { data: accounts = [], refetch: refetchAccounts } = accountsQuery;
+  const transactionsQuery = useTransactions();
+  const { data: transactions = [] } = transactionsQuery;
+  const { blockingMessage, isInitialLoading } = summarizeLoad([accountsQuery, transactionsQuery]);
   const updateAccountMutation = useUpdateAccount();
 
   const [period, setPeriod] = useState<TransactionPeriodPreset>("all");
@@ -106,16 +117,26 @@ const AccountDetail = () => {
     });
   }, [account, transactions, accountId, period]);
 
-  if (isAccountsError) {
+  const timezone = activeSpace?.space.timezone;
+  const renderRow = useCallback(
+    ({ item }: ListRenderItemInfo<FinanceTransaction>) => (
+      <View style={styles.row}>
+        <HistoryRow transaction={item} accountId={accountId} timezone={timezone} />
+      </View>
+    ),
+    [accountId, timezone]
+  );
+
+  if (blockingMessage) {
     return (
       <ScreenScaffold>
         <AppTopBar title="Cuenta" onBack={() => navigation.goBack()} />
-        <ErrorState message="No pudimos cargar esta cuenta." onRetry={() => refetchAccounts()} />
+        <ErrorState message={blockingMessage} onRetry={() => { void refetchAccounts(); void transactionsQuery.refetch(); }} />
       </ScreenScaffold>
     );
   }
 
-  if (isLoadingAccounts) {
+  if (isInitialLoading) {
     return (
       <ScreenScaffold>
         <AppTopBar title="Cuenta" onBack={() => navigation.goBack()} />
@@ -167,58 +188,76 @@ const AccountDetail = () => {
         accountId: account.id,
         patch: { archivedAt: archived ? null : new Date() },
       });
-    } finally {
       setConfirmArchiveVisible(false);
+    } catch (error) {
+      setConfirmArchiveVisible(false);
+      if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+      AppDialog.alert(
+        archived ? "No se pudo restaurar la cuenta" : "No se pudo archivar la cuenta",
+        "La cuenta sigue como estaba. Revisa tu conexión e inténtalo de nuevo."
+      );
     }
   };
 
   return (
-    <DetailScene
-      title={account.name}
-      onBack={() => navigation.goBack()}
-      onMore={canManage ? () => setMenuVisible(true) : undefined}
-      moreLabel="Más opciones de la cuenta"
-      hero={
-        <>
-          <Typography.Caption styles={detailStyles.eyebrow}>
-            {ACCOUNT_TYPE_LABELS[account.type]}
-            {archived ? " · Archivada" : ""}
-          </Typography.Caption>
-          <Typography.Figure styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Figure>
-          {canWrite ? (
-            <View style={detailStyles.actions}>
-              <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", archived ? undefined : { accountId: account.id })} />
-            </View>
-          ) : null}
-        </>
-      }
+    <ScreenScaffold
+      contentContainerStyle={styles.screen}
+      background={<LinearGradient colors={immersiveGradient} style={StyleSheet.absoluteFill} />}
     >
-      <View style={detailStyles.section}>
-      <Typography.TitleMedium>Historial</Typography.TitleMedium>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8] }}>
-        {TRANSACTION_PERIOD_OPTIONS.map((option) => (
-          <FilterChip
-            key={option.value}
-            label={option.label}
-            selected={period === option.value}
-            onPress={() => setPeriod(option.value)}
-          />
-        ))}
-      </View>
-
-      {isLoadingTransactions ? (
-        <View style={{ gap: spacing[12] }}>
-          <Skeleton height={48} borderRadius={12} />
-          <Skeleton height={48} borderRadius={12} />
-        </View>
-      ) : history.length === 0 ? (
-        <EmptyState icon="receipt-long" title="Sin movimientos en este periodo." />
-      ) : (
-        history.map((transaction) => (
-          <HistoryRow key={transaction.id} transaction={transaction} accountId={account.id} timezone={activeSpace?.space.timezone} />
-        ))
-      )}
-      </View>
+      <FlatList
+        data={history}
+        keyExtractor={(transaction) => transaction.id}
+        renderItem={renderRow}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <>
+            <View style={styles.header}>
+              <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
+                <Feather name="arrow-left" size={22} color={color.textPrimary} />
+              </Pressable>
+              <Typography.TitleMedium accessibilityRole="header" styles={styles.headerTitle}>{account.name}</Typography.TitleMedium>
+              {canManage ? (
+                <Pressable onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="Más opciones de la cuenta" style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
+                  <Feather name="more-horizontal" size={22} color={color.textPrimary} />
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.hero}>
+              <Typography.Caption styles={detailStyles.eyebrow}>
+                {ACCOUNT_TYPE_LABELS[account.type]}
+                {archived ? " · Archivada" : ""}
+              </Typography.Caption>
+              <Typography.Figure styles={detailStyles.amount}>{money(balanceMinor, account.currency)}</Typography.Figure>
+              {canWrite ? (
+                <View style={detailStyles.actions}>
+                  <DetailAction icon="plus" label="Registrar movimiento" onPress={() => navigation.navigate("CreateTransactionV2", archived ? undefined : { accountId: account.id })} />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.surfaceTop}>
+              <Typography.TitleMedium accessibilityRole="header">Historial</Typography.TitleMedium>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[8] }}>
+                {TRANSACTION_PERIOD_OPTIONS.map((option) => (
+                  <FilterChip
+                    key={option.value}
+                    label={option.label}
+                    selected={period === option.value}
+                    onPress={() => setPeriod(option.value)}
+                  />
+                ))}
+              </View>
+            </View>
+          </>
+        }
+        ListEmptyComponent={
+          <View style={styles.row}>
+            <EmptyState icon="receipt-long" title="Sin movimientos en este periodo." />
+          </View>
+        }
+        ListFooterComponent={<View style={styles.surfaceEnd} />}
+        ListFooterComponentStyle={styles.surfaceFill}
+      />
 
       {canManage ? <BottomSheet visible={menuVisible} onClose={() => setMenuVisible(false)} title="Más opciones">
         <View style={{ paddingHorizontal: spacing[20], paddingBottom: spacing[20], gap: spacing[12] }}>
@@ -239,8 +278,8 @@ const AccountDetail = () => {
         title={archived ? "Restaurar cuenta" : "Archivar cuenta"}
         message={
           archived
-            ? `"${account.name}" volverá a estar disponible para elegir.`
-            : `"${account.name}" dejará de estar disponible para elegir en cuentas nuevas o movimientos futuros. La cuenta sigue siendo visible en el historial.`
+            ? `Podrás volver a elegir «${account.name}».`
+            : `Ya no podrás elegir «${account.name}» en movimientos nuevos. Los anteriores no cambian.`
         }
         confirmLabel={archived ? "Restaurar" : "Archivar"}
         tone={archived ? "default" : "destructive"}
@@ -248,8 +287,24 @@ const AccountDetail = () => {
         onConfirm={handleArchiveToggle}
         onCancel={() => setConfirmArchiveVisible(false)}
       />
-    </DetailScene>
+    </ScreenScaffold>
   );
 };
 
 export default AccountDetail;
+
+// Mismas medidas que DetailScene: esa escena pone su contenido en un
+// ScrollView, y dentro de uno la lista pintaría todas las filas.
+const styles = StyleSheet.create({
+  screen: { paddingHorizontal: 0 },
+  list: { flexGrow: 1 },
+  header: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: immersiveChrome.surface, alignItems: "center", justifyContent: "center" },
+  headerTitle: { flex: 1, color: color.textPrimary },
+  hero: { alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 24, paddingBottom: 32 },
+  surfaceTop: { backgroundColor: color.canvas, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24, paddingTop: 24, gap: 12 },
+  row: { backgroundColor: color.canvas, paddingHorizontal: 24, paddingTop: 12 },
+  surfaceFill: { flexGrow: 1, backgroundColor: color.canvas },
+  surfaceEnd: { height: 40 },
+  pressed: { opacity: 0.6 },
+});

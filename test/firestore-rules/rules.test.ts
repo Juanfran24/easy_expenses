@@ -29,6 +29,7 @@ import {
   getDocs,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -786,7 +787,7 @@ describe("spaces/{spaceId}/transactions", () => {
     createdBy: ALICE,
     updatedBy: ALICE,
     createdAt: NOW,
-    updatedAt: NOW,
+    updatedAt: serverTimestamp(),
     schemaVersion: 2,
     ...overrides,
   });
@@ -798,9 +799,27 @@ describe("spaces/{spaceId}/transactions", () => {
     await assertSucceeds(setDoc(ref, financeTransactionDoc()));
     await assertSucceeds(getDoc(ref));
     await assertSucceeds(
-      updateDoc(ref, { amountMinor: 60000, updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { amountMinor: 60000, updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertFails(deleteDoc(ref));
+  });
+
+  // De esta hora depende pedir solo lo cambiado desde la última vez: un reloj atrasado perdería cambios.
+  test("solo se acepta la hora del servidor como última modificación", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+    const saved = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+    const created = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-2");
+
+    for (const updatedAt of [new Date(), NOW, new Date(Date.now() + 3_600_000), null, "hoy"]) {
+      await assertFails(setDoc(created, financeTransactionDoc({ updatedAt })));
+      await assertFails(updateDoc(saved, { amountMinor: 60000, updatedAt }));
+    }
+    await assertFails(updateDoc(saved, { amountMinor: 60000 }));
+    await assertFails(updateDoc(saved, { amountMinor: 60000, updatedAt: deleteField() }));
+
+    await assertSucceeds(setDoc(created, financeTransactionDoc()));
+    await assertSucceeds(updateDoc(saved, { amountMinor: 60000, updatedAt: serverTimestamp() }));
   });
 
   test("un editor puede crear y actualizar transacciones", async () => {
@@ -812,7 +831,7 @@ describe("spaces/{spaceId}/transactions", () => {
       setDoc(ref, financeTransactionDoc({ createdBy: BOB, updatedBy: BOB }))
     );
     await assertSucceeds(
-      updateDoc(ref, { amountMinor: 1000, updatedBy: BOB, updatedAt: new Date() })
+      updateDoc(ref, { amountMinor: 1000, updatedBy: BOB, updatedAt: serverTimestamp() })
     );
   });
 
@@ -832,7 +851,7 @@ describe("spaces/{spaceId}/transactions", () => {
       updateDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1"), {
         amountMinor: 1,
         updatedBy: BOB,
-        updatedAt: new Date(),
+        updatedAt: serverTimestamp(),
       })
     );
   });
@@ -885,9 +904,9 @@ describe("spaces/{spaceId}/transactions", () => {
     await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
     const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
 
-    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: new Date() }));
-    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: new Date() }));
-    await assertFails(updateDoc(ref, { schemaVersion: 1, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { createdBy: BOB, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { createdAt: new Date(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { schemaVersion: 1, updatedAt: serverTimestamp() }));
   });
 
   test("una transacción pendiente puede publicarse o anularse, pero una anulada es terminal", async () => {
@@ -900,13 +919,13 @@ describe("spaces/{spaceId}/transactions", () => {
     const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-pending");
 
     await assertSucceeds(
-      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertSucceeds(
-      updateDoc(ref, { status: "void", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "void", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
     await assertFails(
-      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: new Date() })
+      updateDoc(ref, { status: "posted", updatedBy: ALICE, updatedAt: serverTimestamp() })
     );
   });
 
@@ -923,7 +942,35 @@ describe("spaces/{spaceId}/transactions", () => {
         sourceAccountId: "acc-1",
         destinationAccountId: "acc-2",
         updatedBy: ALICE,
-        updatedAt: new Date(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test.each(["payee", "note"])("%s se puede borrar, pero no dejar en null ni con otro tipo; un viewer no puede", async (field) => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc({ [field]: "Texto" }));
+    const ref = doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1");
+    const meta = { updatedBy: ALICE, updatedAt: serverTimestamp() };
+
+    await assertFails(updateDoc(ref, { [field]: null, ...meta }));
+    await assertFails(updateDoc(ref, { [field]: 7, ...meta }));
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "transactions", "tx-1"), {
+        [field]: deleteField(), updatedBy: BOB, updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(updateDoc(ref, { [field]: deleteField(), ...meta }));
+    expect((await getDoc(ref)).data()).not.toHaveProperty(field);
+  });
+
+  test.each(["amountMinor", "occurredAt", "status"])("%s no se puede borrar", async (field) => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/transactions", "tx-1", financeTransactionDoc());
+    await assertFails(
+      updateDoc(doc(aliceDb(), "spaces", "space-1", "transactions", "tx-1"), {
+        [field]: deleteField(), updatedBy: ALICE, updatedAt: serverTimestamp(),
       })
     );
   });
@@ -1013,6 +1060,21 @@ describe("spaces/{spaceId}/bills", () => {
     await assertFails(updateDoc(ref, { createdAt: new Date() }));
   });
 
+  test("note se puede borrar, pero no dejar en null ni con otro tipo; un viewer no puede", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    await seedAsOwner("spaces/space-1/bills", "bill-1", billDoc({ note: "Texto" }));
+    const ref = doc(aliceDb(), "spaces", "space-1", "bills", "bill-1");
+
+    await assertFails(updateDoc(ref, { note: null, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { note: 7, updatedAt: new Date() }));
+    await assertFails(
+      updateDoc(doc(bobDb(), "spaces", "space-1", "bills", "bill-1"), { note: deleteField(), updatedAt: new Date() })
+    );
+    await assertSucceeds(updateDoc(ref, { note: deleteField(), updatedAt: new Date() }));
+    expect((await getDoc(ref)).data()).not.toHaveProperty("note");
+  });
+
   test("acepta legacyId/migratedAt al crear (S-06.2, migración de Payments) y son inmutables al actualizar", async () => {
     await seedSpaceWithOwner("space-1");
     const ref = doc(aliceDb(), "spaces", "space-1", "bills", "bill-migrated");
@@ -1027,7 +1089,7 @@ describe("spaces/{spaceId}/bills", () => {
 // S-06.1 (plan §8.3): solo tres estados persistidos (scheduled/paid/skipped);
 // due/overdue son derivados y nunca llegan a Firestore.
 describe("spaces/{spaceId}/billOccurrences", () => {
-  test("el owner puede crear, leer y actualizar una ocurrencia; no puede borrarla", async () => {
+  test("el owner puede crear, leer y actualizar una ocurrencia; ya pagada no puede borrarla", async () => {
     await seedSpaceWithOwner("space-1");
     const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
 
@@ -1140,6 +1202,32 @@ describe("spaces/{spaceId}/billOccurrences", () => {
         updatedAt: new Date(),
       })
     );
+  });
+
+  test("solo quien edita en Personal borra una cuota, y solo si sigue pendiente", async () => {
+    await seedSpaceWithOwner("space-1");
+    await addMember("space-1", BOB, "viewer");
+    for (const status of ["scheduled", "paid", "skipped"]) {
+      await seedAsOwner("spaces/space-1/billOccurrences", status, billOccurrenceDoc({ status }));
+    }
+    const ref = (db: ReturnType<typeof aliceDb>, id: string) => doc(db, "spaces", "space-1", "billOccurrences", id);
+
+    await assertFails(deleteDoc(ref(bobDb(), "scheduled")));
+    await assertFails(deleteDoc(ref(aliceDb(), "paid")));
+    await assertFails(deleteDoc(ref(aliceDb(), "skipped")));
+    await assertSucceeds(deleteDoc(ref(aliceDb(), "scheduled")));
+
+    await seedAsOwner("spaces/space-1/billOccurrences", "shared", billOccurrenceDoc());
+    await seedAsOwner("spaces", "space-1", spaceDoc({ type: "household" }));
+    await assertFails(deleteDoc(ref(aliceDb(), "shared")));
+  });
+
+  test("una cuota movida puede guardar la fecha que le dio la serie", async () => {
+    await seedSpaceWithOwner("space-1");
+    await seedAsOwner("spaces/space-1/billOccurrences", "occ-1", billOccurrenceDoc());
+    const ref = doc(aliceDb(), "spaces", "space-1", "billOccurrences", "occ-1");
+    await assertSucceeds(updateDoc(ref, { dueAt: new Date(), cycleDueAt: NOW, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref, { cycleDueAt: "2026-01-05", updatedAt: new Date() }));
   });
 
   test("no se puede vincular una segunda transacción a una ocurrencia ya pagada", async () => {
@@ -1404,6 +1492,12 @@ describe("spaces/{spaceId}/goals", () => {
     ["createdBy ajeno", goalDoc({ createdBy: BOB })], ["createdAt inválido", goalDoc({ createdAt: "hoy" })],
     ["schema inválido", goalDoc({ schemaVersion: 1 })], ["campo extra", goalDoc({ extra: true })],
   ])("rechaza payload inválido: %s", async (_label, payload) => { await seedSpaceWithOwner("space-1"); await assertFails(setDoc(doc(aliceDb(), "spaces", "space-1", "goals", "bad"), payload)); });
+  test("una meta completada puede volver a activa, pero no a pausada", async () => {
+    await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goals", "goal-1", goalDoc({ status: "completed" }));
+    const ref = doc(aliceDb(), "spaces", "space-1", "goals", "goal-1");
+    await assertFails(updateDoc(ref, { status: "paused", updatedAt: new Date() }));
+    await assertSucceeds(updateDoc(ref, { status: "active", updatedAt: new Date() }));
+  });
   test("rechaza transición archived → active y protege createdBy/createdAt", async () => {
     await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goals", "goal-1", goalDoc({ status: "archived" }));
     const ref = doc(aliceDb(), "spaces", "space-1", "goals", "goal-1");
@@ -1429,15 +1523,24 @@ describe("spaces/{spaceId}/goalContributions", () => {
     );
   });
 
-  test("owner y editor pueden crear; los documentos son append-only", async () => {
+  test("owner y editor pueden crear y borrar un aporte manual; nadie puede modificarlo", async () => {
     await seedSpaceWithOwner("space-1");
     const ownerRef = doc(aliceDb(), "spaces", "space-1", "goalContributions", "c-1");
     await assertSucceeds(setDoc(ownerRef, goalContributionDoc()));
     await assertSucceeds(getDoc(ownerRef));
     await assertFails(updateDoc(ownerRef, { note: "editada" }));
-    await assertFails(deleteDoc(ownerRef));
+    await assertSucceeds(deleteDoc(ownerRef));
     await addMember("space-1", BOB, "editor");
-    await assertSucceeds(setDoc(doc(bobDb(), "spaces", "space-1", "goalContributions", "c-2"), goalContributionDoc({ createdBy: BOB })));
+    const editorRef = doc(bobDb(), "spaces", "space-1", "goalContributions", "c-2");
+    await assertSucceeds(setDoc(editorRef, goalContributionDoc({ createdBy: BOB })));
+    await assertSucceeds(deleteDoc(editorRef));
+  });
+  test("viewer y no miembro no pueden borrar un aporte", async () => {
+    await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goalContributions", "c-1", goalContributionDoc());
+    const ref = doc(bobDb(), "spaces", "space-1", "goalContributions", "c-1");
+    await assertFails(deleteDoc(ref));
+    await addMember("space-1", BOB, "viewer");
+    await assertFails(deleteDoc(ref));
   });
   test("viewer puede leer pero no crear; no miembro no puede leer ni crear", async () => {
     await seedSpaceWithOwner("space-1"); await seedAsOwner("spaces/space-1/goalContributions", "c-1", goalContributionDoc()); await addMember("space-1", BOB, "viewer");

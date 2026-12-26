@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, writeBatch } from "firebase/firestore";
-import { payBillOccurrence, undoBillOccurrencePayment } from "./billPaymentsRepository";
+import { collection, doc, getDoc, waitForPendingWrites, writeBatch } from "firebase/firestore";
+import { UnconfirmedWriteError } from "../documentAccess";
+import { ArchivedBillReferenceError, payBillOccurrence, undoBillOccurrencePayment } from "./billPaymentsRepository";
 import { getBill } from "./billsRepository";
 import { getAccount } from "./accountsRepository";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
@@ -14,7 +15,9 @@ jest.mock("firebase/firestore", () => ({
   doc: jest.fn(() => ({ __type: "doc" })),
   getDoc: jest.fn(),
   writeBatch: jest.fn(),
+  waitForPendingWrites: jest.fn(),
   deleteField: jest.fn(() => "__deleteField__"),
+  serverTimestamp: jest.fn(() => "__serverTimestamp__"),
 }));
 
 jest.mock("./billsRepository", () => ({ getBill: jest.fn() }));
@@ -56,8 +59,9 @@ const billFixture = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const occurrenceSnapshot = (overrides: Record<string, unknown> = {}) => ({
+const occurrenceSnapshot = (overrides: Record<string, unknown> = {}, hasPendingWrites = false) => ({
   exists: () => true,
+  metadata: { hasPendingWrites },
   id: "occ-1",
   data: () => ({
     billId: "bill-1",
@@ -97,6 +101,7 @@ beforeEach(() => {
   mockedDoc.mockReset().mockReturnValue({ __type: "doc" });
   mockedGetDoc.mockReset();
   mockedWriteBatch.mockReset();
+  jest.mocked(waitForPendingWrites).mockReset().mockResolvedValue(undefined);
   mockedGetBill.mockReset().mockResolvedValue(billFixture());
   mockedGetSpace.mockReset();
   mockedGetAccount.mockReset();
@@ -104,9 +109,62 @@ beforeEach(() => {
   mockedReconcileNotifications.mockReset().mockResolvedValue(undefined);
 });
 
+const readyToPay = () => {
+  mockedGetSpace.mockResolvedValue(SPACE_COP);
+  mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+  mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+  mockedDoc.mockReturnValue({ id: "tx-new" });
+};
+const paidSnapshot = (hasPendingWrites = false) =>
+  occurrenceSnapshot({ status: "paid", linkedTransactionId: "tx-old" }, hasPendingWrites);
+
+describe("sin confirmar", () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each([
+    ["pagar", () => payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" }), "paid"],
+    ["deshacer", () => undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1" }), "scheduled"],
+  ])("%s avisa a los 15 s y pone al día los recordatorios solo cuando llega", async (action, run, status) => {
+    readyToPay();
+    if (action === "pagar") mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
+    else mockedGetDoc.mockResolvedValueOnce(paidSnapshot()).mockResolvedValueOnce(transactionSnapshot());
+    let arrive!: () => void;
+    const commit = jest.fn(() => new Promise<void>((resolve) => { arrive = resolve; }));
+    mockedWriteBatch.mockReturnValue({ set: jest.fn(), update: jest.fn(), commit });
+
+    const result = run().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    const error = await result;
+    expect(error).toBeInstanceOf(UnconfirmedWriteError);
+    expect(mockedReconcileNotifications).not.toHaveBeenCalled();
+    arrive();
+    await (error as UnconfirmedWriteError).settled;
+    expect(mockedReconcileNotifications).toHaveBeenCalledWith("space-1", expect.anything(), expect.objectContaining({ status }));
+  });
+
+  it("al reintentar con el primer envío aún en cola, sigue sin darlo por hecho", async () => {
+    mockedGetDoc.mockResolvedValue(paidSnapshot(true));
+    jest.mocked(waitForPendingWrites).mockReturnValue(new Promise(() => {}));
+    const result = payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    await expect(result).resolves.toBeInstanceOf(UnconfirmedWriteError);
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+});
+
 describe("payBillOccurrence", () => {
+  it("si el primer envío se rechazó, el reintento sí registra el pago", async () => {
+    readyToPay();
+    mockedGetDoc.mockResolvedValueOnce(paidSnapshot(true)).mockResolvedValueOnce(occurrenceSnapshot());
+    const commit = jest.fn().mockResolvedValue(undefined);
+    mockedWriteBatch.mockReturnValue({ set: jest.fn(), update: jest.fn(), commit });
+    await expect(payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })).resolves.toMatchObject({ transactionId: "tx-new" });
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
   it("lanza si la ocurrencia no existe", async () => {
-    mockedGetDoc.mockResolvedValue({ exists: () => false });
+    mockedGetDoc.mockResolvedValue({ exists: () => false, metadata: { hasPendingWrites: false } });
 
     await expect(
       payBillOccurrence("space-1", "u1", { occurrenceId: "occ-missing" })
@@ -114,14 +172,12 @@ describe("payBillOccurrence", () => {
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 
-  it("rechaza pagar una ocurrencia que ya tiene transacción vinculada (vínculo único)", async () => {
-    mockedGetDoc.mockResolvedValue(
-      occurrenceSnapshot({ status: "paid", linkedTransactionId: "tx-old" })
-    );
+  it("si la cuota ya está pagada devuelve ese gasto, sin crear otro", async () => {
+    mockedGetDoc.mockResolvedValue(paidSnapshot());
 
-    await expect(payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })).rejects.toThrow(
-      /ya tiene una transacción vinculada/
-    );
+    await expect(payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })).resolves.toEqual({
+      occurrenceId: "occ-1", transactionId: "tx-old",
+    });
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 
@@ -132,6 +188,19 @@ describe("payBillOccurrence", () => {
       /No se puede cambiar el estado/
     );
     expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it("marca como repetido el gasto de un pago que se repite", async () => {
+    mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
+    mockedGetBill.mockResolvedValue(billFixture({ recurrence: { frequency: "monthly", interval: 1, startsAt: new Date() } }));
+    mockedGetSpace.mockResolvedValue(SPACE_COP);
+    mockedGetAccount.mockResolvedValue(activeAccount("acc-1"));
+    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+    mockedDoc.mockReturnValue({ id: "tx-new" });
+    const set = jest.fn();
+    mockedWriteBatch.mockReturnValue({ set, update: jest.fn(), commit: jest.fn().mockResolvedValue(undefined) });
+    await payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" });
+    expect(set.mock.calls[0][1]).toMatchObject({ costNature: "fixed", billOccurrenceId: "occ-1" });
   });
 
   it("crea la transacción de gasto y actualiza la ocurrencia en un solo batch, usando la cuenta prevista del Bill", async () => {
@@ -164,8 +233,12 @@ describe("payBillOccurrence", () => {
       billOccurrenceId: "occ-1",
       createdBy: "u1",
       updatedBy: "u1",
+      createdAt: expect.any(Date),
+      updatedAt: "__serverTimestamp__",
       schemaVersion: 2,
     });
+
+    expect(transactionPayload).not.toHaveProperty("costNature");
 
     expect(batchUpdate).toHaveBeenCalledTimes(1);
     const [, occurrencePayload] = batchUpdate.mock.calls[0];
@@ -230,27 +303,26 @@ describe("payBillOccurrence", () => {
     expect(mockedGetAccount).toHaveBeenCalledWith("space-1", "unassigned");
   });
 
-  it("rechaza si la cuenta prevista está archivada, sin comprometer el batch", async () => {
+  it.each([
+    ["cuenta", { name: "Nequi", archivedAt: new Date("2026-01-01") }, {}, "La cuenta Nequi está archivada. Edita el pago y elige otra."],
+    ["categoría", {}, { name: "Vivienda", archivedAt: new Date("2026-01-01") }, "La categoría Vivienda está archivada. Edita el pago y elige otra."],
+  ])("con la %s archivada dice qué cambiar, sin comprometer el batch", async (_, account, category, message) => {
     mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
-    mockedGetBill.mockResolvedValue(billFixture());
     mockedGetSpace.mockResolvedValue(SPACE_COP);
-    mockedGetAccount.mockResolvedValue({
-      id: "acc-1",
-      currency: "COP",
-      archivedAt: new Date("2026-01-01"),
-    });
-    mockedGetSpaceCategory.mockResolvedValue(expenseCategory("cat-rent"));
+    mockedGetAccount.mockResolvedValue({ ...activeAccount("acc-1"), ...account });
+    mockedGetSpaceCategory.mockResolvedValue({ ...expenseCategory("cat-rent"), ...category });
 
-    await expect(payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" })).rejects.toThrow(
-      /archivada/
-    );
+    const error = await payBillOccurrence("space-1", "u1", { occurrenceId: "occ-1" }).catch((reason) => reason);
+
+    expect(error).toBeInstanceOf(ArchivedBillReferenceError);
+    expect(error.message).toBe(message);
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 });
 
 describe("undoBillOccurrencePayment", () => {
   it("lanza si la ocurrencia no existe", async () => {
-    mockedGetDoc.mockResolvedValue({ exists: () => false });
+    mockedGetDoc.mockResolvedValue({ exists: () => false, metadata: { hasPendingWrites: false } });
 
     await expect(
       undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-missing" })
@@ -258,12 +330,32 @@ describe("undoBillOccurrencePayment", () => {
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 
-  it("rechaza deshacer una ocurrencia sin transacción vinculada", async () => {
-    mockedGetDoc.mockResolvedValue(occurrenceSnapshot({ status: "scheduled" }));
+  it("si el pago ya estaba deshecho no escribe nada más", async () => {
+    mockedGetDoc.mockResolvedValue(occurrenceSnapshot());
+
+    await expect(
+      undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1", transactionId: "tx-1" })
+    ).resolves.toEqual({ occurrenceId: "occ-1", transactionId: "tx-1" });
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it("rechaza deshacer una ocurrencia pagada sin transacción vinculada", async () => {
+    mockedGetDoc.mockResolvedValue(occurrenceSnapshot({ status: "paid" }));
 
     await expect(
       undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1" })
     ).rejects.toThrow(/no tiene una transacción vinculada/);
+    expect(mockedWriteBatch).not.toHaveBeenCalled();
+  });
+
+  it("no anula otro gasto si el pago se deshizo y se volvió a pagar mientras tanto", async () => {
+    mockedGetDoc
+      .mockResolvedValueOnce(occurrenceSnapshot({ status: "paid", linkedTransactionId: "tx-2" }))
+      .mockResolvedValueOnce(transactionSnapshot());
+
+    await expect(
+      undoBillOccurrencePayment("space-1", "u1", { occurrenceId: "occ-1", transactionId: "tx-1" })
+    ).rejects.toThrow(/ya no está vinculada/);
     expect(mockedWriteBatch).not.toHaveBeenCalled();
   });
 
@@ -296,7 +388,7 @@ describe("undoBillOccurrencePayment", () => {
     expect(batchUpdate).toHaveBeenCalledTimes(2);
 
     const [, transactionPayload] = batchUpdate.mock.calls[0];
-    expect(transactionPayload).toMatchObject({ status: "void", updatedBy: "u1" });
+    expect(transactionPayload).toEqual({ status: "void", updatedBy: "u1", updatedAt: "__serverTimestamp__" });
 
     const [, occurrencePayload] = batchUpdate.mock.calls[1];
     expect(occurrencePayload.status).toBe("scheduled");

@@ -123,11 +123,11 @@ export default function ReportsV2() {
 
   let body: React.ReactNode;
   if (hasBlockingError) {
-    body = <ErrorState message={denied || missingMembership ? "No pudimos confirmar tu acceso a este reporte." : message} onRetry={refetchAll} />;
+    body = <ErrorState message={denied || missingMembership ? "No pudimos abrir este reporte. Puede que ya no tengas acceso a este espacio." : message} onRetry={refetchAll} />;
   } else if (isInitialLoading) {
     body = <View style={styles.sections}><Skeleton width="100%" height={300} borderRadius={16} /><Skeleton width="100%" height={100} borderRadius={16} /></View>;
   } else if (offlineWithoutData) {
-    body = <><OfflineBanner /><EmptyState icon="cloud-off" title="No hay un reporte completo guardado para este espacio." description="Conéctate para cargar tus reportes." /></>;
+    body = <EmptyState icon="cloud-off" title="Conéctate para ver tus reportes." />;
   } else if (report && trend) {
     const hasTrend = trend.some((point) => point.expenseMinor > 0 || point.incomeMinor > 0);
     body = (
@@ -140,7 +140,7 @@ export default function ReportsV2() {
           <View style={styles.studio}>
             <MaterialIcons name="insert-chart-outlined" size={28} color={colors.brandText} importantForAccessibility="no" />
             <Typography.TitleSmall>Sin ingresos ni gastos en estos seis meses</Typography.TitleSmall>
-            <Typography.BodyMedium styles={styles.secondary}>Prueba con otro periodo. Las transferencias no cuentan como ingresos ni gastos.</Typography.BodyMedium>
+            <Typography.BodyMedium styles={styles.secondary}>Prueba con otro mes. Pasar dinero entre tus cuentas no cuenta como gasto ni ingreso.</Typography.BodyMedium>
             {canRegister ? (
               <Pressable accessibilityRole="button" onPress={() => navigation.navigate("CreateTransactionV2", undefined)} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
                 <Typography.LabelLarge styles={styles.accent}>Registrar movimiento</Typography.LabelLarge>

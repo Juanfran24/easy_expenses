@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, ScrollView, Alert } from "react-native";
+import { StyleSheet, ScrollView } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { FlexBox } from "@/src/components/FlexBox";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import colors from "@/src/constants/colors";
@@ -105,11 +106,11 @@ const CreateAndEditTransactions = () => {
             : tx
         );
         store.setTransactionList(updatedTransactions);
-        Alert.alert("Éxito", "Transacción actualizada correctamente");
+        AppDialog.alert("Éxito", "Transacción actualizada correctamente");
       } else {
         const newTransaction = await createTransaction(transactionData);
         store.setTransactionList([newTransaction, ...store.transactions]);
-        Alert.alert("Éxito", "Transacción registrada correctamente");
+        AppDialog.alert("Éxito", "Transacción registrada correctamente");
       }
 
       navigation.navigate("Home", {

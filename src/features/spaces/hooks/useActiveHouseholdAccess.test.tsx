@@ -21,6 +21,7 @@ jest.mock("@/src/context/AuthContext/useAuth", () => ({
 jest.mock("@/src/database", () => ({ auth: { get currentUser() { return mockUser; } } }));
 jest.mock("@/src/services/transactions", () => ({}));
 jest.mock("@/src/services/payments", () => ({}));
+jest.mock("@/src/features/notifications/BillReminderNotificationHost", () => ({ BillReminderNotificationHost: () => null }));
 jest.mock("@/src/navigation/auth", () => () => null);
 jest.mock("@/src/layout/WorkspaceHalo", () => ({ WorkspaceHalo: () => null }));
 jest.mock("@/src/navigation", () => {
@@ -149,7 +150,7 @@ it("sigue observando y bloquea el detalle si el selector pierde antes la referen
   await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.spaces("member") }); });
   await act(async () => reportError(denial));
   expect(hasText("Detalle privado")).toBe(false);
-  expect(hasText("No pudimos confirmar tu acceso a este espacio.")).toBe(true);
+  expect(hasText("No pudimos abrir este espacio. Revisa tu conexión e inténtalo de nuevo.")).toBe(true);
   await act(async () => confirm(null));
   expect(hasText("Detalle privado")).toBe(false);
   expect(hasText("Inicio Personal")).toBe(true);

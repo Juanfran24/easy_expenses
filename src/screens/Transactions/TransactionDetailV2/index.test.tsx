@@ -23,6 +23,10 @@ import { deserializeFinanceTransaction, FinanceTransaction, serializeFinanceTran
 import { listAccounts } from "@/src/data/firebase/repositories/accountsRepository";
 import { listSpaceCategories } from "@/src/data/firebase/repositories/spaceCategoriesRepository";
 import { getTransaction, updateTransaction } from "@/src/data/firebase/repositories/transactionsRepository";
+import { undoBillOccurrencePayment } from "@/src/data/firebase/repositories/billPaymentsRepository";
+import { getGoalContributionByTransaction } from "@/src/data/firebase/repositories/goalContributionsRepository";
+import type { GoalContribution } from "@/src/models/GoalContribution";
+import { AppDialog } from "@/src/components/AppDialog";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { useUpdateTransaction } from "@/src/features/transactions/hooks/useUpdateTransaction";
@@ -53,6 +57,18 @@ jest.mock("@/src/data/firebase/repositories/transactionsRepository", () => ({
   getTransaction: jest.fn(),
   updateTransaction: jest.fn(),
 }));
+jest.mock("@/src/data/firebase/repositories/billPaymentsRepository", () => ({
+  undoBillOccurrencePayment: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/goalContributionsRepository", () => ({
+  getGoalContributionByTransaction: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/repositories/householdBillsRepository", () => ({
+  manageHouseholdBill: jest.fn(),
+}));
+jest.mock("@/src/data/firebase/householdFunctions", () => ({
+  newHouseholdRequestId: jest.fn(),
+}));
 jest.mock("@/src/services/transactions", () => ({
   getUserTransactions: jest.fn(),
 }));
@@ -68,6 +84,8 @@ const mockedListAccounts = listAccounts as jest.Mock;
 const mockedListSpaceCategories = listSpaceCategories as jest.Mock;
 const mockedGetTransaction = jest.mocked(getTransaction);
 const mockedUpdateTransaction = jest.mocked(updateTransaction);
+const mockedGetContribution = jest.mocked(getGoalContributionByTransaction);
+const mockedUndoBillOccurrencePayment = jest.mocked(undoBillOccurrencePayment);
 
 let loopSpy: jest.SpyInstance;
 beforeAll(() => {
@@ -142,10 +160,14 @@ beforeEach(() => {
     seedStore({ activeSpaceId: "space-1" });
   });
   queryClient = createTestQueryClient();
+  // El temporizador de limpieza (5 min) mantendría vivo el proceso de Jest.
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } });
   mockedListAccounts.mockReset().mockResolvedValue(existingAccounts);
   mockedListSpaceCategories.mockReset().mockResolvedValue(existingCategories);
   mockedGetTransaction.mockReset().mockImplementation(async () => deserializeFinanceTransaction(mockRouteParams.transaction));
   mockedUpdateTransaction.mockReset();
+  mockedUndoBillOccurrencePayment.mockReset();
+  mockedGetContribution.mockReset().mockResolvedValue(null);
   mockNavigation.navigate.mockReset();
 });
 
@@ -195,7 +217,7 @@ it("cierra la confirmación y retira las acciones si el Editor se convierte en L
     queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role }]);
   };
   act(() => setRole("viewer"));
-  for (const title of ["Confirmar", "Editar", "Duplicar", "Anular"]) expect(buttonByTitle(tree, title)).toBeUndefined();
+  for (const title of ["Confirmar movimiento", "Editar", "Duplicar", "Anular movimiento"]) expect(buttonByTitle(tree, title)).toBeUndefined();
   expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
   act(() => setRole("editor"));
   expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
@@ -234,6 +256,30 @@ describe("TransactionDetailV2 — contenido", () => {
     act(() => tree.unmount());
   });
 
+  it.each([
+    ["las cuentas", mockedListAccounts],
+    ["el movimiento", mockedGetTransaction],
+  ])("si se pierde la conexión al releer %s, conserva el detalle", async (_label, source) => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ amountMinor: 12_000 })) };
+    const tree = await renderScreen();
+    await settle();
+    source.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["space", "space-1"] }); });
+    await settle();
+    expect(tree.root.findAllByType(ErrorState)).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).toContain("12.000");
+    act(() => tree.unmount());
+  });
+
+  it("sin red y sin las cuentas dice que falta conexión", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
+    mockedListAccounts.mockRejectedValue(new FirebaseError("unavailable", "offline"));
+    const tree = await renderScreen();
+    await settle();
+    expect(tree.root.findByType(ErrorState).props.message).toBe("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+    act(() => tree.unmount());
+  });
+
   it("presenta el movimiento en la escena v2 con Atrás", async () => {
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
@@ -252,7 +298,7 @@ describe("TransactionDetailV2 — contenido", () => {
     const text = JSON.stringify(tree.toJSON());
     expect(text).toContain("Gasto");
     expect(text).not.toContain("Publicad");
-    expect(text).not.toContain("Autor");
+    expect(text).not.toContain("Lo registró");
     expect(text).toContain("Nequi");
     expect(text).toContain("Mercado");
     act(() => tree.unmount());
@@ -262,7 +308,7 @@ describe("TransactionDetailV2 — contenido", () => {
     mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction()) };
     const tree = await renderScreen();
     await settle();
-    expect(JSON.stringify(tree.toJSON())).toContain("Autor");
+    expect(JSON.stringify(tree.toJSON())).toContain("Lo registró");
     expect(JSON.stringify(tree.toJSON())).toContain("Tú");
     act(() => tree.unmount());
   });
@@ -447,12 +493,12 @@ describe("TransactionDetailV2 - acciones", () => {
 
     expect(mockedUpdateTransaction).not.toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).toContain("10.000");
-    expect(JSON.stringify(tree.toJSON())).toContain("permanecerá en el historial");
+    expect(JSON.stringify(tree.toJSON())).toContain("ya no contará en tus saldos ni presupuestos. Lo seguirás viendo en Historial.");
 
     await act(async () => {
       const dialog = tree.root.findByType(ConfirmDialog);
       expect(dialog.props.title).toBe("Anular movimiento");
-      dialog.findAllByType(AppButton).find((button) => button.props.title === "Anular")!.props.onPress();
+      dialog.findAllByType(AppButton).find((button) => button.props.title === "Sí, anular")!.props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -471,7 +517,119 @@ describe("TransactionDetailV2 - acciones", () => {
     act(() => tree.unmount());
   });
 
-  it('una transacción pendiente ofrece "Confirmar" y, al tocarlo, pasa a posted sin diálogo', async () => {
+  describe("gasto de un pago programado Personal", () => {
+    const confirmVoid = async (tree: ReturnType<typeof renderer.create>) => {
+      act(() => buttonByTitle(tree, "Anular movimiento").props.onPress());
+      await act(async () => {
+        tree.root.findByType(ConfirmDialog).findAllByType(AppButton)
+          .find((button) => button.props.title === "Sí, anular")!.props.onPress();
+      });
+      await settle();
+    };
+
+    beforeEach(() => {
+      jest.mocked(getSpace).mockResolvedValueOnce({ id: "space-1", type: "personal", timezone: "America/Bogota" } as Space);
+      mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ billOccurrenceId: "occ-1" })) };
+    });
+
+    it("anularlo deshace también el pago, lo dice al confirmar y actualiza Plan", async () => {
+      mockedUndoBillOccurrencePayment.mockImplementation(async () => {
+        mockedGetTransaction.mockResolvedValue(makeTransaction({ billOccurrenceId: "occ-1", status: "void" }));
+        return { occurrenceId: "occ-1", transactionId: "tx-1" };
+      });
+      queryClient.setQueryData(queryKeys.billOccurrences("space-1"), []);
+      const tree = await renderScreen();
+      await settle();
+
+      expect(tree.root.findByType(ConfirmDialog).props.message).toContain("El pago programado volverá a quedar pendiente en Plan.");
+      await confirmVoid(tree);
+
+      expect(mockedUndoBillOccurrencePayment).toHaveBeenCalledWith("space-1", "u1", { occurrenceId: "occ-1", transactionId: "tx-1" });
+      expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+      expect(queryClient.getQueryState(queryKeys.billOccurrences("space-1"))?.isInvalidated).toBe(true);
+      expect(buttonByTitle(tree, "Anular movimiento")).toBeUndefined();
+      expect(tree.root.findByType(ConfirmDialog).props.visible).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("si no se puede deshacer, no anula el gasto suelto y avisa", async () => {
+      const alert = jest.spyOn(AppDialog, "alert").mockImplementation(() => undefined);
+      const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+      mockedUndoBillOccurrencePayment.mockRejectedValue(new Error("sin conexión"));
+      const tree = await renderScreen();
+      await settle();
+      await confirmVoid(tree);
+
+      expect(mockedUpdateTransaction).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledWith("No se guardó el cambio", "Revisa tu conexión e inténtalo de nuevo.");
+      act(() => tree.unmount());
+      alert.mockRestore();
+      consoleError.mockRestore();
+    });
+  });
+
+  describe("transferencia que puede ser un aporte a una meta", () => {
+    const IS_CONTRIBUTION = "También se quitará el aporte de la meta.";
+    const MAY_BE_CONTRIBUTION = "Si es un aporte a una meta, también se quitará de ella.";
+    const transfer = (overrides: Partial<FinanceTransaction> = {}) => makeTransaction({
+      type: "transfer", accountId: undefined, categoryId: undefined, sourceAccountId: "acc-1", destinationAccountId: "acc-2", ...overrides,
+    });
+    const message = async (transaction: FinanceTransaction) => {
+      mockRouteParams = { transaction: serializeFinanceTransaction(transaction) };
+      const tree = await renderScreen();
+      await settle();
+      const text = tree.root.findByType(ConfirmDialog).props.message as string;
+      act(() => tree.unmount());
+      return text;
+    };
+
+    it("si lo es, dice que se quita de la meta", async () => {
+      mockedGetContribution.mockResolvedValue({ id: "contribution" } as GoalContribution);
+      expect(await message(transfer())).toContain(IS_CONTRIBUTION);
+      expect(mockedGetContribution).toHaveBeenCalledWith("space-1", "tx-1");
+    });
+
+    it("si no lo es, no habla de metas", async () => {
+      expect(await message(transfer())).not.toContain("meta");
+    });
+
+    it.each([
+      ["aún carga", () => mockedGetContribution.mockReturnValue(new Promise(() => {}))],
+      ["falló", () => mockedGetContribution.mockRejectedValue(new FirebaseError("unavailable", "offline"))],
+    ])("si la consulta %s, no da por hecho que no lo sea", async (_label, arrange) => {
+      arrange();
+      expect(await message(transfer())).toContain(MAY_BE_CONTRIBUTION);
+    });
+
+    it("no gasta lecturas en gastos ni en transferencias anuladas", async () => {
+      expect(await message(makeTransaction())).not.toContain("meta");
+      await message(transfer({ status: "void" }));
+      expect(mockedGetContribution).not.toHaveBeenCalled();
+    });
+
+    it("no consulta para quien solo mira", async () => {
+      queryClient.setQueryDefaults(queryKeys.spaces("u1"), { staleTime: Infinity });
+      queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role: "viewer" }]);
+      await message(transfer());
+      expect(mockedGetContribution).not.toHaveBeenCalled();
+    });
+  });
+
+  it("en un espacio compartido el gasto de un pago programado se sigue gestionando desde Plan", async () => {
+    mockRouteParams = { transaction: serializeFinanceTransaction(makeTransaction({ billOccurrenceId: "occ-1" })) };
+    const tree = await renderScreen();
+    await settle();
+    expect(buttonByTitle(tree, "Anular movimiento")).toBeUndefined();
+    const help = "Para corregir este gasto, ve a Plan › Pagos › Historial y deshaz el pago.";
+    expect(JSON.stringify(tree.toJSON())).toContain(help);
+    // Quien solo mira no puede hacerlo.
+    act(() => { queryClient.setQueryData(queryKeys.spaces("u1"), [{ space: { id: "space-1", type: "household" }, role: "viewer" }]); });
+    await settle();
+    expect(JSON.stringify(tree.toJSON())).not.toContain(help);
+    act(() => tree.unmount());
+  });
+
+  it('una transacción pendiente ofrece "Confirmar movimiento" y, al tocarlo, pasa a posted sin diálogo', async () => {
     mockedUpdateTransaction.mockImplementation(async () => {
       mockedGetTransaction.mockResolvedValue(makeTransaction({ status: "posted" }));
       return { id: "tx-1" };
@@ -483,7 +641,7 @@ describe("TransactionDetailV2 - acciones", () => {
     await settle();
 
     await act(async () => {
-      buttonByTitle(tree, "Confirmar").props.onPress();
+      buttonByTitle(tree, "Confirmar movimiento").props.onPress();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -507,7 +665,7 @@ describe("TransactionDetailV2 - acciones", () => {
     expect(titles).not.toContain("Editar");
     expect(titles).not.toContain("Anular movimiento");
     expect(JSON.stringify(tree.toJSON())).toContain("Anulado");
-    expect(titles).not.toContain("Confirmar");
+    expect(titles).not.toContain("Confirmar movimiento");
     act(() => tree.unmount());
   });
 });

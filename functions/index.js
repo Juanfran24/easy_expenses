@@ -26,14 +26,15 @@ const resendApiKey = defineSecret("RESEND_API_KEY");
 const accountEmailFrom = defineString("ACCOUNT_EMAIL_FROM", { default: "" });
 const accountEmailSite = defineString("ACCOUNT_EMAIL_SITE", { default: "" });
 const deletionLimits = { maxInstances: deletionMaxInstances, concurrency: 20 };
+const callableLimits = { maxInstances: 3, concurrency: 20 };
 
-exports.manageHouseholdMembership = onCall((request) =>
+exports.manageHouseholdMembership = onCall(callableLimits, (request) =>
   manageHousehold(getFirestore(), request.auth?.uid, request.data, {
     displayName: typeof request.auth?.token.name === "string" ? request.auth.token.name : undefined,
   })
 );
 
-exports.manageHouseholdBill = onCall((request) =>
+exports.manageHouseholdBill = onCall(callableLimits, (request) =>
   manageHouseholdBill(getFirestore(), request.auth?.uid, request.data)
 );
 
@@ -49,15 +50,14 @@ exports.manageGoogleAccountDeletion = onCall({
   })
 );
 exports.sendAccountEmail = onCall({
-  maxInstances: 3,
-  concurrency: 20,
+  ...callableLimits,
   secrets: [resendApiKey],
 }, (request) => sendAccountEmail(getFirestore(), getAuth(), request, {
   apiKey: resendApiKey.value(),
   from: accountEmailFrom.value(),
   site: accountEmailSite.value(),
 }));
-exports.recordPrivacyConsent = onCall((request) => recordPrivacyConsent(getFirestore(), request));
+exports.recordPrivacyConsent = onCall(callableLimits, (request) => recordPrivacyConsent(getFirestore(), request));
 
 exports.processAccountDeletion = onDocumentCreated({
   document: "accountDeletions/{uid}",

@@ -35,6 +35,15 @@ type Props = {
   onBlur?: () => void;
 };
 
+// Half of the 8 dp between chips. The chip needs it too: on Android its button
+// gets no touch that falls outside the chip.
+const CHIP_HIT_SLOP = { top: 4, bottom: 4, right: 4 };
+// 48 dp wide; the height stops at 36 so that it never removes the chip in the next row.
+const REMOVE_HIT_SLOP = { top: 11, bottom: 11, left: 21, right: 13 };
+
+// Only reminders use this field.
+const EMPTY = "Sin recordatorios";
+
 const MultiSelectWithChips: React.FC<Props> = ({
   label = "Seleccionar",
   options,
@@ -96,6 +105,8 @@ const MultiSelectWithChips: React.FC<Props> = ({
     }
   };
 
+  const labelOf = (value: string) => options.find((o) => o.value === value)?.label ?? value;
+
   const renderDropdown = () => {
     const translateY = dropdownAnim.interpolate({
       inputRange: [0, 1],
@@ -120,6 +131,9 @@ const MultiSelectWithChips: React.FC<Props> = ({
                 key={option.value}
                 style={styles.option}
                 onPress={() => toggleSelect(option.value)}
+                accessibilityRole="checkbox"
+                accessibilityLabel={option.label}
+                accessibilityState={{ checked: isSelected }}
               >
                 <MaterialIcons
                   name={isSelected ? "check-box" : "check-box-outline-blank"}
@@ -140,9 +154,9 @@ const MultiSelectWithChips: React.FC<Props> = ({
 
   return (
     <View>
-      <Typography.H6.Regular styles={error && { color: color.negative }}>
+      <Typography.LabelMedium styles={error && { color: color.negative }}>
         {label}
-      </Typography.H6.Regular>
+      </Typography.LabelMedium>
 
       <TouchableOpacity
         style={{
@@ -151,16 +165,24 @@ const MultiSelectWithChips: React.FC<Props> = ({
         }}
         onPress={toggleDropdown}
         onBlur={onBlur}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: selectedValues.map(labelOf).join(", ") || EMPTY }}
+        accessibilityState={{ expanded: dropdownVisible }}
       >
         <View style={styles.chipsContainer}>
           {!(selectedValues.length === 0) ? (
             selectedValues.map((value) => {
-              const label =
-                options.find((o) => o.value === value)?.label ?? value;
+              const label = labelOf(value);
               return (
-                <View key={value} style={styles.chip}>
+                <View key={value} style={styles.chip} hitSlop={CHIP_HIT_SLOP}>
                   <Text style={styles.chipText}>{label}</Text>
-                  <TouchableOpacity onPress={() => removeChip(value)}>
+                  <TouchableOpacity
+                    onPress={() => removeChip(value)}
+                    hitSlop={REMOVE_HIT_SLOP}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Quitar ${label}`}
+                  >
                     <MaterialIcons
                       name="cancel"
                       size={14}
@@ -176,7 +198,7 @@ const MultiSelectWithChips: React.FC<Props> = ({
                 color: error ? color.negative : color.textMuted,
               }}
             >
-              Seleccionar
+              {EMPTY}
             </Typography.P1.Regular>
           )}
         </View>

@@ -45,6 +45,14 @@ export interface TransactionInvariantContext {
   newSelections?: TransactionNewSelections;
 }
 
+// Reintentar no lo resuelve: el mensaje dice qué cambiar y se puede mostrar tal cual.
+export class ArchivedSelectionError extends Error {
+  constructor(reference: string) {
+    super(`${reference} está archivada. Elige otra.`);
+    this.name = "ArchivedSelectionError";
+  }
+}
+
 const isArchived = (entity?: { archivedAt?: Date | null } | null): boolean =>
   !!entity?.archivedAt;
 
@@ -90,17 +98,13 @@ export const validateTransactionInvariants = (
       throw new Error(`Cuenta no resuelta para accountId "${candidate.accountId}".`);
     }
     if (isNewSelection(context, "account") && isArchived(context.account)) {
-      throw new Error(
-        `La cuenta "${candidate.accountId}" está archivada y no se puede seleccionar en un registro nuevo.`
-      );
+      throw new ArchivedSelectionError("La cuenta elegida");
     }
     if (!context.category) {
       throw new Error(`Categoría no resuelta para categoryId "${candidate.categoryId}".`);
     }
     if (isNewSelection(context, "category") && isArchived(context.category)) {
-      throw new Error(
-        `La categoría "${candidate.categoryId}" está archivada y no se puede seleccionar en un registro nuevo.`
-      );
+      throw new ArchivedSelectionError("La categoría elegida");
     }
     if (context.category.type !== candidate.type) {
       throw new Error(
@@ -130,11 +134,11 @@ export const validateTransactionInvariants = (
       `Cuenta de destino no resuelta para destinationAccountId "${candidate.destinationAccountId}".`
     );
   }
-  if (
-    (isNewSelection(context, "sourceAccount") && isArchived(context.sourceAccount)) ||
-    (isNewSelection(context, "destinationAccount") && isArchived(context.destinationAccount))
-  ) {
-    throw new Error(`Una transferencia no puede usar una cuenta archivada.`);
+  if (isNewSelection(context, "sourceAccount") && isArchived(context.sourceAccount)) {
+    throw new ArchivedSelectionError("La cuenta de origen");
+  }
+  if (isNewSelection(context, "destinationAccount") && isArchived(context.destinationAccount)) {
+    throw new ArchivedSelectionError("La cuenta de destino");
   }
   if (context.sourceAccount.currency !== context.destinationAccount.currency) {
     throw new Error(

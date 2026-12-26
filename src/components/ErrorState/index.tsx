@@ -23,6 +23,7 @@ export const ErrorState = ({
 }: ErrorStateProps) => {
   return (
     <FlexBox
+      accessibilityLiveRegion="polite"
       style={{
         alignItems: "center",
         justifyContent: "center",

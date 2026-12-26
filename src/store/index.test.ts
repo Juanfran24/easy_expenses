@@ -100,7 +100,7 @@ describe("loading/error por módulo (S-02.2)", () => {
 
     expect(useStore.getState().paymentsError).toEqual({
       message:
-        "Sin conexión. Estás viendo la información disponible en este dispositivo.",
+        "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
       offline: true,
     });
   });

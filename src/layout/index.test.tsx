@@ -13,6 +13,7 @@ import { AccountDeletionScreen } from "../features/account-deletion/AccountDelet
 import { launchBrand } from "../components/LaunchSplash/brand";
 import RootStack from "../navigation";
 import AuthStack from "../navigation/auth";
+import { BillReminderNotificationHost } from "../features/notifications/BillReminderNotificationHost";
 import { WorkspaceHalo } from "./WorkspaceHalo";
 import RootLayout from "./index";
 
@@ -27,8 +28,9 @@ jest.mock("react", () => ({
   lazy: () => jest.requireMock("../features/account-deletion/AccountDeletionScreen").AccountDeletionScreen,
 }));
 jest.mock("../features/spaces", () => ({ useUserSpaces: jest.fn() }));
-// Covered by its own tests; here it would need the full spaces module.
+// Covered by their own tests; here they would need the full spaces module.
 jest.mock("../features/bank-alerts/BankAlertNotificationHost", () => ({ BankAlertNotificationHost: () => null }));
+jest.mock("../features/notifications/BillReminderNotificationHost", () => ({ BillReminderNotificationHost: () => null }));
 // What the sign-out dialog reads on Android.
 jest.mock("../features/bank-alerts/detection/settings", () => ({ readDetection: jest.fn().mockResolvedValue(null) }));
 jest.mock("../features/bank-alerts/drafts/draftStore", () => ({ readPendingDraftIds: jest.fn().mockResolvedValue(["draft-1"]) }));
@@ -86,6 +88,13 @@ beforeEach(() => {
 afterEach(() => {
   if (tree) act(() => tree.unmount());
   jest.restoreAllMocks();
+});
+
+it("escucha los recordatorios de pago desde antes de abrir el espacio", () => {
+  auth.mockReturnValue({ user, workspaceStatus: "loading", handleLogout });
+  act(() => { tree = renderer.create(renderLayout()); });
+  expect(shell()).toHaveLength(0);
+  expect(tree.root.findAllByType(BillReminderNotificationHost)).toHaveLength(1);
 });
 
 it("permite solicitar el borrado de la cuenta pendiente sin abrir su espacio", async () => {
@@ -181,7 +190,7 @@ it("muestra las dos esperas y abre el shell al confirmar el espacio, sin esperar
 
 it.each([
   ["error", "No pudimos preparar tu espacio. Revisa tu conexión e inténtalo de nuevo."],
-  ["legacy", "Esta cuenta está marcada para la versión anterior. Contacta con soporte para confirmar cómo continuar; aquí no se migran datos."],
+  ["legacy", "Esta cuenta es de una versión anterior de la app. Cierra sesión y crea una cuenta nueva con otro correo."],
 ])("conserva el aviso y los callbacks de bootstrap (%s) con el logo estático", async (workspaceStatus, copy) => {
   const retryWorkspace = jest.fn();
   const nativeCheck = jest.spyOn(UIManager, "hasViewManagerConfig");
@@ -228,7 +237,7 @@ it("reintenta la consulta propia, sin abrir el shell con un espacio ajeno", () =
   spaces.mockReturnValue({ data: [{ space: { id: "other" } }], isFetching: false, refetch });
   act(() => { tree = renderer.create(renderLayout()); });
   expect(shell()).toHaveLength(0);
-  expect(message().props.children).toBe("No pudimos abrir tu espacio.");
+  expect(message().props.children).toBe("No pudimos abrir tu espacio. Revisa tu conexión e inténtalo de nuevo.");
   expect(tree.root.findAllByType(WorkspaceHalo)).toHaveLength(0);
   act(() => retry()?.props.onPress());
   expect(refetch).toHaveBeenCalledTimes(1);
@@ -292,5 +301,5 @@ it("anuncia en iOS solo el mensaje visible tras la intro, no por renders ni camb
   spaces.mockReturnValue({ data: [], isFetching: false, refetch: jest.fn() });
   refresh();
   expect(announce).toHaveBeenCalledTimes(2);
-  expect(announce).toHaveBeenLastCalledWith("No pudimos abrir tu espacio.");
+  expect(announce).toHaveBeenLastCalledWith("No pudimos abrir tu espacio. Revisa tu conexión e inténtalo de nuevo.");
 });

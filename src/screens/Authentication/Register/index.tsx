@@ -9,7 +9,7 @@ import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import Typography from "@/src/components/Typography";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
-import { PrivacyNotice, PrivacyNoticeDialog } from "@/src/features/privacy-consent/PrivacyNotice";
+import { PrivacyNotice, PrivacyNoticeDialog, TermsNotice } from "@/src/features/privacy-consent/PrivacyNotice";
 import { privacyNoticeVersion, privacyPolicyUnavailable, privacyPolicyUrl } from "@/src/features/privacy-consent/notice";
 import { AuthLink, AuthMessage, AuthShell, GoogleButton, authColors, authStyles } from "../AuthShell";
 
@@ -40,7 +40,7 @@ export default function Register() {
     if (!password.trim()) { setError("Elige una contraseña para tu cuenta."); return; }
     if (password !== confirmPassword) { setConfirmationError("Las contraseñas no coinciden."); return; }
     submitting.current = true; setBusy("email");
-    try { await handleRegister(email, password, username, privacyNoticeVersion); setVerificationSent(true); notifySuccess("Registro completado. Revisa tu correo."); }
+    try { await handleRegister(email.trim(), password, username, privacyNoticeVersion); setVerificationSent(true); notifySuccess("Cuenta creada. Revisa tu correo."); }
     catch (err) {
       const code = err instanceof FirebaseError ? err.code : undefined;
       const message = err instanceof Error ? err.message : "";
@@ -52,26 +52,27 @@ export default function Register() {
       else setError("No pudimos crear tu cuenta. Inténtalo de nuevo.");
     } finally { submitting.current = false; setBusy(null); }
   };
-  const google = async () => { if (submitting.current || !privacyPolicyUrl()) return; setGoogleNotice(false); submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(true, privacyNoticeVersion); } catch { setError("No pudimos conectar con Google. Inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
-  return <AuthShell title={verificationSent ? "Un paso más y estás dentro." : "Empieza a tenerlo claro."} description={verificationSent ? "Verifica tu correo para activar el acceso a tu cuenta." : "Crea tu cuenta y dale un lugar a tus ingresos, gastos y metas."} onBack={() => verificationSent ? goToLogin() : navigation.goBack()}>
+  const google = async () => { if (submitting.current || !privacyPolicyUrl()) return; setGoogleNotice(false); submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(true, privacyNoticeVersion); } catch { setError("No pudimos entrar con Google. Revisa tu conexión e inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
+  return <AuthShell title={verificationSent ? "Un paso más y estás dentro." : "Empieza a tenerlo claro."} description={verificationSent ? "Confirma tu correo para poder entrar." : "Crea tu cuenta y dale un lugar a tus ingresos, gastos y metas."} onBack={() => verificationSent ? goToLogin() : navigation.goBack()}>
     {discard.dialog}
     {verificationSent ? <View style={authStyles.confirmation}>
       <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.brandText} /></View>
       <Typography.TitleSmall>Revisa tu correo</Typography.TitleSmall>
-      <Typography.BodyMedium styles={authStyles.secondary}>Enviamos un enlace de verificación a:</Typography.BodyMedium>
-      <Typography.BodyLarge styles={authStyles.email}>{email}</Typography.BodyLarge>
-      <Typography.BodyMedium styles={authStyles.secondary}>Abre el enlace y después vuelve para iniciar sesión. Si no lo encuentras, revisa la carpeta de spam.</Typography.BodyMedium>
+      <Typography.BodyMedium styles={authStyles.secondary}>Enviamos un enlace a:</Typography.BodyMedium>
+      <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
+      <Typography.BodyMedium styles={authStyles.secondary}>Abre el enlace y después vuelve para iniciar sesión. Si no lo encuentras, revisa el correo no deseado (spam).</Typography.BodyMedium>
       <AppButton title="Ir a iniciar sesión" onPress={goToLogin} />
     </View> : <>
       <View style={authStyles.fields}>
         <TextField label="Tu nombre" placeholder="Cómo quieres que te llamemos" autoComplete="name" value={username} onChangeText={setUsername} disabled={!!busy} />
         <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} disabled={!!busy} />
-        <TextField label="Contraseña" placeholder="Crea una contraseña" type="password" autoCapitalize="none" autoComplete="new-password" helperText="Al menos 6 caracteres. Puedes pegar una contraseña de tu gestor." value={password} onChangeText={setPassword} disabled={!!busy} />
-        <TextField label="Repite la contraseña" placeholder="Confirma tu contraseña" type="password" autoCapitalize="none" autoComplete="new-password" value={confirmPassword} onChangeText={(value) => { setConfirmPassword(value); setConfirmationError(undefined); }} errorText={confirmationError} disabled={!!busy} />
+        <TextField label="Contraseña" placeholder="Crea una contraseña" type="password" autoCapitalize="none" autoComplete="new-password" helperText="Al menos 6 caracteres." value={password} onChangeText={setPassword} disabled={!!busy} />
+        <TextField label="Repite la contraseña" placeholder="Escríbela otra vez" type="password" autoCapitalize="none" autoComplete="new-password" value={confirmPassword} onChangeText={(value) => { setConfirmPassword(value); setConfirmationError(undefined); }} errorText={confirmationError} disabled={!!busy} />
         {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
       </View>
       <PrivacyNotice checked={authorized} onToggle={() => setAuthorized((value) => !value)}
         disabled={!!busy} onLinkError={setPolicyLinkError} />
+      <TermsNotice />
       <AppButton title="Crear cuenta" onPress={onRegister} loading={busy === "email"} disabled={busy === "google" || !authorized || policyLinkError} />
       <GoogleButton onPress={() => setGoogleNotice(true)} loading={busy === "google"} disabled={!!busy} />
       {googleNotice ? <PrivacyNoticeDialog onCancel={() => setGoogleNotice(false)} onAuthorize={google} /> : null}

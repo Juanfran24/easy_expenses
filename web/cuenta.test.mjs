@@ -9,13 +9,13 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [html, source] = await Promise.all([read("./account-deletion/cuenta.html"), read("./account-deletion/cuenta.mjs")]);
 const failure = (code) => Object.assign(new Error("Synthetic rejection"), { code });
 
-async function page(t, search, { verify = async () => "laura@example.test", confirm = async () => {}, apply = async () => {}, phone = true } = {}) {
+async function page(t, search, { verify = async () => "laura@example.test", confirm = async () => {}, apply = async () => {}, phone = true, config = {} } = {}) {
   const dom = new JSDOM(html, { runScripts: "outside-only", url: `http://127.0.0.1:4100/cuenta${search}` });
   const { window } = dom;
   t.after(() => window.close());
   const calls = [];
   Object.defineProperty(window.navigator, "userAgent", { value: phone ? "Android" : "Windows" });
-  window.fetch = async () => ({ ok: true, json: async () => ({ firebase: {} }) });
+  window.fetch = async () => ({ ok: true, json: async () => ({ firebase: {}, ...config }) });
   const imports = {
     "firebase-app.js": { initializeApp: () => ({}) },
     "firebase-auth.js": {
@@ -60,6 +60,12 @@ test("guarda la contraseña nueva y retira el código de la dirección", async (
   assert.equal(ui.window.location.search, "");
   assert.equal(ui.get("open-app").hidden, false);
   assert.equal(ui.get("open-app").getAttribute("href"), "platario://");
+});
+
+test("abre la app del entorno configurado", async (t) => {
+  const ui = await page(t, "?mode=verifyEmail&oobCode=abc", { config: { appScheme: "platarioalertsqa" } });
+  await ui.click();
+  assert.equal(ui.get("open-app").getAttribute("href"), "platarioalertsqa://");
 });
 
 test("confirma el correo solo después de tocar el botón", async (t) => {

@@ -1,9 +1,8 @@
 const { createHmac, randomUUID } = require("node:crypto");
-const { FieldPath, FieldValue, Timestamp } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { legacyCollections } = require("./accountDeletionPreview");
 
 const batchSize = 100;
-const householdPageSize = 10;
 const leaseMs = 10 * 60_000; // Must outlast one worker invocation.
 // The completed job blocks previously issued ID tokens (24 h would suffice) and is also the restore
 // register: after restoring a Firestore backup (30-day retention), every UID listed here must be deleted
@@ -56,44 +55,30 @@ async function deleteConfirmedSpace(db, jobRef, uid, spaceId, listField, type) {
   });
 }
 
-async function removeHouseholdIdentity(db, space, uid, aliasSalt) {
-  for (const name of authorCollections) {
-    await changeMatchingDocs(db, space.collection(name).where("createdBy", "==", uid),
-      (tx, doc) => tx.update(doc.ref, { createdBy: deletedAuthor }));
-  }
-  await changeMatchingDocs(db, space.collection("transactions").where("updatedBy", "==", uid),
-    (tx, doc) => tx.update(doc.ref, { updatedBy: deletedAuthor }));
-  // Keep the accounting relationship without linking the payer across Hogares.
-  const payerAlias = `deleted-member-${createHmac("sha256", aliasSalt).update(space.id).digest("hex")}`;
-  await changeMatchingDocs(db, space.collection("transactions").where("paidByMemberId", "==", uid),
-    (tx, doc) => tx.update(doc.ref, { paidByMemberId: payerAlias }));
-  await changeMatchingDocs(db, space.collection("members").where("invitedBy", "==", uid),
-    (tx, doc) => tx.update(doc.ref, { invitedBy: FieldValue.delete() }));
-  for (const field of ["actorUid", "memberUid"]) {
-    await changeMatchingDocs(db, space.collection("membershipAudit").where(field, "==", uid),
-      (tx, doc) => tx.update(doc.ref, { [field]: FieldValue.delete() }));
-  }
+// Acceptance removed every known membership and blocks new ones. Only a full scan finds one that no owner,
+// spaceRefs or invite record points to, so it runs once per deletion instead of on every preview.
+async function assertNoMembershipLeft(db, jobRef, uid) {
+  const members = await db.collectionGroup("members").select().get();
+  if (members.docs.some((member) => member.id === uid)) throw new DeletionNeedsReview();
+  await jobRef.update({ membershipsChecked: true });
 }
 
-async function removeSharedIdentity(db, jobRef, uid, job, runId) {
-  // Include past memberships: an actor can leave before requesting deletion.
-  const households = db.collection("spaces").where("type", "==", "household")
-    .orderBy(FieldPath.documentId()).select().limit(householdPageSize);
-  let cursor = job.lastScrubbedHouseholdId;
-  for (;;) {
-    const page = await (cursor ? households.startAfter(cursor) : households).get();
-    for (const space of page.docs) {
-      await removeHouseholdIdentity(db, space.ref, uid, job.aliasSalt);
-      await db.runTransaction(async (tx) => {
-        if ((await tx.get(jobRef)).get("runId") !== runId) {
-          throw new Error("La solicitud cambió de trabajador.");
-        }
-        tx.update(jobRef, { lastScrubbedHouseholdId: space.id });
-      });
-      cursor = space.id;
-    }
-    if (page.size < householdPageSize) break;
-  }
+async function removeSharedIdentity(db, jobRef, uid, aliasSalt, runId) {
+  // Search by person: an actor can leave a Hogar before requesting deletion, and a retry only finds what is left.
+  // Each pair needs a collection group index in firestore.indexes.json; the emulator does not require it.
+  const replace = (name, field, valueFor) => changeMatchingDocs(db, db.collectionGroup(name).where(field, "==", uid),
+    (tx, doc) => tx.update(doc.ref, {
+      [field]: valueFor(doc),
+      // Phones ask for the transactions changed since their last sync.
+      ...(name === "transactions" ? { updatedAt: FieldValue.serverTimestamp() } : {}),
+    }));
+  for (const name of authorCollections) await replace(name, "createdBy", () => deletedAuthor);
+  await replace("transactions", "updatedBy", () => deletedAuthor);
+  // Keep the accounting relationship without linking the payer across Hogares.
+  await replace("transactions", "paidByMemberId", (doc) =>
+    `deleted-member-${createHmac("sha256", aliasSalt).update(doc.ref.parent.parent.id).digest("hex")}`);
+  await replace("members", "invitedBy", () => FieldValue.delete());
+  for (const field of ["actorUid", "memberUid"]) await replace("membershipAudit", field, () => FieldValue.delete());
   for (const field of ["issuedBy", "revokedBy", "usedBy"]) {
     await changeMatchingDocs(db, db.collection("spaceInvites").where(field, "==", uid), (tx, doc) => {
       const changes = { [field]: FieldValue.delete() };
@@ -104,6 +89,7 @@ async function removeSharedIdentity(db, jobRef, uid, job, runId) {
       tx.update(doc.ref, changes);
     });
   }
+  if ((await jobRef.get()).get("runId") !== runId) throw new Error("La solicitud cambió de trabajador.");
 }
 
 async function processAccountDeletion(db, auth, uid, { resumeReview = false } = {}) {
@@ -125,6 +111,7 @@ async function processAccountDeletion(db, auth, uid, { resumeReview = false } = 
   const receipt = db.collection("accountDeletionReceipts").doc(job.receiptHash);
   try {
     if (job.stage !== "auth") {
+      if (!job.membershipsChecked) await assertNoMembershipLeft(db, jobRef, uid);
       for (const spaceId of job.personalIds) {
         await deleteConfirmedSpace(db, jobRef, uid, spaceId, "personalIds", "personal");
       }
@@ -134,7 +121,7 @@ async function processAccountDeletion(db, auth, uid, { resumeReview = false } = 
       for (const name of legacyCollections) {
         await changeMatchingDocs(db, db.collection(name).where("userId", "==", uid), (tx, doc) => tx.delete(doc.ref));
       }
-      await removeSharedIdentity(db, jobRef, uid, job, runId);
+      await removeSharedIdentity(db, jobRef, uid, job.aliasSalt, runId);
       await db.recursiveDelete(db.collection("users").doc(uid));
       await db.collection("cutoverFlags").doc(uid).delete();
       await jobRef.update({ stage: "auth" });

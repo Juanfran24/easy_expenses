@@ -123,7 +123,7 @@ export const AppButton = ({
         return (
           <FlexBox style={styles.textIconRow}>
             {loading ? <ActivityIndicator size="small" color={text} /> : nameIcon ? <MaterialIcons name={nameIcon} size={20} color={text} /> : null}
-            <Typography.LabelLarge styles={{ color: text }}>{title}</Typography.LabelLarge>
+            <Typography.LabelLarge styles={{ color: text, textAlign: "center", flexShrink: 1 }}>{title}</Typography.LabelLarge>
           </FlexBox>
         );
       }}

@@ -1,11 +1,16 @@
-import React, { useCallback, useMemo, useState } from "react";
-import { Alert, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { PlanAddButton, planAddListPadding } from "../PlanAddButton";
+import { PlanEmptyState } from "../PlanEmptyState";
+import { BillActionsSheet } from "@/src/components/BillActionsSheet";
+import { billFailureMessage } from "@/src/components/BillActionsSheet/failureMessage";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { EmptyState } from "@/src/components/EmptyState";
 import { ErrorState } from "@/src/components/ErrorState";
 import { SelectField } from "@/src/components/SelectField";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import Skeleton from "@/src/components/Skeleton";
 import Typography from "@/src/components/Typography";
@@ -24,11 +29,12 @@ import {
   useBillOccurrences,
   useBills,
 } from "@/src/features/bills";
+import { confirmWrite, UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
 import { serializeBill } from "@/src/models/Bill";
-import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
+import { type BillOccurrence, serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
 import {
   buildBillListSections,
   filterBillListSections,
@@ -44,6 +50,10 @@ const VIEW_LABELS = { pending: "Pendientes", history: "Historial" } satisfies Re
 const toOptions = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 const viewOptions = toOptions(VIEW_LABELS);
 const frequencyOptions = toOptions(FREQUENCY_FILTERS);
+const showFailure = (title: string, error: unknown) => {
+  console.error(`${title}:`, error);
+  AppDialog.alert(error instanceof UnconfirmedWriteError ? "Cambio sin confirmar" : title, billFailureMessage(error));
+};
 const billRowKey = ({ occurrence }: BillListRow) => occurrence.id;
 
 // Sin Space cargado todavía (primer render, antes de que useUserSpaces
@@ -56,8 +66,9 @@ const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // S-06.3/U-06.1: reemplaza la pantalla `Payments` (v1) para usuarios con
 // `dataVersion === "v2"` (ver PaymentsGate.tsx). Separa definitivamente
-// listado y formulario (anexo §8.5): "Nuevo pago" y tocar una
-// tarjeta (S-06.4) navegan a `CreateBillV2`. "Marcar pagado" (S-06.5) ejecuta
+// listado y formulario (anexo §8.5): "Nuevo pago" y tocar un pago del
+// historial (S-06.4) navegan a `CreateBillV2`; tocar uno pendiente abre
+// `BillActionsSheet`. "Marcar pagado" (S-06.5) ejecuta
 // el batch atómico directo al tocar el botón de la tarjeta — no es una
 // acción destructiva, no pasa por `ConfirmDialog` (anexo/U-06.3 solo lo pide
 // para "deshacer pago"). "Deshacer pago" sí abre `ConfirmDialog` porque
@@ -93,6 +104,9 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
     occurrence: BillOccurrenceWithBill;
     stillAllowed: () => boolean;
   } | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const paying = useRef(new Map<string, Promise<unknown>>());
+  const notifySuccess = useSuccessNotice();
 
   const userSpacesQuery = useUserSpaces();
   const accountsQuery = useAccounts();
@@ -125,6 +139,11 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
   }
   const undoTarget = pendingUndo?.occurrence;
 
+  // Se busca en los datos vivos: tras un rechazo, la hoja sigue con la versión nueva del pago.
+  const openOccurrence = occurrences.find(({ id, status }) => id === openId && status === "scheduled");
+  const openBill = openOccurrence && bills.find(({ id }) => id === openOccurrence.billId);
+  if (openId && !openBill) setOpenId(null);
+
   const accountNameById = useMemo(
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name])),
     [accounts]
@@ -144,25 +163,13 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
   );
   const hasItemsInView = sectionsByView[view].some((section) => section.data.length > 0);
 
-  const loadError =
-    userSpacesQuery.error ??
-    accountsQuery.error ??
-    categoriesQuery.error ??
-    billsQuery.error ??
-    occurrencesQuery.error;
-  const hasNoData = occurrences.length === 0;
-  const isInitialLoading =
-    (userSpacesQuery.isLoading ||
-      accountsQuery.isLoading ||
-      categoriesQuery.isLoading ||
-      billsQuery.isLoading ||
-      occurrencesQuery.isLoading) &&
-    hasNoData &&
-    !loadError;
-  const { offline, message } = loadError
-    ? classifyLoadError(loadError)
-    : { offline: false, message: "" };
-  const hasBlockingError = !!loadError && !offline && hasNoData;
+  const { blockingMessage, isInitialLoading, offline } = summarizeLoad([
+    userSpacesQuery,
+    accountsQuery,
+    categoriesQuery,
+    billsQuery,
+    occurrencesQuery,
+  ]);
 
   const refetchAll = useCallback(async () => {
     await Promise.all([
@@ -186,24 +193,52 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
     }
   }, [bills, canWrite, household, refetchAll, refreshHouseholdBills]);
 
-  const handleMarkPaid = useCallback(
-    (occurrence: BillOccurrenceWithBill) => {
-      const stillAllowed = beginWrite();
-      if (!stillAllowed) return;
-      payMutation.mutate(
-        { occurrenceId: occurrence.id, ...(household ? {
+  // Único camino para pagar, desde la fila y desde la hoja: un pago que se está guardando no se envía otra vez.
+  const pay = useCallback(
+    async (occurrence: BillOccurrence, stillAllowed: () => boolean) => {
+      let saving = paying.current.get(occurrence.id);
+      if (!saving) {
+        saving = payMutation.mutateAsync({ occurrenceId: occurrence.id, ...(household ? {
           expectedRevision: bills.find((bill) => bill.id === occurrence.billId)?.householdRevision ?? 0,
           expectedAmountMinor: occurrence.amountMinor, expectedDueAt: occurrence.dueAt.toISOString(),
-        } : {}) },
-        {
-          onError: (error) => {
-            if (household && stillAllowed()) void refetchAll();
-            if (stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo marcar como pagado. Inténtalo de nuevo.");
-          },
-        }
-      );
+        } : {}) }).catch((error: unknown) => {
+          if (household && stillAllowed()) void refetchAll();
+          throw error;
+        }).finally(() => paying.current.delete(occurrence.id));
+        paying.current.set(occurrence.id, saving);
+      }
+      // Sin conexión el guardado no termina: sin límite, la hoja se quedaría bloqueada.
+      await confirmWrite(saving);
+      // La tarjeta pasa al siguiente vencimiento: sin aviso parece que no se pagó y se toca otra vez.
+      if (stillAllowed()) notifySuccess("Pago registrado");
     },
-    [beginWrite, bills, household, payMutation, refetchAll]
+    [bills, household, notifySuccess, payMutation, refetchAll]
+  );
+
+  const handleMarkPaid = useCallback(
+    async (occurrence: BillOccurrence) => {
+      const stillAllowed = beginWrite();
+      if (!stillAllowed || paying.current.has(occurrence.id)) return;
+      try {
+        await pay(occurrence, stillAllowed);
+      } catch (error) {
+        if (stillAllowed()) showFailure("No se marcó como pagado", error);
+      }
+    },
+    [beginWrite, pay]
+  );
+
+  const openForm = useCallback(
+    (occurrence: BillOccurrence) => {
+      const bill = bills.find((candidate) => candidate.id === occurrence.billId);
+      const rawOccurrence = occurrences.find((candidate) => candidate.id === occurrence.id);
+      if (!bill || !rawOccurrence) return;
+      navigation.navigate("CreateBillV2", {
+        bill: serializeBill(bill),
+        occurrence: serializeBillOccurrence(rawOccurrence),
+      });
+    },
+    [bills, navigation, occurrences]
   );
 
   const handleConfirmUndo = useCallback(() => {
@@ -213,16 +248,24 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         transactionId: pendingUndo.occurrence.linkedTransactionId ?? undefined,
       } : {}) },
       {
-        onSuccess: () => setPendingUndo((current) => current === pendingUndo ? null : current),
+        onSuccess: () => {
+          setPendingUndo((current) => current === pendingUndo ? null : current);
+          if (pendingUndo.stillAllowed()) notifySuccess("Pago deshecho");
+        },
         onError: (error) => {
-          if (pendingUndo.stillAllowed()) Alert.alert("Error", household ? error.message : "No se pudo deshacer el pago. Inténtalo de nuevo.");
+          if (!pendingUndo.stillAllowed()) return;
+          setPendingUndo((current) => current === pendingUndo ? null : current);
+          showFailure("No se deshizo el pago", error);
         },
       }
     );
-  }, [household, undoMutation, pendingUndo]);
+  }, [household, notifySuccess, undoMutation, pendingUndo]);
 
   const renderBill = useCallback(({ item }: { item: BillListRow }) => {
     const { occurrence, frequencyLabel, overdueCount } = item;
+    const isMutating =
+      (payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id) ||
+      (undoMutation.isPending && undoMutation.variables?.occurrenceId === occurrence.id);
     return (
       <BillCard
         occurrence={occurrence}
@@ -234,34 +277,26 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         }
         categoryName={categoryNameById[occurrence.categoryId]}
         onPress={() => {
-          const bill = bills.find((candidate) => candidate.id === occurrence.billId);
-          const rawOccurrence = occurrences.find((candidate) => candidate.id === occurrence.id);
-          if (!bill || !rawOccurrence) return;
-          navigation.navigate("CreateBillV2", {
-            bill: serializeBill(bill),
-            occurrence: serializeBillOccurrence(rawOccurrence),
-          });
+          if (occurrence.status !== "scheduled") openForm(occurrence);
+          else if (!isMutating) setOpenId(occurrence.id);
         }}
-        onMarkPaid={canWrite ? () => handleMarkPaid(occurrence) : undefined}
+        onMarkPaid={canWrite ? () => void handleMarkPaid(occurrence) : undefined}
         onUndo={canWrite ? () => {
           const stillAllowed = beginWrite();
           if (stillAllowed) setPendingUndo({ occurrence, stillAllowed });
         } : undefined}
-        isMutating={
-          (payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id) ||
-          (undoMutation.isPending && undoMutation.variables?.occurrenceId === occurrence.id)
-        }
+        isMutating={isMutating}
       />
     );
   }, [
-    timezone, accountNameById, categoryNameById, bills, occurrences, navigation, handleMarkPaid,
+    timezone, accountNameById, categoryNameById, openForm, handleMarkPaid,
     beginWrite, canWrite, payMutation.isPending, payMutation.variables, undoMutation.isPending, undoMutation.variables,
   ]);
 
-  if (hasBlockingError) {
+  if (blockingMessage) {
     return (
       <View style={styles.container}>
-        <ErrorState message={message} onRetry={refetchAll} />
+        <ErrorState message={blockingMessage} onRetry={refetchAll} />
       </View>
     );
   }
@@ -279,15 +314,20 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
     );
   }
 
-  const isEmptyPlan = hasNoData && bills.length === 0;
-  const emptyState = isEmptyPlan ? (
-    <EmptyState
+  const isEmptyPlan = occurrences.length === 0 && bills.length === 0;
+  const createBill = () => { if (beginWrite()) navigation.navigate("CreateBillV2", undefined); };
+  const emptyState = isEmptyPlan ? canWrite ? (
+    <PlanEmptyState
       icon="event-available"
-      title="No tienes pagos programados."
-      description={canWrite ? "Agrega uno para anticipar su vencimiento." : undefined}
+      title="Anota lo que pagas cada mes"
+      description="Arriendo, internet, el gimnasio. Verás cuánto viene y cuándo vence, y te avisamos antes si quieres."
+      actionLabel="Agregar un pago"
+      onAction={createBill}
     />
+  ) : (
+    <EmptyState icon="event-available" title="No tienes pagos programados." />
   ) : hasItemsInView ? (
-    <EmptyState icon="filter-list" title="No hay resultados para esta repetición." />
+    <EmptyState icon="filter-list" title="No hay pagos con esa repetición." />
   ) : view === "pending" ? (
     <EmptyState icon="event-available" title="No tienes pagos pendientes." description="Consulta tus pagos realizados u omitidos en Historial." />
   ) : (
@@ -324,7 +364,7 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
             {offline ? <OfflineBanner /> : null}
             {household && canWrite && billsWithSyncError.length > 0 ? (
               <ErrorState
-                message={`No se pudieron sincronizar las cuotas de: ${billsWithSyncError.join(", ")}.`}
+                message={`No pudimos actualizar estos pagos: ${billsWithSyncError.join(", ")}.`}
                 onRetry={() => void handleRefresh()}
               />
             ) : null}
@@ -353,10 +393,21 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         }
         ListEmptyComponent={emptyState}
       />
-      {canWrite ? (
-        <PlanAddButton
-          section="bills"
-          onPress={() => { if (beginWrite()) navigation.navigate("CreateBillV2", undefined); }}
+      {canWrite && !isEmptyPlan ? <PlanAddButton section="bills" onPress={createBill} /> : null}
+      {openOccurrence && openBill ? (
+        <BillActionsSheet
+          bill={openBill}
+          occurrence={openOccurrence}
+          occurrences={occurrences}
+          accountName={openBill.defaultAccountId ? accountNameById[openBill.defaultAccountId] : undefined}
+          categoryName={categoryNameById[openBill.categoryId]}
+          canWrite={canWrite}
+          onMarkPaid={async () => {
+            const stillAllowed = beginWrite();
+            if (stillAllowed) await pay(openOccurrence, stillAllowed);
+          }}
+          onEdit={() => openForm(openOccurrence)}
+          onClose={() => setOpenId(null)}
         />
       ) : null}
       <ConfirmDialog
@@ -364,13 +415,13 @@ const SpaceBillsList = ({ activeSpaceId, canCreate, view, setView, frequency, se
         title="Deshacer pago"
         message={
           undoTarget
-            ? `¿Deshacer el pago de "${undoTarget.billName}" por ${formatMoney(
+            ? `¿Deshacer el pago de «${undoTarget.billName}» por ${formatMoney(
                 undoTarget.amountMinor,
                 undoTarget.currency
-              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el movimiento vinculado y el pago volverá a quedar pendiente.`
+              )}? ${formatBillOriginalDue(undoTarget.dueAt, timezone)}. Se anulará el gasto que se registró y el pago quedará pendiente.`
             : ""
         }
-        confirmLabel="Deshacer pago"
+        confirmLabel="Deshacer"
         tone="destructive"
         loading={undoMutation.isPending}
         onConfirm={handleConfirmUndo}

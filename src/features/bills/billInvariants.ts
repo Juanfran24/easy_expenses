@@ -27,9 +27,17 @@ export interface BillNewSelections {
 
 export interface BillInvariantContext {
   space: Pick<Space, "baseCurrency">;
-  category?: Pick<SpaceCategory, "type" | "archivedAt"> | null;
-  account?: Pick<Account, "currency" | "archivedAt"> | null;
+  category?: Pick<SpaceCategory, "name" | "type" | "archivedAt"> | null;
+  account?: Pick<Account, "name" | "currency" | "archivedAt"> | null;
   newSelections?: BillNewSelections;
+}
+
+// Reintentar no lo resuelve: el mensaje dice qué cambiar y se puede mostrar tal cual.
+export class ArchivedBillReferenceError extends Error {
+  constructor(reference: string) {
+    super(`${reference} está archivada. Edita el pago y elige otra.`);
+    this.name = "ArchivedBillReferenceError";
+  }
 }
 
 const isArchived = (entity?: { archivedAt?: Date | null } | null): boolean =>
@@ -64,9 +72,7 @@ export const validateBillInvariants = (
     throw new Error(`Categoría no resuelta para categoryId "${candidate.categoryId}".`);
   }
   if (isNewSelection(context, "category") && isArchived(context.category)) {
-    throw new Error(
-      `La categoría "${candidate.categoryId}" está archivada y no se puede seleccionar en un registro nuevo.`
-    );
+    throw new ArchivedBillReferenceError(`La categoría ${context.category.name}`);
   }
   if (context.category.type !== "expense") {
     throw new Error(
@@ -81,9 +87,7 @@ export const validateBillInvariants = (
       );
     }
     if (isNewSelection(context, "account") && isArchived(context.account)) {
-      throw new Error(
-        `La cuenta "${candidate.defaultAccountId}" está archivada y no se puede seleccionar en un registro nuevo.`
-      );
+      throw new ArchivedBillReferenceError(`La cuenta ${context.account.name}`);
     }
     if (context.account.currency !== context.space.baseCurrency) {
       throw new Error(

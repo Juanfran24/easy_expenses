@@ -2,8 +2,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
-  getDocsFromServer,
   orderBy,
   query,
   setDoc,
@@ -19,6 +17,7 @@ import { buildBudgetId } from "../../../features/budgets/budgetId";
 import { Budget, BudgetScope } from "../../../models/Budget";
 import { stripUndefined } from "../../../services/helpers";
 import { budgetFromFirestore } from "../converters/budget";
+import { confirmWrite, listFromServer, WriteAttempt } from "../documentAccess";
 import { getSpaceCategory } from "./spaceCategoriesRepository";
 import { getSpace } from "./spacesRepository";
 
@@ -28,12 +27,11 @@ export interface NewBudgetInput {
   categoryId?: string;
   limitMinor: number;
   currency: CurrencyCode;
-  repeatsMonthly: boolean;
+  attempt?: WriteAttempt;
 }
 
 export interface BudgetUpdateInput {
   limitMinor?: number;
-  repeatsMonthly?: boolean;
 }
 
 const resolveCategory = async (
@@ -44,13 +42,12 @@ const resolveCategory = async (
     ? getSpaceCategory(spaceId, candidate.categoryId)
     : undefined;
 
-export const listBudgets = async (spaceId: string, source?: "server"): Promise<Budget[]> => {
+export const listBudgets = async (spaceId: string): Promise<Budget[]> => {
   const q = query(
     collection(database, "spaces", spaceId, "budgets"),
     orderBy("periodKey", "desc")
   );
-  const snapshot = await (source === "server" ? getDocsFromServer : getDocs)(q);
-  return snapshot.docs.map(budgetFromFirestore);
+  return listFromServer(q, budgetFromFirestore);
 };
 
 export const getBudget = async (
@@ -67,7 +64,7 @@ export const getBudget = async (
 export const createBudget = async (
   spaceId: string,
   uid: string,
-  input: NewBudgetInput
+  { attempt = {}, ...input }: NewBudgetInput
 ): Promise<Budget> => {
   const space = await getSpace(spaceId);
   const category = await resolveCategory(spaceId, input);
@@ -77,21 +74,27 @@ export const createBudget = async (
   const ref = doc(database, "spaces", spaceId, "budgets", budgetId);
   const existing = await getDoc(ref);
   if (existing.exists()) {
-    throw new Error(
-      `Ya existe un presupuesto para el periodo "${input.periodKey}" y este alcance.`
-    );
+    const saved = attempt.createdAt ? budgetFromFirestore(existing) : null;
+    // Un intento anterior sin confirmar pudo llegar: su propio presupuesto no es un duplicado.
+    if (saved?.createdBy !== uid || saved.createdAt.getTime() !== attempt.createdAt?.getTime()) {
+      throw new Error(
+        `Ya existe un presupuesto para el periodo "${input.periodKey}" y este alcance.`
+      );
+    }
   }
 
-  const now = new Date();
+  const createdAt = attempt.createdAt ??= new Date();
   const payload = stripUndefined({
     ...input,
+    // Sin uso en la app, pero las reglas lo exigen al crear.
+    repeatsMonthly: false,
     createdBy: uid,
-    createdAt: now,
-    updatedAt: now,
+    createdAt,
+    updatedAt: new Date(),
     schemaVersion: 2 as const,
   });
 
-  await setDoc(ref, payload);
+  await confirmWrite(setDoc(ref, payload));
   return { id: budgetId, ...payload } as Budget;
 };
 
@@ -126,6 +129,6 @@ export const updateBudget = async (
   });
 
   const payload = stripUndefined({ ...patch, updatedAt: new Date() });
-  await updateDoc(ref, payload);
+  await confirmWrite(updateDoc(ref, payload));
   return { id: budgetId };
 };

@@ -43,7 +43,7 @@ export function GoalSnapshot({ goal, progress, onPress, onEdit }: {
         <View style={[styles.fill, { width: `${percentage}%`, backgroundColor: colors.brandPrimary }]} />
       </View>
       <View style={[styles.footer, { borderTopColor: colors.borderSubtle }]}>
-        {date ? <Typography.Caption styles={{ color: colors.textMuted }}>Fecha objetivo: {date}</Typography.Caption> : null}
+        {date ? <Typography.Caption styles={{ color: colors.textMuted }}>Para el {date}</Typography.Caption> : null}
         <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Ver aportes de ${goal.name}`} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
           <Typography.LabelMedium styles={{ color: colors.textPrimary, flexShrink: 1 }}>Ver aportes</Typography.LabelMedium>
           <Feather name="arrow-right" size={16} color={colors.brandText} importantForAccessibility="no" />

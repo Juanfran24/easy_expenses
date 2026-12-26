@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import Typography from "../Typography";
 import { AppButton } from "../AppButton";
 import { FlexBox } from "../FlexBox";
@@ -37,22 +37,22 @@ export const ConfirmDialog = ({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) => {
+  const { fontScale } = useWindowDimensions();
+  const stacked = fontScale > 1.3;
   const handleCancel = () => {
     if (!loading) onCancel();
   };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleCancel}>
-      <Pressable
-        style={styles.overlay}
-        onPress={handleCancel}
-        accessibilityLabel="Cerrar"
-      >
-        <Pressable style={styles.card} onPress={() => {}}>
-          <Typography.H6.SemiBold>{title}</Typography.H6.SemiBold>
+      <View style={styles.overlay}>
+        {/* Behind the card, not around it: a screen reader would read the whole dialog as one element. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleCancel} accessible={false} importantForAccessibility="no" />
+        <View style={styles.card} accessibilityViewIsModal>
+          <Typography.H6.SemiBold accessibilityRole="header">{title}</Typography.H6.SemiBold>
           <Typography.BodyLarge styles={styles.message}>{message}</Typography.BodyLarge>
-          <FlexBox style={styles.actions}>
-            <View style={{ flex: 1 }}>
+          <FlexBox style={[styles.actions, stacked && styles.stacked]}>
+            <View style={!stacked && styles.half}>
               <AppButton
                 variant="secondary"
                 title={cancelLabel}
@@ -60,17 +60,17 @@ export const ConfirmDialog = ({
                 disabled={loading}
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={!stacked && styles.half}>
               <AppButton
                 variant={tone === "destructive" ? "destructive" : "primary"}
-                title={loading ? "Procesando..." : confirmLabel}
+                title={confirmLabel}
                 onPress={onConfirm}
                 loading={loading}
               />
             </View>
           </FlexBox>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -98,4 +98,6 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 20,
   },
+  stacked: { flexDirection: "column-reverse" },
+  half: { flex: 1 },
 });

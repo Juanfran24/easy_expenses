@@ -28,10 +28,10 @@ export function AuthMessage({ children, error = false }: { children: React.React
 
 export function GoogleButton({ onPress, loading, disabled }: { onPress: () => void; loading: boolean; disabled: boolean }) {
   return <View style={styles.googleGroup}>
-    <View style={styles.separator}><View style={styles.rule} /><Typography.Caption styles={{ color: authColors.textMuted }}>o continúa con</Typography.Caption><View style={styles.rule} /></View>
+    <View style={styles.separator}><View style={styles.rule} /><Typography.Caption styles={{ color: authColors.textMuted }}>o</Typography.Caption><View style={styles.rule} /></View>
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel="Continuar con Google" accessibilityState={{ busy: loading, disabled }} style={({ pressed }) => [styles.google, (pressed || disabled) && styles.pressed]}>
       {loading ? <ActivityIndicator size="small" color={authColors.textPrimary} /> : <GoogleIcon width={22} height={22} />}
-      <Typography.LabelLarge>Google</Typography.LabelLarge>
+      <Typography.LabelLarge>Continuar con Google</Typography.LabelLarge>
     </Pressable>
   </View>;
 }

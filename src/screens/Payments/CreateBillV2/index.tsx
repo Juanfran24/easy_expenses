@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
-import { formatDayTime } from "@/src/utils/dateFormat";
+import React, { useMemo, useRef, useState } from "react";
+import { formatDay } from "@/src/utils/dateFormat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Linking, StyleSheet, View } from "react-native";
+import { Linking, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AppButton } from "@/src/components/AppButton";
 import { TextField } from "@/src/components/TextField";
@@ -17,13 +18,16 @@ import { PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { darkTheme } from "@/src/shared/theme/semantic";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { selectableAccounts, useAccounts } from "@/src/features/accounts";
-import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
+import { CategoryField } from "@/src/features/categories/CategoryField";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
+import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useUserSpaces } from "@/src/features/spaces";
 import {
+  ArchivedBillReferenceError,
+  summarizeStopRepeating,
   useCreateBill,
-  useCreateBillOccurrence,
   useMaterializeBillOccurrences,
+  useStopRepeatingBill,
   useUpdateBill,
   useUpdateBillOccurrence,
 } from "@/src/features/bills";
@@ -31,32 +35,42 @@ import { useReconcileBillOccurrencesOnEdit } from "@/src/features/bills/hooks/us
 import { useHouseholdBillCommand } from "@/src/features/bills/hooks/useHouseholdBillCommand";
 import { syncSavedHouseholdBill } from "@/src/features/bills/hooks/useHouseholdBillSync";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
+import { confirmCommand, onLateWrite, UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import type { HouseholdBillCommand } from "@/src/data/firebase/repositories/householdBillsRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { useReconcileBillOccurrenceNotifications } from "@/src/features/bills/hooks/useReconcileBillOccurrenceNotifications";
 import { useNotificationPermission } from "@/src/features/notifications/hooks/useNotificationPermission";
+import { planBillOccurrenceReminders, REMINDER_HOUR_TEXT } from "@/src/features/notifications/billReminderContent";
+import { continueRecurrence, restartRecurrence, startsNewSeries } from "@/src/features/recurrence/continueRecurrence";
 import { RecurrenceEditScope } from "@/src/features/recurrence/recurrenceEngine";
-import { deserializeBill, RecurrenceRule } from "@/src/models/Bill";
-import { deserializeBillOccurrence } from "@/src/models/BillOccurrence";
+import { Bill, deserializeBill, RecurrenceRule } from "@/src/models/Bill";
+import { BillOccurrence, deserializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { useStore } from "@/src/store";
 import { classifyLoadError, combineDateKeepingTime, Navigation } from "@/src/utils";
 import { RootStackParamList } from "@/src/navigation";
 import { canWritePlan, usePlanWriteGuard } from "../planAccess";
-import { combineDateAndTimeInZone } from "../../../../functions/recurrenceCalendar";
+import { civilComponentsInTimeZone, combineDateAndTimeInZone } from "../../../../functions/recurrenceCalendar";
 
 type CreateBillV2RouteProp = RouteProp<RootStackParamList, "CreateBillV2">;
 
 const RECURRENCE_OPTIONS = [
-  { label: "Ninguna", value: "" },
-  { label: "Semanal", value: "weekly" },
-  { label: "Mensual", value: "monthly" },
-  { label: "Anual", value: "yearly" },
+  { label: "No", value: "" },
+  { label: "Cada semana", value: "weekly" },
+  { label: "Cada mes", value: "monthly" },
+  { label: "Cada año", value: "yearly" },
+  { label: "Otra frecuencia", value: "other" },
+];
+
+const UNIT_OPTIONS = [
+  { label: "Semanas", value: "weekly" },
+  { label: "Meses", value: "monthly" },
+  { label: "Años", value: "yearly" },
 ];
 
 const END_OPTIONS = [
-  { label: "Nunca", value: "never" },
-  { label: "Fecha", value: "date" },
-  { label: "Número de ocurrencias", value: "count" },
+  { label: "Sin fecha de fin", value: "never" },
+  { label: "Hasta una fecha", value: "date" },
+  { label: "Después de varios pagos", value: "count" },
 ];
 
 // Convención fijada por el converter (data/firebase/converters/bill.ts):
@@ -84,12 +98,26 @@ const NONE_ACCOUNT = "";
 
 type Frequency = "" | "weekly" | "monthly" | "yearly";
 type EndType = "never" | "date" | "count";
+type RecurrenceErrors = { interval?: string; dayOfMonth?: string; count?: string };
 
-const intervalLabel = (frequency: Frequency): string => {
-  if (frequency === "weekly") return "Repetir cada (semanas)";
-  if (frequency === "monthly") return "Repetir cada (meses)";
-  if (frequency === "yearly") return "Repetir cada (años)";
-  return "Intervalo";
+// `parseInt` y `Number` aceptarían «2 meses» o «1.5».
+const parseWhole = (text: string, max = Number.MAX_SAFE_INTEGER): number | null => {
+  const value = /^\d+$/.test(text.trim()) ? Number(text) : 0;
+  return value >= 1 && value <= max ? value : null;
+};
+
+// El mensaje del servidor puede venir en inglés o hablar de ciclos y cuotas.
+const SERVER_FAILURES: Record<string, string> = {
+  "functions/already-exists": "Ya hay un pago de esta repetición en esa fecha. Elige otra.",
+  "functions/failed-precondition": "Algo cambió mientras tanto. Vuelve a Pagos, actualiza la lista e inténtalo de nuevo.",
+  "functions/permission-denied": "Ya no puedes cambiar los pagos de este espacio.",
+};
+const saveFailure = (error: unknown): string => {
+  const code = error instanceof Error && "code" in error ? String(error.code) : "";
+  // Dice qué dato cambiar, por ejemplo una cuenta archivada.
+  if (error instanceof ArchivedBillReferenceError
+    || (error instanceof Error && code === "functions/invalid-argument")) return error.message;
+  return SERVER_FAILURES[code] ?? "Revisa tu conexión e inténtalo de nuevo. Tus datos siguen aquí.";
 };
 
 // S-06.4/U-06.2: pantalla o modal dedicado (plan §8.3, anexo §8.5) — crear y
@@ -129,12 +157,30 @@ const CreateBillV2 = () => {
   const beginHouseholdWrite = usePlanWriteGuard(activeSpaceId, household && canWrite);
   const householdCommand = useHouseholdBillCommand();
   const queryClient = useQueryClient();
+  const money = useMoneyFormat();
+  const refreshBills = (spaceId: string) => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.bills(spaceId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
+  };
+  const sent = useRef<{ content: string; response: ReturnType<typeof householdCommand> } | null>(null);
+  const sendHousehold = async (spaceId: string, command: HouseholdBillCommand) => {
+    const content = JSON.stringify(command);
+    // Un envío que no respondió a tiempo pudo guardarse después: crear otra vez duplicaría el pago.
+    const earlier = sent.current && (sent.current.content === content || command.action === "create") ? sent.current : null;
+    const current = earlier ?? { content, response: householdCommand(spaceId, command) };
+    sent.current = current;
+    const forget = () => { if (sent.current === current) sent.current = null; };
+    current.response.catch(forget);
+    const result = await confirmCommand(current.response);
+    forget();
+    return current.content === content ? result : { ...result, recovered: true };
+  };
   const householdSave = useMutation({
     mutationFn: async ({ uid, spaceId, command, stillAllowed }: {
       uid: string; spaceId: string; command: Extract<HouseholdBillCommand, { bill: unknown }>;
       stillAllowed: () => boolean;
     }) => {
-      const { billId, recovered } = await householdCommand(spaceId, command);
+      const { billId, recovered } = await sendHousehold(spaceId, command);
       if (!billId || !stillAllowed()) return { recovered, synchronizationFailed: false };
       try {
         await syncSavedHouseholdBill(uid, spaceId, billId, !!recovered || !!command.bill.recurrence, stillAllowed);
@@ -143,10 +189,8 @@ const CreateBillV2 = () => {
         return { recovered, synchronizationFailed: true };
       }
     },
-    onSuccess: (_, { spaceId }) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.bills(spaceId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(spaceId) });
-    },
+    onSuccess: (_, { spaceId }) => refreshBills(spaceId),
+    onError: (error, { spaceId }) => onLateWrite(error, () => refreshBills(spaceId)),
   });
   const currency = activeSpace?.baseCurrency ?? "COP";
   const timezone = activeSpace?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -155,19 +199,22 @@ const CreateBillV2 = () => {
   const categoriesQuery = useSpaceCategories();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
-  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
 
   const createBillMutation = useCreateBill();
   const updateBillMutation = useUpdateBill();
-  const createOccurrenceMutation = useCreateBillOccurrence();
   const updateOccurrenceMutation = useUpdateBillOccurrence();
   const materializeOccurrencesMutation = useMaterializeBillOccurrences();
   const reconcileOccurrencesMutation = useReconcileBillOccurrencesOnEdit(editingBill);
   const reconcileNotificationsMutation = useReconcileBillOccurrenceNotifications();
+  const stopRepeatingMutation = useStopRepeatingBill();
+  const attempt = useRef<WriteAttempt>({});
   const {
     data: notificationPermission,
     requestPermission: requestNotificationPermission,
   } = useNotificationPermission();
+  // En Android el estado es "denied" incluso sin haber preguntado nunca; solo canAskAgain dice si aún se puede.
+  const canRequestNotifications =
+    notificationPermission?.status !== "granted" && !!notificationPermission?.canAskAgain;
 
   const recurrence = editingBill?.recurrence ?? null;
 
@@ -181,12 +228,21 @@ const CreateBillV2 = () => {
   const [categoryId, setCategoryId] = useState(editingBill?.categoryId ?? "");
   const [frequency, setFrequency] = useState<Frequency>(recurrence?.frequency ?? "");
   const [intervalText, setIntervalText] = useState(String(recurrence?.interval ?? 1));
-  const [weekday, setWeekday] = useState(
-    recurrence?.weekday !== undefined ? String(recurrence.weekday) : ""
-  );
-  const [dayOfMonth, setDayOfMonth] = useState(
-    recurrence?.dayOfMonth !== undefined ? String(recurrence.dayOfMonth) : ""
-  );
+  const [otherFrequency, setOtherFrequency] = useState((recurrence?.interval ?? 1) !== 1);
+  const chooseFrequency = (value: string) => {
+    const other = value === "other";
+    if (other && otherFrequency) return;
+    setOtherFrequency(other);
+    setIntervalText(other ? "2" : "1");
+    setFrequency(other ? frequency || "monthly" : value as Frequency);
+    setRecurrenceErrors((current) => ({ ...current, interval: undefined }));
+  };
+  // Sin un día guardado o elegido a mano, la repetición sigue el de «¿Cuándo vence?», tal como se ve en ese campo.
+  const [chosenWeekday, setWeekday] = useState<string | null>(recurrence?.weekday?.toString() ?? null);
+  const [chosenDayOfMonth, setDayOfMonth] = useState<string | null>(recurrence?.dayOfMonth?.toString() ?? null);
+  const due = civilComponentsInTimeZone(dueAt, household ? timezone : Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const weekday = chosenWeekday ?? String(new Date(Date.UTC(due.year, due.month, due.day)).getUTCDay());
+  const dayOfMonth = chosenDayOfMonth ?? String(due.day);
   const [endType, setEndType] = useState<EndType>(
     recurrence?.count ? "count" : recurrence?.endsAt ? "date" : "never"
   );
@@ -195,12 +251,26 @@ const CreateBillV2 = () => {
   const [reminderOffsets, setReminderOffsets] = useState<string[]>(
     (editingBill?.reminderOffsetsDays ?? []).map(String)
   );
+  const [recurrenceErrors, setRecurrenceErrors] = useState<RecurrenceErrors>({});
   const [note, setNote] = useState(editingBill?.note ?? "");
   const discard = useDiscardChanges(navigation, [
-    name, amountMinor, dueAt, accountId, categoryId, frequency, intervalText, weekday,
-    dayOfMonth, endType, endsAt, countText, reminderOffsets, note,
+    name, amountMinor, dueAt, accountId, categoryId, frequency, intervalText, chosenWeekday,
+    chosenDayOfMonth, endType, endsAt, countText, reminderOffsets, note,
   ]);
   const notifySuccess = useSuccessNotice();
+
+  const [openedAt] = useState(() => new Date());
+  const reminderHint = () => {
+    const upcoming = planBillOccurrenceReminders(
+      { reminderOffsetsDays: reminderOffsets.map(Number), timezone: editingBill?.timezone ?? timezone }, { dueAt }, openedAt,
+    ).map(({ offsetDays }) => String(offsetDays));
+    const missed = isOccurrenceLocked ? [] : REMINDER_OPTIONS
+      .filter(({ value }) => reminderOffsets.includes(value) && !upcoming.includes(value))
+      .map(({ label }) => `«${label}»`);
+    if (missed.length === 0) return `Te avisaremos a las ${REMINDER_HOUR_TEXT}`;
+    const late = `Avisamos a las ${REMINDER_HOUR_TEXT} Para este pago ya pasó la hora de ${missed.join(", ")}`;
+    return frequency === "" ? `${late}.` : `${late}; desde el siguiente sí te avisaremos.`;
+  };
 
   const handleReminderSelectionChange = (values: string[]) => {
     const hadNoReminders = reminderOffsets.length === 0;
@@ -208,11 +278,11 @@ const CreateBillV2 = () => {
     if (
       hadNoReminders &&
       values.length > 0 &&
-      notificationPermission?.status === "undetermined"
+      canRequestNotifications
     ) {
-      Alert.alert(
+      AppDialog.alert(
         "Recibe un aviso a tiempo",
-        "Actívalas para que te avisemos antes de que venza este pago.",
+        "Activa las notificaciones y te avisaremos antes de que venza este pago.",
         [
           { text: "Ahora no", style: "cancel" },
           {
@@ -229,9 +299,14 @@ const CreateBillV2 = () => {
     setAmountError(undefined);
   };
 
+  const editRecurrenceNumber = (field: keyof RecurrenceErrors, setText: (text: string) => void) => (text: string) => {
+    setText(text);
+    setRecurrenceErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
   const accountItems = useMemo(
     () => [
-      { label: "Sin cuenta predeterminada", value: NONE_ACCOUNT },
+      { label: "Sin cuenta", value: NONE_ACCOUNT },
       ...selectableAccounts(accounts, accountId ? [accountId] : []).map((account) => ({
         label: account.name,
         value: account.id,
@@ -239,81 +314,96 @@ const CreateBillV2 = () => {
     ],
     [accounts, accountId]
   );
-  const categoryItems = useMemo(
-    () =>
-      selectableSpaceCategories(categories, "expense", categoryId ? [categoryId] : []).map(
-        (category) => ({ label: category.name, value: category.id })
-      ),
-    [categories, categoryId]
-  );
 
   const loadError = accountsQuery.error ?? categoriesQuery.error;
-  const hasBlockingError = accountsQuery.isError || categoriesQuery.isError;
+  // Si ya hubo datos, un fallo al actualizarlos no debe borrar lo que la persona está escribiendo.
+  const hasBlockingError = accountsQuery.isLoadingError || categoriesQuery.isLoadingError;
 
   const isSaving =
     householdSave.isPending ||
     createBillMutation.isPending ||
     updateBillMutation.isPending ||
-    createOccurrenceMutation.isPending ||
     updateOccurrenceMutation.isPending ||
     reconcileNotificationsMutation.isPending ||
     reconcileOccurrencesMutation.isPending ||
+    stopRepeatingMutation.isPending ||
     materializeOccurrencesMutation.isPending;
+
+  // El pago ya está guardado: lo que falle aquí se completa al abrir la app.
+  const completeSaved = async (bill: Bill, occurrence: BillOccurrence | null) => {
+    if (occurrence) {
+      await reconcileNotificationsMutation.mutateAsync({ bill, occurrence })
+        .catch((error: unknown) => console.error("No se pudieron programar los recordatorios:", error));
+    }
+    if (bill.recurrence) {
+      await materializeOccurrencesMutation.mutateAsync(bill)
+        .catch((error: unknown) => console.error("No se pudieron generar las cuotas siguientes:", error));
+    }
+  };
 
   const handleSave = async () => {
     const stillAllowed = household ? beginHouseholdWrite() : null;
     if (!canWrite || isSaving || (household && !stillAllowed)) return;
     if (!name.trim()) {
-      Alert.alert("Error", "El nombre del pago es obligatorio.");
+      AppDialog.alert("Revisa los datos", "Escribe un nombre para el pago.");
       return;
     }
     if (amountMinor === null || !isSafeAmountMinor(amountMinor)) {
-      setAmountError("El monto debe ser un valor mayor que cero.");
+      setAmountError("Escribe un monto mayor que cero.");
       return;
     }
     setAmountError(undefined);
     if (!categoryId) {
-      Alert.alert("Error", "Selecciona una categoría de gasto.");
+      AppDialog.alert("Revisa los datos", "Elige una categoría.");
       return;
     }
-    if (frequency === "weekly" && weekday === "") {
-      Alert.alert("Error", "Selecciona el día de la semana de la repetición.");
-      return;
-    }
-    if (frequency === "monthly" && !dayOfMonth) {
-      Alert.alert("Error", "Indica el día del mes de la repetición.");
-      return;
-    }
-    const interval = parseInt(intervalText, 10);
-    if (frequency !== "" && (!Number.isInteger(interval) || interval < 1)) {
-      Alert.alert("Error", "El intervalo de repetición debe ser un número entero mayor que cero.");
-      return;
-    }
+    const interval = parseWhole(intervalText, 365);
+    const day = parseWhole(dayOfMonth, 31);
+    const count = parseWhole(countText);
+    const numberErrors: RecurrenceErrors = frequency === "" ? {} : {
+      ...(interval === null && { interval: "Escribe un número entero del 1 al 365." }),
+      ...(frequency === "monthly" && day === null && { dayOfMonth: "Escribe un día del 1 al 31." }),
+      ...(endType === "count" && count === null && { count: "Escribe cuántos pagos serán. Por ejemplo, 12." }),
+    };
+    setRecurrenceErrors(numberErrors);
+    if (Object.keys(numberErrors).length > 0) return;
     if (frequency !== "" && endType === "date" && !endsAt) {
-      Alert.alert("Error", "Selecciona la fecha de fin de la repetición.");
-      return;
-    }
-    const count = parseInt(countText, 10);
-    if (frequency !== "" && endType === "count" && (!Number.isInteger(count) || count < 1)) {
-      Alert.alert("Error", "El número de ocurrencias debe ser un entero mayor que cero.");
+      AppDialog.alert("Revisa los datos", "Elige la fecha de fin.");
       return;
     }
 
     const newRecurrence: RecurrenceRule | null =
-      frequency === ""
+      frequency === "" || interval === null
         ? null
         : {
             frequency,
             interval,
             weekday: frequency === "weekly" ? Number(weekday) : undefined,
-            dayOfMonth: frequency === "monthly" ? Number(dayOfMonth) : undefined,
+            dayOfMonth: frequency === "monthly" && day !== null ? day : undefined,
             startsAt: dueAt,
             endsAt: endType === "date" ? endsAt : null,
             count: endType === "count" ? count : null,
           };
 
-    const proceedSave = async (scope?: RecurrenceEditScope, reanchor = false) => {
+    const previousRecurrence = editingBill?.recurrence;
+    const removingRecurrence = !!previousRecurrence && !newRecurrence;
+    const newSeries = !!previousRecurrence && !!newRecurrence && startsNewSeries(previousRecurrence, newRecurrence);
+    const continued = newRecurrence && editingBill && editingOccurrence
+      ? continueRecurrence({
+        previous: previousRecurrence, next: newRecurrence, occurrence: editingOccurrence, timezone: editingBill.timezone,
+      })
+      : newRecurrence;
+    // En un espacio compartido, la cuota editada pasa a ser la primera de la serie nueva.
+    const startsHere = (newSeries || (!previousRecurrence && !!newRecurrence)) && !isOccurrenceLocked
+      && continued?.startsAt.getTime() === dueAt.getTime();
+
+    const proceedSave = async (scope?: RecurrenceEditScope, fromThisDate = false) => {
+      const recurrence = fromThisDate && newRecurrence && editingBill && editingOccurrence
+        ? restartRecurrence(previousRecurrence, newRecurrence, editingOccurrence.dueAt, editingBill.timezone)
+        : continued;
       let synchronizationFailed = false;
+      // Editar en Personal son varias escrituras: si una falla, las demás no se envían solas al volver la conexión.
+      let halfSaved = false;
       try {
         if (household) {
           if (!activeSpaceId || !user?.uid || !stillAllowed?.()) return;
@@ -321,16 +411,16 @@ const CreateBillV2 = () => {
             name: name.trim(), defaultAmountMinor: amountMinor, categoryId,
             defaultAccountId: accountId || null,
             reminderOffsetsDays: reminderOffsets.map(Number), note: note.trim() || undefined,
-            recurrence: newRecurrence ? {
-              ...newRecurrence, startsAt: newRecurrence.startsAt.toISOString(),
-              endsAt: newRecurrence.endsAt?.toISOString() ?? null,
+            recurrence: recurrence ? {
+              ...recurrence, startsAt: recurrence.startsAt.toISOString(),
+              endsAt: recurrence.endsAt?.toISOString() ?? null,
             } : null,
           };
           const command = editingBill && editingOccurrence
             ? {
               action: "edit" as const, billId: editingBill.id, occurrenceId: editingOccurrence.id,
               expectedRevision: editingBill.householdRevision ?? 0, expectedStatus: editingOccurrence.status,
-              dueAt: dueAt.toISOString(), bill, scope, reanchor,
+              dueAt: dueAt.toISOString(), bill, scope, reanchor: fromThisDate || startsHere,
             }
             : { action: "create" as const, dueAt: dueAt.toISOString(), bill };
           const result = await householdSave.mutateAsync({
@@ -338,9 +428,9 @@ const CreateBillV2 = () => {
           });
           if (!stillAllowed()) return;
           if (result.recovered) {
-            Alert.alert(
-              "Envío anterior recuperado",
-              "El pago anterior ya estaba guardado. Si quieres guardar estos datos como otro pago, pulsa Crear pago programado de nuevo.",
+            AppDialog.alert(
+              "Se guardó el pago que enviaste antes",
+              "Los datos que ves ahora todavía no se guardan. Para corregir ese pago, ábrelo en Pagos. Para crear otro con estos datos, toca «Crear pago programado».",
             );
             return;
           }
@@ -353,33 +443,33 @@ const CreateBillV2 = () => {
               defaultAmountMinor: amountMinor,
               categoryId,
               defaultAccountId: accountId || null,
-              recurrence: newRecurrence,
+              // Se quita más abajo, junto con las cuotas futuras, en una sola operación.
+              recurrence: removingRecurrence ? undefined : recurrence,
               reminderOffsetsDays: reminderOffsets.map(Number),
-              note: note.trim() || undefined,
+              note: note.trim() || null,
             },
+          }).catch((error: unknown) => {
+            halfSaved = error instanceof UnconfirmedWriteError;
+            throw error;
           });
+          halfSaved = true;
           if (!isOccurrenceLocked) {
             await updateOccurrenceMutation.mutateAsync({
               occurrenceId: editingOccurrence.id,
-              patch: { dueAt, amountMinor },
-            });
-            await reconcileNotificationsMutation.mutateAsync({
-              bill: {
-                ...editingBill,
-                name: name.trim(),
-                reminderOffsetsDays: reminderOffsets.map(Number),
-              },
-              occurrence: {
-                ...editingOccurrence,
-                dueAt,
-                amountMinor,
-                status: editingOccurrence.status,
-              },
+              patch: { dueAt, amountMinor, series: { recurrence, timezone: editingBill.timezone } },
             });
           }
-          if (scope && newRecurrence) {
+          if (scope && removingRecurrence) {
+            await stopRepeatingMutation.mutateAsync({
+              bill: editingBill,
+              // El diálogo no pregunta por lo que vence hoy o antes.
+              due: "keep",
+              edited: { occurrenceId: editingOccurrence.id, scope },
+            });
+          }
+          if (scope && recurrence) {
             await reconcileOccurrencesMutation.mutateAsync({
-              newRecurrence,
+              newRecurrence: recurrence,
               scope,
               excludeOccurrenceId: editingOccurrence.id,
             });
@@ -387,58 +477,56 @@ const CreateBillV2 = () => {
           // S-07.1 (plan §8.4): "materializa... al crear/editar." Tras
           // reconciliar, rellena los huecos de la serie nueva dentro del
           // horizonte de 90 días.
-          if (newRecurrence) {
-            await materializeOccurrencesMutation.mutateAsync({
-              ...editingBill,
-              name: name.trim(),
-              defaultAmountMinor: amountMinor,
-              categoryId,
-              defaultAccountId: accountId || null,
-              recurrence: newRecurrence,
-              reminderOffsetsDays: reminderOffsets.map(Number),
-              note: note.trim() || undefined,
-            });
-          }
-        } else {
-          const newBill = await createBillMutation.mutateAsync({
+          await completeSaved({
+            ...editingBill,
             name: name.trim(),
             defaultAmountMinor: amountMinor,
-            currency,
             categoryId,
             defaultAccountId: accountId || null,
-            recurrence: newRecurrence,
+            recurrence,
             reminderOffsetsDays: reminderOffsets.map(Number),
-            timezone,
             note: note.trim() || undefined,
-          });
-          const newOccurrence = await createOccurrenceMutation.mutateAsync({
-            billId: newBill.id,
+          }, isOccurrenceLocked ? null : { ...editingOccurrence, dueAt, amountMinor });
+        } else {
+          const saved = await createBillMutation.mutateAsync({
+            bill: {
+              name: name.trim(),
+              defaultAmountMinor: amountMinor,
+              currency,
+              categoryId,
+              defaultAccountId: accountId || null,
+              recurrence,
+              reminderOffsetsDays: reminderOffsets.map(Number),
+              timezone,
+              note: note.trim() || undefined,
+            },
             dueAt,
-            amountMinor,
+            attempt: attempt.current,
           });
-          await reconcileNotificationsMutation.mutateAsync({
-            bill: { ...newBill, reminderOffsetsDays: reminderOffsets.map(Number) },
-            occurrence: newOccurrence,
-          });
-          if (newRecurrence) {
-            await materializeOccurrencesMutation.mutateAsync(newBill);
-          }
+          await completeSaved(saved.bill, saved.occurrence);
         }
         notifySuccess(synchronizationFailed
-          ? "Pago programado guardado. Abre Pagos para sincronizar las cuotas y los recordatorios."
+          ? "Pago guardado. Abre Pagos con internet para terminar de actualizarlo."
           : isEditing ? "Pago programado actualizado" : "Pago programado creado");
         discard.leaveAfterSave(() => navigation.goBack());
       } catch (error) {
         if (household && !stillAllowed?.()) return;
         console.error("Error al guardar la obligación:", error);
-        const message = household && error instanceof Error && error.message
-          ? error.message
-          : "No se pudo guardar el pago programado. Inténtalo de nuevo.";
-        Alert.alert("Error", message);
+        if (halfSaved) {
+          AppDialog.alert(
+            "El cambio quedó a medias",
+            "Sigue en esta pantalla y toca «Guardar cambios» otra vez cuando tengas conexión. Si sales ahora, el pago puede quedar con datos viejos o repetido.",
+          );
+          return;
+        }
+        if (error instanceof UnconfirmedWriteError) {
+          AppDialog.alert("Cambio sin confirmar", error.message);
+          return;
+        }
+        AppDialog.alert("No se guardó el pago", saveFailure(error));
       }
     };
 
-    const previousRecurrence = editingBill?.recurrence;
     const recurrencePatternChanged =
       isEditing &&
       previousRecurrence !== null &&
@@ -451,32 +539,49 @@ const CreateBillV2 = () => {
         previousRecurrence.endsAt?.getTime() !== newRecurrence.endsAt?.getTime() ||
         previousRecurrence.count !== newRecurrence.count);
 
-    const chooseAnchor = household && !!newRecurrence && !!editingOccurrence && !isOccurrenceLocked
-      && (editingOccurrence.dueAt.getTime() !== dueAt.getTime() || !previousRecurrence);
+    // En Personal solo se pregunta cuando la fecha de comienzo decide las siguientes.
+    const startMatters = !!previousRecurrence && !!newRecurrence
+      && (household || newRecurrence.frequency === "yearly" || newRecurrence.interval > 1);
+    const chooseAnchor = startMatters && !newSeries && !!editingOccurrence && !isOccurrenceLocked
+      && editingOccurrence.dueAt.getTime() !== dueAt.getTime();
     const saveWithScope = (scope?: RecurrenceEditScope) => {
       if (!chooseAnchor) return proceedSave(scope);
-      Alert.alert(
-        "Fecha de la repetición",
-        "¿Quieres mantener el ciclo de esta cuota o iniciar la repetición desde este vencimiento?",
+      AppDialog.alert(
+        "¿Desde cuándo se repite?",
+        "Puedes mantener las fechas que ya tenía o empezar a contar desde la fecha de este pago.",
         [
           { text: "Cancelar", style: "cancel" },
-          { text: "Mantener el ciclo", onPress: () => void proceedSave(scope) },
-          { text: "Iniciar desde esta fecha", onPress: () => void proceedSave(scope ?? "alsoNext", true) },
+          { text: "Mantener las fechas", onPress: () => void proceedSave(scope) },
+          { text: "Empezar desde esta fecha", onPress: () => void proceedSave(scope ?? "alsoNext", true) },
         ],
       );
     };
 
-    const removingRecurrence = household && !!previousRecurrence && !newRecurrence;
+    const describeStillPending = () => {
+      if (!editingBill || !editingOccurrence || !activeSpaceId) return "";
+      const now = new Date();
+      const others = (queryClient.getQueryData<BillOccurrence[]>(queryKeys.billOccurrences(activeSpaceId)) ?? [])
+        .filter(({ id }) => id !== editingOccurrence.id);
+      const { due, dueTotalMinor } = summarizeStopRepeating(
+        editingBill, [...others, { ...editingOccurrence, dueAt, amountMinor }], now, editingBill.timezone,
+      );
+      if (due.length === 0) return "";
+      const total = money(dueTotalMinor, currency);
+      return due.length === 1
+        ? `\n\nTienes un pago de ${total} que vence hoy o ya venció. Sigue pendiente.`
+        : `\n\nTienes ${due.length} pagos por ${total} que vencen hoy o ya vencieron. Siguen pendientes.`;
+    };
+
     if (recurrencePatternChanged || removingRecurrence) {
-      Alert.alert(
+      AppDialog.alert(
         "¿Cómo aplicar el cambio?",
         removingRecurrence
-          ? "Al quitar la repetición, ¿quieres conservar la próxima cuota o también omitirla?"
-          : "Este pago ya tiene cuotas futuras programadas. ¿La nueva repetición debe aplicar solo a partir de las próximas, o también a la que sigue?",
+          ? `Ya no se repetirá. ¿Qué hacemos con el pago siguiente?${describeStillPending()}`
+          : "¿El cambio aplica también al pago siguiente?",
         [
           { text: "Cancelar", style: "cancel" },
-          { text: "Solo futuras", onPress: () => void saveWithScope("onlyFuture") },
-          { text: "También la próxima", onPress: () => void saveWithScope("alsoNext") },
+          { text: removingRecurrence ? "Conservarlo" : "Dejar el siguiente igual", onPress: () => void saveWithScope("onlyFuture") },
+          { text: removingRecurrence ? "Omitirlo también" : "Cambiar también el siguiente", onPress: () => void saveWithScope("alsoNext") },
         ]
       );
       return;
@@ -530,7 +635,7 @@ const CreateBillV2 = () => {
       }
       submit={
         <AppButton
-          title={isSaving ? "Guardando..." : isEditing ? "Guardar cambios" : "Crear pago programado"}
+          title={isSaving ? "Guardando…" : isEditing ? "Guardar cambios" : "Crear pago programado"}
           onPress={handleSave}
           loading={isSaving}
           variant="primary"
@@ -552,15 +657,15 @@ const CreateBillV2 = () => {
             <Typography.H6.Regular
               styles={{ color: darkTheme.colors.textSecondary, marginBottom: 6 }}
             >
-              Fecha de vencimiento
+              ¿Cuándo vence?
             </Typography.H6.Regular>
             <Typography.H6.Regular>
-              {formatDayTime(dueAt, timezone)}
+              {formatDay(dueAt, timezone)}
             </Typography.H6.Regular>
           </View>
         ) : (
           <DateTimeField
-            label="Fecha de vencimiento"
+            label="¿Cuándo vence?"
             value={dueAt}
             timezone={household ? timezone : undefined}
             onChange={(date) => setDueAt((prev) => household
@@ -570,51 +675,61 @@ const CreateBillV2 = () => {
         )}
 
         <SelectField
-          label="Cuenta predeterminada (opcional)"
-          placeholder={accountsQuery.isLoading ? "Cargando cuentas..." : "Seleccionar"}
+          label="Cuenta con la que pagas (opcional)"
+          placeholder={accountsQuery.isLoading ? "Cargando cuentas…" : "Elegir cuenta"}
           options={accountItems}
           value={accountId}
           onChange={setAccountId}
         />
 
-        <SelectField
+        <CategoryField
           label="Categoría de gasto"
-          placeholder={
-            categoriesQuery.isLoading
-              ? "Cargando categorías..."
-              : categoryItems.length === 0
-              ? "No hay categorías de gasto todavía"
-              : "Seleccionar"
-          }
-          options={categoryItems}
+          type="expense"
           value={categoryId}
           onChange={setCategoryId}
+          disabled={isSaving}
+          onCreateNew={activeSpace ? () => navigation.navigate("CreateCategory", { spaceId: activeSpace.id, type: "expense", lockType: true }) : undefined}
         />
 
       </PlanFormGroup>
 
       <PlanFormGroup title="Repetición y recordatorios">
         <SelectField
-          label="Repetición"
-          value={frequency}
-          onChange={(value) => setFrequency(value as Frequency)}
+          label="¿Se repite?"
+          value={otherFrequency ? "other" : frequency}
+          onChange={chooseFrequency}
           options={RECURRENCE_OPTIONS}
         />
 
         {frequency !== "" && (
           <>
-            <TextField
-              label={intervalLabel(frequency)}
-              placeholder="1"
-              value={intervalText}
-              type="number"
-              onChangeText={setIntervalText}
-            />
+            {otherFrequency && (
+              <View style={styles.otherFrequency}>
+                <View style={styles.interval}>
+                  <TextField
+                    label="Cada"
+                    placeholder="2"
+                    value={intervalText}
+                    type="number"
+                    onChangeText={editRecurrenceNumber("interval", setIntervalText)}
+                    errorText={recurrenceErrors.interval}
+                  />
+                </View>
+                <View style={styles.unit}>
+                  <SelectField
+                    label="Período"
+                    options={UNIT_OPTIONS}
+                    value={frequency}
+                    onChange={(value) => setFrequency(value as Frequency)}
+                  />
+                </View>
+              </View>
+            )}
 
             {frequency === "weekly" && (
               <SelectField
                 label="Día de la semana"
-                placeholder="Seleccionar"
+                placeholder="Elegir día"
                 options={WEEKDAY_OPTIONS}
                 value={weekday}
                 onChange={setWeekday}
@@ -627,12 +742,13 @@ const CreateBillV2 = () => {
                 placeholder="1-31"
                 value={dayOfMonth}
                 type="number"
-                onChangeText={setDayOfMonth}
+                onChangeText={editRecurrenceNumber("dayOfMonth", setDayOfMonth)}
+                errorText={recurrenceErrors.dayOfMonth}
               />
             )}
 
             <SelectField
-              label="Fin"
+              label="¿Hasta cuándo?"
               value={endType}
               onChange={(value) => setEndType(value as EndType)}
               options={END_OPTIONS}
@@ -649,11 +765,12 @@ const CreateBillV2 = () => {
 
             {endType === "count" && (
               <TextField
-                label="Número de ocurrencias"
+                label="¿Cuántos pagos en total?"
                 placeholder="Ejemplo: 12"
                 value={countText}
                 type="number"
-                onChangeText={setCountText}
+                onChangeText={editRecurrenceNumber("count", setCountText)}
+                errorText={recurrenceErrors.count}
               />
             )}
           </>
@@ -665,25 +782,31 @@ const CreateBillV2 = () => {
           selectedValues={reminderOffsets}
           onSelectionChange={handleReminderSelectionChange}
         />
-        {reminderOffsets.length > 0 && notificationPermission?.status === "denied" ? (
+        {reminderOffsets.length > 0 && notificationPermission?.status === "granted" ? (
+          <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>{reminderHint()}</Typography.Caption>
+        ) : null}
+        {reminderOffsets.length > 0 && notificationPermission && notificationPermission.status !== "granted" ? (
           <View style={styles.reminderPermissionHint}>
             <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>
-              Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio.
+              {canRequestNotifications
+                ? "Las notificaciones están desactivadas. Actívalas para recibir este recordatorio."
+                : "Las notificaciones están desactivadas. Actívalas en Ajustes para recibir este recordatorio."}
             </Typography.Caption>
             <AppButton
               variant="text"
-              title="Abrir Ajustes"
-              nameIcon="settings"
-              onPress={() => Linking.openSettings()}
+              title={canRequestNotifications ? "Activar notificaciones" : "Abrir Ajustes"}
+              nameIcon={canRequestNotifications ? "notifications" : "settings"}
+              onPress={() => canRequestNotifications ? requestNotificationPermission.mutate() : Linking.openSettings()}
             />
           </View>
         ) : null}
 
         <TextField
           label="Nota (opcional)"
-          placeholder="Ingresar nota"
+          placeholder="Escribe una nota"
           value={note}
           onChangeText={setNote}
+          maxLength={1000}
           multiline
           numberOfLines={4}
         />
@@ -696,6 +819,10 @@ const CreateBillV2 = () => {
 export default CreateBillV2;
 
 const styles = StyleSheet.create({
+  // Con letra grande no caben juntos: el segundo baja a otra línea.
+  otherFrequency: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  interval: { flexGrow: 1, flexBasis: 96 },
+  unit: { flexGrow: 2, flexBasis: 180 },
   reminderPermissionHint: {
     gap: 4,
   },

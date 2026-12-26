@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SpaceScreen } from "@/src/features/spaces/ui/SpaceScreen";
 import { LinearGradient } from "expo-linear-gradient";
@@ -15,9 +16,11 @@ import { FlexBox } from "@/src/components/FlexBox";
 import { FlowOverview } from "./FlowOverview";
 import OfflineBanner from "@/src/components/OfflineBanner";
 import { SelectField } from "@/src/components/SelectField";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import Skeleton from "@/src/components/Skeleton";
-import { StatusBadgeTone } from "@/src/components/StatusBadge";
 import Typography from "@/src/components/Typography";
+import { UnconfirmedWriteError } from "@/src/data/firebase/documentAccess";
+import { ArchivedBillReferenceError } from "@/src/data/firebase/repositories/billPaymentsRepository";
 import { describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import { useAccounts } from "@/src/features/accounts";
@@ -32,6 +35,8 @@ import { useGoalContributions, useGoals } from "@/src/features/goals";
 import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildDashboard } from "@/src/features/home/buildDashboard";
 import { buildInsights, Insight } from "@/src/features/home/buildInsights";
+import { shouldWelcome } from "@/src/features/home/shouldWelcome";
+import { useCivilDay } from "@/src/features/home/useCivilDay";
 import { buildPeriodOptions, resolveActivePeriodKey } from "@/src/features/period";
 import { useActiveSpace } from "@/src/features/spaces";
 import { useTransactions } from "@/src/features/transactions";
@@ -39,26 +44,15 @@ import { serializeBill } from "@/src/models/Bill";
 import { serializeBillOccurrence } from "@/src/models/BillOccurrence";
 import { FinanceTransaction, serializeFinanceTransaction } from "@/src/models/FinanceTransaction";
 import { BalanceScene, homeArt } from "./BalanceScene";
+import { Welcome } from "./Welcome";
 import { serializeSavingsGoal } from "@/src/models/SavingsGoal";
 import { useTheme } from "@/src/shared/theme/ThemeProvider";
 import { spacing } from "@/src/shared/theme/spacing";
 import { useStore } from "@/src/store";
 import { formatMonth, formatShortDay } from "@/src/utils/dateFormat";
-import { classifyLoadError, Navigation } from "@/src/utils";
+import { summarizeLoad, Navigation } from "@/src/utils";
 
 const FALLBACK_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-const INSIGHT_TONE: Record<Insight["id"], StatusBadgeTone> = {
-  obligationsDueSoon: "warning",
-  budgetPace: "warning",
-  variableExpenseTrend: "neutral",
-};
-
-const INSIGHT_CTA: Record<Insight["id"], string> = {
-  obligationsDueSoon: "Ver pagos",
-  budgetPace: "Ver movimientos",
-  variableExpenseTrend: "Ver movimientos",
-};
 
 interface RecentTransactionRowProps {
   transaction: FinanceTransaction;
@@ -133,7 +127,7 @@ const HomeV2 = () => {
   const navigation = Navigation();
   const money = useMoneyFormat();
   const { activeSpace } = useActiveSpace();
-  const canManageBills = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
+  const canEditPersonal = activeSpace?.space.type === "personal" && activeSpace.role !== "viewer";
   const accountsQuery = useAccounts();
   const transactionsQuery = useTransactions();
   const budgetsQuery = useBudgets();
@@ -143,6 +137,7 @@ const HomeV2 = () => {
   const occurrencesQuery = useBillOccurrences();
   const categoriesQuery = useSpaceCategories();
   const payMutation = usePayBillOccurrence();
+  const notifySuccess = useSuccessNotice();
   const storedPeriodKey = useStore((state) => state.periodKey);
   const setPeriodKey = useStore((state) => state.setPeriodKey);
   const [refreshing, setRefreshing] = useState(false);
@@ -170,20 +165,29 @@ const HomeV2 = () => {
 
   const timezone = activeSpace?.space.timezone ?? FALLBACK_TIMEZONE;
   const currency = activeSpace?.space.baseCurrency ?? "COP";
-  const now = new Date();
+  // El resumen depende del día civil del espacio, no de la hora: con la misma
+  // fecha y los mismos datos no hace falta recalcularlo en cada render.
+  const civilDay = useCivilDay(timezone);
+  const clock = useMemo(() => ({ civilDay, timezone, now: new Date() }), [civilDay, timezone]);
+  const { now } = clock;
   const periodKey = resolveActivePeriodKey(storedPeriodKey, timezone, now);
-  const dashboard = buildDashboard({
-    periodKey,
-    timezone,
-    now,
-    accounts,
-    transactions,
-    budgets,
-    savingsGoals: goals,
-    goalContributions,
-    billOccurrences: occurrences,
-    bills,
-  });
+  const periodOptions = useMemo(() => buildPeriodOptions(clock.timezone, clock.now), [clock]);
+  const dashboard = useMemo(
+    () =>
+      buildDashboard({
+        periodKey,
+        timezone: clock.timezone,
+        now: clock.now,
+        accounts,
+        transactions,
+        budgets,
+        savingsGoals: goals,
+        goalContributions,
+        billOccurrences: occurrences,
+        bills,
+      }),
+    [periodKey, clock, accounts, transactions, budgets, goals, goalContributions, occurrences, bills]
+  );
 
   const accountNameById = useMemo(
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name])),
@@ -193,42 +197,32 @@ const HomeV2 = () => {
     () => Object.fromEntries(categories.map((category) => [category.id, category.name])),
     [categories]
   );
-  const insights = buildInsights({
-    money,
-    dashboard,
-    transactions,
-    timezone,
-    now,
-    baseCurrency: currency,
-    categoryNameById,
-  });
+  const categoryIconById = useMemo(
+    () => Object.fromEntries(categories.map((category) => [category.id, category.icon])),
+    [categories]
+  );
+  const insights = useMemo(
+    () =>
+      buildInsights({
+        dashboard,
+        transactions,
+        timezone: clock.timezone,
+        baseCurrency: currency,
+      }),
+    [dashboard, transactions, clock, currency]
+  );
 
-  const loadError =
-    accountsQuery.error ??
-    transactionsQuery.error ??
-    budgetsQuery.error ??
-    goalsQuery.error ??
-    goalContributionsQuery.error ??
-    billsQuery.error ??
-    occurrencesQuery.error ??
-    categoriesQuery.error;
   const hasNoAccounts = accounts.length === 0;
-  const isInitialLoading =
-    (accountsQuery.isLoading ||
-      transactionsQuery.isLoading ||
-      budgetsQuery.isLoading ||
-      goalsQuery.isLoading ||
-      goalContributionsQuery.isLoading ||
-      billsQuery.isLoading ||
-      occurrencesQuery.isLoading ||
-      categoriesQuery.isLoading) &&
-    hasNoAccounts &&
-    !loadError;
-  const { offline, message } = loadError
-    ? classifyLoadError(loadError)
-    : { offline: false, message: "" };
-  const hasBlockingError = !!loadError && !offline && hasNoAccounts;
-  const offlineWithoutData = offline && hasNoAccounts;
+  const { blockingMessage, isInitialLoading, offline } = summarizeLoad([
+    accountsQuery,
+    transactionsQuery,
+    budgetsQuery,
+    goalsQuery,
+    goalContributionsQuery,
+    billsQuery,
+    occurrencesQuery,
+    categoriesQuery,
+  ]);
   const hasObligations =
     dashboard.obligations.overdue.length + dashboard.obligations.upcoming.length > 0;
   const refetchAll = useCallback(async () => {
@@ -261,7 +255,7 @@ const HomeV2 = () => {
 
   const handleBillPress = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
-      if (!canManageBills) return;
+      if (!canEditPersonal) return;
       const bill = bills.find((candidate) => candidate.id === occurrence.billId);
       const rawOccurrence = occurrences.find(
         (candidate) => candidate.id === occurrence.id
@@ -273,33 +267,27 @@ const HomeV2 = () => {
         occurrence: serializeBillOccurrence(rawOccurrence),
       });
     },
-    [bills, canManageBills, navigation, occurrences]
+    [bills, canEditPersonal, navigation, occurrences]
   );
 
   const handleMarkPaid = useCallback(
     (occurrence: BillOccurrenceWithBill) => {
-      if (!canManageBills) return;
-      payMutation.mutate(
-        { occurrenceId: occurrence.id },
-        {
-          onError: () => {
-            Alert.alert("Error", "No se pudo marcar como pagada. Inténtalo de nuevo.");
-          },
-        }
+      if (!canEditPersonal) return;
+      // Con mutate, pagar otro antes de la respuesta perdería el aviso de este.
+      payMutation.mutateAsync({ occurrenceId: occurrence.id }).then(
+        () => notifySuccess("Pago registrado"),
+        (error: unknown) => {
+          if (error instanceof UnconfirmedWriteError) return AppDialog.alert("Cambio sin confirmar", error.message);
+          AppDialog.alert("No se marcó como pagado", error instanceof ArchivedBillReferenceError ? error.message : "Revisa tu conexión e inténtalo de nuevo.");
+        },
       );
     },
-    [canManageBills, payMutation]
+    [canEditPersonal, notifySuccess, payMutation]
   );
 
   const handleInsightPress = useCallback(
     (insight: Insight) => {
-      if (insight.navigation.type === "obligations") {
-        navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } });
-        return;
-      }
-
       navigation.navigate("TransactionsListV2", {
-        categoryId: insight.navigation.categoryId,
         period: insight.navigation.period,
         type: insight.navigation.transactionType,
         status: insight.navigation.status,
@@ -309,10 +297,9 @@ const HomeV2 = () => {
     [navigation]
   );
 
-  const netDeltaLabel = `${dashboard.flow.netDeltaMinor >= 0 ? "+" : ""}${money(
-    dashboard.flow.netDeltaMinor,
-    currency
-  )} en el balance frente al mes anterior`;
+  const netDeltaLabel = `Balance: ${money(Math.abs(dashboard.flow.netDeltaMinor), currency)} ${
+    dashboard.flow.netDeltaMinor > 0 ? "más" : "menos"
+  } que el mes anterior`;
 
   const renderBillCard = (occurrence: BillOccurrenceWithBill) => (
     <BillCard
@@ -325,8 +312,8 @@ const HomeV2 = () => {
           : undefined
       }
       categoryName={categoryNameById[occurrence.categoryId]}
-      onPress={canManageBills ? () => handleBillPress(occurrence) : undefined}
-      onMarkPaid={canManageBills ? () => handleMarkPaid(occurrence) : undefined}
+      onPress={canEditPersonal ? () => handleBillPress(occurrence) : undefined}
+      onMarkPaid={canEditPersonal ? () => handleMarkPaid(occurrence) : undefined}
       isMutating={
         payMutation.isPending && payMutation.variables?.occurrenceId === occurrence.id
       }
@@ -334,8 +321,8 @@ const HomeV2 = () => {
   );
 
   let body: React.ReactNode;
-  if (hasBlockingError) {
-    body = <ErrorState message={message} onRetry={refetchAll} />;
+  if (blockingMessage) {
+    body = <ErrorState message={blockingMessage} onRetry={refetchAll} />;
   } else if (isInitialLoading) {
     body = (
       <FlexBox style={styles.skeletonList}>
@@ -345,23 +332,19 @@ const HomeV2 = () => {
         ))}
       </FlexBox>
     );
-  } else if (offlineWithoutData) {
+  } else if (canEditPersonal && shouldWelcome({ accounts, transactions, dashboard })) {
     body = (
-      <>
-        <OfflineBanner />
-        <EmptyState
-          icon="cloud-off"
-          title="Sin datos guardados en este dispositivo."
-          description="Conéctate para cargar tu panorama financiero."
-        />
-      </>
+      <Welcome
+        onAccount={(preset) => navigation.navigate("CreateAccount", preset && { preset })}
+        onExpense={() => navigation.navigate("CreateTransactionV2", { type: "expense" })}
+      />
     );
   } else if (hasNoAccounts) {
     body = (
       <EmptyState
         icon="account-balance-wallet"
         title="Aún no tienes cuentas."
-        description="Crea tu primera cuenta para ver tu panorama financiero."
+        description="Una cuenta es donde tienes dinero: efectivo, un banco o una billetera digital."
         actionLabel="Crear primera cuenta"
         onAction={() => navigation.navigate("CreateAccount", undefined)}
       />
@@ -393,18 +376,26 @@ const HomeV2 = () => {
           deltaLabel={dashboard.flow.netDeltaMinor !== 0 ? netDeltaLabel : ""}
           currency={currency}
           onRegister={activeSpace?.role === "viewer" ? undefined : () => navigation.navigate("CreateTransactionV2", undefined)}
-          periodSelector={<SelectField compact label="Mes del resumen" displayValue={formatMonth(periodKey)} value={periodKey} options={buildPeriodOptions(timezone, now)} onChange={setPeriodKey} testID="home-period-select" />}
+          periodSelector={<SelectField compact label="Mes del resumen" displayValue={formatMonth(periodKey)} value={periodKey} options={periodOptions} onChange={setPeriodKey} testID="home-period-select" />}
         />
 
         {hasObligations ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
-              Pagos programados
-            </Typography.TitleMedium>
+            <View style={styles.sectionHeader}>
+              <Typography.TitleMedium accessibilityRole="header" styles={[styles.sectionHeaderTitle, { color: theme.colors.textPrimary }]}>
+                Pagos programados
+              </Typography.TitleMedium>
+              <AppButton
+                variant="text"
+                title="Ver todos"
+                accessibilityLabel="Ver todos los pagos programados"
+                onPress={() => navigation.navigate("Home", { screen: "Plan", params: { section: "bills" } })}
+              />
+            </View>
             {dashboard.obligations.overdue.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.danger }}>
-                  {`Vencidos (${dashboard.obligations.overdue.length})`}
+                  {`Vencidos (${dashboard.obligations.overdue.length}) · ${money(dashboard.obligations.overdueTotalMinor, currency)}`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.overdue.map(renderBillCard)}
@@ -414,7 +405,7 @@ const HomeV2 = () => {
             {dashboard.obligations.upcoming.length > 0 ? (
               <View style={styles.group}>
                 <Typography.BodyMedium styles={{ color: theme.colors.warning }}>
-                  {`Próximos (${dashboard.obligations.upcoming.length})`}
+                  {`Próximos (${dashboard.obligations.upcoming.length}) · ${money(dashboard.obligations.upcomingTotalMinor, currency)}`}
                 </Typography.BodyMedium>
                 <View style={styles.rows}>
                   {dashboard.obligations.upcoming.map(renderBillCard)}
@@ -426,7 +417,7 @@ const HomeV2 = () => {
 
         {dashboard.budgetsAtRisk.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>
               Presupuestos en riesgo
             </Typography.TitleMedium>
             <View style={styles.rows}>
@@ -436,7 +427,12 @@ const HomeV2 = () => {
                   title={
                     budget.scope === "category"
                       ? categoryNameById[budget.categoryId ?? ""] ?? "Categoría"
-                      : "Total"
+                      : "Todos los gastos"
+                  }
+                  icon={
+                    budget.scope === "category"
+                      ? categoryIconById[budget.categoryId ?? ""] ?? "category"
+                      : "account-balance-wallet"
                   }
                   progress={progress}
                   limitMinor={budget.limitMinor}
@@ -472,13 +468,13 @@ const HomeV2 = () => {
             </Typography.TitleMedium>
             <AppButton
               variant="text"
-              title="Ver todos"
+              title="Ver historial"
               onPress={() => navigation.navigate("Home", { screen: "Movimientos" })}
             />
           </View>
           {dashboard.recentTransactions.length === 0 ? (
             <Typography.BodyMedium styles={{ color: theme.colors.textMuted }}>
-              Aún no hay movimientos en el mes seleccionado.
+              No hay movimientos en este mes.
             </Typography.BodyMedium>
           ) : (
             <View>
@@ -509,16 +505,16 @@ const HomeV2 = () => {
 
         {insights.length > 0 ? (
           <View style={styles.section}>
-            <Typography.TitleMedium styles={{ color: theme.colors.textPrimary }}>
+            <Typography.TitleMedium accessibilityRole="header" styles={{ color: theme.colors.textPrimary }}>
               Para tener en cuenta
             </Typography.TitleMedium>
             <View style={styles.rows}>
               {insights.map((insight) => (
                 <AttentionCard
                   key={insight.id}
-                  tone={INSIGHT_TONE[insight.id]}
+                  tone="neutral"
                   title={insight.message}
-                  ctaLabel={INSIGHT_CTA[insight.id]}
+                  ctaLabel="Ver movimientos"
                   onPress={() => handleInsightPress(insight)}
                 />
               ))}
@@ -549,7 +545,7 @@ const HomeV2 = () => {
           )
         }
       >
-        {offline && !offlineWithoutData ? <OfflineBanner /> : null}
+        {offline && !blockingMessage ? <OfflineBanner /> : null}
         {body}
       </SpaceScreen>
     </>

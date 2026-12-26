@@ -16,6 +16,7 @@ import { useActiveSpace, UseActiveSpaceResult } from "./useActiveSpace";
 import { rememberHouseholdExit } from "./useUserSpaces";
 import type { User } from "firebase/auth";
 import { FirebaseError } from "firebase/app";
+import { ZodError } from "zod";
 
 let mockUser: User;
 
@@ -98,6 +99,24 @@ describe("useActiveSpace", () => {
       tree = renderer.create(withQueryClient(<Harness />, createTestQueryClient()));
     });
     expect(latest?.spaces).toEqual([{ space: makeSpace(), role: "owner" }]);
+    act(() => tree.unmount());
+  });
+
+  it("un espacio con datos ilegibles no oculta los demás", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedListRefs.mockResolvedValue([{ spaceId: "space-personal", role: "owner" }, { spaceId: "roto", role: "editor" }]);
+    mockedGetSpace.mockImplementation(async (id: string) => {
+      if (id === "roto") throw new ZodError([{ code: "custom", path: ["timezone"], message: "falta" }]);
+      return makeSpace();
+    });
+    seedStore({ activeSpaceId: "space-personal" });
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(withQueryClient(<Harness />, createTestQueryClient()));
+    });
+    expect(latest?.spaces).toEqual([{ space: makeSpace(), role: "owner" }]);
+    expect(logged.mock.calls[0][0]).toContain("spaces/roto. timezone: falta");
+    logged.mockRestore();
     act(() => tree.unmount());
   });
 

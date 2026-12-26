@@ -6,6 +6,7 @@ import { RootStackParamList } from "../navigation";
 import { Category } from "../models/Category";
 import { Transaction } from "../models/Transaction";
 import { Payment } from "../models/Payment";
+import { formatterByZone } from "./dateFormat";
 
 export const Navigation = () => {
   const navigation =
@@ -38,13 +39,14 @@ export const asDate = (value: Date | string): Date =>
 // S-07.1, segundo consumidor real (features/recurrence/recurrenceEngine.ts
 // necesita la misma clave de día calendario para IDs deterministas de
 // ocurrencia) — mismo criterio que combineDateKeepingTime arriba.
+const dateKeyFormatter = formatterByZone("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export const dateKeyInTimeZone = (date: Date, timezone: string): string =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  dateKeyFormatter(timezone).format(date);
 
 export const periodKeyInTimeZone = (date: Date, timezone: string): string =>
   dateKeyInTimeZone(date, timezone).slice(0, 7);
@@ -107,12 +109,25 @@ export const classifyLoadError = (error: unknown): LoadErrorInfo => {
     return {
       offline: true,
       message:
-        "Sin conexión. Estás viendo la información disponible en este dispositivo.",
+        "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
     };
   }
   return {
     offline: false,
     message: "No pudimos cargar la información. Inténtalo de nuevo.",
+  };
+};
+
+// Para pantallas que combinan varias consultas: si falta una, pintar el resto
+// daría un total parcial o un «no tienes…» falso. Con todo cargado, un fallo
+// al releer no bloquea.
+export const summarizeLoad = (queries: { data: unknown; error: unknown }[]) => {
+  const missing = queries.filter(({ data }) => data === undefined);
+  const failed = missing.find(({ error }) => error);
+  return {
+    blockingMessage: failed ? classifyLoadError(failed.error).message : null,
+    isInitialLoading: !failed && missing.length > 0,
+    offline: queries.some(({ error }) => classifyLoadError(error).offline),
   };
 };
 

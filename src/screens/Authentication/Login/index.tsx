@@ -26,27 +26,30 @@ export default function Login() {
   const onLogin = async () => {
     if (submitting.current) return;
     setAttempted(true); setError(null);
-    if (!email || !password) { setError("Escribe tu correo y contraseña para continuar."); return; }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) { setError("Escribe tu correo y contraseña para continuar."); return; }
     submitting.current = true; setBusy("email");
-    try { await handleLogin(email, password); notifySuccess("Sesión iniciada"); }
+    try { await handleLogin(trimmedEmail, password); notifySuccess("Sesión iniciada"); }
     catch (err) {
       const code = err instanceof FirebaseError ? err.code : undefined;
       const message = err instanceof Error ? err.message : "";
-      if (code === "auth/email-not-verified" || message.includes("email-not-verified") || message.includes("verifica tu correo")) setError("Verifica tu correo electrónico antes de iniciar sesión.");
+      if (code === "auth/email-not-verified" || message.includes("email-not-verified") || message.includes("verifica tu correo")) setError("Falta confirmar tu correo. Abre el enlace que te enviamos.");
       else if (code === "auth/invalid-email" || message.includes("auth/invalid-email")) setError("Revisa el formato de tu correo electrónico.");
       else if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code ?? "")) setError("El correo o la contraseña no coinciden. Revísalos e inténtalo de nuevo.");
+      else if (code === "auth/too-many-requests") setError("Hiciste muchos intentos. Espera unos minutos o crea una contraseña nueva.");
+      else if (code === "auth/user-disabled") setError("Esta cuenta está desactivada.");
       else if (code === "auth/network-request-failed") setError("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
       else setError("No pudimos iniciar sesión. Inténtalo de nuevo.");
     } finally { submitting.current = false; setBusy(null); }
   };
-  const google = async () => { if (submitting.current || !privacyPolicyUrl()) return; setGoogleNotice(false); submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(false, privacyNoticeVersion); } catch { setError("No pudimos conectar con Google. Inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
+  const google = async () => { if (submitting.current || !privacyPolicyUrl()) return; setGoogleNotice(false); submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(false, privacyNoticeVersion); } catch { setError("No pudimos entrar con Google. Revisa tu conexión e inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
   return <AuthShell title="Qué bueno verte de nuevo." description="Entra para consultar tus cuentas y seguir con tus planes." onBack={() => navigation.canGoBack() ? navigation.goBack() : discard.request(() => { discard.markSaved([unverifiedEmail ?? "", ""]); setEmail(unverifiedEmail ?? ""); setPassword(""); navigation.navigate("Landing"); })}>
     {discard.dialog}
-    {unverifiedEmail ? <AuthMessage>{`Revisa el correo de verificación que enviamos a ${unverifiedEmail}. Abre el enlace antes de iniciar sesión.`}</AuthMessage> : null}
+    {unverifiedEmail ? <AuthMessage>{`Abre el enlace que enviamos a ${unverifiedEmail} y vuelve para iniciar sesión.`}</AuthMessage> : null}
     <View style={authStyles.fields}>
       <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoComplete="email" autoCapitalize="none" value={email} onChangeText={setEmail} disabled={!!busy} />
       <TextField label="Contraseña" placeholder="Tu contraseña" type="password" autoCapitalize="none" autoComplete="current-password" value={password} onChangeText={setPassword} disabled={!!busy} />
-      <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigation.navigate("ResetPassword", { email })} disabled={!!busy} />
+      <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigation.navigate("ResetPassword", { email: email.trim() })} disabled={!!busy} />
       {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
     </View>
     <AppButton title="Iniciar sesión" onPress={onLogin} loading={busy === "email"} disabled={busy === "google"} />

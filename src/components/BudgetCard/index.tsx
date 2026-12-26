@@ -1,18 +1,23 @@
 import React from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import Typography from "../Typography";
-import { FlexBox } from "../FlexBox";
-import { FlexBetween } from "../FlexBox/FlexBetween";
 import { IconButton } from "../IconButton";
+import ProgressBar from "../ProgressBar";
 import StatusBadge, { StatusBadgeTone } from "../StatusBadge";
 import { color } from "@/src/shared/theme/colors";
-import { CurrencyCode } from "@/src/domain/money";
+import { immersiveChrome } from "@/src/shared/theme/semantic";
+import { radius } from "@/src/shared/theme/radius";
+import { spacing } from "@/src/shared/theme/spacing";
+import { CurrencyCode, describeMaskedMoney } from "@/src/domain/money";
 import { useMoneyFormat } from "@/src/features/hidden-amounts/store";
 import type { BudgetHealthStatus, BudgetProgress } from "@/src/features/budgets";
-import { budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
+import { budgetRemainingLabel, budgetRemainingText } from "@/src/features/budgets/budgetRemainingText";
 
 interface BudgetCardProps {
   title: string;
+  /** Icon of the category. */
+  icon: string;
   progress: BudgetProgress;
   limitMinor: number;
   currency: CurrencyCode;
@@ -24,25 +29,14 @@ const STATUS_PRESENTATION: Record<
   BudgetHealthStatus,
   { tone: StatusBadgeTone; icon: "check-circle" | "warning" | "error"; color: string }
 > = {
-  healthy: {
-    tone: "positive",
-    icon: "check-circle",
-    color: color.positive,
-  },
-  atRisk: {
-    tone: "warning",
-    icon: "warning",
-    color: color.warning,
-  },
-  exceeded: {
-    tone: "negative",
-    icon: "error",
-    color: color.negative,
-  },
+  healthy: { tone: "positive", icon: "check-circle", color: color.positive },
+  atRisk: { tone: "warning", icon: "warning", color: color.warning },
+  exceeded: { tone: "negative", icon: "error", color: color.negative },
 };
 
 export const BudgetCard = ({
   title,
+  icon,
   progress,
   limitMinor,
   currency,
@@ -50,70 +44,79 @@ export const BudgetCard = ({
   onEditPress,
 }: BudgetCardProps) => {
   const money = useMoneyFormat();
+  const format = (minor: number) => money(minor, currency);
   const status = STATUS_PRESENTATION[progress.status];
-  const progressPercent = Math.round(progress.progressRatio * 100);
-  const expectedPacePercent = Math.round(progress.expectedPaceRatio * 100);
-  const barWidth = `${Math.min(progress.progressRatio, 1) * 100}%` as `${number}%`;
+  const percentText = `${Math.round(progress.progressRatio * 100)} %`;
+  const spentText = `${format(progress.spentMinor)} de ${format(limitMinor)}`;
+  // Solo con el mes en curso: antes de empezar o ya terminado no hay nada que proyectar.
+  const monthInProgress = progress.expectedPaceRatio > 0 && progress.expectedPaceRatio < 1;
+  const paceText = monthInProgress ? `A este paso, el mes cerraría en ${format(progress.projectedSpentMinor)}` : undefined;
 
   const content = (
     <>
-      <FlexBetween>
-        <Typography.H6.SemiBold numberOfLines={1} ellipsizeMode="tail">
+      <View style={[styles.header, onEditPress ? styles.headerWithEdit : undefined]}>
+        <View style={styles.icon}>
+          <MaterialIcons name={icon as keyof typeof MaterialIcons.glyphMap} size={22} color={color.textPrimary} />
+        </View>
+        <Typography.LabelLarge numberOfLines={2} ellipsizeMode="tail" styles={styles.title}>
           {title}
-        </Typography.H6.SemiBold>
-        {onEditPress ? (
-          <IconButton
-            name="edit"
-            size={20}
-            onPress={onEditPress}
-            accessibilityLabel={`Editar presupuesto de ${title}`}
-          />
-        ) : null}
-      </FlexBetween>
-
-      <FlexBetween style={styles.amountRow}>
-        <Typography.P4.Regular>
-          {`Llevas ${money(progress.spentMinor, currency)}`}
-        </Typography.P4.Regular>
-        <StatusBadge label={budgetRemainingText(progress.remainingMinor, (minor) => money(minor, currency))} tone={status.tone} icon={status.icon} />
-      </FlexBetween>
-
-      <View style={styles.progressTrack}>
-        <View
-          style={[
-            styles.progressFill,
-            { width: barWidth, backgroundColor: status.color },
-          ]}
-        />
+        </Typography.LabelLarge>
       </View>
-      <Typography.P4.Regular styles={styles.progressLabel}>
-        {`${progressPercent}% del límite`}
-      </Typography.P4.Regular>
 
-      <FlexBox style={styles.details}>
-        <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Límite: ${money(limitMinor, currency)}`}
-        </Typography.P4.Regular>
-        <Typography.P4.Regular styles={{ color: color.textSecondary }}>
-          {`Ritmo esperado: ${expectedPacePercent}% - Proyección: ${money(progress.projectedSpentMinor, currency)}`}
-        </Typography.P4.Regular>
-      </FlexBox>
+      <View style={styles.remaining}>
+        <StatusBadge label={budgetRemainingLabel(progress.remainingMinor)} tone={status.tone} icon={status.icon} />
+        <Typography.TitleLarge styles={[styles.amount, progress.status === "exceeded" && { color: status.color }]}>
+          {format(Math.abs(progress.remainingMinor))}
+        </Typography.TitleLarge>
+      </View>
+
+      <ProgressBar ratio={progress.progressRatio} color={status.color} markLimit />
+      <View style={styles.figures}>
+        <Typography.Caption styles={styles.spent}>{spentText}</Typography.Caption>
+        <Typography.LabelMedium>{percentText}</Typography.LabelMedium>
+      </View>
+
+      {paceText ? (
+        <View style={styles.pace}>
+          <MaterialIcons name="trending-up" size={18} color={color.textMuted} />
+          <Typography.Caption styles={styles.paceText}>{paceText}</Typography.Caption>
+        </View>
+      ) : null}
     </>
   );
 
-  if (!onPress) {
-    return <View style={styles.card}>{content}</View>;
-  }
-
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Ver movimientos de ${title}`}
-    >
-      {content}
-    </TouchableOpacity>
+    <View style={styles.card}>
+      {onPress ? (
+        <TouchableOpacity
+          style={styles.content}
+          onPress={onPress}
+          accessibilityRole="button"
+          // The label replaces everything inside, so it repeats what the card shows.
+          accessibilityLabel={describeMaskedMoney([
+            `Ver movimientos de ${title}`,
+            budgetRemainingText(progress.remainingMinor, format),
+            `Llevas ${spentText}`,
+            `${percentText} del límite`,
+            paceText,
+          ].filter(Boolean).join(". "))}
+        >
+          {content}
+        </TouchableOpacity>
+      ) : <View style={styles.content}>{content}</View>}
+      {/* Fuera de la zona de arriba: un botón dentro de otro no lo alcanza el lector de pantalla. */}
+      {onEditPress ? (
+        <View style={styles.edit}>
+          <IconButton
+            name="edit"
+            size={20}
+            color={color.textMuted}
+            onPress={onEditPress}
+            accessibilityLabel={`Editar presupuesto de ${title}`}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 };
 
@@ -122,32 +125,36 @@ export default BudgetCard;
 const styles = StyleSheet.create({
   card: {
     backgroundColor: color.surface,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    borderRadius: radius.surface,
+    borderWidth: 1,
+    borderColor: immersiveChrome.border,
   },
-  amountRow: {
-    marginTop: 10,
-    flexWrap: "wrap",
-    columnGap: 12,
+  content: { padding: spacing[16] },
+  header: { flexDirection: "row", alignItems: "center", gap: spacing[12] },
+  headerWithEdit: { paddingRight: 40 },
+  icon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: color.canvas,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  progressTrack: {
-    backgroundColor: color.surfaceElevated,
-    height: 6,
-    borderRadius: 3,
-    marginTop: 12,
-    overflow: "hidden",
+  title: { flex: 1 },
+  // Alineado con el icono: 48 dp de zona táctil frente a 44 del círculo.
+  edit: { position: "absolute", top: 14, right: 4 },
+  remaining: { marginTop: spacing[16], marginBottom: spacing[12] },
+  amount: { fontVariant: ["tabular-nums"] },
+  figures: { flexDirection: "row", alignItems: "center", gap: spacing[12], marginTop: spacing[8] },
+  spent: { flex: 1, color: color.textSecondary },
+  pace: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[8],
+    marginTop: spacing[12],
+    paddingTop: spacing[12],
+    borderTopWidth: 1,
+    borderTopColor: immersiveChrome.border,
   },
-  progressFill: {
-    height: 6,
-    borderRadius: 3,
-  },
-  progressLabel: {
-    color: color.textSecondary,
-    marginTop: 4,
-  },
-  details: {
-    gap: 4,
-    marginTop: 10,
-  },
+  paceText: { flex: 1, color: color.textMuted },
 });

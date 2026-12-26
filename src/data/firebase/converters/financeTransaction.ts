@@ -32,7 +32,8 @@ const financeTransactionSchema = z.object({
 export const financeTransactionFromFirestore = (
   snapshot: QueryDocumentSnapshot<DocumentData>
 ): FinanceTransaction => {
-  const raw = snapshot.data();
+  // Sin esto, `updatedAt` llega null mientras el servidor no confirma la escritura.
+  const raw = snapshot.data({ serverTimestamps: "estimate" });
   const parsed = financeTransactionSchema.parse(raw);
 
   return {

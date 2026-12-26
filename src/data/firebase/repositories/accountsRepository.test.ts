@@ -1,13 +1,13 @@
 import { FirebaseError } from "firebase/app";
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
   getDocFromServer,
-  getDocs,
+  getDocsFromServer,
   query,
   runTransaction,
+  setDoc,
   updateDoc,
 } from "firebase/firestore";
 import {
@@ -24,21 +24,21 @@ jest.mock("../../../database", () => ({ database: {} }));
 jest.mock("firebase/firestore", () => ({
   ...jest.requireActual("firebase/firestore"),
   collection: jest.fn(() => ({ __type: "collection" })),
-  doc: jest.fn(() => ({ __type: "doc" })),
+  doc: jest.fn((...path) => ({ id: path.length === 1 ? "acc-new" : path[path.length - 1] })),
   query: jest.fn((ref) => ref),
   orderBy: jest.fn(),
-  addDoc: jest.fn(),
+  setDoc: jest.fn(),
   getDoc: jest.fn(),
   getDocFromServer: jest.fn(),
-  getDocs: jest.fn(),
+  getDocsFromServer: jest.fn(),
   runTransaction: jest.fn(),
   updateDoc: jest.fn(),
 }));
 
-const mockedAddDoc = addDoc as jest.Mock;
+const mockedSetDoc = setDoc as jest.Mock;
 const mockedGetDoc = getDoc as jest.Mock;
 const mockedGetDocFromServer = getDocFromServer as jest.Mock;
-const mockedGetDocs = getDocs as jest.Mock;
+const mockedGetDocsFromServer = getDocsFromServer as jest.Mock;
 const mockedRunTransaction = runTransaction as jest.Mock;
 const mockedUpdateDoc = updateDoc as jest.Mock;
 
@@ -46,10 +46,10 @@ beforeEach(() => {
   (collection as jest.Mock).mockClear();
   (doc as jest.Mock).mockClear();
   (query as jest.Mock).mockClear();
-  mockedAddDoc.mockReset();
+  mockedSetDoc.mockReset();
   mockedGetDoc.mockReset();
   mockedGetDocFromServer.mockReset();
-  mockedGetDocs.mockReset();
+  mockedGetDocsFromServer.mockReset();
   mockedRunTransaction.mockReset();
   mockedUpdateDoc.mockReset();
 });
@@ -57,7 +57,7 @@ beforeEach(() => {
 describe("listAccounts", () => {
   it("mapea los documentos ordenados a Account[]", async () => {
     const now = new Date();
-    mockedGetDocs.mockResolvedValue({
+    mockedGetDocsFromServer.mockResolvedValue({
       docs: [
         {
           id: "acc-1",
@@ -81,6 +81,33 @@ describe("listAccounts", () => {
 
     expect(accounts).toHaveLength(1);
     expect(accounts[0].id).toBe("acc-1");
+  });
+
+  it("sin red falla en lugar de decir que no hay cuentas", async () => {
+    const offline = new FirebaseError("unavailable", "offline");
+    mockedGetDocsFromServer.mockRejectedValue(offline);
+    await expect(listAccounts("space-1")).rejects.toBe(offline);
+  });
+
+  it("una cuenta ilegible no oculta las demás, pero leerla sola sigue fallando", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const now = new Date();
+    const stored = (id: string, openingBalanceMinor: number) => ({
+      id,
+      exists: () => true,
+      ref: { path: `spaces/space-1/accounts/${id}` },
+      data: () => ({
+        name: "Nequi", type: "wallet", currency: "COP", openingBalanceMinor, includeInTotal: true,
+        sortOrder: 0, createdBy: "u1", createdAt: now, updatedAt: now, schemaVersion: 2,
+      }),
+    });
+    mockedGetDocsFromServer.mockResolvedValue({ docs: [stored("rota", -1), stored("sana", 10)] });
+    await expect(listAccounts("space-1")).resolves.toEqual([expect.objectContaining({ id: "sana" })]);
+    expect(logged.mock.calls[0].join(" ")).toContain("spaces/space-1/accounts/rota");
+
+    mockedGetDoc.mockResolvedValue(stored("rota", -1));
+    await expect(getAccount("space-1", "rota")).rejects.toThrow();
+    logged.mockRestore();
   });
 });
 
@@ -132,7 +159,7 @@ describe("createAccount", () => {
       })
     ).rejects.toThrow();
 
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("rechaza un saldo inicial no entero antes de escribir", async () => {
@@ -147,11 +174,11 @@ describe("createAccount", () => {
       })
     ).rejects.toThrow();
 
-    expect(mockedAddDoc).not.toHaveBeenCalled();
+    expect(mockedSetDoc).not.toHaveBeenCalled();
   });
 
   it("crea la cuenta con los datos provistos", async () => {
-    mockedAddDoc.mockResolvedValue({ id: "acc-new" });
+    mockedSetDoc.mockResolvedValue(undefined);
 
     const account = await createAccount("space-1", "u1", {
       name: "Nequi",
@@ -165,8 +192,8 @@ describe("createAccount", () => {
 
     expect(account.id).toBe("acc-new");
     expect(account.name).toBe("Nequi");
-    expect(mockedAddDoc).toHaveBeenCalledTimes(1);
-    const payload = mockedAddDoc.mock.calls[0][1];
+    expect(mockedSetDoc).toHaveBeenCalledTimes(1);
+    const payload = mockedSetDoc.mock.calls[0][1];
     expect(payload).toMatchObject({
       name: "Nequi",
       type: "wallet",
@@ -174,6 +201,22 @@ describe("createAccount", () => {
       createdBy: "u1",
       schemaVersion: 2,
     });
+  });
+});
+
+describe("createAccount — reintento", () => {
+  it("escribe el mismo documento, con la misma fecha de creación y sin guardar el intento", async () => {
+    mockedSetDoc.mockResolvedValue(undefined);
+    const attempt = {};
+    const input = { name: "Nequi", type: "wallet" as const, currency: "COP" as const, openingBalanceMinor: 0, includeInTotal: true, sortOrder: 1, attempt };
+    await createAccount("space-1", "u1", input);
+    await createAccount("space-1", "u1", { ...input, name: "Nequi personal" });
+
+    const [[firstRef, first], [secondRef, second]] = mockedSetDoc.mock.calls;
+    expect(secondRef.id).toBe(firstRef.id);
+    expect(second.createdAt).toBe(first.createdAt);
+    expect(second.name).toBe("Nequi personal");
+    expect(first).not.toHaveProperty("attempt");
   });
 });
 

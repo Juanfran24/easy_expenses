@@ -17,9 +17,9 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  Alert,
   RefreshControl,
 } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { useStore } from "@/src/store";
 import { useCategories } from "@/src/features/categories";
 import { FlexBox } from "@/src/components/FlexBox";
@@ -82,7 +82,7 @@ const Payments = () => {
         );
         store.setPayments(updatedPayments);
 
-        Alert.alert("Éxito", "Pago actualizado correctamente");
+        AppDialog.alert("Éxito", "Pago actualizado correctamente");
       } else {
         // Crear nuevo pago
         const newPayment = await createPayment({
@@ -92,7 +92,7 @@ const Payments = () => {
         });
         store.setPayments([...store.payments, newPayment]);
 
-        Alert.alert("Éxito", "Pago agregado correctamente");
+        AppDialog.alert("Éxito", "Pago agregado correctamente");
       }
 
       // Limpiar formulario
@@ -104,7 +104,7 @@ const Payments = () => {
       navigation.navigate("Home", { screen: "Plan" });
     } catch (error) {
       console.error("Error al guardar el pago:", error);
-      Alert.alert("Error", "No se pudo guardar el pago");
+      AppDialog.alert("Error", "No se pudo guardar el pago");
     }
   };
 
@@ -134,7 +134,7 @@ const Payments = () => {
   // S-02.5: el borrado ya existía en el servicio y en PaymentCard, pero
   // `Payments` nunca le pasaba `onDelete` — acción muerta (plan §6.2).
   const handleDeletePayment = (payment: Payment) => {
-    Alert.alert(
+    AppDialog.alert(
       "Eliminar pago",
       `¿Eliminar "${payment.name}"? Esta acción no se puede deshacer.`,
       [
@@ -149,7 +149,7 @@ const Payments = () => {
               store.setPayments(store.payments.filter((p) => p.id !== payment.id));
             } catch (error) {
               console.error("Error al eliminar el pago:", error);
-              Alert.alert("Error", "No se pudo eliminar el pago");
+              AppDialog.alert("Error", "No se pudo eliminar el pago");
             }
           },
         },

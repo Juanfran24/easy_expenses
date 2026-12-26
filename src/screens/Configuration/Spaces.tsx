@@ -14,6 +14,7 @@ import { useAuth } from "@/src/context/AuthContext/useAuth";
 import { observeSpaceMembership } from "@/src/data/firebase/repositories/spacesRepository";
 import { queryKeys } from "@/src/data/firebase/queries/queryKeys";
 import { useActiveSpace } from "@/src/features/spaces";
+import { timezoneLabel } from "@/src/features/spaces/timezoneLabel";
 import type { UserSpace } from "@/src/features/spaces/hooks/useUserSpaces";
 import type { SpaceRole } from "@/src/models/Space";
 import type { RootStackParamList } from "@/src/navigation";
@@ -42,17 +43,16 @@ function SpacesScene({ title, children }: { title: string; children: React.React
 
 function SpaceRow({ entry, active, onPress }: { entry: UserSpace; active: boolean; onPress?: () => void }) {
   const personal = entry.space.type === "personal";
-  const name = personal && entry.space.name === "Personal" ? "Mis finanzas" : entry.space.name;
   const content = <>
     <View style={styles.emblem}>
       <Feather name={personal ? "user" : "layers"} size={20} color={colors.textPrimary} importantForAccessibility="no" />
     </View>
     <View style={styles.copy}>
-      <Typography.LabelLarge>{name}</Typography.LabelLarge>
+      <Typography.LabelLarge>{entry.space.name}</Typography.LabelLarge>
       <Typography.BodyMedium styles={styles.muted}>
         {personal ? "Solo tú tienes acceso" : `${roleLabel[entry.role]} · ${entry.space.baseCurrency}`}
       </Typography.BodyMedium>
-      {active ? <Typography.LabelMedium styles={styles.activeLabel}>Espacio activo</Typography.LabelMedium> : null}
+      {active ? <Typography.LabelMedium styles={styles.activeLabel}>En uso</Typography.LabelMedium> : null}
     </View>
     {onPress ? <Feather name="chevron-right" color={colors.textSecondary} size={18} style={styles.chevron} importantForAccessibility="no" /> : null}
   </>;
@@ -75,7 +75,7 @@ export function Spaces() {
 
   return (
     <SpacesScene title="Espacios">
-      {error && user ? <ErrorState message="No pudimos actualizar tus espacios."
+      {error && user ? <ErrorState message="No pudimos actualizar tus espacios. Revisa tu conexión e inténtalo de nuevo."
         onRetry={() => void client.invalidateQueries({ queryKey: queryKeys.spaces(user.uid), exact: true })} /> : null}
       {isLoading && !error ? <Typography.Caption accessibilityLiveRegion="polite">Cargando espacios…</Typography.Caption> : null}
       {personal ? <View style={styles.section}>
@@ -133,7 +133,7 @@ function HouseholdAccess({ user, entry, personalSpaceId }: { user: User; entry: 
     };
   }, [user, spaceId, attempt]);
 
-  if (failed) return <ErrorState message="No pudimos confirmar tu acceso al espacio." onRetry={() => {
+  if (failed) return <ErrorState message="No pudimos abrir este espacio. Revisa tu conexión e inténtalo de nuevo." onRetry={() => {
     setFailed(false);
     setAttempt((current) => current + 1);
   }} />;
@@ -145,11 +145,11 @@ function HouseholdAccess({ user, entry, personalSpaceId }: { user: User; entry: 
     <View style={styles.householdCard}>
       <Typography.LabelMedium styles={styles.roleLabel}>{`Tu rol: ${roleLabel[role]}`}</Typography.LabelMedium>
       <Typography.TitleLarge>{entry.space.name}</Typography.TitleLarge>
-      <Typography.BodyMedium styles={styles.muted}>{`${entry.space.baseCurrency} · ${entry.space.timezone}`}</Typography.BodyMedium>
+      <Typography.BodyMedium styles={styles.muted}>{`${entry.space.baseCurrency} · ${timezoneLabel(entry.space.timezone)}`}</Typography.BodyMedium>
     </View>
     <HouseholdMembers user={user} entry={confirmedEntry} />
     <View style={styles.section}>
-      <Typography.LabelMedium accessibilityRole="header">Propiedad y acceso</Typography.LabelMedium>
+      <Typography.LabelMedium accessibilityRole="header">Salir o pasar el espacio</Typography.LabelMedium>
       <HouseholdMembershipActions uid={user.uid} entry={confirmedEntry} personalSpaceId={personalSpaceId} />
     </View>
   </>;

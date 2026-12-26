@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "../../../store";
+import { onLateWrite } from "../../../data/firebase/documentAccess";
 import { queryKeys } from "../../../data/firebase/queries/queryKeys";
 import {
   BillOccurrenceUpdateInput,
@@ -13,6 +14,11 @@ import {
 export const useUpdateBillOccurrence = () => {
   const activeSpaceId = useStore((state) => state.activeSpaceId);
   const queryClient = useQueryClient();
+  const refresh = () => {
+    if (activeSpaceId) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(activeSpaceId) });
+    }
+  };
 
   return useMutation({
     mutationFn: ({
@@ -25,10 +31,7 @@ export const useUpdateBillOccurrence = () => {
       if (!activeSpaceId) throw new Error("No hay un espacio activo");
       return updateBillOccurrence(activeSpaceId, occurrenceId, patch);
     },
-    onSuccess: () => {
-      if (activeSpaceId) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.billOccurrences(activeSpaceId) });
-      }
-    },
+    onSuccess: refresh,
+    onError: (error) => onLateWrite(error, refresh),
   });
 };

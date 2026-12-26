@@ -1,28 +1,32 @@
-import React, { useMemo, useState } from "react";
-import { Alert } from "react-native";
+import React, { useMemo, useRef, useState } from "react";
+import { AppDialog } from "@/src/components/AppDialog";
 import { RouteProp, useRoute } from "@react-navigation/native";
 import { AmountField } from "@/src/components/AmountField";
 import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
 import { useSuccessNotice } from "@/src/components/SuccessNotice";
 import { AppButton } from "@/src/components/AppButton";
-import AppSwitch from "@/src/components/Inputs/AppSwitch";
-import { OptionalFields, PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
-import Typography from "@/src/components/Typography";
-import { darkTheme } from "@/src/shared/theme/semantic";
+import { PlanFormGroup, PlanningForm } from "@/src/components/PlanningForm";
 import { SelectField } from "@/src/components/SelectField";
+import { CategoryField } from "@/src/features/categories/CategoryField";
+import { UnconfirmedWriteError, type WriteAttempt } from "@/src/data/firebase/documentAccess";
 import { isSafeAmountMinor } from "@/src/domain/money";
 import { useCreateBudget, useUpdateBudget } from "@/src/features/budgets";
-import { selectableSpaceCategories } from "@/src/features/categories/spaceCategoryHelpers";
-import { useSpaceCategories } from "@/src/features/categories/hooks/useSpaceCategories";
 import { buildPeriodOptions } from "@/src/features/period";
 import type { UserSpace } from "@/src/features/spaces";
 import { BudgetScope, deserializeBudget } from "@/src/models/Budget";
 import { RootStackParamList } from "@/src/navigation";
 import { useStore } from "@/src/store";
 import { Navigation } from "@/src/utils";
+import { monthName } from "@/src/utils/dateFormat";
 import { canWritePlan, usePlanRouteSpace, usePlanWriteGuard } from "../planAccess";
 
 type CreateBudgetRouteProp = RouteProp<RootStackParamList, "CreateBudget">;
+
+/** «Agosto de 2026», for a month that is no longer among the options. */
+const monthLabel = (periodKey: string) => {
+  const name = monthName(periodKey);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${periodKey.slice(0, 4)}`;
+};
 
 const CreateBudget = () => {
   const activeSpace = usePlanRouteSpace();
@@ -30,7 +34,7 @@ const CreateBudget = () => {
   if (activeSpace && canWritePlan(activeSpace.role)) return <BudgetEditor activeSpace={activeSpace} />;
 
   return (
-    <PlanningForm title="Presupuestos" description={activeSpace ? "No puedes editar presupuestos en este espacio." : "Vuelve a abrir esta pantalla desde el espacio activo."} onBack={() => navigation.goBack()}>
+    <PlanningForm title="Presupuestos" description={activeSpace ? "No puedes editar presupuestos en este espacio." : "Cambiaste de espacio. Vuelve a Plan y ábrela de nuevo."} onBack={() => navigation.goBack()}>
       {null}
     </PlanningForm>
   );
@@ -46,13 +50,6 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const currency = activeSpace?.space.baseCurrency ?? "COP";
   const timezone =
     activeSpace?.space.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const categoriesQuery = useSpaceCategories();
-  const categories = categoriesQuery.data ?? [];
-  const expenseCategoryOptions = selectableSpaceCategories(
-    categories,
-    "expense",
-    editingBudget?.categoryId ? [editingBudget.categoryId] : []
-  ).map((category) => ({ label: category.name, value: category.id }));
   const periodOptions = useMemo(() => buildPeriodOptions(timezone), [timezone]);
 
   const [periodKey, setPeriodKey] = useState(() => {
@@ -68,15 +65,14 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
   const [limitMinor, setLimitMinor] = useState<number | null>(
     editingBudget?.limitMinor ?? null
   );
-  // Hoy `repeatsMonthly` es solo un campo de datos: activarlo no materializa
-  // presupuestos futuros automáticamente. Ese mecanismo aún no existe.
-  const [repeatsMonthly, setRepeatsMonthly] = useState(
-    editingBudget?.repeatsMonthly ?? false
-  );
   const [limitError, setLimitError] = useState<string | undefined>();
-  const discard = useDiscardChanges(navigation, [periodKey, scope, categoryId, limitMinor, repeatsMonthly]);
+  const discard = useDiscardChanges(navigation, [periodKey, scope, categoryId, limitMinor]);
   const notifySuccess = useSuccessNotice();
 
+  const attempt = useRef<WriteAttempt>({});
+  // El mes y el alcance deciden el documento: cambiarlos al reintentar crearía otro presupuesto.
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const lockTarget = isEditing || unconfirmed;
   const createMutation = useCreateBudget();
   const updateMutation = useUpdateBudget();
   const isMutating = createMutation.isPending || updateMutation.isPending;
@@ -85,12 +81,12 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     const stillAllowed = beginWrite();
     if (!stillAllowed) return;
     if (limitMinor === null || !isSafeAmountMinor(limitMinor)) {
-      setLimitError("El límite debe ser un valor mayor que cero.");
+      setLimitError("Escribe un límite mayor que cero.");
       return;
     }
     setLimitError(undefined);
     if (scope === "category" && !categoryId) {
-      Alert.alert("Error", "Selecciona una categoría.");
+      AppDialog.alert("Revisa los datos", "Elige una categoría.");
       return;
     }
 
@@ -98,7 +94,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       if (isEditing && editingBudget) {
         await updateMutation.mutateAsync({
           budgetId: editingBudget.id,
-          patch: { limitMinor, repeatsMonthly },
+          patch: { limitMinor },
         });
       } else {
         await createMutation.mutateAsync({
@@ -107,7 +103,7 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
           categoryId: scope === "category" ? categoryId ?? undefined : undefined,
           limitMinor,
           currency,
-          repeatsMonthly,
+          attempt: attempt.current,
         });
       }
       discard.markSaved();
@@ -118,11 +114,16 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
     } catch (error) {
       if (!stillAllowed()) return;
       console.error("Error al guardar el presupuesto:", error);
-      Alert.alert(
-        "Error",
-        error instanceof Error
-          ? error.message
-          : "No se pudo guardar el presupuesto. Inténtalo de nuevo."
+      if (error instanceof UnconfirmedWriteError) {
+        setUnconfirmed(true);
+        AppDialog.alert("Cambio sin confirmar", error.message);
+        return;
+      }
+      AppDialog.alert(
+        "No se guardó el presupuesto",
+        error instanceof Error && error.message.startsWith("Ya existe un presupuesto")
+          ? "Ya tienes un presupuesto igual para ese mes. Edítalo en Presupuestos."
+          : "Revisa tu conexión e inténtalo de nuevo."
       );
     }
   };
@@ -147,49 +148,37 @@ const BudgetEditor = ({ activeSpace }: { activeSpace: UserSpace }) => {
       submit={<AppButton title={isEditing ? "Guardar cambios" : "Crear presupuesto"} onPress={handleSubmit} loading={isMutating} />}
     >
       {discard.dialog}
-      <PlanFormGroup title="Mes y alcance">
+      <PlanFormGroup title="Mes y qué incluye">
         <SelectField
-          label="Periodo"
+          label="Mes"
           value={periodKey}
-          options={isEditing ? [{ label: periodOptions.find((option) => option.value === periodKey)?.label ?? periodKey, value: periodKey }] : periodOptions}
+          options={isEditing ? [{ label: periodOptions.find((option) => option.value === periodKey)?.label ?? monthLabel(periodKey), value: periodKey }] : periodOptions}
           onChange={setPeriodKey}
-          disabled={isEditing}
+          disabled={lockTarget}
         />
         <SelectField
-          label="Alcance"
+          label="¿Qué quieres limitar?"
           value={scope}
           options={[
-            { label: "Total", value: "total" },
-            { label: "Categoría", value: "category" },
+            { label: "Todos los gastos", value: "total" },
+            { label: "Una categoría", value: "category" },
           ]}
           onChange={(value) => {
             setScope(value as BudgetScope);
             if (value === "total") setCategoryId(null);
           }}
-          disabled={isEditing}
+          disabled={lockTarget}
         />
         {scope === "category" ? (
-          <SelectField
-            label="Categoría"
+          <CategoryField
+            type="expense"
             value={categoryId}
-            options={expenseCategoryOptions}
             onChange={setCategoryId}
-            disabled={isEditing}
-            footerAction={!isEditing && !isMutating && categoriesQuery.isSuccess ? {
-              label: "Crear categoría",
-              onPress: () => { if (beginWrite()) navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type: "expense", lockType: true }); },
-            } : undefined}
+            disabled={lockTarget || isMutating}
+            onCreateNew={() => { if (beginWrite()) navigation.navigate("CreateCategory", { spaceId: activeSpace.space.id, type: "expense", lockType: true }); }}
           />
         ) : null}
       </PlanFormGroup>
-      <OptionalFields title="Preferencias" hint={repeatsMonthly ? "Repetición mensual marcada" : "Repetición mensual"} initiallyOpen={repeatsMonthly}>
-        <AppSwitch
-          label="Repetir mensualmente"
-          value={repeatsMonthly}
-          onValueChange={setRepeatsMonthly}
-        />
-        <Typography.Caption styles={{ color: darkTheme.colors.textMuted }}>Esta preferencia no crea presupuestos futuros automáticamente.</Typography.Caption>
-      </OptionalFields>
     </PlanningForm>
   );
 };

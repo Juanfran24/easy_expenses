@@ -50,6 +50,7 @@ jest.mock("@/src/features/spaces", () => ({
 jest.mock("@/src/features/accounts", () => ({
   useAccounts: () => ({ data: [{ id: "acc-1", name: "Nequi", currency: "COP" }] }),
 }));
+jest.mock("@/src/features/categories/hooks/useSaveSpaceCategory", () => ({ useSaveSpaceCategory: jest.fn() }));
 jest.mock("@/src/features/categories/hooks/useSpaceCategories", () => ({
   useSpaceCategories: () => ({ data: [{ id: "cat-1", name: "Mercado", type: "expense" }] }),
 }));
@@ -113,7 +114,7 @@ it.each([["la bandeja", openFromTray], ["el aviso", openFromNotice]])(
     expect(save.mock.calls[0][2]).toBe(detected.id);
     expect(mockNotice.mock.calls).toEqual([["Este movimiento ya estaba registrado"]]);
     expect(hasText(tree, "Revisar movimiento")).toBe(false);
-    expect(tree.root.findAllByType(AppButton).some((node) => node.props.title === "Reintentar guardado")).toBe(false);
+    expect(tree.root.findAllByType(AppButton).some((node) => node.props.title === "Reintentar")).toBe(false);
     expect(await listDetectedDrafts("u1", "space-1")).toEqual([]);
     act(() => tree.unmount());
     client.clear();

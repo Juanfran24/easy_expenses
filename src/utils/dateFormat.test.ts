@@ -25,6 +25,24 @@ it("escribe la hora con a. m. y p. m., también a medianoche y a mediodía", () 
   expect(formatTime(new Date("2026-12-22T17:00:00Z"), zone)).toBe("12:00 p. m.");
 });
 
+it("crea un solo formateador por zona, no uno por fecha", () => {
+  const create = jest.spyOn(Intl, "DateTimeFormat");
+  for (let day = 1; day <= 28; day += 1) {
+    formatDay(new Date(Date.UTC(2026, 1, day, 12)), "Asia/Tokyo");
+    formatTime(new Date(Date.UTC(2026, 1, day, 12)), "Asia/Tokyo");
+  }
+  expect(create).toHaveBeenCalledTimes(2);
+  create.mockRestore();
+});
+
+it("sin zona usa siempre la del teléfono, que puede cambiar con la app abierta", () => {
+  const create = jest.spyOn(Intl, "DateTimeFormat");
+  formatDay(new Date());
+  formatDay(new Date());
+  expect(create).toHaveBeenCalledTimes(2);
+  create.mockRestore();
+});
+
 it("respeta la zona del espacio aunque cambie el día", () => {
   const instant = new Date("2026-12-23T01:07:00Z");
   expect(formatDayTime(instant, zone)).toBe("22 dic. 2026, 8:07 p. m.");

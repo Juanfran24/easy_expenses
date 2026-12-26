@@ -51,6 +51,7 @@ export const palette = {
   emerald950: "#064E3B",
 
   // Expense / Negative (Vibrant Rose Red)
+  rose300: "#FDA4AF",
   rose500: "#F43F5E",
   rose400: "#FB7185",
   rose600: "#E11D48",

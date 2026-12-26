@@ -11,7 +11,7 @@ jest.mock("../BottomSheet", () => ({
 }));
 
 const open = (tree: ReturnType<typeof renderer.create>) => {
-  act(() => press(tree, "Agregar movimiento"));
+  act(() => press(tree, "Registrar movimiento"));
 };
 const press = (tree: ReturnType<typeof renderer.create>, label: string) => {
   const button = tree.root.findAllByProps({ accessibilityLabel: label })

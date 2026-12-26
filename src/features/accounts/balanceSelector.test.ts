@@ -1,6 +1,7 @@
 import { Account } from "../../models/Account";
 import { FinanceTransaction } from "../../models/FinanceTransaction";
 import {
+  accountsToShow,
   calculateAccountBalance,
   calculateSpaceBalance,
   transactionsForAccount,
@@ -35,6 +36,24 @@ const makeTransaction = (overrides: Partial<FinanceTransaction> = {}): FinanceTr
   updatedAt: new Date("2026-08-01"),
   schemaVersion: 2,
   ...overrides,
+});
+
+describe("accountsToShow", () => {
+  const own = makeAccount();
+  const automatic = makeAccount({ id: "unassigned", name: "Sin asignar", openingBalanceMinor: 0 });
+
+  it("oculta solo la cuenta automática sin saldo ni movimientos", () => {
+    const empty = makeAccount({ id: "acc-2", openingBalanceMinor: 0 });
+    expect(accountsToShow([automatic, own, empty], [makeTransaction()])).toEqual([own, empty]);
+  });
+
+  it.each([
+    ["un movimiento", automatic, [makeTransaction({ accountId: "unassigned" })]],
+    ["una transferencia", automatic, [makeTransaction({ type: "transfer", accountId: undefined, sourceAccountId: "unassigned" })]],
+    ["saldo inicial", { ...automatic, openingBalanceMinor: 5_000 }, []],
+  ])("la muestra si tiene %s", (_reason, account, transactions) => {
+    expect(accountsToShow([account, own], transactions)).toEqual([account, own]);
+  });
 });
 
 describe("calculateAccountBalance", () => {

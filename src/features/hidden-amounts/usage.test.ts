@@ -10,7 +10,6 @@ const ALLOWED = [
   "domain/money/mask.ts",
   "features/bank-alerts/PendingAlertsSheet.tsx", // Por revisar: needed to recognise it
   "features/hidden-amounts/store.ts",
-  "features/home/buildInsights.ts", // default; Home passes its own
   "features/notifications/billReminderContent.ts", // notification, out of scope
   "screens/Payments/BillsListV2/index.tsx", // undo confirmation
   "screens/Transactions/TransactionDetailV2/index.tsx", // void confirmation

@@ -1,6 +1,6 @@
 # Correos de cuenta con Resend · 2026-12-23
 
-Implementado en local. No se envió ningún correo real ni se desplegó la función.
+Implementado en local y luego publicado en staging.
 
 | Comprobación | Resultado |
 |---|---|
@@ -13,6 +13,19 @@ Implementado en local. No se envió ningún correo real ni se desplegó la funci
 - Ocho solicitudes simultáneas: pasan cinco y tres se rechazan.
 - La función sin configurar responde `FAILED_PRECONDITION`, y la app usa el correo de Firebase.
 
-Sin comprobar: envío real por Resend, llegada a Gmail u Outlook, respaldo de Firebase con credenciales reales, contador por conexión en Google Cloud, y el recorrido en la app instalada.
+## Staging
+
+- `staging.platario.app` verificado en Resend; función `sendAccountEmail` desplegada.
+- Una dirección sin cuenta recibe la misma respuesta que una con cuenta.
+- El correo de contraseña llegó a la bandeja Principal de Gmail, marcado como importante. El diseño se ve bien y el botón abre `/cuenta` (confirmado por el responsable).
+
+## Galaxy S23
+
+Platario Alertas QA contra staging, probada por el responsable:
+
+- Funcionan la confirmación del correo, la recuperación de la contraseña y el inicio con Google.
+- «Abrir Platario» no hacía nada: la web de staging llamaba a `platario://`, de la app oficial. Con `platarioalertsqa://` el teléfono abre la app de pruebas (comprobado por adb).
+
+Sin comprobar: el botón corregido desde el navegador, icono de notificación, Outlook, respaldo de Firebase con credenciales reales y contador por conexión en Google Cloud.
 
 [Configuración y límites](../../functions/emails/README.md)

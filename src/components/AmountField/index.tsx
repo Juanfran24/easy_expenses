@@ -4,6 +4,7 @@ import Typography from "../Typography";
 import { TextField } from "../TextField";
 import { CurrencyCode, formatMoney, formatMoneyInput, parseMoneyInput } from "@/src/domain/money";
 import { color } from "@/src/shared/theme/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 import { useKeyboardField } from "@/src/components/KeyboardForm";
 
 export interface AmountFieldProps {
@@ -27,6 +28,8 @@ export interface AmountFieldProps {
   loading?: boolean;
   testID?: string;
   appearance?: "default" | "hero" | "prominent";
+  /** Only for `hero`. */
+  autoFocus?: boolean;
 }
 
 const DEFAULT_LOCALE = "es-CO";
@@ -52,6 +55,7 @@ export const AmountField = ({
   loading,
   testID,
   appearance = "default",
+  autoFocus,
 }: AmountFieldProps) => {
   const keyboardField = useKeyboardField();
   const [isFocused, setIsFocused] = useState(false);
@@ -104,6 +108,7 @@ export const AmountField = ({
         keyboardType="decimal-pad"
         inputMode="decimal"
         editable={editable}
+        autoFocus={autoFocus}
         onFocus={() => { keyboardField.onFocus(); handleFocus(); }}
         onBlur={() => setIsFocused(false)}
         accessibilityLabel={`${label}, ${currency}`}
@@ -113,7 +118,7 @@ export const AmountField = ({
         selectTextOnFocus={!amountMinor}
         style={styles.amount}
       />
-    {errorText || helperText ? <Typography.Caption accessibilityLiveRegion={errorText ? "polite" : "none"} styles={{ color: errorText ? "#FDA4AF" : color.textSecondary, textAlign: "center" }}>{errorText ?? helperText}</Typography.Caption> : null}
+    {errorText || helperText ? <Typography.Caption accessibilityLiveRegion={errorText ? "polite" : "none"} styles={{ color: errorText ? darkTheme.colors.dangerText : color.textSecondary, textAlign: "center" }}>{errorText ?? helperText}</Typography.Caption> : null}
   </View>;
 
   return (
