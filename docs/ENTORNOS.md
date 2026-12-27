@@ -42,7 +42,7 @@ Firestore Security Rules, que es exactamente el motivo de ser de PR-03).
 | `EXPO_PUBLIC_BANK_ALERT_QA` | [`src/features/bank-alerts/PendingAlertsEntry.tsx`](../src/features/bank-alerts/PendingAlertsEntry.tsx) | **Solo QA.** Con `true` (valor exacto), Movimientos en Personal (Android) muestra «Importar alerta» (pegar texto) y «Simular alerta detectada» (guarda un borrador ficticio fijo y publica el aviso). Para los usuarios la detección de alertas bancarias es automática: **nunca debe definirse en builds de producción** ni en `.env` compartidos; sin ella, Movimientos solo muestra «Por revisar (n)» cuando hay borradores. [`build.gradle`](../modules/bank-alerts/android/build.gradle) del módulo también la lee, pero solo de la terminal, no de `.env`: con `true`, el build acepta además notificaciones de prueba enviadas por adb. El perfil `production` de EAS se detiene si está encendida |
 | `EXPO_PUBLIC_BANK_ALERTS_SMS` | [`app.config.ts`](../app.config.ts), [`plugins/withBankAlertSms.js`](../plugins/withBankAlertSms.js) | Interruptor de compilación del canal SMS. Con `true` (valor exacto) **al ejecutar prebuild**, el manifiesto declara `RECEIVE_SMS` y el receptor, y la app ofrece «SMS del banco». Sin ella no se declaran, y un prebuild sin la variable retira lo que añadió uno anterior. No definirla en builds para Google Play hasta que Google apruebe el uso del permiso; el perfil `production` de `eas.json` la fija en `false`. Ver «Cambiar el canal SMS», debajo |
 | `EXPO_PUBLIC_PRIVACY_POLICY_URL` | [`notice.ts`](../src/features/privacy-consent/notice.ts), [`AccountDeletionScreen.tsx`](../src/features/account-deletion/AccountDeletionScreen.tsx) | Dirección pública de la política. Sin ella, o si no responde, nadie puede registrarse |
-| `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Platario Alertas QA»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
+| `APP_VARIANT` | [`app.config.ts`](../app.config.ts) | Con `alertsqa` genera la app de pruebas «Platario Prueba»; exige apuntar a staging o a los emuladores. Ausente o vacía, genera la app normal. Cualquier otro valor detiene el build. Ver sección 7 |
 
 ### Cambiar el canal SMS
 
@@ -263,14 +263,14 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 ```
 Opcional `-- --email=<email> --password=<password>` (por defecto `v2.demo@easyexpenses.test` / `EasyExpenses2026!`, documentados en el propio script). Como los demás scripts de este apartado, exige `FIRESTORE_EMULATOR_HOST` (vía `getAdminApp()`) — nunca corre contra staging o producción sin `GOOGLE_APPLICATION_CREDENTIALS`, y sembrar datos ficticios ahí no tiene ningún caso de uso legítimo en este proyecto.
 
-## 7. Variante de pruebas «Platario Alertas QA»
+## 7. Variante de pruebas «Platario Prueba»
 
 `APP_VARIANT=alertsqa` genera una app que se instala junto a la normal, para probar
 la detección de alertas bancarias contra **staging, nunca contra producción**.
 
 | | App normal | `alertsqa` |
 | --- | --- | --- |
-| Nombre | Platario | Platario Alertas QA |
+| Nombre | Platario | Platario Prueba |
 | Paquete | `app.platario` | `app.platario.alertsqa` |
 | Esquema de enlaces | `platario` | `platarioalertsqa` |
 
@@ -336,6 +336,25 @@ Todo es en `easy-expenses-staging`.
 
 No hace falta `google-services.json`: la app no usa el SDK nativo de Firebase. No
 descargarlo ni versionarlo.
+
+### Generar el APK con Expo, para compartir
+
+El perfil `preview` de `eas.json` compila esta variante en los servidores de Expo y
+entrega un enlace de instalación:
+
+```powershell
+$env:EXPO_NO_DOTENV = "1"
+npx eas-cli@latest build --platform android --profile preview
+```
+
+- **Las variables están en el entorno `preview` de Expo**, separadas de las de
+  `development` y `production` desde el 26 de diciembre de 2026: las de staging,
+  `APP_VARIANT=alertsqa` y `EXPO_NO_DOTENV=1`. Antes, una sola variable servía para los
+  tres entornos: al cambiar una, comprobar en qué entornos está.
+- **La firma es propia y la guarda Expo.** Su huella no es la del APK local: cada una se
+  registra en Firebase de staging. Un APK no se puede instalar encima del otro; hay que
+  desinstalar primero.
+- Para quien la prueba: usar datos inventados. Nada pasa a la app de Google Play.
 
 ### Generar el APK
 

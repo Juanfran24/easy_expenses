@@ -12,6 +12,10 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_BANK_ALERTS_SMS": "false",
+        "EXPO_PUBLIC_BANK_ALERT_QA": "false"
+      },
       "android": {
         "buildType": "apk"
       }

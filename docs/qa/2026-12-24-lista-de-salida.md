@@ -21,7 +21,7 @@ Todo lo que falta, en orden, desde el 24 de diciembre de 2026 hasta publicar. Su
     Select-String -Path web\account-deletion\privacidad.html, web\account-deletion\terminos.html -Pattern 'data-pendiente="|id="borrador"|noindex'
     ```
 - [ ] **3. Decisiones de la ficha** · [PC] · Responsable
-  - Edad, funciones financieras y dudas de seguridad de los datos: [declaraciones](../tienda/declaraciones.md). Versión visible: hoy `1.0.0`; es lo propio de una app nueva.
+  - Edad, funciones financieras y dudas de seguridad de los datos: [declaraciones](../tienda/declaraciones.md). Versión visible: `2.0.0`, la misma de la publicación del repositorio.
 - [ ] **4. Conseguir 16 a 18 personas** · [PC] · Responsable
   - Mensajes y pasos en [prueba cerrada](../tienda/prueba-cerrada.md). Los correos no van al repositorio.
 
@@ -38,7 +38,7 @@ Todo lo que falta, en orden, desde el 24 de diciembre de 2026 hasta publicar. Su
     npx firebase deploy --only functions --project easy-expenses-staging
     ```
   - *Se comprueba:* igual que en los puntos 9, 10, 12 y 14, con el proyecto de staging. Antes de `hosting`, `web/account-deletion/config.json` debe ser el de staging.
-- [ ] **6. Recorrido en el S23 con «Platario Alertas QA»** · [PC] · Responsable; Claude genera el APK con autorización
+- [ ] **6. Recorrido en el S23 con «Platario Prueba»** · [PC] · Responsable; Claude genera el APK con autorización
   - [Generar el APK](../ENTORNOS.md#generar-el-apk). Instalarlo requiere un «SI» para esa variante.
   - Repetir lo que nunca se comprobó en un teléfono: aviso de recordatorio y su icono, permiso denegado, botón «Abrir Platario» desde el navegador, TalkBack y exportar con muchos movimientos.
   - *Se comprueba:* cero fallos graves y saldos que cuadran.
