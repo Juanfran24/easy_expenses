@@ -114,9 +114,9 @@ const unusedPermissions = [
 export default {
   expo: {
     owner: "easy_expenses",
-    name: isAlertsQa ? "Platario Alertas QA" : "Platario",
+    name: isAlertsQa ? "Platario Prueba" : "Platario",
     slug: "easy-expenses-app",
-    version: "1.0.0",
+    version: "2.0.0",
     orientation: "portrait",
     icon: "./assets/images/icon-midnight.png",
     // Two installed apps with the same scheme would compete for its links.
