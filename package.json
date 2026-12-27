@@ -1,7 +1,7 @@
 {
   "name": "easy_expenses",
   "main": "index.js",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scripts": {
     "start": "expo start",
     "start:clear": "expo start --clear",

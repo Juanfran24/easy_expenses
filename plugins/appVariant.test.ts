@@ -30,7 +30,7 @@ type Env = Partial<Record<Name, string>>;
 const NAMES = Object.keys({ ...STAGING, ...PRODUCTION }) as Name[];
 
 const NORMAL_APP = [APP_NAME, "platario", "app.platario"];
-const QA_APP = [`${APP_NAME} Alertas QA`, "platarioalertsqa", "app.platario.alertsqa"];
+const QA_APP = [`${APP_NAME} Prueba`, "platarioalertsqa", "app.platario.alertsqa"];
 
 /** Name, scheme and package that app.config.ts resolves with exactly `env`. */
 function resolveApp(env: Env) {

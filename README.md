@@ -1,14 +1,42 @@
 # Platario
 
-Platario (antes Easy Expenses) es una app móvil para organizar las finanzas del día a día: saber cuánto hay en cada cuenta, en qué se gasta y qué pagos están por vencer. El proyecto nació en el curso de **Computación Móvil** y forma parte de nuestro portafolio profesional.
+![Platario: lo que entra, lo que sale y lo que viene](docs/tienda/graficos/destacado-1024x500.png)
+
+**Platario es una app móvil para llevar las cuentas del día a día.** Responde tres preguntas: cuánto tienes, en qué se te va y qué te falta por pagar.
+
+Registras tus ingresos, gastos y transferencias, y la app los convierte en saldos por cuenta, un resumen del mes y reportes por categoría. También te recuerda los pagos que se acercan, señala los presupuestos que están por agotarse y te muestra cuánto falta para una meta de ahorro.
+
+- **Tus cuentas en un solo lugar:** banco, efectivo y ahorros, con el saldo de cada una.
+- **Pagos programados:** una vez o cada semana, mes o año, con recordatorio.
+- **Presupuestos y metas:** cuánto te queda en cada categoría y cuánto aportar al mes para llegar a tiempo.
+- **Reportes y Excel:** en qué se fue el mes, comparado con los anteriores, y tus movimientos en un archivo.
+- **Espacios compartidos:** cuentas de la casa, un viaje o un negocio, separadas de las personales y con permisos por persona.
+- **Detección de movimientos (Android):** si la activas, propone registros a partir de los avisos de tu banco. Tú confirmas cada uno, y el texto del aviso no sale del teléfono.
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/tienda/graficos/captura-1.png" alt="Inicio: saldo en cuentas, acciones rápidas y resumen del mes"></td>
+    <td width="33%"><img src="docs/tienda/graficos/captura-2.png" alt="Plan: pagos vencidos y próximos"></td>
+    <td width="33%"><img src="docs/tienda/graficos/captura-3.png" alt="Reportes: ingresos y gastos por mes y gasto por categoría"></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/tienda/graficos/captura-4.png" alt="Presupuestos: cuánto queda en cada categoría"></td>
+    <td width="33%"><img src="docs/tienda/graficos/captura-5.png" alt="Metas: avance y aporte mensual de una meta de ahorro"></td>
+    <td width="33%"><img src="docs/tienda/graficos/captura-6.png" alt="Espacio compartido: personas y permisos"></td>
+  </tr>
+</table>
+
+*Las capturas usan datos inventados.*
+
+Platario, antes Easy Expenses, es un **side project** desarrollado con apoyo de **agentes de IA**. La intención es llevar una app real desde la idea hasta la tienda: los agentes ayudan a diseñar, programar, probar y revisar, y una persona toma las decisiones y aprueba cada paso.
 
 ## Estado actual
 
-*Actualizado el 22 de diciembre de 2026.*
+*Actualizado el 26 de diciembre de 2026 · versión 2.0.0.*
 
-**Platario todavía no está publicada.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
+**Platario todavía no está en Google Play.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es la prueba interna y después una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
 
-Platario reemplaza a la v1 de Easy Expenses, con un espacio **Personal** y, si los necesitas, **otros espacios** para tu casa, un viaje o un negocio. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
+Cada persona tiene un espacio **Personal** y, si los necesita, **otros espacios** para su casa, un viaje o un negocio.
 
 ### Qué incluye
 
@@ -16,7 +44,7 @@ Platario reemplaza a la v1 de Easy Expenses, con un espacio **Personal** y, si l
 
 - **Inicio:** saldo de las cuentas, resumen del mes, pagos próximos o vencidos, presupuestos en riesgo, últimos movimientos y meta prioritaria.
 - **Cuentas y movimientos:** saldos por cuenta, transferencias propias, ingresos y gastos por categoría, búsqueda y filtros.
-- **Plan:** pagos puntuales o recurrentes con recordatorios, presupuestos mensuales y metas de ahorro con sus aportes.
+- **Plan:** pagos puntuales o recurrentes con recordatorios, presupuestos mensuales y metas de ahorro con sus aportes y el aporte mensual sugerido.
 - **Reportes:** ingresos y gastos por mes, gasto por categoría y comparación con lo presupuestado.
 - **Exportar a Excel:** movimientos de un mes, un año o un rango de fechas, con totales por categoría y el saldo de cada cuenta al cierre.
 
@@ -57,8 +85,8 @@ La app usa **Expo SDK 57**, **React Native** y **TypeScript**. La navegación us
 Usa Node.js 22 (22.13 o posterior dentro de esa rama) y npm.
 
 ```bash
-git clone https://github.com/Juanfran24/easy_expenses.git
-cd easy_expenses
+git clone https://github.com/Juanfran24/platario.git
+cd platario
 ```
 
 El clon abre la rama por defecto. Sitúate en la revisión que quieras probar y ejecuta `npm ci` en la raíz y `npm ci --prefix functions` para las Functions.
@@ -118,7 +146,7 @@ Las verificaciones automatizadas no sustituyen las pruebas en dispositivo; regis
 - [Diseños y planes por función](docs/superpowers/).
 - [Privacidad y tiendas](docs/qa/2026-12-05-privacidad-y-tiendas.md) y [lanzamiento en Android](docs/qa/2026-12-12-road-to-prod-android.md).
 - [Decisiones de arquitectura (ADR)](docs/adr/).
-- [Publicaciones del repositorio](https://github.com/Juanfran24/easy_expenses/releases).
+- [Publicaciones del repositorio](https://github.com/Juanfran24/platario/releases).
 
 ## Autoría
 
