@@ -1,4 +1,4 @@
-import { database, auth } from "../database";
+import { database } from "../database";
 import {
   collection,
   addDoc,
@@ -9,31 +9,54 @@ import {
   doc,
   updateDoc,
   deleteDoc,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from "firebase/firestore";
 import { Transaction } from "../models/Transaction";
+import { toDate, toOptionalDate } from "../utils";
+import { requireAuthUser, stripUndefined } from "./helpers";
+
+const mapTransaction = (
+  snapshot: QueryDocumentSnapshot<DocumentData>
+): Transaction => {
+  const data = snapshot.data();
+  return {
+    id: snapshot.id,
+    name: data.name,
+    amount: data.amount,
+    description: data.description,
+    date: toDate(data.date),
+    category: data.category,
+    type: data.type,
+    paymentMethod: data.paymentMethod,
+    userId: data.userId,
+    createdAt: toOptionalDate(data.createdAt) ?? undefined,
+    updatedAt: toOptionalDate(data.updatedAt) ?? undefined,
+    endDate: toOptionalDate(data.endDate),
+    localTypeTransaction: data.localTypeTransaction,
+    dayOfMonth: data.dayOfMonth,
+  };
+};
 
 export const createTransaction = async (
   transaction: Omit<Transaction, "id">
 ) => {
   try {
-    const user = auth.currentUser;
-    if (!user) throw new Error("Usuario no autenticado");
+    const user = requireAuthUser();
+    const now = new Date();
 
-    transaction.userId = user.uid;
-    transaction.endDate = transaction.endDate ?? null;
-    transaction.dayOfMonth = transaction.dayOfMonth ?? null;
-
-    const docRef = await addDoc(
-      collection(database, "transactions"),
-      transaction
-    );
-
-    const newTransaction = {
-      id: docRef.id,
+    const payload = stripUndefined({
       ...transaction,
-    };
+      userId: user.uid,
+      endDate: transaction.endDate ?? null,
+      dayOfMonth: transaction.dayOfMonth ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-    return newTransaction;
+    const docRef = await addDoc(collection(database, "transactions"), payload);
+
+    return { id: docRef.id, ...payload };
   } catch (error) {
     throw error;
   }
@@ -41,8 +64,7 @@ export const createTransaction = async (
 
 export const getUserTransactions = async (): Promise<Transaction[]> => {
   try {
-    const user = auth.currentUser;
-    if (!user) throw new Error("Usuario no autenticado");
+    const user = requireAuthUser();
 
     const q = query(
       collection(database, "transactions"),
@@ -50,21 +72,7 @@ export const getUserTransactions = async (): Promise<Transaction[]> => {
       orderBy("date", "desc")
     );
     const querySnapshot = await getDocs(q);
-    const transactions: Transaction[] = querySnapshot.docs.map((doc) => {
-      const data = doc.data() as Transaction;
-      return {
-        id: doc.id,
-        ...data,
-        date: (data.date as any)?.toDate
-          ? (data.date as any).toDate()
-          : data.date,
-        endDate: (data.endDate as any)?.toDate
-          ? (data.endDate as any).toDate()
-          : data.endDate,
-        createdAt: doc.data().createdAt.toDate(),
-        updatedAt: doc.data().updatedAt.toDate(),
-      };
-    });
+    const transactions: Transaction[] = querySnapshot.docs.map(mapTransaction);
     return transactions;
   } catch (error) {
     throw error;
@@ -76,18 +84,19 @@ export const updateTransaction = async (
   transaction: Partial<Transaction>
 ) => {
   try {
-    const user = auth.currentUser;
-    if (!user) throw new Error("Usuario no autenticado");
+    requireAuthUser();
 
-    transaction.endDate = transaction.endDate ?? null;
-    transaction.dayOfMonth = transaction.dayOfMonth ?? null;
-
-    const transactionRef = doc(database, "transactions", transactionId);
-    await updateDoc(transactionRef, {
+    const payload = stripUndefined({
       ...transaction,
+      endDate: transaction.endDate ?? null,
+      dayOfMonth: transaction.dayOfMonth ?? null,
       updatedAt: new Date(),
     });
-    return transaction;
+
+    const transactionRef = doc(database, "transactions", transactionId);
+    await updateDoc(transactionRef, payload);
+
+    return { id: transactionId, ...payload };
   } catch (error) {
     console.error("Error al actualizar la transacción:", error);
     throw error;
@@ -96,8 +105,7 @@ export const updateTransaction = async (
 
 export const deleteTransaction = async (transactionId: string) => {
   try {
-    const user = auth.currentUser;
-    if (!user) throw new Error("Usuario no autenticado");
+    requireAuthUser();
     const transactionRef = doc(database, "transactions", transactionId);
     await deleteDoc(transactionRef);
   } catch (error) {

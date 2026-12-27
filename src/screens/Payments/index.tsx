@@ -6,76 +6,93 @@ import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import MultiSelectWithChips from "@/src/components/MultiSelect";
 import Typography from "@/src/components/Typography";
 import colors from "@/src/constants/colors";
-import { transformToCurrency } from "@/src/utils";
-import { createPayment, updatePayment } from "@/src/services/payments";
+import {
+  transformToCurrency,
+  currencyStringToNumber,
+  Navigation,
+  selectableCategories,
+} from "@/src/utils";
+import { createPayment, updatePayment, deletePayment } from "@/src/services/payments";
 import {
   ScrollView,
   StyleSheet,
   View,
-  Alert,
   RefreshControl,
 } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { useStore } from "@/src/store";
-import { useNavigation } from "@react-navigation/native";
+import { useCategories } from "@/src/features/categories";
 import { FlexBox } from "@/src/components/FlexBox";
 import PaymentCard from "@/src/components/PaymentCard";
 import { Payment } from "@/src/models/Payment";
-import { Formik } from "formik";
+import { Formik, FormikHelpers, FormikProps } from "formik";
 import * as Yup from "yup";
 
+interface PaymentFormValues {
+  paymentName: string;
+  valuePayment: string;
+  expirationDate: Date;
+  paymentSources: string[];
+  paymentCategories: string[];
+  alertDaysBefore: string | null;
+}
+
 const Payments = () => {
-  const navigation = useNavigation();
+  const navigation = Navigation();
   const [isEditing, setIsEditing] = useState(false);
   const [currentPaymentId, setCurrentPaymentId] = useState<string | undefined>(
     undefined
   );
   const [refreshing, setRefreshing] = useState(false);
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [], refetch: refetchCategories } = useCategories();
   const payments = useStore((state) => state.payments);
   const store = useStore((state) => state);
-  const formikRef = useRef<any>(null);
+  const formikRef = useRef<FormikProps<PaymentFormValues>>(null);
 
-  // Corregir el método handleSavePayment para que edite correctamente un pago existente
-  const handleSavePayment = async (values: any, formikHelpers: any) => {
+  const handleSavePayment = async (
+    values: PaymentFormValues,
+    formikHelpers: FormikHelpers<PaymentFormValues>
+  ) => {
     try {
-      // Limpieza del valor del pago
-      const cleanAmount = values.valuePayment
-        .replace(/[$.]/g, "")
-        .replace(/,/g, "");
-
-      // Preparación de datos del pago
+      // S-02.5: `isPaid`/`paidDate` ya no forman parte de los datos
+      // comunes. Antes se fijaban a false/null también al EDITAR, así que
+      // guardar un cambio de nombre/monto en un pago ya pagado lo reabría.
+      // Al editar no se tocan (preservan lo que ya haya en Firestore); solo
+      // un pago nuevo arranca explícitamente sin pagar.
       const paymentData = {
         name: values.paymentName,
-        amount: parseInt(cleanAmount, 10),
+        amount: currencyStringToNumber(values.valuePayment),
         expirationDate: values.expirationDate,
         paymentSources: values.paymentSources,
         categories: values.paymentCategories,
         alertDaysBefore: values.alertDaysBefore
           ? parseInt(values.alertDaysBefore)
           : null,
-        isPaid: false,
-        paidDate: null,
       };
 
       const store = useStore.getState();
 
       if (isEditing && currentPaymentId) {
         // Actualizar pago existente
-        await updatePayment(currentPaymentId, paymentData);
+        const updatedPayment = await updatePayment(currentPaymentId, paymentData);
 
         // Actualizar la lista de pagos en el store
         const updatedPayments = store.payments.map((p) =>
-          p.id === currentPaymentId ? { ...p, ...paymentData } : p
+          p.id === currentPaymentId ? { ...p, ...updatedPayment } : p
         );
         store.setPayments(updatedPayments);
 
-        Alert.alert("Éxito", "Pago actualizado correctamente");
+        AppDialog.alert("Éxito", "Pago actualizado correctamente");
       } else {
         // Crear nuevo pago
-        const newPayment = await createPayment(paymentData);
+        const newPayment = await createPayment({
+          ...paymentData,
+          isPaid: false,
+          paidDate: null,
+        });
         store.setPayments([...store.payments, newPayment]);
 
-        Alert.alert("Éxito", "Pago agregado correctamente");
+        AppDialog.alert("Éxito", "Pago agregado correctamente");
       }
 
       // Limpiar formulario
@@ -84,11 +101,10 @@ const Payments = () => {
       setCurrentPaymentId(undefined);
 
       // Navegación de regreso
-      // @ts-ignore
-      navigation.navigate("Home");
+      navigation.navigate("Home", { screen: "Plan" });
     } catch (error) {
       console.error("Error al guardar el pago:", error);
-      Alert.alert("Error", "No se pudo guardar el pago");
+      AppDialog.alert("Error", "No se pudo guardar el pago");
     }
   };
 
@@ -115,6 +131,32 @@ const Payments = () => {
     );
   };
 
+  // S-02.5: el borrado ya existía en el servicio y en PaymentCard, pero
+  // `Payments` nunca le pasaba `onDelete` — acción muerta (plan §6.2).
+  const handleDeletePayment = (payment: Payment) => {
+    AppDialog.alert(
+      "Eliminar pago",
+      `¿Eliminar "${payment.name}"? Esta acción no se puede deshacer.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deletePayment(payment.id!);
+              const store = useStore.getState();
+              store.setPayments(store.payments.filter((p) => p.id !== payment.id));
+            } catch (error) {
+              console.error("Error al eliminar el pago:", error);
+              AppDialog.alert("Error", "No se pudo eliminar el pago");
+            }
+          },
+        },
+      ]
+    );
+  };
+
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
       formikRef.current?.resetForm(); // Reiniciar el formulario al regresar a esta pantalla
@@ -125,7 +167,7 @@ const Payments = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await store.loadCategories();
+    await refetchCategories();
     await store.loadPayments();
     await store.loadTransactions();
     setRefreshing(false);
@@ -145,7 +187,7 @@ const Payments = () => {
       }
     >
       <Typography.H5.SemiBold>Pagos no recurrentes</Typography.H5.SemiBold>
-      <Formik
+      <Formik<PaymentFormValues>
         innerRef={formikRef}
         initialValues={{
           paymentName: "",
@@ -186,12 +228,14 @@ const Payments = () => {
             <View style={styles.formContainer}>
               <MultiSelectWithChips
                 label="Fuente de pago"
-                options={categories
-                  .filter((category) => category.type === "Ingreso")
-                  .map((category) => ({
-                    label: category.name,
-                    value: category.id || category.name.toLowerCase(),
-                  }))}
+                options={selectableCategories(
+                  categories,
+                  "Ingreso",
+                  values.paymentSources
+                ).map((category) => ({
+                  label: category.name,
+                  value: category.id || category.name.toLowerCase(),
+                }))}
                 selectedValues={values.paymentSources}
                 onSelectionChange={(selected) =>
                   setFieldValue("paymentSources", selected)
@@ -206,12 +250,14 @@ const Payments = () => {
               />
               <MultiSelectWithChips
                 label="Categoría"
-                options={categories
-                  .filter((category) => category.type === "Gasto")
-                  .map((category) => ({
-                    label: category.name,
-                    value: category.id || category.name.toLowerCase(),
-                  }))}
+                options={selectableCategories(
+                  categories,
+                  "Gasto",
+                  values.paymentCategories
+                ).map((category) => ({
+                  label: category.name,
+                  value: category.id || category.name.toLowerCase(),
+                }))}
                 selectedValues={values.paymentCategories}
                 onSelectionChange={(selected) =>
                   setFieldValue("paymentCategories", selected)
@@ -295,7 +341,7 @@ const Payments = () => {
                 {isEditing && (
                   <View>
                     <AppButton
-                      variant="outlined"
+                      variant="secondary"
                       title="Cancelar"
                       onPress={() => {
                         formikRef.current?.resetForm(); // Limpiar los campos del formulario
@@ -307,7 +353,7 @@ const Payments = () => {
                 )}
                 <View style={{ flex: 1 }}>
                   <AppButton
-                    variant="contained"
+                    variant="primary"
                     title={isEditing ? "Actualizar pago" : "Agregar pago"}
                     onPress={() => handleSubmit()}
                   />
@@ -324,9 +370,10 @@ const Payments = () => {
           {payments.length > 0 ? (
             payments.map((payment, index) => (
               <PaymentCard
-                key={index}
+                key={payment.id ?? index}
                 payment={payment}
                 onEdit={handleEditPayment}
+                onDelete={() => handleDeletePayment(payment)}
               />
             ))
           ) : (

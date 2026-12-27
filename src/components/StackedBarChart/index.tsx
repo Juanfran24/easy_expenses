@@ -5,11 +5,11 @@ import Typography from "../Typography";
 import colors from "@/src/constants/colors";
 
 interface StackedBarChartProps extends BarChartPropsType {
-  legend: Array<{ label: string; color: string }>;
-  data: Array<{
-    stacks: Array<{ value: number; color: string }>;
+  legend: { label: string; color: string }[];
+  data: {
+    stacks: { value: number; color: string }[];
     label: string;
-  }>;
+  }[];
 }
 
 const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {
@@ -20,13 +20,13 @@ const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {
         {...props}
         xAxisLabelTextStyle={{
           color: colors.textsAndIcons.dark,
-          fontSize: 10,
-          fontFamily: "Sora_Regular",
+          fontSize: 12,
+          fontFamily: "Figtree_Regular",
         }}
         yAxisTextStyle={{
           color: colors.textsAndIcons.dark,
-          fontSize: 10,
-          fontFamily: "Sora_Regular",
+          fontSize: 12,
+          fontFamily: "Figtree_Regular",
         }}
         yAxisLabelContainerStyle={{
           marginRight: 10,
@@ -40,7 +40,7 @@ const StackedBarChart = ({ data, legend, ...props }: StackedBarChartProps) => {
             gap: 10,
           }}
         >
-          {legend.map((item: any, index) => (
+          {legend.map((item, index) => (
             <View
               key={index}
               style={{ flexDirection: "row", alignItems: "center", gap: 5 }}

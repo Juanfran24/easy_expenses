@@ -1,90 +1,35 @@
 import React from "react";
-import { View, StyleSheet, Image, Dimensions } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { Image, StyleSheet, View } from "react-native";
+import ScreenScaffold from "@/src/components/ScreenScaffold";
 import Typography from "@/src/components/Typography";
 import { AppButton } from "@/src/components/AppButton";
-import colors from "@/src/constants/colors";
-import { FlexBox } from "@/src/components/FlexBox";
-import IconApp from "../../../../assets/images/icon.svg";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
+import { DeletionStatusLink } from "../AuthShell";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
-const { width } = Dimensions.get("window");
+const { colors } = darkTheme;
 
-const Landing = () => {
-  const navigation = useNavigation();
-
-  return (
-    <View style={styles.container}>
-      {/* <Image
-        source={require("@/assets/images/easyExpense-icon.png")}
-        style={styles.logo}
-        resizeMode="contain"
-      /> */}
-      <IconApp width={width * 0.4} height={width * 0.4} />
-      <Typography.H2 styles={styles.heading}>
-        Alcanza tu objetivo financiero
-      </Typography.H2>
-      <Typography.H6.Light styles={styles.description}>
-        Le ofrecemos las mejores características financieras y el sistema más
-        seguro para ayudarlo a aumentar su riqueza.
-      </Typography.H6.Light>
-      <FlexBox style={{ width: "100%", gap: 16 }}>
-        <AppButton
-          title="Registrarse"
-          variant="contained"
-          onPress={() => {
-            // @ts-ignore
-            navigation.navigate("Register");
-          }}
-        />
-        <AppButton
-          title="Ya tengo cuenta"
-          variant="outlined"
-          onPress={() => {
-            // @ts-ignore
-            navigation.navigate("Login");
-          }}
-        />
-      </FlexBox>
+export default function Landing() {
+  const navigation = useAuthNavigation();
+  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+    <View style={styles.hero}>
+      <Image source={require("../../../../assets/images/splash-mark.png")} style={styles.mark} accessible={false} />
+      <Typography.Figure accessibilityRole="header" styles={styles.headline}>Tu dinero.</Typography.Figure>
+      <Typography.Figure styles={styles.headline}>Tus decisiones.</Typography.Figure>
+      <Typography.BodyLarge styles={styles.description}>Ten claro dónde está tu dinero, en qué se va y hacia dónde quieres llevarlo.</Typography.BodyLarge>
     </View>
-  );
-};
-
+    <View style={styles.actions}>
+      <AppButton title="Crear cuenta" onPress={() => navigation.navigate("Register")} />
+      <AppButton title="Iniciar sesión" variant="secondary" onPress={() => navigation.navigate("Login")} />
+      <DeletionStatusLink />
+    </View>
+  </ScreenScaffold>;
+}
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  logo: {
-    width: width * 0.4,
-    height: width * 0.4,
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: colors.primary.main,
-    marginBottom: 20,
-  },
-  heading: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: colors.textsAndIcons.main,
-    textAlign: "center",
-    marginBottom: 10,
-  },
-  description: {
-    color: colors.textsAndIcons.light,
-    textAlign: "center",
-    marginBottom: 50,
-    width: "85%",
-  },
-  secondaryButton: {
-    width: "100%",
-    marginTop: 10,
-  },
+  content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 16, paddingBottom: 12, gap: 24 },
+  hero: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, maxWidth: 520, width: "100%", alignSelf: "center" },
+  mark: { width: 120, height: 120, marginLeft: -18, marginBottom: 24 },
+  headline: { color: colors.textPrimary },
+  description: { color: colors.textSecondary, marginTop: 20, lineHeight: 27 },
+  actions: { gap: 12, width: "100%", maxWidth: 520, alignSelf: "center" },
 });
-
-export default Landing;

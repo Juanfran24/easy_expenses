@@ -1,0 +1,10 @@
+import React, { useEffect } from "react";
+import renderer, { act } from "react-test-renderer";
+import { listGoals } from "@/src/data/firebase/repositories/goalsRepository";
+import { createTestQueryClient, withQueryClient } from "@/src/test/queryClientTestHelpers";
+import { resetStore, seedStore } from "@/src/test/storeTestHelpers";
+import { useGoals } from "./useGoals";
+jest.mock("@/src/data/firebase/repositories/goalsRepository", () => ({ listGoals: jest.fn() }));
+jest.mock("@/src/services/transactions", () => ({ getUserTransactions: jest.fn() })); jest.mock("@/src/services/payments", () => ({ getUserPayments: jest.fn() }));
+let latest: ReturnType<typeof useGoals> | undefined; const Harness = () => { const value = useGoals(); useEffect(() => { latest = value; }); return null; };
+describe("useGoals", () => { beforeEach(() => { resetStore(); latest = undefined; (listGoals as jest.Mock).mockReset().mockResolvedValue([{ id: "g1" }]); }); it("lista metas del espacio activo", async () => { seedStore({ activeSpaceId: "space-1" }); const client = createTestQueryClient(); let tree!: ReturnType<typeof renderer.create>; await act(async () => { tree = renderer.create(withQueryClient(<Harness />, client)); }); expect(listGoals).toHaveBeenCalledWith("space-1"); expect(latest?.data).toEqual([{ id: "g1" }]); act(() => tree.unmount()); client.clear(); }); it("se deshabilita sin espacio", () => { const client = createTestQueryClient(); let tree!: ReturnType<typeof renderer.create>; act(() => { tree = renderer.create(withQueryClient(<Harness />, client)); }); expect(listGoals).not.toHaveBeenCalled(); expect(latest?.fetchStatus).toBe("idle"); act(() => tree.unmount()); client.clear(); }); });

@@ -11,62 +11,68 @@ import {
   RefreshControl,
 } from "react-native";
 import { useStore } from "@/src/store";
-import { transformToCurrency } from "@/src/utils";
+import { useCategories } from "@/src/features/categories";
+import { transformToCurrency, asDate } from "@/src/utils";
 import DonutChartHome from "@/src/components/DonutChartHome";
+
+const MONTH_NAMES = [
+  "Ene",
+  "Feb",
+  "Mar",
+  "Abr",
+  "May",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dic",
+];
+
+const FULL_MONTH_NAMES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
 
 const Reports = () => {
   const transactions = useStore((state) => state.transactions);
-  const categories = useStore((state) => state.categories);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const {
+    data: categories = [],
+    isLoading: categoriesLoading,
+    refetch: refetchCategories,
+  } = useCategories();
+  // Categorías ya no se cargan en este mismo efecto (S-04.2: viven en
+  // React Query, con su propio loading). El spinner de pantalla completa
+  // sigue esperando a ambas: `isLoading` combina el estado local de
+  // transacciones con `categoriesLoading`, para no perder la garantía de
+  // "no mostrar el donut por categoría hasta tener las dos cosas".
+  const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const isLoading = transactionsLoading || categoriesLoading;
 
-  // Obtener el mes actual (0-11)
-  const currentMonth = new Date().getMonth();
-  const monthNames = [
-    "Ene",
-    "Feb",
-    "Mar",
-    "Abr",
-    "May",
-    "Jun",
-    "Jul",
-    "Ago",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dic",
-  ];
-  const currentMonthName = monthNames[currentMonth];
-  const fullMonthNames = [
-    "Enero",
-    "Febrero",
-    "Marzo",
-    "Abril",
-    "Mayo",
-    "Junio",
-    "Julio",
-    "Agosto",
-    "Septiembre",
-    "Octubre",
-    "Noviembre",
-    "Diciembre",
-  ];
-  const currentFullMonthName = fullMonthNames[currentMonth];
+  const currentFullMonthName = FULL_MONTH_NAMES[new Date().getMonth()];
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        if (transactions.length === 0) {
+        if (useStore.getState().transactions.length === 0) {
           await useStore.getState().loadTransactions();
-        }
-        if (categories.length === 0) {
-          await useStore.getState().loadCategories();
         }
       } catch (error) {
         console.error("Error al cargar datos:", error);
       } finally {
-        setIsLoading(false);
+        setTransactionsLoading(false);
       }
     };
 
@@ -77,7 +83,7 @@ const Reports = () => {
   const currentMonthStats = useMemo(() => {
     const now = new Date();
     const currentMonthTransactions = transactions.filter((tx) => {
-      const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+      const txDate = asDate(tx.date);
       return (
         txDate.getMonth() === now.getMonth() &&
         txDate.getFullYear() === now.getFullYear()
@@ -120,7 +126,7 @@ const Reports = () => {
       }
 
       const monthTransactions = transactions.filter((tx) => {
-        const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+        const txDate = asDate(tx.date);
         return (
           txDate.getMonth() === targetMonth &&
           txDate.getFullYear() === targetYear
@@ -146,7 +152,7 @@ const Reports = () => {
             color: colors.error.main,
           },
         ],
-        label: monthNames[targetMonth],
+        label: MONTH_NAMES[targetMonth],
       });
     }
 
@@ -170,7 +176,7 @@ const Reports = () => {
     // Obtener transacciones del mes actual
     const now = new Date();
     const currentMonthExpenses = transactions.filter((tx) => {
-      const txDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+      const txDate = asDate(tx.date);
       return (
         txDate.getMonth() === now.getMonth() &&
         txDate.getFullYear() === now.getFullYear() &&
@@ -251,9 +257,8 @@ const Reports = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    // Aquí puedes agregar lógica para recargar los datos de transacciones y categorías
     await useStore.getState().loadTransactions();
-    await useStore.getState().loadCategories();
+    await refetchCategories();
     await useStore.getState().loadPayments();
     setRefreshing(false);
   };

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#161616">
+  <meta name="description" content="Qué datos usa Platario, para qué, cuánto tiempo los guarda y cómo pedir que los borremos.">
+  <title>Política de privacidad de Platario</title>
+  <link rel="icon" href="./marca.png">
+  <link rel="stylesheet" href="./cuenta.css">
+  <style>
+    main { max-width: 640px; }
+    h2 { margin: 28px 0 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
+    ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; color: #b1b1b1; }
+    li { overflow-wrap: anywhere; }
+    strong { color: #f7f7f7; font-weight: 600; }
+    main a { color: #f7f7f7; text-underline-offset: 4px; }
+    nav { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 28px; border-top: 1px solid #3a3a3a; padding-top: 12px; }
+    nav a { display: inline-flex; align-items: center; min-height: 48px; }
+    #borrador { padding: 12px 14px; border: 1px solid #f2c879; border-radius: 12px; color: #f2c879; }
+    #borrador strong, [data-pendiente] { color: #f2c879; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand"><img src="./marca.png" alt="" width="40" height="40">Platario</p>
+    <h1>Política de privacidad</h1>
+    <p id="borrador" role="note"><strong>Borrador.</strong> Este texto está en revisión y todavía no rige. Lo que falta por completar aparece como «Pendiente».</p>
+    <p>Vigente desde: <span data-pendiente="fecha de vigencia">Pendiente</span></p>
+
+    <h2>En pocas palabras</h2>
+    <ul>
+      <li>Usamos tus datos para que Platario funcione: abrir tu cuenta, guardar lo que registras y mostrártelo.</li>
+      <li>No vendemos tus datos. La app no tiene publicidad ni herramientas de analítica.</li>
+      <li>Platario no se conecta a tu banco ni te pide sus claves.</li>
+      <li>La lectura de avisos bancarios está apagada hasta que tú la actives.</li>
+      <li>Puedes <a href="./">eliminar tu cuenta</a> desde la app o desde la web.</li>
+    </ul>
+
+    <h2>Quién responde por tus datos</h2>
+    <p>El responsable del tratamiento es Juan Esteban Franco Estacio, que ofrece Platario desde Colombia. También atiende las consultas y los reclamos sobre datos personales.</p>
+    <ul>
+      <li>Correo: <a href="mailto:easyexpenses.soporte@gmail.com">easyexpenses.soporte@gmail.com</a></li>
+      <li>Domicilio y dirección: <span data-pendiente="domicilio y dirección">Pendiente</span></li>
+      <li>Teléfono: <span data-pendiente="teléfono">Pendiente</span></li>
+    </ul>
+
+    <h2>Qué datos usamos y para qué</h2>
+    <ul>
+      <li><strong>Tu cuenta.</strong> Tu nombre, tu correo y un identificador interno, para darte acceso y reconocerte. La contraseña la gestiona Firebase, un servicio de Google; nosotros no podemos verla.</li>
+      <li><strong>Si entras con Google.</strong> Google confirma quién eres y Firebase guarda los datos básicos de ese perfil: nombre, correo, identificador y, si tienes, el enlace de tu foto. La app no muestra la foto.</li>
+      <li><strong>Lo que registras.</strong> Cuentas y saldos, ingresos, gastos, transferencias, pagos programados, presupuestos, metas, aportes, categorías, comercios y notas. Con eso calculamos tus saldos y reportes. No pedimos números de cuenta ni de tarjeta: no los escribas en las notas.</li>
+      <li><strong>Tus espacios.</strong> Nombre, moneda y zona horaria. El espacio Personal toma la zona horaria de tu teléfono. En los compartidos guardamos también integrantes, permisos, invitaciones y cambios de acceso.</li>
+      <li><strong>Tus autorizaciones.</strong> Qué versión del aviso aceptaste y cuándo, para poder demostrarlo.</li>
+      <li><strong>Datos técnicos.</strong> Al conectarte, los servicios de Google reciben tu dirección IP para responder y prevenir abusos.</li>
+      <li><strong>Lo que nos escribes a soporte.</strong> Tu correo y tu mensaje, para responderte.</li>
+    </ul>
+    <p>Tu nombre, tu correo y lo que registras son necesarios para usar Platario. Las notas, los espacios compartidos, los recordatorios y la detección de movimientos son opcionales.</p>
+
+    <h2>Espacios compartidos</h2>
+    <p>En tu espacio Personal solo entras tú. Si creas otro espacio e invitas a alguien, o aceptas una invitación, los demás integrantes ven tu nombre, tu permiso y todo lo que se registra allí. No les mostramos tu correo. Quien puede editar también puede cambiar los registros, y cualquier integrante puede exportar los movimientos a Excel.</p>
+    <p>Si sales de un espacio, lo que registraste se queda en él.</p>
+
+    <h2 id="deteccion">Detección de movimientos</h2>
+    <p>Es opcional. Si la activas, Platario lee las notificaciones de las apps bancarias que elijas y te propone movimientos, incluso con la app cerrada. Esta versión no lee tus SMS.</p>
+    <ul>
+      <li><strong>Qué lee.</strong> Android pide permiso para todas las notificaciones. De las apps que no eliges solo comprobamos cuál envió el aviso, la hora y datos técnicos, sin leer su contenido. De las que eliges leemos todos los avisos nuevos y descartamos los que no son un movimiento.</li>
+      <li><strong>Qué bancos tienes.</strong> Para mostrarte la lista, la app consulta cuáles de los bancos compatibles están instalados. Esa consulta y tu elección se quedan en el teléfono.</li>
+      <li><strong>Dónde se analiza.</strong> En tu teléfono. No guardamos ni enviamos el texto del aviso.</li>
+      <li><strong>Qué queda por revisar.</strong> Un borrador cifrado en tu teléfono con el monto, la fecha y la hora y, si aparecen, el comercio y los últimos dígitos de la cuenta. A veces el comercio es el nombre de una persona. El borrador caduca a las 72 horas y se borra la próxima vez que abras la app.</li>
+      <li><strong>Qué llega a tu cuenta.</strong> Solo el movimiento que confirmas, como cualquier otro.</li>
+      <li><strong>Tu autorización.</strong> Cuando tocas «Activar», guardamos en nuestro servidor el tipo de aviso que autorizaste, la versión del texto y la fecha, hasta que elimines la cuenta.</li>
+    </ul>
+    <p>Puedes apagarla en <strong>Configuración → Detección de movimientos</strong> o quitar el permiso en los ajustes de Android. Si tu sesión se cierra desde otro lugar, abre la app en este teléfono para que la detección se detenga.</p>
+
+    <h2>Lo que se queda en tu teléfono</h2>
+    <ul>
+      <li><strong>Recordatorios.</strong> Los programa tu teléfono, si das permiso. Muestran el nombre del pago, la fecha y el monto, y pueden verse en la pantalla bloqueada aunque ocultes los montos en la app.</li>
+      <li><strong>Archivos de Excel.</strong> La app los prepara en tu teléfono y no los envía a nadie. Tú eliges dónde guardarlos o con quién compartirlos; desde ahí aplican las reglas de la app o la nube que elijas.</li>
+      <li><strong>Tu sesión y tus preferencias,</strong> como ocultar los montos.</li>
+    </ul>
+    <p>Al cerrar sesión, la app borra de ese teléfono los recordatorios, los movimientos por revisar, el último Excel que compartiste y la cuenta de Google recordada. Los archivos que guardaste en tus carpetas no se tocan. Los datos de la app en el teléfono no entran en la copia de seguridad de Android.</p>
+
+    <h2>Quién más trata tus datos</h2>
+    <p>Estos proveedores los tratan por encargo nuestro, para prestar el servicio:</p>
+    <ul>
+      <li><strong>Google (Firebase).</strong> Gestiona el acceso a la cuenta, guarda los registros y aloja esta página. También usamos Gmail para el correo de soporte.</li>
+      <li><strong>Resend.</strong> Envía los correos para confirmar tu dirección o cambiar tu contraseña. Recibe tu correo, el mensaje con su enlace y, si ya confirmaste el correo, tu nombre. <a href="https://resend.com/security/gdpr" rel="noreferrer">Guarda esos datos 30 días</a>. Si no está disponible, el correo lo envía Firebase.</li>
+    </ul>
+    <p>Los registros y los correos enviados se guardan en Estados Unidos. No compartimos tus datos con anunciantes ni con bancos. Los entregaríamos a una autoridad solo si la ley nos obliga.</p>
+
+    <h2>Cuánto tiempo los guardamos</h2>
+    <ul>
+      <li><strong>Tu cuenta y tus registros:</strong> mientras tengas la cuenta. Un movimiento anulado deja de contar en tus saldos, pero sigue en el historial.</li>
+      <li><strong>Copias de seguridad de la base de datos:</strong> 30 días como máximo.</li>
+      <li><strong>Límite de correos:</strong> para evitar abusos contamos cuántos correos de cuenta se piden por hora. Guardamos el conteo y un código calculado a partir de tu cuenta, tu correo o tu dirección IP, nunca esos datos tal cual. El contador vence una hora después del primer correo y suele borrarse en las 24 horas siguientes.</li>
+      <li><strong>Consulta de eliminación con Google en la web:</strong> guardamos tu identificador de cuenta y el de Google. La consulta vence a los 15 minutos y suele borrarse en las 24 horas siguientes.</li>
+      <li><strong>Después de eliminar la cuenta:</strong> el comprobante se puede consultar 90 días. Conservamos 37 días el identificador de la cuenta eliminada, para no restaurarla por error desde una copia.</li>
+      <li><strong>Datos de acceso en los sistemas de Google:</strong> según <a href="https://firebase.google.com/support/privacy" rel="noreferrer">Firebase</a>, hasta 180 días después de eliminar la cuenta.</li>
+      <li><strong>Correos de soporte:</strong> <span data-pendiente="plazo para conservar los correos de soporte">Pendiente</span></li>
+    </ul>
+
+    <h2>Cómo eliminar tu cuenta</h2>
+    <p>En la app, entra en <strong>Configuración → Eliminar cuenta</strong>. Si ya no la tienes instalada, usa la <a href="./">página de eliminación</a>. Antes de confirmar verás qué se borra.</p>
+    <ul>
+      <li>Borramos tu cuenta, tu espacio Personal y, si los hay, tus registros de la versión anterior de la app.</li>
+      <li>Si eres la única persona en un espacio compartido, también lo borramos.</li>
+      <li>Si quedan otras personas, el espacio conserva sus registros. Quitamos tu nombre de la lista de integrantes y tu identificador de los registros. Si eras propietario, el espacio pasa a quien lleve más tiempo en él; te mostramos quién es antes de confirmar.</li>
+      <li>Las notas que tú u otras personas escribieron en ese espacio pueden seguir mencionándote. Escríbenos si quieres que revisemos una.</li>
+    </ul>
+
+    <h2>Cómo los protegemos</h2>
+    <p>Los datos viajan cifrados entre la app y los servidores. Las reglas de la base de datos impiden que alguien lea un espacio al que no pertenece. Los registros no están cifrados de extremo a extremo: quien administra Platario puede acceder a la base de datos, y solo debe hacerlo para atender tu solicitud, corregir un fallo o cumplir la ley.</p>
+
+    <h2>Edad mínima</h2>
+    <p>Platario es para mayores de 18 años. La app no comprueba tu edad. Si sabes que un menor creó una cuenta, escríbenos y la eliminaremos.</p>
+
+    <h2>Tus derechos</h2>
+    <p>La <a href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981" rel="noreferrer">Ley 1581 de 2012</a> te permite, sin costo:</p>
+    <ul>
+      <li>conocer, actualizar y corregir tus datos;</li>
+      <li>saber para qué los usamos;</li>
+      <li>pedir una prueba de tu autorización;</li>
+      <li>retirar la autorización o pedir que borremos tus datos, cuando no haya un deber legal o contractual de conservarlos;</li>
+      <li>presentar una queja ante la Superintendencia de Industria y Comercio, después de habernos hecho la consulta o el reclamo.</li>
+    </ul>
+    <p>En la app puedes corregir tu nombre y tus registros, y exportar tus movimientos. Para lo demás, escribe a <a href="mailto:easyexpenses.soporte@gmail.com">easyexpenses.soporte@gmail.com</a> desde el correo de tu cuenta y cuéntanos qué necesitas. Si perdiste el acceso a ese correo, dínoslo: antes de responder tendremos que comprobar que la cuenta es tuya. Nunca nos envíes contraseñas ni códigos.</p>
+    <ul>
+      <li><strong>Consultas:</strong> respondemos en un máximo de 10 días hábiles. Si no alcanzamos, te diremos por qué y tardaremos como mucho 5 días hábiles más.</li>
+      <li><strong>Reclamos:</strong> respondemos en un máximo de 15 días hábiles, que se pueden ampliar 8 más si te explicamos el motivo. Si falta información, te la pediremos en los 5 días siguientes; si pasan dos meses sin respuesta, entenderemos que desististe.</li>
+    </ul>
+
+    <h2>Cambios en esta política</h2>
+    <p>Si cambia algo importante, te lo informaremos antes de aplicarlo. Si cambia para qué usamos tus datos, te pediremos una nueva autorización.</p>
+
+    <nav aria-label="Más información">
+      <a href="./terminos.html">Términos de uso</a>
+      <a href="./">Eliminar cuenta</a>
+    </nav>
+  </main>
+</body>
+</html>

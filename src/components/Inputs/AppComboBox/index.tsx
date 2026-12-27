@@ -7,7 +7,6 @@ import {
   ViewStyle,
   Animated,
   Modal,
-  Dimensions,
 } from "react-native";
 import Typography from "../../Typography";
 import colors from "@/src/constants/colors";
@@ -51,7 +50,6 @@ export const AppComboBox: React.FC<AppComboBoxProps> = ({
   } | null>(null);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const selectedItem = items.find((item) => item.value === value);
-  const screenWidth = Dimensions.get("window").width;
 
   useEffect(() => {
     if (isOpen) {
@@ -67,7 +65,7 @@ export const AppComboBox: React.FC<AppComboBoxProps> = ({
         useNativeDriver: true,
       }).start();
     }
-  }, [isOpen]);
+  }, [isOpen, fadeAnim]);
 
   const handlePress = () => {
     if (customActionEnabled && onCustomAction) {
@@ -128,8 +126,6 @@ export const AppComboBox: React.FC<AppComboBoxProps> = ({
     if (!buttonPosition) return null;
 
     const SCREEN_PADDING = 16; // Padding from screen edges
-    const rightSpace = screenWidth - (buttonPosition.x + buttonPosition.width);
-    const shouldAlignRight = rightSpace < buttonPosition.width;
 
     const dropdownStyle: ViewStyle = {
       position: "absolute",

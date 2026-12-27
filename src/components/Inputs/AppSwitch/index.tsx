@@ -1,41 +1,46 @@
-import React, { useState } from "react";
+import React from "react";
 import { Switch, SwitchProps } from "react-native";
 import { FlexBetween } from "../../FlexBox/FlexBetween";
 import Typography from "../../Typography";
-import colors from "@/src/constants/colors";
+import { darkTheme } from "@/src/shared/theme/semantic";
 
 interface AppSwitchProps extends SwitchProps {
   label: string;
   labelPosition?: "left" | "right";
 }
 
+// S-04.4: sin consumidores hasta esta sesión (primer uso real: `includeInTotal`
+// en el formulario de cuentas). El componente mantenía su propio estado
+// interno e ignoraba `value`/`onValueChange` recibidos por props — no era
+// utilizable como componente controlado. Ahora `value` viene siempre del
+// padre, igual que cualquier otro input de este directorio (AppTextInput,
+// AppSelect).
 const AppSwitch: React.FC<AppSwitchProps> = ({
   label,
   labelPosition = "left",
+  value,
+  accessibilityLabel = label,
   ...props
 }) => {
-  const [isEnabled, setIsEnabled] = useState(false);
-  const toggleSwitch = () => setIsEnabled((previousState) => !previousState);
-
   return (
     <FlexBetween>
       {label && labelPosition === "left" && (
-        <Typography.H6.Light>{label}</Typography.H6.Light>
+        <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>
       )}
+      {/* El pulgar identifica el control (3:1, WCAG 1.4.11); la pista apagada va atenuada para que no parezca encendida. */}
       <Switch
         {...props}
-        value={isEnabled}
-        onValueChange={toggleSwitch}
+        value={value}
+        accessibilityLabel={accessibilityLabel}
         trackColor={{
-          false: colors.backgrounds.light,
-          true: colors.primary.main,
+          false: darkTheme.colors.borderControl,
+          true: darkTheme.colors.brandPrimary,
         }}
-        thumbColor={
-          isEnabled ? colors.backgrounds.primary : colors.textsAndIcons.dark
-        }
+        ios_backgroundColor={darkTheme.colors.borderControl}
+        thumbColor={value ? darkTheme.colors.textInverse : darkTheme.colors.textPrimary}
       />
       {label && labelPosition === "right" && (
-        <Typography.H6.Light>{label}</Typography.H6.Light>
+        <Typography.BodyMedium styles={{ flex: 1, color: darkTheme.colors.textSecondary }}>{label}</Typography.BodyMedium>
       )}
     </FlexBetween>
   );

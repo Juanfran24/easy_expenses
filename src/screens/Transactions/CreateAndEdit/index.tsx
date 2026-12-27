@@ -1,52 +1,71 @@
-import React, { useEffect } from "react";
-import { StyleSheet, ScrollView, Alert } from "react-native";
+import React from "react";
+import { StyleSheet, ScrollView } from "react-native";
+import { AppDialog } from "@/src/components/AppDialog";
 import { FlexBox } from "@/src/components/FlexBox";
 import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
 import colors from "@/src/constants/colors";
-import { transformToCurrency } from "@/src/utils";
+import {
+  transformToCurrency,
+  currencyStringToNumber,
+  selectableCategories,
+  Navigation,
+} from "@/src/utils";
 import AppSelect from "@/src/components/Inputs/AppSelect";
 import { AppButton } from "@/src/components/AppButton";
 import {
   createTransaction,
   updateTransaction,
 } from "@/src/services/transactions";
-import { useNavigation } from "@react-navigation/native";
+import { RouteProp, useRoute } from "@react-navigation/native";
 import AppRadio from "@/src/components/Inputs/AppRadio";
 import { AppDateField } from "@/src/components/Inputs/AppDateField";
 import { useStore } from "../../../store";
+import { useCategories } from "@/src/features/categories";
+import { SerializedTransaction, Transaction } from "@/src/models/Transaction";
 import { Formik } from "formik";
 import * as Yup from "yup";
 
-const CreateAndEditTransactions = ({ route }: any) => {
-  const navigation = useNavigation();
+// Tipos del flujo conservado como código inactivo, no registrado en RootStack.
+export type LegacyTransactionRoutes = {
+  CreateAndEditTransactions: {
+    type: "ingreso" | "gasto";
+    id?: string;
+    isEditing?: boolean;
+    transaction?: SerializedTransaction;
+  };
+};
+
+type CreateAndEditTransactionsRouteProp = RouteProp<
+  LegacyTransactionRoutes,
+  "CreateAndEditTransactions"
+>;
+
+interface TransactionFormValues {
+  nameTransaction: string;
+  valueTransaction: string;
+  category: string;
+  dateTransaction: Date;
+  descriptionTransaction: string;
+  paymentMethod: "cash" | "electronic";
+  endDate: Date | null;
+  localTypeTransaction: "fijo" | "variable";
+  dayOfMonth: number;
+}
+
+const CreateAndEditTransactions = () => {
+  const navigation = Navigation();
+  const route = useRoute<CreateAndEditTransactionsRouteProp>();
   const {
     type: typeTransaction,
     isEditing,
     transaction: editingTransaction,
   } = route.params;
-  const [loadingCategories, setLoadingCategories] = React.useState(true);
+  const { data: categories = [], isLoading: loadingCategories } = useCategories();
 
-  const categories = useStore((state) => state.categories);
-
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        setLoadingCategories(true);
-        if (categories.length !== 0) {
-          setLoadingCategories(false);
-          return;
-        }
-      } catch (error) {
-        console.error("Error al cargar categorías:", error);
-      } finally {
-        setLoadingCategories(false);
-      }
-    };
-    fetchCategories();
-  }, [categories]);
-
-  const filteredCategories = categories.filter(
-    (cat) => cat.type === (typeTransaction === "ingreso" ? "Ingreso" : "Gasto")
+  const filteredCategories = selectableCategories(
+    categories,
+    typeTransaction === "ingreso" ? "Ingreso" : "Gasto",
+    editingTransaction?.category ? [editingTransaction.category] : []
   );
 
   const categoryItems = filteredCategories.map((cat) => ({
@@ -56,36 +75,24 @@ const CreateAndEditTransactions = ({ route }: any) => {
 
   const categoriesWithDefault = [...categoryItems];
 
-  const onSaveTransaction = async (values: any) => {
+  const onSaveTransaction = async (values: TransactionFormValues) => {
     try {
-      const now = new Date();
-
-      const cleanAmount = values.valueTransaction
-        .replace(/[$.]/g, "")
-        .replace(/,/g, "");
-
-      const transactionData = {
+      // se descarta atributo dia del mes por el momento
+      const transactionData: Omit<
+        Transaction,
+        "id" | "userId" | "createdAt" | "updatedAt"
+      > = {
         name: values.nameTransaction,
-        amount: parseInt(cleanAmount, 10),
+        amount: currencyStringToNumber(values.valueTransaction),
         description: values.descriptionTransaction,
         date: new Date(values.dateTransaction),
         category: values.category || "none",
         type: typeTransaction,
-        paymentMethod: values.paymentMethod as "cash" | "electronic",
-        updatedAt: now,
-        localTypeTransaction: values.localTypeTransaction as
-          | "fijo"
-          | "variable",
-        dayOfMonth:
-          values.localTypeTransaction === "fijo"
-            ? values.dayOfMonth
-            : undefined,
+        paymentMethod: values.paymentMethod,
+        localTypeTransaction: values.localTypeTransaction,
         endDate:
           values.localTypeTransaction === "fijo" ? values.endDate : undefined,
       };
-
-      // se descarta atributo dia del mes por el momento
-      delete transactionData.dayOfMonth;
 
       const store = useStore.getState();
       if (isEditing && editingTransaction?.id) {
@@ -99,20 +106,15 @@ const CreateAndEditTransactions = ({ route }: any) => {
             : tx
         );
         store.setTransactionList(updatedTransactions);
-        Alert.alert("Éxito", "Transacción actualizada correctamente");
+        AppDialog.alert("Éxito", "Transacción actualizada correctamente");
       } else {
-        const newTransaction = await createTransaction({
-          ...transactionData,
-          userId: "",
-          createdAt: now,
-        });
+        const newTransaction = await createTransaction(transactionData);
         store.setTransactionList([newTransaction, ...store.transactions]);
-        Alert.alert("Éxito", "Transacción registrada correctamente");
+        AppDialog.alert("Éxito", "Transacción registrada correctamente");
       }
 
-      //@ts-ignore
       navigation.navigate("Home", {
-        screen: "Transacciones",
+        screen: "Movimientos",
       });
     } catch (error) {
       console.error("Error al guardar la transacción:", error);
@@ -138,7 +140,7 @@ const CreateAndEditTransactions = ({ route }: any) => {
       style={styles.container}
       contentContainerStyle={{ paddingBottom: 50 }}
     >
-      <Formik
+      <Formik<TransactionFormValues>
         initialValues={{
           nameTransaction: editingTransaction?.name || "",
           valueTransaction: transformToCurrency(
@@ -150,8 +152,9 @@ const CreateAndEditTransactions = ({ route }: any) => {
             : new Date(),
           descriptionTransaction: editingTransaction?.description || "",
           paymentMethod: editingTransaction?.paymentMethod || "cash",
-          endDate:
-            editingTransaction?.endDate && new Date(editingTransaction.endDate),
+          endDate: editingTransaction?.endDate
+            ? new Date(editingTransaction.endDate)
+            : null,
           localTypeTransaction:
             editingTransaction?.localTypeTransaction || "fijo",
           dayOfMonth: 0,
@@ -173,7 +176,7 @@ const CreateAndEditTransactions = ({ route }: any) => {
         }) => (
           <FlexBox style={styles.formContainer}>
             <AppRadio
-              label="Tipo de ingreso"
+              label={typeTransaction === "gasto" ? "Tipo de gasto" : "Tipo de ingreso"}
               value={values.localTypeTransaction}
               onValueChange={(value) =>
                 setFieldValue("localTypeTransaction", value)
@@ -284,7 +287,7 @@ const CreateAndEditTransactions = ({ route }: any) => {
               onPress={() => {
                 handleSubmit();
               }}
-              variant="outlined"
+              variant="secondary"
             />
           </FlexBox>
         )}

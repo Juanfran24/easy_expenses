@@ -136,8 +136,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   valueText: {
-    fontFamily: "Sora_Regular",
-    fontSize: 15,
+    fontFamily: "Figtree_Regular",
+    fontSize: 16,
   },
   icon: {
     position: "absolute",
@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   },
   optionText: {
     fontSize: 16,
-    fontFamily: "Sora_Regular",
+    fontFamily: "Figtree_Regular",
     color: colors.textsAndIcons.dark,
   },
 });

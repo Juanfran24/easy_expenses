@@ -1,195 +1,82 @@
-import React from "react";
-import { View, StyleSheet, ScrollView, Alert } from "react-native";
-import Typography from "@/src/components/Typography";
+import React, { useRef, useState } from "react";
+import { View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { FirebaseError } from "firebase/app";
+import { TextField } from "@/src/components/TextField";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import colors from "@/src/constants/colors";
-import { FlexBox } from "@/src/components/FlexBox";
-import { useNavigation } from "@react-navigation/native";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
+import Typography from "@/src/components/Typography";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
-import Divider from "@/src/components/Divider";
-import ProviderButton from "@/src/components/AppButton/ProviderButton";
-import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { AuthStackParamList } from "@/src/navigation/auth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
+import { PrivacyNotice, PrivacyNoticeDialog, TermsNotice } from "@/src/features/privacy-consent/PrivacyNotice";
+import { privacyNoticeVersion, privacyPolicyUnavailable, privacyPolicyUrl } from "@/src/features/privacy-consent/notice";
+import { AuthLink, AuthMessage, AuthShell, GoogleButton, authColors, authStyles } from "../AuthShell";
 
-type RegisterScreenNavigationProp = NativeStackNavigationProp<AuthStackParamList>;
-
-const Register = () => {
-  const navigation = useNavigation<RegisterScreenNavigationProp>();
-  const { handleRegister, handleGoogleLogin } = useAuth();
-  const [username, setUsername] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);  const onRegister = async () => {
-    setError(null);
-    
-    if (!username.trim()) {
-      setError("El nombre de usuario es requerido");
-      return;
-    }
-    if (!email.trim()) {
-      setError("El correo electrónico es requerido");
-      return;
-    }
-    if (!password.trim()) {
-      setError("La contraseña es requerida");
-      return;
-    }    if (password !== confirmPassword) {
-      setError("Las contraseñas no coinciden");
-      return;
-    }
-      try {
-      // Primero realizamos el registro
-      await handleRegister(email, password, username);
-      
-      // Después mostramos la alerta y esperamos que el usuario confirme
-      // El sistema ya estableció unverifiedEmail en el AuthContext
-      Alert.alert(
-        "Verificación requerida",
-        `Te hemos enviado un correo a ${email}. Por favor, verifica tu cuenta haciendo clic en el enlace antes de iniciar sesión.`,
-        [
-          { 
-            text: "Entendido", 
-            onPress: () => {
-              // Eliminamos el @ts-ignore ya que ahora tenemos tipado correcto
-              navigation.reset({
-                index: 0,
-                routes: [{ name: "Login" }],
-              });
-            }
-          }
-        ],
-        { cancelable: false } // Previene que se cierre sin presionar el botón
-      );
-      
-    } catch (err: any) {
-      if (err.code === "auth/email-already-in-use" || 
-          (err.message && err.message.includes("ya está registrado"))) {
-        setError("Este correo ya está registrado");
-      } else if (err.code === "auth/weak-password") {
-        setError("La contraseña es demasiado débil. Debe tener al menos 6 caracteres.");
-      } else if (err.code === "auth/invalid-email") {
-        setError("El formato del correo electrónico es inválido.");
-      } else {
-        setError("Error al registrar el usuario: " + (err.message || "Error desconocido"));
-      }
-    }
+export default function Register() {
+  const navigation = useAuthNavigation();
+  const { handleRegister, handleGoogleLogin, error: contextError } = useAuth();
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmationError, setConfirmationError] = useState<string>();
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState<"email" | "google" | null>(null);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const [policyLinkError, setPolicyLinkError] = useState(false);
+  const [googleNotice, setGoogleNotice] = useState(false);
+  const submitting = useRef(false);
+  const discard = useDiscardChanges(navigation, [username, email, password, confirmPassword], !verificationSent);
+  const notifySuccess = useSuccessNotice();
+  const goToLogin = () => navigation.reset({ index: 0, routes: [{ name: "Login" }] });
+  const onRegister = async () => {
+    if (submitting.current || !authorized || policyLinkError || !privacyPolicyUrl()) return;
+    setError(null); setConfirmationError(undefined); setAttempted(true);
+    if (!username.trim()) { setError("Escribe tu nombre para continuar."); return; }
+    if (!email.trim()) { setError("Escribe tu correo electrónico."); return; }
+    if (!password.trim()) { setError("Elige una contraseña para tu cuenta."); return; }
+    if (password !== confirmPassword) { setConfirmationError("Las contraseñas no coinciden."); return; }
+    submitting.current = true; setBusy("email");
+    try { await handleRegister(email.trim(), password, username, privacyNoticeVersion); setVerificationSent(true); notifySuccess("Cuenta creada. Revisa tu correo."); }
+    catch (err) {
+      const code = err instanceof FirebaseError ? err.code : undefined;
+      const message = err instanceof Error ? err.message : "";
+      if (message === privacyPolicyUnavailable) setError(message);
+      else if (code === "auth/email-already-in-use" || message.includes("ya está registrado")) setError("Este correo ya está registrado. Puedes iniciar sesión o recuperar tu contraseña.");
+      else if (code === "auth/weak-password") setError("La contraseña debe tener al menos 6 caracteres.");
+      else if (code === "auth/invalid-email") setError("Revisa el formato de tu correo electrónico.");
+      else if (code === "auth/network-request-failed") setError("Sin conexión. Revisa tu internet e inténtalo de nuevo.");
+      else setError("No pudimos crear tu cuenta. Inténtalo de nuevo.");
+    } finally { submitting.current = false; setBusy(null); }
   };
-
-  const onGoogleLogin = async () => {
-    try {
-      await handleGoogleLogin();
-      setError(null);
-    } catch (err) {
-      if (err instanceof Error) {
-        setError(
-          "Error al iniciar sesión con Google. Por favor, intente nuevamente"
-        );
-      }
-    }
-  };
-
-  return (
-    <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1 }}
-        style={{ flex: 1, marginVertical: 40 }}
-      >
-        <FlexBox style={{ gap: 40 }}>
-          <Typography.H2 styles={styles.heading}>Registro</Typography.H2>
-          <FlexBox style={{ width: "100%", gap: 20 }}>
-            <AppTextInput
-              label="Nombre de usuario"
-              placeholder="Ingresa tu nombre"
-              value={username}
-              onChangeText={setUsername}
-            />
-            <AppTextInput
-              label="Correo electrónico"
-              placeholder="ejemplo@correo.com"
-              value={email}
-              onChangeText={setEmail}
-              type="email"
-            />
-            <AppTextInput
-              label="Contraseña"
-              placeholder="Ingresar"
-              value={password}
-              onChangeText={setPassword}
-              type="password"
-            />
-            <AppTextInput
-              label="Confirma contraseña"
-              placeholder="Ingresar"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              type="password"
-            />
-            {error && (
-              <Typography.P3.Regular styles={{ color: colors.error.main }}>
-                {error}
-              </Typography.P3.Regular>
-            )}
-          </FlexBox>
-          <FlexBox style={{ width: "100%", gap: 16 }}>
-            <AppButton
-              title="Registrarse"
-              variant="contained"
-              onPress={onRegister}
-            />
-
-            <ProviderButton
-              provider="google"
-              title="Ingresar con Google"
-              onPress={() => onGoogleLogin()}
-            />
-
-            <ProviderButton
-              provider="apple"
-              title="Ingresar con Apple"
-              onPress={() => null}
-            />
-
-            <Divider style={{ marginHorizontal: 0, marginVertical: 0 }} />
-            <AppButton
-              title="Ya tengo cuenta"
-              variant="outlined"
-              onPress={() => {
-                navigation.navigate("Login");
-              }}
-            />
-          </FlexBox>
-        </FlexBox>
-      </ScrollView>
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-    paddingHorizontal: 20,
-  },
-  heading: {
-    fontWeight: "bold",
-    color: colors.textsAndIcons.main,
-  },
-  primaryButton: {
-    width: "100%",
-    marginTop: 20,
-  },
-  googleButton: {
-    width: "100%",
-    marginTop: 10,
-    borderColor: colors.textsAndIcons.main,
-  },
-  appleButton: {
-    width: "100%",
-    marginTop: 10,
-    backgroundColor: colors.textsAndIcons.main,
-  },
-});
-
-export default Register;
+  const google = async () => { if (submitting.current || !privacyPolicyUrl()) return; setGoogleNotice(false); submitting.current = true; setBusy("google"); setAttempted(true); setError(null); try { await handleGoogleLogin(true, privacyNoticeVersion); } catch { setError("No pudimos entrar con Google. Revisa tu conexión e inténtalo de nuevo."); } finally { submitting.current = false; setBusy(null); } };
+  return <AuthShell title={verificationSent ? "Un paso más y estás dentro." : "Empieza a tenerlo claro."} description={verificationSent ? "Confirma tu correo para poder entrar." : "Crea tu cuenta y dale un lugar a tus ingresos, gastos y metas."} onBack={() => verificationSent ? goToLogin() : navigation.goBack()}>
+    {discard.dialog}
+    {verificationSent ? <View style={authStyles.confirmation}>
+      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.textPrimary} /></View>
+      <Typography.TitleSmall>Revisa tu correo</Typography.TitleSmall>
+      <Typography.BodyMedium styles={authStyles.secondary}>Enviamos un enlace a:</Typography.BodyMedium>
+      <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
+      <Typography.BodyMedium styles={authStyles.secondary}>Abre el enlace y después vuelve para iniciar sesión. Si no lo encuentras, revisa el correo no deseado (spam).</Typography.BodyMedium>
+      <AppButton title="Ir a iniciar sesión" onPress={goToLogin} />
+    </View> : <>
+      <View style={authStyles.fields}>
+        <TextField label="Tu nombre" placeholder="Cómo quieres que te llamemos" autoComplete="name" value={username} onChangeText={setUsername} disabled={!!busy} />
+        <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} disabled={!!busy} />
+        <TextField label="Contraseña" placeholder="Crea una contraseña" type="password" autoCapitalize="none" autoComplete="new-password" helperText="Al menos 6 caracteres." value={password} onChangeText={setPassword} disabled={!!busy} />
+        <TextField label="Repite la contraseña" placeholder="Escríbela otra vez" type="password" autoCapitalize="none" autoComplete="new-password" value={confirmPassword} onChangeText={(value) => { setConfirmPassword(value); setConfirmationError(undefined); }} errorText={confirmationError} disabled={!!busy} />
+        {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
+      </View>
+      <PrivacyNotice checked={authorized} onToggle={() => setAuthorized((value) => !value)}
+        disabled={!!busy} onLinkError={setPolicyLinkError} />
+      <TermsNotice />
+      <AppButton title="Crear cuenta" onPress={onRegister} loading={busy === "email"} disabled={busy === "google" || !authorized || policyLinkError} />
+      <GoogleButton onPress={() => setGoogleNotice(true)} loading={busy === "google"} disabled={!!busy} />
+      {googleNotice ? <PrivacyNoticeDialog onCancel={() => setGoogleNotice(false)} onAuthorize={google} /> : null}
+      <AuthLink prompt="¿Ya tienes cuenta?" label="Iniciar sesión" onPress={() => navigation.navigate("Login")} disabled={!!busy} />
+    </>}
+  </AuthShell>;
+}

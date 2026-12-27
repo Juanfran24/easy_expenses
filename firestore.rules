@@ -1,0 +1,1086 @@
+rules_version = '2';
+
+// Reglas v1 (S-03.2) — endurece la base de S-03.1 (que solo exigía sesión).
+// Ahora valida, para las tres colecciones reales del esquema actual
+// (transactions, categories, payments): que el usuario autenticado sea el
+// DUEÑO del documento (no solo que haya sesión), forma y tipos de los campos
+// que los servicios (src/services/*.ts) realmente escriben, monto
+// estrictamente positivo, y que `userId`/`createdAt` no se puedan modificar
+// después de creados. La suite de pruebas vive en
+// src/test/firestore-rules/rules.test.ts (Firebase Emulator Suite,
+// @firebase/rules-unit-testing).
+//
+// S-04.6 añade el modelo v2 (spaces/members/accounts/spaceRefs, plan §10).
+// `categories` v2 (spaces/{spaceId}/categories) queda fuera a propósito:
+// ADR-0006 (S-04.0) fija que la migración de categorías es PR-05 — la
+// colección legado `categories` de arriba sigue siendo la real hasta
+// entonces, ya protegida desde S-03.2.
+//
+// S-05.8a añade `spaces/{spaceId}/categories`, `spaces/{spaceId}/transactions`
+// y `cutoverFlags/{uid}` — deuda arrastrada desde S-05.2/S-05.4 ("sin reglas
+// propias, bloquea cualquier enlace real"), cerrada aquí antes del cutover.
+//
+// `migrationRuns/{runId}` (plan §10/§12.1, S-05.1) NO tiene bloque `match`
+// propio a propósito: cae en el deny-by-default de `{document=**}` de abajo
+// y así se queda. Solo el Admin SDK (scripts/migration, ADR-0007) escribe
+// ahí, y el Admin SDK ignora las reglas por diseño — ningún cliente debe
+// poder leer ni escribir esta colección jamás. `cutoverFlags/{uid}` (S-05.8a,
+// más abajo) sigue el mismo criterio para la escritura, pero SÍ necesita un
+// bloque `match` propio porque, a diferencia de `migrationRuns`, el cliente
+// sí necesita leerlo (para decidir v1 vs v2).
+//
+// S-06.1 añade `spaces/{spaceId}/bills` y `spaces/{spaceId}/billOccurrences`
+// (plan §9/§8.3, PR-06): el modelo v2 de obligaciones nace protegido, no se
+// protege después, mismo criterio que S-05.8a. `billOccurrences` nunca
+// exige `createdBy` porque el modelo no lo tiene (models/BillOccurrence.ts)
+// — la titularidad de la escritura es la membresía del espacio, igual que
+// `spaces/{spaceId}/categories`.
+//
+// S-06.2 añade `legacyId`/`migratedAt` opcionales a `bills`/`billOccurrences`
+// (ADR-0011, extensión aditiva igual que ADR-0008/ADR-0009): la migración
+// de Payments los necesita para auditabilidad e idempotencia. Inmutables
+// tras crear (ausentes de los `update` correspondientes).
+//
+// S-07.1 añade `spaces/{spaceId}/recurringRules` y
+// `spaces/{spaceId}/recurringOccurrences` (plan §8.4/§9/§10, PR-07): mismo
+// criterio "nace protegido" que bills/billOccurrences. `RecurringOccurrence`
+// abre "pending -> confirmed/skipped" y S-07.2 agrega el deshacer simétrico
+// "confirmed -> pending". `Bill.recurrence` (embebida, S-06.1) no gana reglas
+// nuevas aquí — ya viaja dentro de `billCreateValid`/`billUpdateValid`
+// como `data.recurrence is map`.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null
+        && !exists(/databases/$(database)/documents/accountDeletions/$(request.auth.uid));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function ownsExisting() {
+      return isOwner(resource.data.userId);
+    }
+
+    function ownsIncoming() {
+      return isOwner(request.resource.data.userId);
+    }
+
+    function isTimestampOrNull(value) {
+      return value == null || value is timestamp;
+    }
+
+    // ---- v2: valores que la app puede leer ---------------------------
+    // Los conversores (src/data/firebase/converters) rechazan lo que no pase
+    // estas comprobaciones, y un solo documento ilegible tumba la lista de todo
+    // el espacio. Los topes de los formularios deben ser iguales o menores.
+    // 9007199254740991 es Number.MAX_SAFE_INTEGER.
+    function isSafeInt(value) {
+      return value is int && value >= -9007199254740991 && value <= 9007199254740991;
+    }
+
+    function isPositiveSafeInt(value) {
+      return isSafeInt(value) && value > 0;
+    }
+
+    function validText(value, maxSize) {
+      return value is string && value.size() > 0 && value.size() <= maxSize;
+    }
+
+    function validName(value) {
+      return validText(value, 200);
+    }
+
+    // Un pago guarda el nombre de su obligación como comercio: mismo tope.
+    function validPayee(value) {
+      return validText(value, 200);
+    }
+
+    function validNote(value) {
+      return validText(value, 1000);
+    }
+
+    // Debe reflejar recurrenceRuleShapeSchema (converters/bill.ts y recurringRule.ts).
+    function validRecurrence(rule) {
+      let keys = rule.keys();
+      return keys.hasAll(['frequency', 'interval', 'startsAt'])
+        && keys.hasOnly(['frequency', 'interval', 'weekday', 'dayOfMonth', 'startsAt', 'endsAt', 'count'])
+        && rule.frequency in ['weekly', 'monthly', 'yearly']
+        && isPositiveSafeInt(rule.interval)
+        && (!('weekday' in keys) || (rule.weekday is int && rule.weekday >= 0 && rule.weekday <= 6))
+        && (!('dayOfMonth' in keys) || (rule.dayOfMonth is int && rule.dayOfMonth >= 1 && rule.dayOfMonth <= 31))
+        && (!('count' in keys) || rule.count == null || isPositiveSafeInt(rule.count))
+        && rule.startsAt is timestamp
+        && (!('endsAt' in keys) || isTimestampOrNull(rule.endsAt));
+    }
+
+    // Las reglas no tienen bucles: cada posición se comprueba por separado.
+    function validReminderOffset(days, index) {
+      return days.size() <= index
+        || (isSafeInt(days[index]) && days[index] >= 0);
+    }
+
+    function validReminderOffsets(days) {
+      return days is list && days.size() <= 10
+        && validReminderOffset(days, 0) && validReminderOffset(days, 1)
+        && validReminderOffset(days, 2) && validReminderOffset(days, 3)
+        && validReminderOffset(days, 4) && validReminderOffset(days, 5)
+        && validReminderOffset(days, 6) && validReminderOffset(days, 7)
+        && validReminderOffset(days, 8) && validReminderOffset(days, 9);
+    }
+
+    // ---- v2: spaces / members / accounts (plan §10, §10.1) -----------
+    function memberDoc(spaceId) {
+      return /databases/$(database)/documents/spaces/$(spaceId)/members/$(request.auth.uid);
+    }
+
+    function isSpaceMember(spaceId) {
+      return isSignedIn() && exists(memberDoc(spaceId));
+    }
+
+    function isSpaceEditorOrOwner(spaceId) {
+      return isSpaceMember(spaceId) && get(memberDoc(spaceId)).data.role in ['owner', 'editor'];
+    }
+
+    function isPersonalFinanceSpace(spaceId) {
+      return get(/databases/$(database)/documents/spaces/$(spaceId)).data.type == 'personal';
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- transactions ------------------------------------------------
+    // createTransaction siempre manda estas claves exactas (stripUndefined
+    // solo quita las opcionales si vienen undefined); updateTransaction manda
+    // un subconjunto parcial + updatedAt.
+    function transactionCreateValid() {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasAll(
+          ['name', 'amount', 'date', 'category', 'type', 'paymentMethod',
+           'userId', 'endDate', 'dayOfMonth', 'createdAt', 'updatedAt']
+        )
+        && keys.hasOnly(
+          ['name', 'amount', 'date', 'category', 'type', 'paymentMethod',
+           'userId', 'endDate', 'dayOfMonth', 'createdAt', 'updatedAt',
+           'description', 'localTypeTransaction']
+        )
+        && data.name is string && data.name.size() > 0
+        && data.amount is number && data.amount > 0
+        && data.date is timestamp
+        && data.category is string && data.category.size() > 0
+        && data.type in ['ingreso', 'gasto']
+        && data.paymentMethod in ['cash', 'electronic']
+        && isTimestampOrNull(data.endDate)
+        && (data.dayOfMonth == null || data.dayOfMonth is int)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('description' in keys) || data.description is string)
+        && (!('localTypeTransaction' in keys)
+            || data.localTypeTransaction in ['fijo', 'variable']);
+    }
+
+    function transactionUpdateValid() {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(
+          ['name', 'amount', 'description', 'date', 'category', 'type',
+           'paymentMethod', 'endDate', 'dayOfMonth', 'localTypeTransaction',
+           'updatedAt']
+        )
+        && data.updatedAt is timestamp
+        && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+        && (!('amount' in changed) || (data.amount is number && data.amount > 0))
+        && (!('description' in changed) || data.description is string)
+        && (!('date' in changed) || data.date is timestamp)
+        && (!('category' in changed) || (data.category is string && data.category.size() > 0))
+        && (!('type' in changed) || data.type in ['ingreso', 'gasto'])
+        && (!('paymentMethod' in changed) || data.paymentMethod in ['cash', 'electronic'])
+        && (!('endDate' in changed) || isTimestampOrNull(data.endDate))
+        && (!('dayOfMonth' in changed) || data.dayOfMonth == null || data.dayOfMonth is int)
+        && (!('localTypeTransaction' in changed)
+            || data.localTypeTransaction in ['fijo', 'variable']);
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if ownsExisting();
+      allow create: if isSignedIn() && ownsIncoming() && transactionCreateValid();
+      allow update: if ownsExisting() && transactionUpdateValid();
+      allow delete: if ownsExisting();
+    }
+
+    // ---- categories ----------------------------------------------------
+    // createCategory manda name/type/icon/color/userId/createdAt/updatedAt
+    // (archivedAt no se manda al crear). updateCategory SOLO puede tocar
+    // name/icon/color/archivedAt — type/userId/createdAt son inmutables.
+    function categoryCreateValid() {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasAll(['name', 'type', 'icon', 'color', 'userId', 'createdAt', 'updatedAt'])
+        && keys.hasOnly(
+          ['name', 'type', 'icon', 'color', 'userId', 'createdAt', 'updatedAt', 'archivedAt']
+        )
+        && data.name is string && data.name.size() > 0
+        && data.type in ['Ingreso', 'Gasto']
+        && data.icon is string && data.icon.size() > 0
+        && data.color is string && data.color.size() > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('archivedAt' in keys) || isTimestampOrNull(data.archivedAt));
+    }
+
+    function categoryUpdateValid() {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['name', 'icon', 'color', 'archivedAt', 'updatedAt'])
+        && data.updatedAt is timestamp
+        && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+        && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+        && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+        && (!('archivedAt' in changed) || isTimestampOrNull(data.archivedAt));
+    }
+
+    match /categories/{categoryId} {
+      allow read: if ownsExisting();
+      allow create: if isSignedIn() && ownsIncoming() && categoryCreateValid();
+      allow update: if ownsExisting() && categoryUpdateValid();
+      allow delete: if ownsExisting();
+    }
+
+    // ---- payments --------------------------------------------------------
+    // createPayment siempre manda estas claves exactas (isPaid/paidDate
+    // tienen default en el servicio, nunca quedan undefined).
+    function paymentCreateValid() {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasAll(
+          ['name', 'amount', 'expirationDate', 'paymentSources', 'categories',
+           'alertDaysBefore', 'userId', 'isPaid', 'paidDate', 'createdAt', 'updatedAt']
+        )
+        && keys.hasOnly(
+          ['name', 'amount', 'expirationDate', 'paymentSources', 'categories',
+           'alertDaysBefore', 'userId', 'isPaid', 'paidDate', 'createdAt', 'updatedAt']
+        )
+        && data.name is string && data.name.size() > 0
+        && data.amount is number && data.amount > 0
+        && data.expirationDate is timestamp
+        && data.paymentSources is list
+        && data.categories is list
+        && (data.alertDaysBefore == null || data.alertDaysBefore is int)
+        && data.isPaid is bool
+        && isTimestampOrNull(data.paidDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function paymentUpdateValid() {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(
+          ['name', 'amount', 'expirationDate', 'paymentSources', 'categories',
+           'alertDaysBefore', 'isPaid', 'paidDate', 'updatedAt']
+        )
+        && data.updatedAt is timestamp
+        && (!('name' in changed) || (data.name is string && data.name.size() > 0))
+        && (!('amount' in changed) || (data.amount is number && data.amount > 0))
+        && (!('expirationDate' in changed) || data.expirationDate is timestamp)
+        && (!('paymentSources' in changed) || data.paymentSources is list)
+        && (!('categories' in changed) || data.categories is list)
+        && (!('alertDaysBefore' in changed) || data.alertDaysBefore == null || data.alertDaysBefore is int)
+        && (!('isPaid' in changed) || data.isPaid is bool)
+        && (!('paidDate' in changed) || isTimestampOrNull(data.paidDate));
+    }
+
+    match /payments/{paymentId} {
+      allow read: if ownsExisting();
+      allow create: if isSignedIn() && ownsIncoming() && paymentCreateValid();
+      allow update: if ownsExisting() && paymentUpdateValid();
+      allow delete: if ownsExisting();
+    }
+
+    // ---- spaces ------------------------------------------------------
+    // Desde el cliente solo se crea el Personal (`ensurePersonalSpace`,
+    // spacesRepository.ts); los compartidos nacen en Functions
+    // (functions/householdCreation.js), que no pasa por estas reglas. Sin
+    // `allow update`: ADR-0005 fija baseCurrency/timezone como inmutables y
+    // no existe todavía ningún flujo que edite name/type — abrirlo es
+    // trabajo de PR-11 (S-11.1), no de esta sesión.
+    function spaceCreateValid() {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasOnly(
+          ['name', 'type', 'baseCurrency', 'timezone', 'ownerId', 'createdAt', 'updatedAt', 'schemaVersion']
+        )
+        && keys.hasAll(
+          ['name', 'type', 'baseCurrency', 'timezone', 'ownerId', 'createdAt', 'updatedAt', 'schemaVersion']
+        )
+        && data.name is string && data.name.size() > 0
+        && data.type == 'personal'
+        // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+        && data.baseCurrency in ['COP', 'USD', 'EUR']
+        && data.timezone is string && data.timezone.size() > 0
+        && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion == 2;
+    }
+
+    // La membresía y el índice inicial solo se crean junto al espacio propio.
+    function createsOwnedSpace(spaceId) {
+      let space = /databases/$(database)/documents/spaces/$(spaceId);
+      return !exists(space) && getAfter(space).data.ownerId == request.auth.uid;
+    }
+
+    match /spaces/{spaceId} {
+      allow read: if isSpaceMember(spaceId);
+      // Reservar el ID determinista del bootstrap sin exigirlo a los clientes anteriores.
+      allow create: if isSignedIn() && spaceCreateValid()
+        && !spaceId.matches('(?s)household_.*')
+        && (!spaceId.matches('(?s)personal_.*')
+            || spaceId == 'personal_' + request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
+
+      // ---- spaces/{spaceId}/members ----------------------------------
+      // Un miembro solo puede crear SU PROPIO documento, con role "owner",
+      // y solo cuando el espacio todavía no existía antes de esta petición
+      // (`!exists`, evaluado contra el estado anterior a la escritura —
+      // válido incluso dentro del mismo batch atómico que crea `spaces/
+      // {spaceId}`, que es exactamente el batch real de
+      // `ensurePersonalSpace`). Así se cumple "imposibilidad de que el
+      // cliente se otorgue rol owner" (plan §10.1): un usuario no puede
+      // escribirse a sí mismo como owner de un espacio AJENO ya existente,
+      // solo puede reclamar la propiedad de uno que él mismo acaba de
+      // crear. Invitar editor/viewer y cambiar de rol es PR-11
+      // (S-11.1/S-11.2) — de momento cualquier otro create/update/delete
+      // se rechaza.
+      function memberCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(['role', 'displayNameSnapshot', 'joinedAt', 'invitedBy'])
+          && keys.hasAll(['role', 'displayNameSnapshot', 'joinedAt'])
+          && data.role in ['owner', 'editor', 'viewer']
+          && data.displayNameSnapshot is string && data.displayNameSnapshot.size() > 0
+          && data.joinedAt is timestamp
+          && (!('invitedBy' in keys) || data.invitedBy == request.auth.uid);
+      }
+
+      match /members/{uid} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSignedIn() && request.auth.uid == uid
+          && request.resource.data.role == 'owner'
+          && createsOwnedSpace(spaceId)
+          && memberCreateValid();
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /membershipAudit/{entryId} {
+        allow read, write: if false;
+      }
+
+      // ---- spaces/{spaceId}/accounts ---------------------------------
+      // accountsRepository.ts es la única escritura real hoy: createAccount
+      // manda las claves de `accountCreateValid` exactas (createdBy =
+      // uid autenticado); updateAccount manda un patch parcial + updatedAt.
+      // Sin `allow delete`: las cuentas se archivan (`archivedAt`), nunca se
+      // borran (plan §9.1).
+      function accountCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'type', 'currency', 'openingBalanceMinor', 'includeInTotal',
+             'sortOrder', 'color', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'type', 'currency', 'openingBalanceMinor', 'includeInTotal',
+             'sortOrder', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && validName(data.name)
+          && data.type in ['cash', 'checking', 'savings', 'wallet']
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && isSafeInt(data.openingBalanceMinor) && data.openingBalanceMinor >= 0
+          && data.includeInTotal is bool
+          && isSafeInt(data.sortOrder)
+          && (!('color' in keys) || (data.color is string && data.color.size() > 0))
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function accountUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'color', 'openingBalanceMinor', 'includeInTotal', 'sortOrder', 'archivedAt', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || validName(data.name))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('openingBalanceMinor' in changed) || (isSafeInt(data.openingBalanceMinor) && data.openingBalanceMinor >= 0))
+          && (!('includeInTotal' in changed) || data.includeInTotal is bool)
+          && (!('sortOrder' in changed) || isSafeInt(data.sortOrder))
+          && (!('archivedAt' in changed) || isTimestampOrNull(data.archivedAt));
+      }
+
+      match /accounts/{accountId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && accountCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && accountUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/categories (S-05.8a, ADR-0008) --------------
+      // Hoy solo el Admin SDK de migración escribe aquí (ignora las reglas
+      // por diseño) — spaceCategoriesRepository.ts (S-05.2/S-05.5) todavía
+      // es solo lectura, sin ningún flujo cliente de creación/edición. Se
+      // define create/update igual de completos que accounts (mismo
+      // criterio que ADR de S-04.6: "el modelo v2 nace protegido, no se
+      // protege después") para que un futuro flujo cliente no tenga que
+      // esperar otra sesión de reglas. Sin `allow delete`: igual que
+      // accounts, se archivan (`archivedAt`), nunca se borran.
+      function spaceCategoryCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'type', 'icon', 'color', 'archivedAt', 'legacyId',
+             'migratedAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'type', 'icon', 'color', 'createdBy', 'createdAt',
+             'updatedAt', 'schemaVersion']
+          )
+          && validName(data.name)
+          // "income"/"expense" (no "Ingreso"/"Gasto" como categories v1):
+          // mismo literal que FinanceTransaction.type (ADR-0008).
+          && data.type in ['income', 'expense']
+          && data.icon is string && data.icon.size() > 0
+          && data.color is string && data.color.size() > 0
+          && (!('archivedAt' in keys) || isTimestampOrNull(data.archivedAt))
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function spaceCategoryUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['name', 'icon', 'color', 'archivedAt', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || validName(data.name))
+          && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('archivedAt' in changed) || isTimestampOrNull(data.archivedAt));
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && spaceCategoryCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && spaceCategoryUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/transactions (S-05.8a, plan §9) -------------
+      // transactionsRepository.ts (S-05.4/S-05.5/S-05.7) es la escritura
+      // real: createTransaction manda las claves exactas de
+      // `financeTransactionCreateValid` (stripUndefined solo quita las
+      // opcionales ausentes); updateTransaction manda un patch parcial +
+      // updatedBy/updatedAt, y usa `deleteField()` en accountId/
+      // sourceAccountId/destinationAccountId/categoryId al cambiar de tipo
+      // (por eso esos cuatro campos aceptan explícitamente "ya no está" en
+      // el update, no solo "cambió de valor"). Sin `allow delete`: anular
+      // es una transición de estado (`status: "void"`), no un borrado
+      // (S-05.7).
+      function validPayer(spaceId, uid) {
+        return uid is string && uid.size() > 0 && !uid.matches('(?s).*/.*')
+          && exists(/databases/$(database)/documents/spaces/$(spaceId)/members/$(uid));
+      }
+
+      function financeTransactionCreateValid(spaceId) {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['type', 'status', 'amountMinor', 'currency', 'occurredAt',
+             'accountId', 'sourceAccountId', 'destinationAccountId', 'categoryId',
+             'payee', 'note', 'costNature', 'billOccurrenceId', 'recurringOccurrenceId',
+             'paidByMemberId', 'legacyId', 'migratedAt', 'paymentMethod',
+             'createdBy', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['type', 'status', 'amountMinor', 'currency', 'occurredAt',
+             'createdBy', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.type in ['income', 'expense', 'transfer']
+          && data.status in ['pending', 'posted', 'void']
+          && isPositiveSafeInt(data.amountMinor)
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.occurredAt is timestamp
+          && (!('accountId' in keys) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('sourceAccountId' in keys) || (data.sourceAccountId is string && data.sourceAccountId.size() > 0))
+          && (!('destinationAccountId' in keys) || (data.destinationAccountId is string && data.destinationAccountId.size() > 0))
+          && (!('categoryId' in keys) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('payee' in keys) || validPayee(data.payee))
+          && (!('note' in keys) || validNote(data.note))
+          && (!('costNature' in keys) || data.costNature in ['fixed', 'variable'])
+          && (!('billOccurrenceId' in keys) || (data.billOccurrenceId is string && data.billOccurrenceId.size() > 0))
+          && (!('recurringOccurrenceId' in keys) || (data.recurringOccurrenceId is string && data.recurringOccurrenceId.size() > 0))
+          && (!('paidByMemberId' in keys) || validPayer(spaceId, data.paidByMemberId))
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && (!('paymentMethod' in keys) || data.paymentMethod in ['cash', 'electronic'])
+          && data.createdBy == request.auth.uid
+          && data.updatedBy == request.auth.uid
+          && data.createdAt is timestamp
+          // Hora del servidor: permite pedir solo lo cambiado desde la última vez.
+          && data.updatedAt == request.time
+          && data.schemaVersion == 2;
+      }
+
+      // "pending"->"posted"|"void", "posted"->"void", "void" terminal —
+      // misma tabla que assertValidStatusTransition (S-05.7,
+      // transactionInvariants.ts), reforzada aquí como segunda barrera del
+      // lado del servidor, no solo del cliente.
+      function isValidStatusTransition(current, next) {
+        return current == next
+          || (current == 'pending' && (next == 'posted' || next == 'void'))
+          || (current == 'posted' && next == 'void');
+      }
+
+      function financeTransactionUpdateValid(spaceId) {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['type', 'amountMinor', 'currency', 'occurredAt', 'accountId',
+             'sourceAccountId', 'destinationAccountId', 'categoryId', 'payee',
+             'note', 'costNature', 'status', 'paidByMemberId', 'updatedBy', 'updatedAt']
+          )
+          && data.updatedAt == request.time
+          && data.updatedBy == request.auth.uid
+          && (!('type' in changed) || data.type in ['income', 'expense', 'transfer'])
+          && (!('amountMinor' in changed) || isPositiveSafeInt(data.amountMinor))
+          && (!('currency' in changed) || data.currency in ['COP', 'USD', 'EUR'])
+          && (!('occurredAt' in changed) || data.occurredAt is timestamp)
+          // accountId/sourceAccountId/destinationAccountId/categoryId pueden
+          // llegar como `deleteField()` (cambio de tipo, ver comentario de
+          // arriba) — `!('x' in data)` cubre ese caso (el campo ya no existe
+          // en el documento resultante, la eliminación siempre es válida).
+          // payee/note también se pueden borrar: es lo que hace vaciarlos.
+          && (!('accountId' in changed) || !('accountId' in data) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('sourceAccountId' in changed) || !('sourceAccountId' in data) || (data.sourceAccountId is string && data.sourceAccountId.size() > 0))
+          && (!('destinationAccountId' in changed) || !('destinationAccountId' in data) || (data.destinationAccountId is string && data.destinationAccountId.size() > 0))
+          && (!('categoryId' in changed) || !('categoryId' in data) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('payee' in changed) || !('payee' in data) || validPayee(data.payee))
+          && (!('note' in changed) || !('note' in data) || validNote(data.note))
+          && (!('costNature' in changed) || data.costNature in ['fixed', 'variable'])
+          && (!('status' in changed) || (data.status in ['pending', 'posted', 'void']
+              && isValidStatusTransition(resource.data.status, data.status)))
+          && (!('paidByMemberId' in changed) || validPayer(spaceId, data.paidByMemberId));
+      }
+
+      match /transactions/{transactionId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && financeTransactionCreateValid(spaceId)
+          && (!('billOccurrenceId' in request.resource.data) || isPersonalFinanceSpace(spaceId));
+        allow update: if isSpaceEditorOrOwner(spaceId) && financeTransactionUpdateValid(spaceId)
+          && ((!('billOccurrenceId' in resource.data) && !('billOccurrenceId' in request.resource.data))
+              || isPersonalFinanceSpace(spaceId));
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/bills (S-06.1, plan §9/§8.3) ----------------
+      // billsRepository.ts: createBill manda las claves exactas de
+      // `billCreateValid` (active siempre true al crear: desactivar es un
+      // update explícito, no un create con active:false); updateBill manda
+      // un patch parcial + updatedAt. currency/timezone/createdBy quedan
+      // fuera de `billUpdateValid` a propósito: inmutables, mismo criterio
+      // que accountCreateValid/accountUpdateValid (S-04.6) con currency.
+      // Sin `allow delete`: una obligación se desactiva (`active: false`),
+      // nunca se borra. `legacyId`/`migratedAt` (S-06.2, extensión aditiva
+      // igual que spaceCategoryCreateValid/financeTransactionCreateValid):
+      // solo el Admin SDK de migración los escribe (ignora las reglas), pero
+      // el modelo v2 nace protegido igual, no se protege después. Ausentes
+      // en `billUpdateValid`: inmutables, ninguna obligación cambia de
+      // origen legado después de creada.
+      function billCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'defaultAccountId',
+             'recurrence', 'reminderOffsetsDays', 'timezone', 'active', 'note',
+             'legacyId', 'migratedAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'defaultAmountMinor', 'currency', 'categoryId', 'recurrence',
+             'reminderOffsetsDays', 'timezone', 'active', 'createdBy', 'createdAt',
+             'updatedAt', 'schemaVersion']
+          )
+          && validName(data.name)
+          && isPositiveSafeInt(data.defaultAmountMinor)
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.categoryId is string && data.categoryId.size() > 0
+          && (!('defaultAccountId' in keys) || data.defaultAccountId == null
+              || (data.defaultAccountId is string && data.defaultAccountId.size() > 0))
+          && (data.recurrence == null || validRecurrence(data.recurrence))
+          && validReminderOffsets(data.reminderOffsetsDays)
+          && data.timezone is string && data.timezone.size() > 0
+          && data.active == true
+          && (!('note' in keys) || validNote(data.note))
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function billUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'defaultAmountMinor', 'categoryId', 'defaultAccountId', 'recurrence',
+             'reminderOffsetsDays', 'active', 'note', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || validName(data.name))
+          && (!('defaultAmountMinor' in changed) || isPositiveSafeInt(data.defaultAmountMinor))
+          && (!('categoryId' in changed) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('defaultAccountId' in changed) || data.defaultAccountId == null
+              || (data.defaultAccountId is string && data.defaultAccountId.size() > 0))
+          && (!('recurrence' in changed) || data.recurrence == null || validRecurrence(data.recurrence))
+          && (!('reminderOffsetsDays' in changed) || validReminderOffsets(data.reminderOffsetsDays))
+          && (!('active' in changed) || data.active is bool)
+          && (!('note' in changed) || !('note' in data) || validNote(data.note));
+      }
+
+      match /bills/{billId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/billOccurrences (S-06.1, plan §9/§8.3) ------
+      // billOccurrencesRepository.ts: createBillOccurrence siempre crea con
+      // status "scheduled" (los otros dos estados solo se alcanzan
+      // actualizando); updateBillOccurrence manda un patch parcial +
+      // updatedAt y usa `deleteField()` en paidAt/paidFromAccountId/
+      // linkedTransactionId al deshacer un pago (mismo patrón que
+      // accountId/categoryId en financeTransactionUpdateValid). Sin
+      // `createdBy`: a diferencia de Bill, una ocurrencia no se atribuye a
+      // un usuario (models/BillOccurrence.ts). Solo se borra una pendiente:
+      // es lo que quita la app al dejar de repetir o al cambiar la
+      // repetición, y vuelve a crearse si la serie la incluye. Deshacer un
+      // pago es una transición de estado (paid -> scheduled), no un borrado.
+      // `legacyId`/`migratedAt` (S-06.2, mismo criterio que Bill arriba):
+      // la migración de Payments escribe ocurrencias ya `paid` directo vía
+      // Admin SDK (bypassa `data.status == 'scheduled'` de abajo, que solo
+      // rige escrituras de cliente) — este bloque solo deja el modelo listo
+      // para que el cliente también pueda crear/leer con esa forma.
+      function billOccurrenceCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['billId', 'dueAt', 'amountMinor', 'status', 'notificationIds',
+             'legacyId', 'migratedAt', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['billId', 'dueAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.billId is string && data.billId.size() > 0
+          && data.dueAt is timestamp
+          && isPositiveSafeInt(data.amountMinor)
+          && data.status == 'scheduled'
+          && (!('notificationIds' in keys) || data.notificationIds is list)
+          && (!('legacyId' in keys) || (data.legacyId is string && data.legacyId.size() > 0))
+          && (!('migratedAt' in keys) || data.migratedAt is timestamp)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // Plan §8.3: solo tres estados persistidos. "scheduled -> paid" cubre
+      // "pago anticipado" y "confirmar pago" desde due/overdue (en disco
+      // ambos son "scheduled", due/overdue son derivados — nunca llegan
+      // aquí como valor de `status`). "paid -> scheduled" es el "deshacer
+      // con confirmación" del diagrama (el arco dibujado va a "due", pero
+      // ese estado no se escribe). "skipped" no tiene ninguna salida en el
+      // diagrama: terminal, mismo criterio que "void" en
+      // isValidStatusTransition (transacciones). Misma tabla que
+      // assertValidBillOccurrenceStatusTransition (billInvariants.ts),
+      // reforzada aquí como segunda barrera del lado del servidor.
+      function isValidBillOccurrenceStatusTransition(current, next) {
+        return current == next
+          || (current == 'scheduled' && (next == 'paid' || next == 'skipped'))
+          || (current == 'paid' && next == 'scheduled');
+      }
+
+      function billOccurrenceUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['dueAt', 'amountMinor', 'status', 'paidAt', 'paidFromAccountId',
+             'linkedTransactionId', 'notificationIds', 'cycleDueAt', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('dueAt' in changed) || data.dueAt is timestamp)
+          && (!('cycleDueAt' in changed) || data.cycleDueAt is timestamp)
+          && (!('amountMinor' in changed) || isPositiveSafeInt(data.amountMinor))
+          && (!('status' in changed) || (data.status in ['scheduled', 'paid', 'skipped']
+              && isValidBillOccurrenceStatusTransition(resource.data.status, data.status)))
+          && (!('paidAt' in changed) || !('paidAt' in data) || data.paidAt is timestamp)
+          && (!('paidFromAccountId' in changed) || !('paidFromAccountId' in data)
+              || (data.paidFromAccountId is string && data.paidFromAccountId.size() > 0))
+          // Plan §9.1: "un BillOccurrence pagado solo puede tener una
+          // transacción vinculada" — si linkedTransactionId cambia y sigue
+          // presente en el resultado, solo es válido cuando NO existía ya
+          // en el documento anterior (primera vez que se vincula); si el
+          // campo se retira (deleteField, deshacer) no hay nada más que
+          // validar sobre su forma.
+          && (!('linkedTransactionId' in changed) || !('linkedTransactionId' in data)
+              || (
+                !('linkedTransactionId' in resource.data)
+                && data.linkedTransactionId is string
+                && data.linkedTransactionId.size() > 0
+              ))
+          && (!('notificationIds' in changed) || data.notificationIds is list);
+      }
+
+      match /billOccurrences/{occurrenceId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billOccurrenceCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId) && billOccurrenceUpdateValid();
+        allow delete: if isSpaceEditorOrOwner(spaceId) && isPersonalFinanceSpace(spaceId)
+          && resource.data.status == 'scheduled';
+      }
+
+      // ---- spaces/{spaceId}/recurringRules (S-07.1, plan §8.4/§9/§10) ---
+      // recurringRulesRepository.ts: createRecurringRule manda las claves
+      // exactas de `recurringRuleCreateValid` (active siempre true al
+      // crear, mismo criterio que billCreateValid); updateRecurringRule
+      // manda un patch parcial + updatedAt. `type`/`currency`/`timezone`
+      // quedan fuera de `recurringRuleUpdateValid` a propósito: inmutables,
+      // mismo criterio que currency/timezone en billUpdateValid. Sin
+      // `allow delete`: una regla se desactiva (`active: false`), nunca se
+      // borra, mismo criterio que Bill.
+      function recurringRuleCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['type', 'amountMinor', 'currency', 'categoryId', 'accountId', 'payee', 'note',
+             'recurrence', 'timezone', 'active', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['type', 'amountMinor', 'currency', 'categoryId', 'accountId', 'recurrence',
+             'timezone', 'active', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.type in ['income', 'expense']
+          && isPositiveSafeInt(data.amountMinor)
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.categoryId is string && data.categoryId.size() > 0
+          && data.accountId is string && data.accountId.size() > 0
+          && (!('payee' in keys) || validPayee(data.payee))
+          && (!('note' in keys) || validNote(data.note))
+          // A diferencia de Bill.recurrence (nullable), aquí es obligatoria
+          // (models/RecurringRule.ts): sin ella la regla no tiene razón de
+          // existir.
+          && validRecurrence(data.recurrence)
+          && data.timezone is string && data.timezone.size() > 0
+          && data.active == true
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function recurringRuleUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['amountMinor', 'categoryId', 'accountId', 'payee', 'note', 'recurrence', 'active', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('amountMinor' in changed) || isPositiveSafeInt(data.amountMinor))
+          && (!('categoryId' in changed) || (data.categoryId is string && data.categoryId.size() > 0))
+          && (!('accountId' in changed) || (data.accountId is string && data.accountId.size() > 0))
+          && (!('payee' in changed) || validPayee(data.payee))
+          && (!('note' in changed) || validNote(data.note))
+          && (!('recurrence' in changed) || validRecurrence(data.recurrence))
+          && (!('active' in changed) || data.active is bool);
+      }
+
+      match /recurringRules/{ruleId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && recurringRuleCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && recurringRuleUpdateValid();
+        allow delete: if false;
+      }
+
+      function budgetCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['periodKey', 'scope', 'categoryId', 'limitMinor', 'currency', 'repeatsMonthly',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['periodKey', 'scope', 'limitMinor', 'currency', 'repeatsMonthly',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.periodKey is string && data.periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && data.scope in ['total', 'category']
+          && (data.scope == 'total'
+              ? !('categoryId' in keys)
+              : (data.categoryId is string && data.categoryId.size() > 0))
+          && isPositiveSafeInt(data.limitMinor)
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.repeatsMonthly is bool
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function budgetUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['limitMinor', 'repeatsMonthly', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('limitMinor' in changed) || isPositiveSafeInt(data.limitMinor))
+          && (!('repeatsMonthly' in changed) || data.repeatsMonthly is bool);
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && budgetCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && budgetUpdateValid();
+        allow delete: if false;
+      }
+
+      // ---- spaces/{spaceId}/goals y goalContributions (S-10.3) -------
+      function goalCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['name', 'targetAmountMinor', 'currency', 'targetDate', 'linkedAccountId',
+             'icon', 'color', 'status', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['name', 'targetAmountMinor', 'currency', 'icon', 'color', 'status',
+             'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && validName(data.name)
+          && isPositiveSafeInt(data.targetAmountMinor)
+          // Debe reflejar domain/money/currency.ts#SUPPORTED_CURRENCIES.
+          && data.currency in ['COP', 'USD', 'EUR']
+          && (!('targetDate' in keys) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in keys) || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && data.icon is string && data.icon.size() > 0
+          && data.color is string && data.color.size() > 0
+          && data.status == 'active'
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      function isValidGoalStatusTransition(current, next) {
+        return current == next
+          || (current == 'active' && (next == 'paused' || next == 'archived' || next == 'completed'))
+          || (current == 'paused' && (next == 'active' || next == 'archived'))
+          // Deshacer un aporte puede dejar la meta por debajo del objetivo.
+          || (current == 'completed' && (next == 'active' || next == 'archived'));
+      }
+
+      function goalUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(
+            ['name', 'targetAmountMinor', 'targetDate', 'linkedAccountId', 'icon', 'color',
+             'status', 'updatedAt']
+          )
+          && data.updatedAt is timestamp
+          && (!('name' in changed) || validName(data.name))
+          && (!('targetAmountMinor' in changed) || isPositiveSafeInt(data.targetAmountMinor))
+          && (!('targetDate' in changed) || isTimestampOrNull(data.targetDate))
+          && (!('linkedAccountId' in changed) || data.linkedAccountId == null || (data.linkedAccountId is string && data.linkedAccountId.size() > 0))
+          && (!('icon' in changed) || (data.icon is string && data.icon.size() > 0))
+          && (!('color' in changed) || (data.color is string && data.color.size() > 0))
+          && (!('status' in changed) || isValidGoalStatusTransition(resource.data.status, data.status));
+      }
+
+      match /goals/{goalId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && goalUpdateValid();
+        allow delete: if isSpaceEditorOrOwner(spaceId);
+      }
+
+      function goalContributionCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['goalId', 'amountMinor', 'currency', 'source', 'transactionId', 'sourceAccountId',
+             'note', 'occurredAt', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['goalId', 'amountMinor', 'currency', 'source', 'occurredAt', 'createdBy',
+             'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.goalId is string && data.goalId.size() > 0
+          && isPositiveSafeInt(data.amountMinor)
+          && data.currency in ['COP', 'USD', 'EUR']
+          && data.source in ['transfer', 'manual']
+          && (data.source == 'transfer'
+              ? (data.transactionId is string && data.transactionId.size() > 0
+                 && data.sourceAccountId is string && data.sourceAccountId.size() > 0)
+              : (!('transactionId' in keys) && !('sourceAccountId' in keys)))
+          && data.occurredAt is timestamp
+          && (!('note' in keys) || validNote(data.note))
+          && data.createdBy == request.auth.uid
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // ADR-0014: un aporte no se modifica, se deshace. El que movió dinero solo
+      // se borra si su transferencia queda anulada en la misma operación o ya lo estaba.
+      // `resource == null`: si otra persona lo borró a la vez, la app debe recibir
+      // un conflicto y reintentar, no un permiso denegado.
+      function goalContributionDeleteValid(spaceId) {
+        return resource == null
+          || resource.data.source == 'manual'
+          || getAfter(/databases/$(database)/documents/spaces/$(spaceId)/transactions/$(resource.data.transactionId)).data.status == 'void';
+      }
+
+      match /goalContributions/{contributionId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && goalContributionCreateValid();
+        allow update: if false;
+        allow delete: if isSpaceEditorOrOwner(spaceId) && goalContributionDeleteValid(spaceId);
+      }
+
+      // ---- spaces/{spaceId}/recurringOccurrences (S-07.1, plan §8.4/§9) -
+      // recurringOccurrencesRepository.ts: createRecurringOccurrence(WithId)
+      // siempre crea con status "pending" (plan §8.4: "no auto-publica
+      // dinero en v1"); updateRecurringOccurrence manda un patch parcial +
+      // updatedAt. Sin `createdBy`: igual que BillOccurrence, una ocurrencia
+      // no se atribuye a un usuario — la materializa el motor de
+      // recurrencia (features/recurrence/), no una acción directa. Sin
+      // `allow delete`: la única baja es la transición a "skipped".
+      function recurringOccurrenceCreateValid() {
+        let data = request.resource.data;
+        let keys = data.keys();
+        return keys.hasOnly(
+            ['ruleId', 'occurredAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && keys.hasAll(
+            ['ruleId', 'occurredAt', 'amountMinor', 'status', 'createdAt', 'updatedAt', 'schemaVersion']
+          )
+          && data.ruleId is string && data.ruleId.size() > 0
+          && data.occurredAt is timestamp
+          && isPositiveSafeInt(data.amountMinor)
+          && data.status == 'pending'
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp
+          && data.schemaVersion == 2;
+      }
+
+      // Plan §8.4: "no auto-publica dinero en v1." "pending -> confirmed" y
+      // "pending -> skipped" presentan pendientes sin auto-publicar dinero.
+      // S-07.2 abre además "confirmed -> pending", simétrico con
+      // BillOccurrence "paid -> scheduled": confirmar por error un ingreso
+      // o gasto recurrente requiere el mismo deshacer controlado.
+      function isValidRecurringOccurrenceStatusTransition(current, next) {
+        return current == next
+          || (current == 'pending' && (next == 'confirmed' || next == 'skipped'))
+          || (current == 'confirmed' && next == 'pending');
+      }
+
+      function recurringOccurrenceUpdateValid() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['status', 'confirmedAt', 'linkedTransactionId', 'updatedAt'])
+          && data.updatedAt is timestamp
+          && (!('status' in changed) || (data.status in ['pending', 'confirmed', 'skipped']
+              && isValidRecurringOccurrenceStatusTransition(resource.data.status, data.status)))
+          && (!('confirmedAt' in changed) || !('confirmedAt' in data) || data.confirmedAt is timestamp)
+          // Mismo criterio que linkedTransactionId en billOccurrenceUpdateValid:
+          // solo se puede fijar la primera vez (no existía antes).
+          && (!('linkedTransactionId' in changed) || !('linkedTransactionId' in data)
+              || (
+                !('linkedTransactionId' in resource.data)
+                && data.linkedTransactionId is string
+                && data.linkedTransactionId.size() > 0
+              ));
+      }
+
+      match /recurringOccurrences/{occurrenceId} {
+        allow read: if isSpaceMember(spaceId);
+        allow create: if isSpaceEditorOrOwner(spaceId) && recurringOccurrenceCreateValid();
+        allow update: if isSpaceEditorOrOwner(spaceId) && recurringOccurrenceUpdateValid();
+        allow delete: if false;
+      }
+    }
+
+    match /spaceInvites/{inviteId} {
+      allow read, write: if false;
+    }
+
+    // ---- users/{uid}/spaceRefs -----------------------------------------
+    // Índice denormalizado (plan §10) que solo lista espacios; nunca se lee
+    // como fuente de autorización (esa es `members/{uid}`). Mismo criterio
+    // que el `create` de members: solo se puede autoescribir "owner" al
+    // crear el espacio propio dentro de la misma petición.
+    // Aceptar invitaciones (roles editor/viewer sobre espacios existentes)
+    // es PR-11.
+    match /users/{uid}/spaceRefs/{spaceId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['role'])
+        && request.resource.data.role == 'owner'
+        && createsOwnedSpace(spaceId);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---- cutoverFlags/{uid} (S-05.8a, plan §12.3 pasos 6/8; auto-creación
+    // añadida en S-INS.3) --------------------------------------------------
+    // "activar v2 con feature flag para ese usuario". Hasta S-INS.3, nadie
+    // podía escribir este documento desde el cliente — solo el Admin SDK de
+    // migración (scripts/migration/setCutoverFlag.ts, S-05.8b), pensado para
+    // el caso "usuario con datos v1 ya migrados". ADR-0012 cambió el plan a
+    // "sin migración: cada usuario se re-registra directo en v2", así que ese
+    // caso ya no existe para ningún registro nuevo — exigir un paso manual de
+    // Admin SDK por cada persona real dejó de tener sentido. Ahora el propio
+    // dueño puede CREAR (nunca editar ni borrar) su flag, únicamente en
+    // schemaVersion 2: es el mismo patrón idempotente "primer login bootstrapea
+    // su propio estado" que ya usan `ensurePersonalSpace`/`ensureUnassignedAccount`.
+    // Revertir a v1 (`schemaVersion: 1`) sigue siendo exclusivo del Admin SDK.
+    function cutoverFlagCreateValid(uid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'schemaVersion', 'activatedAt'])
+        && data.keys().hasAll(['uid', 'schemaVersion', 'activatedAt'])
+        && data.uid == uid
+        && data.schemaVersion == 2
+        && data.activatedAt is timestamp;
+    }
+
+    match /cutoverFlags/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && cutoverFlagCreateValid(uid);
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

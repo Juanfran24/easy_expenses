@@ -1,91 +1,53 @@
-import React, { useState } from "react";
-import { View, StyleSheet } from "react-native";
-import { useNavigation } from "@react-navigation/native";
-import Typography from "@/src/components/Typography";
+import React, { useRef, useState } from "react";
+import { View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { RouteProp, useRoute } from "@react-navigation/native";
+import { AuthStackParamList } from "@/src/navigation/auth";
+import { TextField } from "@/src/components/TextField";
 import { AppButton } from "@/src/components/AppButton";
-import { AppTextInput } from "@/src/components/Inputs/AppTextInput";
-import colors from "@/src/constants/colors";
-import { FlexBox } from "@/src/components/FlexBox";
-import AlertModal from "@/src/components/AlertModal";
+import { useDiscardChanges } from "@/src/components/ConfirmDialog/useDiscardChanges";
+import { useSuccessNotice } from "@/src/components/SuccessNotice";
+import Typography from "@/src/components/Typography";
 import { useAuth } from "@/src/context/AuthContext/useAuth";
+import { useAuthNavigation } from "@/src/navigation/auth/useAuthNavigation";
+import { AuthLink, AuthMessage, AuthShell, authColors, authStyles } from "../AuthShell";
 
-const ResetPassword = () => {
-  const navigation = useNavigation();
-  const { handleResetPassword } = useAuth();
-  const [email, setEmail] = useState("");
-  const [showAlert, setShowAlert] = useState(false);
+export default function ResetPassword() {
+  const navigation = useAuthNavigation();
+  const route = useRoute<RouteProp<AuthStackParamList, "ResetPassword">>();
+  const { handleResetPassword, error: contextError } = useAuth();
+  const [email, setEmail] = useState(route.params?.email ?? "");
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const handlePasswordReset = async () => {
-    if (!email) {
-      setError("Por favor, ingrese su correo electrónico");
-      return;
-    }
-
-    try {
-      await handleResetPassword(email);
-      setShowAlert(true);
-      setError(null);
-    } catch (err) {
-      // Los errores específicos ya son manejados en el AuthProvider
-      if (err instanceof Error && !err.message.includes("auth/")) {
-        setError("Error al enviar el correo de recuperación");
-      }
-    }
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const discard = useDiscardChanges(navigation, [email], !sent);
+  const notifySuccess = useSuccessNotice();
+  const reset = async () => {
+    if (submitting.current) return;
+    setAttempted(true); setError(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) { setError("Escribe el correo de tu cuenta."); return; }
+    submitting.current = true; setBusy(true);
+    try { await handleResetPassword(trimmedEmail); setSent(true); notifySuccess("Revisa tu correo"); }
+    catch { /* AuthProvider retains its mapped recovery error. */ }
+    finally { submitting.current = false; setBusy(false); }
   };
-
-  return (
-    <View style={styles.container}>
-      <FlexBox style={{ gap: 40 }}>
-        <Typography.H3>
-          Recuperar contraseña
-        </Typography.H3>
-        <FlexBox style={{ width: "100%", gap: 20 }}>
-          <AppTextInput
-            label="Correo electrónico"
-            placeholder="ejemplo@correo.com"
-            value={email}
-            onChangeText={setEmail}
-            type="email"
-            autoCapitalize="none"
-          />
-          {error && (
-            <Typography.P3.Regular styles={{ color: colors.error.main }}>
-              {error}
-            </Typography.P3.Regular>
-          )}
-        </FlexBox>
-        <FlexBox style={{ width: "100%", gap: 16 }}>
-          <AppButton
-            title="Enviar a correo"
-            variant="contained"
-            onPress={handlePasswordReset}
-          />
-        </FlexBox>
-      </FlexBox>
-
-      <AlertModal
-        visible={showAlert}
-        type="success"
-        titleMessage="Te hemos enviado el correo"
-        textMessage="Ingresa a tu correo para crear tu nueva contraseña"
-        onDismiss={() => {
-          setShowAlert(false);
-          //@ts-ignore
-          navigation.navigate("Login");
-        }}
-      />
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.backgrounds.base,
-    paddingHorizontal: 20,
-    justifyContent: "center",
-  },
-});
-
-export default ResetPassword;
+  return <AuthShell title={sent ? "Revisa tu bandeja." : "Recupera el acceso."} description={sent ? "El siguiente paso está en tu correo electrónico." : "Te ayudamos a crear una nueva contraseña para volver a tu cuenta."} onBack={() => navigation.goBack()}>
+    {discard.dialog}
+    {sent ? <View style={authStyles.confirmation}>
+      <View style={authStyles.confirmationIcon}><Feather name="mail" size={24} color={authColors.textPrimary} /></View>
+      <Typography.BodyMedium styles={authStyles.secondary}>Si este correo tiene cuenta, te llegará un enlace para cambiar tu contraseña:</Typography.BodyMedium>
+      <Typography.BodyLarge styles={authStyles.email}>{email.trim()}</Typography.BodyLarge>
+      <Typography.BodyMedium styles={authStyles.secondary}>Revisa también el correo no deseado (spam). Cuando hayas cambiado la contraseña, vuelve para iniciar sesión.</Typography.BodyMedium>
+      <AppButton title="Volver a iniciar sesión" onPress={() => navigation.navigate("Login")} />
+      <AuthLink label="Usar otro correo" onPress={() => { setSent(false); setAttempted(false); setError(null); }} />
+    </View> : <>
+      <TextField label="Correo electrónico" placeholder="tu@correo.com" type="email" autoComplete="email" autoCapitalize="none" value={email} onChangeText={setEmail} disabled={busy} />
+      {error || (attempted && contextError) ? <AuthMessage error>{error || contextError}</AuthMessage> : null}
+      <AppButton title="Enviar enlace" onPress={reset} loading={busy} />
+      <AuthLink label="Volver a iniciar sesión" onPress={() => navigation.navigate("Login")} disabled={busy} />
+    </>}
+  </AuthShell>;
+}

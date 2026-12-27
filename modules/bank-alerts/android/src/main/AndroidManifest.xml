@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Held by HeadlessJsTaskService while the task runs. -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <!-- The banks of BankCatalog.kt, to know which are installed without seeing other apps. -->
+  <queries>
+    <package android:name="com.nequi.MobileApp" />
+    <package android:name="com.nu.production" />
+    <package android:name="co.com.bancolombia.personas.superapp" />
+    <package android:name="com.davivienda.daviviendaapp" />
+    <package android:name="com.davivienda.daviplataapp" />
+    <package android:name="com.avalsolucionesdigitalessa.dale_app_embedded" />
+    <package android:name="co.com.bbva.mb" />
+    <package android:name="com.bancodebogota.bancamovil" />
+    <package android:name="co.com.lulobank.production" />
+    <package android:name="com.bancow.personasmovil.android" />
+  </queries>
+
+  <application>
+    <!-- Exported so the system can bind it; the permission keeps other apps out. -->
+    <service
+      android:name=".BankNotificationListener"
+      android:exported="true"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+
+    <service
+      android:name=".BankAlertTaskService"
+      android:exported="false" />
+  </application>
+</manifest>

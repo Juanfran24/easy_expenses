@@ -1,129 +1,127 @@
-# 📱 Easy Expenses — App de Finanzas Personales
+# Platario
 
-**Easy Expenses** es una aplicación móvil desarrollada con **React Native + Expo**, orientada a la gestión de finanzas personales. Permite al usuario llevar un control detallado de sus ingresos, gastos, pagos recurrentes/no recurrentes, y visualizar reportes útiles para la toma de decisiones financieras.
+Platario (antes Easy Expenses) es una app móvil para organizar las finanzas del día a día: saber cuánto hay en cada cuenta, en qué se gasta y qué pagos están por vencer. El proyecto nació en el curso de **Computación Móvil** y forma parte de nuestro portafolio profesional.
 
-Este proyecto forma parte de nuestro portafolio profesional y fue desarrollado como requerimiento del curso de **Computación Móvil**.
+## Estado actual
 
----
+*Actualizado el 22 de diciembre de 2026.*
 
-## 🚀 Tecnologías principales
+**Platario todavía no está publicada.** La app funciona en Android y se prueba en emulador, en un teléfono físico y en un entorno de staging. El siguiente paso es una prueba cerrada en Google Play. iOS vendrá después: aún no se ha certificado.
 
-- **React Native** (Expo SDK 52)
-- **Expo Router** para navegación basada en archivos
-- **Firebase** (Auth, Firestore)
-- **EAS Build** para compilación y despliegue nativo
-- **TypeScript** como lenguaje base
-- **Expo AuthSession + WebBrowser** para login con Google
-- **react-native-svg** y **gifted-charts** para visualización de reportes
-- **Formik** para manejo de campos en formularios
-- **Yup** para creación de schemas de validación
-- UI adaptada con diseño responsive y animaciones suaves
+Platario reemplaza a la v1 de Easy Expenses, con un espacio **Personal** y, si los necesitas, **otros espacios** para tu casa, un viaje o un negocio. Los datos de la versión anterior no se migran de forma automática ([ADR-0012](docs/adr/0012-resto-usuarios-reregistro-sin-migracion-automatica.md)).
 
----
+### Qué incluye
 
-## 🧩 Características destacadas
+**Finanzas**
 
-### ✅ Gestión de ingresos y gastos
+- **Inicio:** saldo de las cuentas, resumen del mes, pagos próximos o vencidos, presupuestos en riesgo, últimos movimientos y meta prioritaria.
+- **Cuentas y movimientos:** saldos por cuenta, transferencias propias, ingresos y gastos por categoría, búsqueda y filtros.
+- **Plan:** pagos puntuales o recurrentes con recordatorios, presupuestos mensuales y metas de ahorro con sus aportes.
+- **Reportes:** ingresos y gastos por mes, gasto por categoría y comparación con lo presupuestado.
+- **Exportar a Excel:** movimientos de un mes, un año o un rango de fechas, con totales por categoría y el saldo de cada cuenta al cierre.
 
-- Clasificación por categorías fijas y personalizadas
-- Etiquetado de transacciones
-- Ingresos recurrentes y no recurrentes
+**Otros espacios**
 
-### 📊 Reportes visuales
+- Finanzas separadas de las personales, para uso propio o compartido, con invitaciones por código y tres roles: el **propietario** administra a los integrantes y puede transferir la propiedad, el **editor** gestiona las finanzas y el **lector** solo consulta.
 
-- Gráficas de ingresos y gastos por periodo
-- Resumen por fuente de ingreso
+**Detección de movimientos bancarios (Android, opcional)**
 
-### 🔐 Autenticación
+- Lee las notificaciones de los bancos que la persona elige y propone movimientos en **Por revisar**. Nada se registra sin su confirmación.
+- El texto del aviso se procesa en el teléfono y no sale de él.
+- Admite 10 bancos. Nequi y Nu se comprobaron con avisos reales; los otros ocho aparecen «En pruebas».
+- Funciona en el espacio Personal en pesos colombianos. La lectura de SMS está implementada, pero desactivada en la versión pública hasta contar con la aprobación de Google Play.
 
-- Registro/Login con correo y contraseña
-- Inicio de sesión con **Google OAuth** (Firebase + Expo AuthSession)
+**Privacidad**
 
-### 🤝 Navegación
+- Botón para **ocultar todos los montos** de la app.
+- Autorización de tratamiento de datos al registrarse y **eliminación de la cuenta** desde la app o desde la web.
 
-- Navegación mixta: `Drawer` + `Bottom Tabs`
-- Navegación anidada (`NativeStack`) para pantallas de configuración y creación
+### Qué falta antes de publicar
 
-### 🛠️ Extras técnicos
+- **Google Play:** crear la cuenta de desarrollador, completar las declaraciones y la ficha, y hacer la prueba cerrada. Google exige a las cuentas personales nuevas al menos 12 testers durante 14 días seguidos.
+- **Textos legales:** revisión de un abogado y datos definitivos de la política de privacidad.
+- **Candidata de publicación:** compilación firmada con la configuración de producción, y Functions desplegadas antes que la app.
+- **Bancos «En pruebas»:** confirmarlos con avisos reales durante la prueba cerrada.
+- **iOS:** configurar el identificador de la app, compilar y probar en un dispositivo. La detección bancaria no estará disponible allí.
 
-- Custom Hooks (`useAuth`) y contexto global (`AuthContext`)
-- Componente personalizado `AppSelect` para selección sin dependencias nativas
-- Modal animado desde el `headerRight` para acceso rápido a configuración/cierre de sesión
-- Soporte para múltiples fuentes de ingreso (con chips interactivos)
+**Previsto para después:** recordar la cuenta y la categoría de cada comercio y registrar movimientos sin conexión. Los gastos divididos entre amigos y las funciones de IA quedan fuera de esta entrega.
 
----
+La evidencia de cada avance está en [QA](docs/qa/).
 
-## 🏗️ Estructura del proyecto
+## Desarrollo local
 
-```
-src/
-├── app/                  # Rutas y navegación gestionada con Expo Router
-├── components/           # Componentes reutilizables de UI (AppSelect, ModalMenu, Typography, etc.)
-├── config/               # Configuración de Firebase, API keys, constantes externas
-├── constants/            # Constantes globales: colores, tipografías, dimensiones
-├── context/              # Contextos de React (AuthContext, ThemeContext, etc.)
-├── database/             # Configuración e inicialización de Firebase o bases de datos locales
-├── hooks/                # Custom hooks como useAuth, useForm, useFetch, etc.
-├── layout/               # Estructura base del layout de pantallas (AppShell, NavigationWrapper, etc.)
-├── models/               # Tipado de entidades y modelos (User, Transaction, IncomeSource, etc.)
-├── navigation/           # Stack, Tab, Drawer Navigators y configuración de navegación nativa
-├── screens/              # Vistas/pantallas organizadas por dominio (Home, Payments, Reports, etc.)
-├── scripts/              # Scripts auxiliares (migraciones, utilidades para desarrollo, test data)
-├── services/             # Servicios para consumo de APIs, Firebase, almacenamiento, etc.
-├── store/                # Manejo de estado global (ej: Zustand, Redux, Jotai, etc.)
-└── utils/                # Funciones utilitarias genéricas y helpers (formateo, validaciones, etc.)
-```
+La app usa **Expo SDK 57**, **React Native** y **TypeScript**. La navegación usa **React Navigation** (pilas nativas y pestañas); **Firebase Authentication** y **Cloud Firestore** gestionan identidad y datos, **Cloud Functions** resuelve las operaciones de los espacios compartidos, la autorización de datos y la eliminación de cuentas, **TanStack Query** gestiona el estado remoto, **Zustand** el local y **Zod** valida datos en tiempo de ejecución. La lectura de avisos bancarios es un módulo nativo propio en **Kotlin**.
 
----
+### Instalación y arranque
 
-## 🛠️ Instalación local
+Usa Node.js 22 (22.13 o posterior dentro de esa rama) y npm.
 
 ```bash
-git clone https://github.com/tu-usuario/easy-expenses.git
-cd easy-expenses
-npm install
-npx expo start
+git clone https://github.com/Juanfran24/easy_expenses.git
+cd easy_expenses
 ```
 
-> ⚠️ Requiere Node.js y Expo CLI instalados.
+El clon abre la rama por defecto. Sitúate en la revisión que quieras probar y ejecuta `npm ci` en la raíz y `npm ci --prefix functions` para las Functions.
 
----
+#### Firebase local en un emulador Android (AVD)
 
-## 📦 Build nativo
+En una copia de trabajo de pruebas, crea un `.env` no versionado con estos valores sintéticos. No uses credenciales reales ni dejes que otro archivo de entorno o variables exportadas sobrescriban el bloque:
 
-Compilación con EAS:
+```dotenv
+EXPO_PUBLIC_API_KEY=demo-easy-expenses-key
+EXPO_PUBLIC_AUTH_DOMAIN=demo-easy-expenses.invalid
+EXPO_PUBLIC_PROJECT_ID=demo-easy-expenses
+EXPO_PUBLIC_STORAGE_BUCKET=demo-easy-expenses.invalid
+EXPO_PUBLIC_MESSAGING_SENDER_ID=000000000000
+EXPO_PUBLIC_APP_ID=1:000000000000:web:0000000000000000000000
+EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true
+EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=10.0.2.2
+```
+
+Para registrar una cuenta desde la app hace falta además `EXPO_PUBLIC_PRIVACY_POLICY_URL`, con la dirección `https` de la política. La configuración de cada entorno se explica en [entornos](docs/ENTORNOS.md).
+
+Con JDK 21 o superior en el `PATH`, ejecuta desde la raíz la CLI de Firebase instalada por `npm ci`, con el mismo proyecto demo que en la app:
 
 ```bash
-eas build --platform android
+node ./node_modules/firebase-tools/lib/bin/firebase.js emulators:start --project demo-easy-expenses --only auth,firestore,functions
 ```
 
----
+En otra terminal, arranca Metro con `npm run start -- --dev-client --clear`. Abre en el AVD un build local de desarrollo compatible, sin sesiones guardadas; no uses Expo Go. Para probar autenticación, usa solo correo y contraseña de prueba, no Google.
 
-## 🧠 Lecciones aprendidas
+**Antes de autenticar o escribir**, comprueba que la CLI detectó `demo-easy-expenses` y que Auth, Firestore y Functions están listos en los puertos locales `9099`, `8080` y `5001`. Si Functions no llega a cargar («Timeout after 10000»), arranca la CLI con `FUNCTIONS_DISCOVERY_TIMEOUT=60`. En el depurador de la app, confirma el mismo `projectId` y que se ejecutan **ambas** conexiones de [`src/database/index.ts`](src/database/index.ts): Auth a `http://10.0.2.2:9099` y Firestore a `10.0.2.2:8080`. Arrancar la CLI no confirma que la app use los emuladores. Si no puedes verificar ambos destinos, detente.
 
-Durante el desarrollo de esta app enfrenté y solucioné varios desafíos técnicos:
+Para compilar localmente, `npm run android` requiere el SDK de Android y un AVD o dispositivo; `npm run ios` requiere macOS con Xcode. El arranque de arriba está acotado al AVD: Firebase Emulator Suite escucha en loopback por defecto y cambiar solo a una IP de la LAN no habilita un teléfono físico.
 
-- Compatibilidad con SDK 52 y manejo de errores de dependencias nativas
-- Gestión eficiente del estado de autenticación usando `Firebase/Auth`
-- Implementación de componentes accesibles y funcionales sin dependencias nativas (`Picker`, `Modal`, etc.)
-- Validación en formularios con mensajes de ayuda usando `Formik` y `Yup`
-- Manejo de estado global en la app usando `Zustand` y `API Context`
+### Verificación
 
----
+| Comando | Qué comprueba |
+| --- | --- |
+| `npm run typecheck` | Tipos de TypeScript. |
+| `npm run lint:ci` | Reglas de ESLint, sin advertencias permitidas. |
+| `npm run test:ci` | Pruebas JS/TS con Jest. |
+| `npm run test:web` | La página web de eliminación de cuenta. |
+| `npm run test:rules` | Levanta su propio emulador de Firestore (JDK 21 o superior), prueba las reglas y lo detiene. Antes de correrlo, detén la sesión local anterior y deja libre el puerto `8080`. |
 
-## 📲 Demo
+Las verificaciones automatizadas no sustituyen las pruebas en dispositivo; registra los resultados de Android e iOS por separado. Los guiones y notas de prueba están en [QA](docs/qa/).
 
-Próximamente disponible en formato APK desde [Releases](https://github.com/juanfran24/easy-expenses/releases)
+### Dónde empezar en el código
 
----
+- [`index.js`](index.js) registra la app; [`src/app/index.tsx`](src/app/index.tsx) monta los proveedores y el contenedor de navegación.
+- [`src/navigation/`](src/navigation/) define las rutas y [`src/screens/`](src/screens/) contiene las pantallas.
+- [`src/features/`](src/features/) organiza los módulos funcionales, [`src/domain/`](src/domain/) contiene la lógica de dominio y [`src/data/`](src/data/) contiene los repositorios y la capa de consultas.
+- [`modules/bank-alerts/`](modules/bank-alerts/) es el módulo nativo de Android, [`functions/`](functions/) contiene las Cloud Functions y [`web/`](web/), la página de eliminación de cuenta.
 
-## 👩‍💻 Autores
+## Documentación del proyecto
 
-Juan Esteban Franco Estacio — [LinkedIn](https://www.linkedin.com/in/juanfran24)  
-Arnol Meneses — [LinkedIn](https://www.linkedin.com/in/arnol-meneses-782374197)
+- [Plan técnico](docs/PLAN_POTENCIACION_EASY_EXPENSES_DEV.md) y [anexo UI/UX](docs/ANEXO_UI_UX_EASY_EXPENSES_DEV.md).
+- [Sesiones técnicas](docs/SESIONES_POTENCIACION_EASY_EXPENSES.md) y [sesiones de UI](docs/SESIONES_UI_EASY_EXPENSES_DEV.md): desglose y evidencia de avances.
+- [Diseños y planes por función](docs/superpowers/).
+- [Privacidad y tiendas](docs/qa/2026-12-05-privacidad-y-tiendas.md) y [lanzamiento en Android](docs/qa/2026-12-12-road-to-prod-android.md).
+- [Decisiones de arquitectura (ADR)](docs/adr/).
+- [Publicaciones del repositorio](https://github.com/Juanfran24/easy_expenses/releases).
 
----
+## Autoría
 
-## 🌐 Palabras clave
+Creado y desarrollado por **Juan Esteban Franco Estacio** — [LinkedIn](https://www.linkedin.com/in/juanfran24).
 
-`react-native` `expo` `firebase` `auth` `typescript` `mobile-app` `finance` `portfolio` `expo-router` `eas-build`
+Arnol Meneses colaboró en la v1 (2025) — [LinkedIn](https://www.linkedin.com/in/arnol-meneses-782374197).

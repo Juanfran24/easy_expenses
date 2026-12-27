@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   StyleSheet,
   ScrollView,
   Platform,
-  ActivityIndicator,
   View,
   RefreshControl,
 } from "react-native";
@@ -16,10 +15,18 @@ import { AppComboBox } from "@/src/components/Inputs/AppComboBox";
 import SpeedFabView from "@/src/components/FABButtom";
 import { deleteTransaction } from "@/src/services/transactions";
 import Typography from "@/src/components/Typography";
-import { Navigation, getCategoryTransaction } from "@/src/utils";
+import { getCategoryTransaction } from "@/src/utils";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { LegacyTransactionRoutes } from "./CreateAndEdit";
 import { AppButton } from "@/src/components/AppButton";
-import NoData from "@/src/components/NoData";
+import EmptyState from "@/src/components/EmptyState";
+import ErrorState from "@/src/components/ErrorState";
+import OfflineBanner from "@/src/components/OfflineBanner";
+import Skeleton from "@/src/components/Skeleton";
 import { useStore } from "@/src/store";
+import { useCategories } from "@/src/features/categories";
+import { serializeTransaction } from "@/src/models/Transaction";
 
 const TRANSACTION_TABS = [
   { id: "income", title: "Ingresos" },
@@ -38,21 +45,21 @@ const SORT_OPTIONS = [
 ];
 
 const Transactions = () => {
-  const navigation = Navigation();
+  const navigation = useNavigation<NativeStackNavigationProp<LegacyTransactionRoutes>>();
   const [selectedTabId, setSelectedTabId] = useState<string>("income");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedPaymentType, setSelectedPaymentType] = useState<string>("all");
   const [selectedSort, setSelectedSort] = useState<string>("newest");
-  const [isLoading, setIsLoading] = useState(true);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [transactionToDelete, setTransactionToDelete] = useState<string | null>(
     null
   );
   const [refreshing, setRefreshing] = useState(false);
 
-  const categories = useStore((state) => state.categories);
+  const { data: categories = [] } = useCategories();
   const transactions = useStore((state) => state.transactions);
-  const store = useStore((state) => state);
+  const transactionsLoading = useStore((state) => state.transactionsLoading);
+  const transactionsError = useStore((state) => state.transactionsError);
 
   const handleTabChange = (tabId: string) => {
     if (Platform.OS === "web") return setSelectedTabId(tabId);
@@ -60,12 +67,9 @@ const Transactions = () => {
     setSelectedTabId(tabId);
   };
 
-  const fetchTransactions = async () => {
-    await store.loadTransactions();
-    await store.loadCategories();
-    await store.loadPayments();
-    setIsLoading(false);
-  };
+  const fetchTransactions = useCallback(async () => {
+    await useStore.getState().loadTransactions();
+  }, []);
 
   const handleDeleteTransaction = async (id: string) => {
     try {
@@ -133,13 +137,13 @@ const Transactions = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchTransactions();
+    await useStore.getState().loadTransactions();
     setRefreshing(false);
   };
 
   useEffect(() => {
     fetchTransactions();
-  }, []);
+  }, [fetchTransactions]);
 
   return (
     <>
@@ -190,58 +194,65 @@ const Transactions = () => {
         </FlexBox>
 
         <FlexBox style={{ flex: 1, paddingLeft: 16, paddingRight: 16 }}>
-          {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={colors.primary.main} />
-            </View>
-          ) : getFilteredTransactions().length > 0 ? (
-            getFilteredTransactions().map((transaction) => (
-              <View key={transaction.id} style={{ marginBottom: 16 }}>
-                <TransactionCard
-                  transaction={transaction}
-                  categoryName={getCategoryTransaction(
-                    transaction.category,
-                    categories
-                  )}
-                  onEdit={(tx) => {
-                    const serializedTx = {
-                      ...tx,
-                      date:
-                        tx.date instanceof Date
-                          ? tx.date.toISOString()
-                          : tx.date,
-                      createdAt:
-                        tx.createdAt instanceof Date
-                          ? tx.createdAt.toISOString()
-                          : tx.createdAt,
-                      updatedAt:
-                        tx.updatedAt instanceof Date
-                          ? tx.updatedAt.toISOString()
-                          : tx.updatedAt,
-                      endDate:
-                        tx.endDate instanceof Date
-                          ? tx.endDate.toISOString()
-                          : tx.endDate,
-                    };
-
-                    navigation.navigate("CreateAndEditTransactions", {
-                      type: tx.type,
-                      isEditing: true,
-                      transaction: serializedTx,
-                    });
-                  }}
-                  onDelete={(id) => confirmDeleteTransaction(id)}
-                />
-              </View>
-            ))
-          ) : (
-            <FlexBox style={{ marginTop: 200 }}>
-              <NoData
-                icon="announcement"
-                title="No hay transacciones disponibles."
-                style={{ marginTop: 20 }}
-              />
+          {/* anexo UI/UX §7.1: primera carga -> skeleton, nunca "sin datos"
+              con la query pendiente. Solo aplica sin datos previos: durante
+              un refresh (transactions.length > 0) el pull-to-refresh nativo
+              de arriba ya cumple "mantener contenido anterior y mostrar
+              progreso discreto". */}
+          {transactionsLoading && transactions.length === 0 && !transactionsError ? (
+            <FlexBox style={{ gap: 16, marginTop: 8 }}>
+              {[0, 1, 2, 3].map((i) => (
+                <FlexBox
+                  key={i}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                >
+                  <Skeleton width={40} height={40} borderRadius={20} />
+                  <FlexBox style={{ flex: 1, gap: 8 }}>
+                    <Skeleton width="60%" height={14} />
+                    <Skeleton width="40%" height={12} />
+                  </FlexBox>
+                  <Skeleton width={60} height={16} />
+                </FlexBox>
+              ))}
             </FlexBox>
+          ) : transactionsError && !transactionsError.offline ? (
+            <ErrorState
+              message={transactionsError.message}
+              onRetry={() => useStore.getState().loadTransactions()}
+            />
+          ) : (
+            <>
+              {transactionsError?.offline ? <OfflineBanner /> : null}
+              {getFilteredTransactions().length > 0 ? (
+                getFilteredTransactions().map((transaction) => (
+                  <View key={transaction.id} style={{ marginBottom: 16 }}>
+                    <TransactionCard
+                      transaction={transaction}
+                      categoryName={getCategoryTransaction(
+                        transaction.category,
+                        categories
+                      )}
+                      onEdit={(tx) => {
+                        navigation.navigate("CreateAndEditTransactions", {
+                          type: tx.type,
+                          isEditing: true,
+                          transaction: serializeTransaction(tx),
+                        });
+                      }}
+                      onDelete={(id) => confirmDeleteTransaction(id)}
+                    />
+                  </View>
+                ))
+              ) : (
+                <FlexBox style={{ marginTop: 200 }}>
+                  <EmptyState
+                    icon="announcement"
+                    title="Aún no tienes movimientos."
+                    description="Registra un ingreso, gasto o transferencia."
+                  />
+                </FlexBox>
+              )}
+            </>
           )}
         </FlexBox>
       </ScrollView>
@@ -259,12 +270,12 @@ const Transactions = () => {
               <AppButton
                 title="Cancelar"
                 onPress={() => setIsModalVisible(false)}
-                variant="outlined"
+                variant="secondary"
               />
               <AppButton
                 title="Eliminar"
                 onPress={handleConfirmDelete}
-                variant="contained"
+                variant="destructive"
               />
             </FlexBox>
           </View>

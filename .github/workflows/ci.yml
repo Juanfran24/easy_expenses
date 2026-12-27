@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, DEV]
+  pull_request:
+    branches: [main, DEV]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint:ci
+
+      - name: Test
+        run: npm run test:ci
+
+      - name: Check Firestore rules are versioned
+        id: rules
+        run: echo "present=$(test -f firestore.rules && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # S-03.2: la suite real usa el Firebase Emulator Suite, que exige
+      # JDK 21+ (firebase-tools ya no soporta versiones anteriores). El
+      # runner ubuntu-latest no lo garantiza por defecto, así que se instala
+      # explícitamente solo para este paso.
+      - name: Set up JDK 21 (Firestore Emulator)
+        if: steps.rules.outputs.present == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Firestore Security Rules tests
+        if: steps.rules.outputs.present == 'true'
+        run: npm run test:rules

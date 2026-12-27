@@ -23,9 +23,9 @@ const colors = {
     medium: "#A1A1AA",
     dark: "#52525B",
   },
-  success: "#86EFAC",
+  success: "#34D399",
   error: {
-    main: "#F87171",
+    main: "#FB7185",
     dark: "#DC2626",
     light: "#FECACA",
   },

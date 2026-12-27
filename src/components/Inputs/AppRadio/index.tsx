@@ -1,7 +1,7 @@
 import colors from "@/src/constants/colors";
 import { MaterialIcons } from "@expo/vector-icons";
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { View, StyleSheet, TouchableOpacity } from "react-native";
 import Typography from "../../Typography";
 
 interface AppRadioProps {
@@ -71,9 +71,11 @@ const styles = StyleSheet.create({
   },
   radioContent: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     marginTop: 18,
-    gap: 32,
+    rowGap: 12,
+    columnGap: 24,
   },
 });
 

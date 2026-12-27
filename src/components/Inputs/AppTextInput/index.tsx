@@ -42,6 +42,8 @@ export const AppTextInput = (props: AppTextInputProps) => {
         {props.label}
       </Typography.H6.Regular>
       <TextInput
+        accessibilityLabel={props.label}
+        accessibilityHint={error ? helperText : undefined}
         editable={!props.disabled}
         inputMode={inputMode}
         keyboardType={keyboardType}
@@ -60,8 +62,8 @@ export const AppTextInput = (props: AppTextInputProps) => {
             borderRadius: 8,
             paddingVertical: 14.5,
             paddingLeft: 20,
-            fontFamily: "Sora_Regular",
-            fontSize: 15,
+            fontFamily: "Figtree_Regular",
+            fontSize: 16,
             color: colors.textsAndIcons.dark,
             opacity: props.disabled ? 0.5 : 1,
           },
@@ -78,7 +80,13 @@ export const AppTextInput = (props: AppTextInputProps) => {
             display: props.value ? "flex" : "none",
           }}
         >
-          <Pressable onPress={handlePasswordVisibility}>
+          <Pressable
+            onPress={handlePasswordVisibility}
+            accessibilityRole="button"
+            accessibilityLabel={
+              passwordVisibility ? "Mostrar contraseña" : "Ocultar contraseña"
+            }
+          >
             <View style={{ padding: 10 }}>
               <MaterialIcons
                 name={rightIcon as keyof typeof MaterialIcons.glyphMap}

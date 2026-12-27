@@ -1,0 +1,55 @@
+import React from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import ScreenScaffold from "../ScreenScaffold";
+import Typography from "../Typography";
+import { darkTheme } from "@/src/shared/theme/semantic";
+
+const { colors } = darkTheme;
+
+type IconName = React.ComponentProps<typeof Feather>["name"];
+export function DetailAction({ icon, label, onPress, disabled = false }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} style={({ pressed }) => [styles.action, (pressed || disabled) && styles.pressed]}>
+    <View style={styles.circle}><Feather name={icon} size={22} color={colors.textPrimary} importantForAccessibility="no" /></View>
+    <Typography.LabelMedium styles={styles.actionLabel}>{label}</Typography.LabelMedium>
+  </Pressable>;
+}
+
+export function DetailScene({ title, onBack, onMore, moreLabel = "Más opciones", hero, children }: { title: string; onBack: () => void; onMore?: () => void; moreLabel?: string; hero: React.ReactNode; children: React.ReactNode }) {
+  return <ScreenScaffold scroll showsVerticalScrollIndicator={false} contentContainerStyle={styles.screen}>
+    <View style={styles.header}>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Volver" style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="arrow-left" size={22} color={colors.textPrimary} /></Pressable>
+      <Typography.TitleMedium accessibilityRole="header" styles={styles.headerTitle}>{title}</Typography.TitleMedium>
+      {onMore ? <Pressable onPress={onMore} accessibilityRole="button" accessibilityLabel={moreLabel} style={({ pressed }) => [styles.back, pressed && styles.pressed]}><Feather name="more-horizontal" size={22} color={colors.textPrimary} /></Pressable> : null}
+    </View>
+    <View style={styles.hero}>{hero}</View>
+    <View style={styles.surface}>{children}</View>
+  </ScreenScaffold>;
+}
+
+export const detailStyles = StyleSheet.create({
+  eyebrow: { color: colors.textSecondary, textAlign: "center" },
+  name: { color: colors.textPrimary, textAlign: "center", fontSize: 28, lineHeight: 36 },
+  amount: { color: colors.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
+  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 28, marginTop: 12 },
+  heroIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
+  heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  section: { gap: 12 },
+  row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderSubtle },
+  label: { color: colors.textMuted },
+  value: { color: colors.textPrimary, flexShrink: 1 },
+  sheet: { paddingHorizontal: 20, paddingBottom: 12 },
+  sheetAction: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
+});
+const styles = StyleSheet.create({
+  screen: { paddingHorizontal: 16, paddingTop: 8, flexGrow: 1 },
+  header: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 8 },
+  back: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
+  headerTitle: { flex: 1, color: colors.textPrimary },
+  hero: { alignItems: "center", gap: 10, paddingTop: 24, paddingBottom: 32 },
+  surface: { paddingTop: 24, paddingBottom: 40, gap: 24, flexGrow: 1 },
+  action: { alignItems: "center", gap: 8, minWidth: 76, maxWidth: 120 },
+  circle: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.borderSubtle, alignItems: "center", justifyContent: "center" },
+  actionLabel: { color: colors.textPrimary, textAlign: "center" },
+  pressed: { opacity: 0.6 },
+});

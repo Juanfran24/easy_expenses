@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet } from "react-native";
+import { View } from "react-native";
 import { FlexBox } from "../FlexBox";
 import { PieChart } from "react-native-gifted-charts";
 import { FlexBetween } from "../FlexBox/FlexBetween";
@@ -8,7 +8,21 @@ import { transformToCurrency } from "@/src/utils";
 import colors from "@/src/constants/colors";
 import { MaterialIcons } from "@expo/vector-icons";
 
-const DonutChartHome = ({ data }: any) => {
+export interface PieChartDatum {
+  value: number;
+  type: string;
+  mount: number | string;
+  color: string;
+  text?: string;
+  shiftTextX?: number;
+  shiftTextY?: number;
+}
+
+interface DonutChartHomeProps {
+  data: PieChartDatum[];
+}
+
+const DonutChartHome = ({ data }: DonutChartHomeProps) => {
   // Verificar si se trata del caso especial de "Sin datos"
   const notData = data.length === 1 && data[0].type === "nodata";
 
@@ -21,7 +35,7 @@ const DonutChartHome = ({ data }: any) => {
             showText={false}
             radius={100}
             data={data}
-            font="Sora_Regular"
+            font="Figtree_Regular"
             innerCircleColor={colors.backgrounds.base}
             innerRadius={70}
             initialAngle={45}
@@ -42,7 +56,7 @@ const DonutChartHome = ({ data }: any) => {
 
 export default DonutChartHome;
 
-const Legend = ({ data }: any) => {
+const Legend = ({ data }: DonutChartHomeProps) => {
   // Verificar si se trata del caso especial de "Sin datos"
   const notData = data.length === 1 && data[0].type === "nodata";
 
@@ -81,7 +95,7 @@ const Legend = ({ data }: any) => {
       }}
     >
       <FlexBox style={{ gap: 10, flex: 1 }}>
-        {data.map((item: any, index: number) => (
+        {data.map((item, index) => (
           <FlexBetween key={index}>
             <View
               style={{ flexDirection: "row", gap: 10, alignItems: "center" }}
