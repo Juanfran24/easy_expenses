@@ -4,7 +4,7 @@
 
 **Platario es una app móvil para llevar las cuentas del día a día.** Responde tres preguntas: cuánto tienes, en qué se te va y qué te falta por pagar.
 
-Registras tus ingresos, gastos y transferencias, y la app los convierte en saldos por cuenta, un resumen del mes y reportes por categoría. También te recuerda los pagos que se acercan, te avisa cuando un presupuesto está por agotarse y te muestra cuánto falta para una meta de ahorro.
+Registras tus ingresos, gastos y transferencias, y la app los convierte en saldos por cuenta, un resumen del mes y reportes por categoría. También te recuerda los pagos que se acercan, señala los presupuestos que están por agotarse y te muestra cuánto falta para una meta de ahorro.
 
 - **Tus cuentas en un solo lugar:** banco, efectivo y ahorros, con el saldo de cada una.
 - **Pagos programados:** una vez o cada semana, mes o año, con recordatorio.
@@ -85,8 +85,8 @@ La app usa **Expo SDK 57**, **React Native** y **TypeScript**. La navegación us
 Usa Node.js 22 (22.13 o posterior dentro de esa rama) y npm.
 
 ```bash
-git clone https://github.com/Juanfran24/easy_expenses.git
-cd easy_expenses
+git clone https://github.com/Juanfran24/platario.git
+cd platario
 ```
 
 El clon abre la rama por defecto. Sitúate en la revisión que quieras probar y ejecuta `npm ci` en la raíz y `npm ci --prefix functions` para las Functions.
@@ -146,7 +146,7 @@ Las verificaciones automatizadas no sustituyen las pruebas en dispositivo; regis
 - [Diseños y planes por función](docs/superpowers/).
 - [Privacidad y tiendas](docs/qa/2026-12-05-privacidad-y-tiendas.md) y [lanzamiento en Android](docs/qa/2026-12-12-road-to-prod-android.md).
 - [Decisiones de arquitectura (ADR)](docs/adr/).
-- [Publicaciones del repositorio](https://github.com/Juanfran24/easy_expenses/releases).
+- [Publicaciones del repositorio](https://github.com/Juanfran24/platario/releases).
 
 ## Autoría
 
